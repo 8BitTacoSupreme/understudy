@@ -97,6 +97,17 @@ test_finding_in_another_file_of_the_module_is_reported() {
   assert_contains "$C_OUT" "$FIXTURE:$n govet " "finding in the other file"
 }
 
+test_type_error_in_integration_tagged_file_is_reported() {
+  # Regression (found by /falsify on P0): vet without -tags integration never compiled
+  # these files, so a type error in one passed the check silently.
+  local s f n; s=$(scratch tagged); f=internal/consume/roundtrip_integration_test.go
+  n=$(($(wc -l <"$s/$f") + 2))
+  printf '\nfunc agentCheckTaggedFixture() int { return undefinedThing }\n' >>"$s/$f"
+  run_check "$s" "$f"
+  assert_eq 1 "$C_RC" "exit code"
+  assert_contains "$C_OUT" "$f:$n govet " "type error in the tagged file reported at its line"
+}
+
 test_gofmt_finding_points_at_the_first_unformatted_line() {
   local s n; s=$(scratch gofmt); n=$(fixture_line "$s")
   # Valid Go; the line after the func header is wrongly formatted (no spaces around :=).

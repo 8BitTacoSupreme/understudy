@@ -8,7 +8,10 @@
 #   exit     0 clean | 1 findings | 2 this check is broken (dispatch warns the user, never blocks)
 #
 # What runs:
-#   *.go   `go vet ./...` over the whole module and gofmt on the edited files. The tree
+#   *.go   `go vet -tags integration ./...` over the whole module and gofmt on the edited
+#          files. The tag is required: without it vet never compiles the
+#          `//go:build integration` test files, so their type errors pass silently
+#          (found by /falsify on P0). Untagged files are always included. The tree
 #          was clean under both when this was ported, so nothing is line-filtered: a
 #          finding anywhere in the module is the agent's to fix.
 #   anything else   ignored (the contract allows a check to skip files it does not own)
@@ -29,7 +32,7 @@ done
 
 # --- go vet ---------------------------------------------------------------------------
 set +e
-vet_out=$(go vet ./... 2>&1)
+vet_out=$(go vet -tags integration ./... 2>&1)
 vet_rc=$?
 set -e
 # `./path.go:line:col: message` under `# package` headers. Type errors carry a

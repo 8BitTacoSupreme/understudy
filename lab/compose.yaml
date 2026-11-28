@@ -33,6 +33,13 @@ x-common-env: &common-env
   KAFKA_CONFLUENT_TELEMETRY_ENABLED: "false"
   KAFKA_CONFLUENT_REPORTERS_TELEMETRY_AUTO_ENABLE: "false"
   KAFKA_CONFLUENT_LICENSE_TOPIC_REPLICATION_FACTOR: 3
+  # Set on the CONTROLLER as well as the brokers. With isolated KRaft controllers the
+  # cluster came up with a cluster-wide DYNAMIC_DEFAULT_BROKER_CONFIG of
+  # min.insync.replicas=1, which matched the controller's default and outranked the
+  # brokers' static 2 (found by /falsify on P0; check with kafka-configs --describe
+  # --all, which shows the synonyms). This is also why zBencher records effective
+  # configs with their source, never server.properties alone.
+  KAFKA_MIN_INSYNC_REPLICAS: 2
   # Every JVM exposes /metrics on 9404 via the attached javaagent.
   KAFKA_OPTS: "-javaagent:/opt/zbencher/agents/jmx_prometheus_javaagent.jar=9404:/opt/zbencher/jmx/rules.yaml"
 
@@ -50,7 +57,6 @@ x-broker-env: &broker-env
   # Durable defaults (canon: RF 3, min.insync 2) so the lab exercises the same
   # replication path a production cluster does.
   KAFKA_DEFAULT_REPLICATION_FACTOR: 3
-  KAFKA_MIN_INSYNC_REPLICAS: 2
   KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
   KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
   KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2

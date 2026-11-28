@@ -80,8 +80,9 @@ s390x-kit:
 	cp scripts/s390x-kit-run.sh $(KIT)/run.sh
 	@echo "kit ready: scp -r $(KIT) <host>:/tmp/zbencher-kit && ssh <host> bash /tmp/zbencher-kit/run.sh"
 
+# -tags integration: otherwise vet never compiles the integration test files.
 vet:
-	$(GO) vet $(PKGS)
+	$(GO) vet -tags integration $(PKGS)
 
 # gofmt -l prints files that need formatting; any output is a failure.
 fmt-check:
