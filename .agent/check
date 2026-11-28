@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# zBencher edit-check: the per-repo contract run by ~/agent-harness/harness/dispatch.sh
+# after every agent edit (PostToolUse). Findings reach the agent in the same turn.
+# Ported from z-stream-sizer's .agent/check on 2026-11-28. Tests: .agent/tests/run.sh
+#
+# Contract:  .agent/check <repo-relative paths>
+#   stdout   one finding per line: `path:line rule-id message`
+#   exit     0 clean | 1 findings | 2 this check is broken (dispatch warns the user, never blocks)
+#
+# What runs:
+#   *.go   `go vet ./...` over the whole module and gofmt on the edited files. The tree
+#          was clean under both when this was ported, so nothing is line-filtered: a
+#          finding anywhere in the module is the agent's to fix.
+#   anything else   ignored (the contract allows a check to skip files it does not own)
+#
+# golangci-lint is not used: it is not installed here and go.mod does not pin it.
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+cd "$root"
+
+go_files=()
+for f in "$@"; do
+  case "$f" in
+    *.go) if [ -f "$f" ]; then go_files+=("$f"); fi ;;
+  esac
+done
+[ "${#go_files[@]}" -gt 0 ] || exit 0
+
+# --- go vet ---------------------------------------------------------------------------
+set +e
+vet_out=$(go vet ./... 2>&1)
+vet_rc=$?
+set -e
+# `./path.go:line:col: message` under `# package` headers. Type errors carry a
+# `vet: ` prefix (Go 1.26): `vet: ./sizing.go:1113:39: undefined: x`.
+findings=$(printf '%s\n' "$vet_out" | sed -nE 's/^(vet: )?(\.\/)?([^:]+\.go):([0-9]+)(:[0-9]+)?: (.*)$/\3:\4 govet \6/p')
+case "$vet_rc" in
+  0) ;;
+  1)
+    # `go` also exits 1 when it cannot run at all (e.g. a bad GOFLAGS). Exit 1 with no
+    # finding lines is a broken check, never a clean one.
+    if [ -z "$findings" ]; then
+      echo "go vet exited 1 but printed no findings: $(printf '%s' "$vet_out" | head -3)"
+      exit 2
+    fi
+    ;;
+  *)
+    echo "go vet exited ${vet_rc}: $(printf '%s' "$vet_out" | head -3)"
+    exit 2
+    ;;
+esac
+
+# --- gofmt (edited files) ---------------------------------------------------------------
+for f in "${go_files[@]}"; do
+  set +e
+  diff_out=$(gofmt -d "$f" 2>&1)
+  fmt_rc=$?
+  set -e
+  # gofmt -d exits 1 when it prints a diff, and 2 on a syntax error.
+  if [ "$fmt_rc" -eq 1 ] && [ "${diff_out#diff }" = "$diff_out" ]; then fmt_rc=2; fi
+  if [ "$fmt_rc" -gt 1 ]; then
+    # A syntax error, which go vet has already reported for this file.
+    case "$findings" in
+      "$f":*) continue ;;
+    esac
+    echo "gofmt exited ${fmt_rc} on ${f} and go vet reported nothing for it: $(printf '%s' "$diff_out" | head -3)"
+    exit 2
+  fi
+  if [ -n "$diff_out" ]; then
+    # First line gofmt would change: walk the first hunk past its leading context lines.
+    first=$(printf '%s\n' "$diff_out" | awk '
+      /^@@ / { split($2, a, ","); n = -a[1]; inhunk = 1; next }
+      inhunk && /^ / { n++; next }
+      inhunk && /^[-+]/ { print n; exit }')
+    findings="${findings:+$findings
+}$f:${first:-1} gofmt not gofmt-formatted. Run: gofmt -w $f"
+  fi
+done
+
+[ -n "$findings" ] || exit 0
+printf '%s\n' "$findings"
+exit 1

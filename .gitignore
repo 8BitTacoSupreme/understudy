@@ -1,0 +1,18 @@
+# Build outputs
+/bin/
+/dist/
+
+# Run results are artifacts, not source. Commit a run deliberately (e.g. under
+# testdata/) when it becomes a golden fixture.
+/results/
+
+# Agent edit-check ledger and state (the check script and its tests are tracked)
+/.agent/findings.jsonl*
+/.agent/.state/
+
+# Lab downloads (fetched + checksum-verified by lab/fetch-agents.sh)
+/lab/agents/
+
+# Lab secrets (ShadowTraffic licence, credentials)
+/lab/.env
+*.env.local

@@ -1,0 +1,10 @@
+# Lab-only jmx_exporter config: export EVERY MBean attribute, unfiltered.
+#
+# Why: P2 builds the curated rule set (telemetry/kafka-broker-rules.yaml) and the scrape
+# parser from real exporter output. Capturing everything first shows exactly which
+# MBeans and attribute names cp-server exposes, instead of guessing from docs.
+# Do not use this on a production broker: per-partition metrics make it very large.
+lowercaseOutputName: true
+lowercaseOutputLabelNames: true
+rules:
+  - pattern: ".*"

@@ -1,0 +1,123 @@
+# zBencher dev lab: a 3-broker Confluent Platform cluster with an isolated KRaft
+# controller, the Prometheus JMX exporter on every JVM, and node_exporter.
+#
+#   bash lab/fetch-agents.sh            # once: download + verify the jmx_exporter jar
+#   docker compose -f lab/compose.yaml up -d
+#   docker compose -f lab/compose.yaml down -v   # -v wipes the logs: fresh topics next run
+#
+# This is a development lab on a laptop (cp-server images are amd64/arm64 only), not a
+# benchmark target: all brokers share one Docker VM, so its numbers say nothing about
+# real hardware. It exists to give the harness real metrics, real configs and real
+# records to test against.
+#
+# Host ports
+#   9092-9094   Kafka EXTERNAL listener for broker-1..3 (advertised as localhost:909x)
+#   9404-9406   jmx_exporter /metrics for broker-1..3
+#   9410        jmx_exporter /metrics for controller-1
+#   9100        node_exporter (the Docker VM, not each container)
+# Containers on the `zbencher-lab` network use broker-N:29092 (e.g. the s390x qemu tests).
+
+name: zbencher-lab
+
+x-cp-image: &cp-image confluentinc/cp-server:8.4.1
+
+x-common-env: &common-env
+  CLUSTER_ID: emwuG11PTDqbjg8dLDtKWQ          # fixed so the lab is reproducible
+  KAFKA_CONTROLLER_QUORUM_VOTERS: "1@controller-1:29093"
+  KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+  # Self-Balancing moves partition leaders on its own; a leader move mid-step invalidates
+  # the step. Off in the lab so any leader change is a real signal.
+  KAFKA_CONFLUENT_BALANCER_ENABLE: "false"
+  KAFKA_CONFLUENT_BALANCER_TOPIC_REPLICATION_FACTOR: 3
+  # No metrics leave the laptop.
+  KAFKA_CONFLUENT_TELEMETRY_ENABLED: "false"
+  KAFKA_CONFLUENT_REPORTERS_TELEMETRY_AUTO_ENABLE: "false"
+  KAFKA_CONFLUENT_LICENSE_TOPIC_REPLICATION_FACTOR: 3
+  # Every JVM exposes /metrics on 9404 via the attached javaagent.
+  KAFKA_OPTS: "-javaagent:/opt/zbencher/agents/jmx_prometheus_javaagent.jar=9404:/opt/zbencher/jmx/rules.yaml"
+
+x-agent-mounts: &agent-mounts
+  - ./agents:/opt/zbencher/agents:ro
+  - ./jmx/catchall-rules.yaml:/opt/zbencher/jmx/rules.yaml:ro
+
+x-broker-env: &broker-env
+  <<: *common-env
+  KAFKA_PROCESS_ROLES: broker
+  KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT"
+  KAFKA_LISTENERS: "INTERNAL://0.0.0.0:29092,EXTERNAL://0.0.0.0:9092"
+  KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+  KAFKA_LOG_DIRS: /var/lib/kafka/data
+  # Durable defaults (canon: RF 3, min.insync 2) so the lab exercises the same
+  # replication path a production cluster does.
+  KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+  KAFKA_MIN_INSYNC_REPLICAS: 2
+  KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+  KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+  KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+  # Topics are created deliberately, so a typo in a profile cannot create one.
+  KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+  KAFKA_HEAP_OPTS: "-Xms1g -Xmx1g"
+
+services:
+  controller-1:
+    image: *cp-image
+    hostname: controller-1
+    environment:
+      <<: *common-env
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: controller
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT"
+      KAFKA_LISTENERS: "CONTROLLER://0.0.0.0:29093"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: "-Xms512m -Xmx512m"
+    volumes: *agent-mounts
+    ports: ["9410:9404"]
+
+  broker-1:
+    image: *cp-image
+    hostname: broker-1
+    depends_on: [controller-1]
+    environment:
+      <<: *broker-env
+      KAFKA_NODE_ID: 11
+      KAFKA_ADVERTISED_LISTENERS: "INTERNAL://broker-1:29092,EXTERNAL://localhost:9092"
+    volumes: *agent-mounts
+    ports: ["9092:9092", "9404:9404"]
+
+  broker-2:
+    image: *cp-image
+    hostname: broker-2
+    depends_on: [controller-1]
+    environment:
+      <<: *broker-env
+      KAFKA_NODE_ID: 12
+      KAFKA_ADVERTISED_LISTENERS: "INTERNAL://broker-2:29092,EXTERNAL://localhost:9093"
+    volumes: *agent-mounts
+    ports: ["9093:9092", "9405:9404"]
+
+  broker-3:
+    image: *cp-image
+    hostname: broker-3
+    depends_on: [controller-1]
+    environment:
+      <<: *broker-env
+      KAFKA_NODE_ID: 13
+      KAFKA_ADVERTISED_LISTENERS: "INTERNAL://broker-3:29092,EXTERNAL://localhost:9094"
+    volumes: *agent-mounts
+    ports: ["9094:9092", "9406:9404"]
+
+  node-exporter:
+    image: prom/node-exporter:v1.13.1
+    command:
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --path.rootfs=/rootfs
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    ports: ["9100:9100"]
+
+networks:
+  default:
+    name: zbencher-lab
