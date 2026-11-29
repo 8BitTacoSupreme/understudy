@@ -24,6 +24,34 @@ func TestVersionNamesTargetPlatform(t *testing.T) {
 	}
 }
 
+func TestRunAndValidateNeedBothFiles(t *testing.T) {
+	for _, args := range [][]string{{"run"}, {"run", "--test", "x.yaml"}, {"validate", "--target", "y.yaml"}, {"run", "--bogus"}} {
+		var out, errOut bytes.Buffer
+		if code := run(args, &out, &errOut); code != 2 {
+			t.Errorf("run(%q) exit = %d, want 2 (usage)", args, code)
+		}
+	}
+}
+
+func TestValidatePrintsHashesOfTheRepoFiles(t *testing.T) {
+	var out, errOut bytes.Buffer
+	code := run([]string{"validate", "--test", "../../tests/m1-datagen.yaml", "--target", "../../targets/local.yaml"}, &out, &errOut)
+	if code != 0 {
+		t.Fatalf("validate exit = %d, stderr %q", code, errOut.String())
+	}
+	if !strings.HasPrefix(out.String(), "test   ") || !strings.Contains(out.String(), "target ") {
+		t.Errorf("validate output = %q", out.String())
+	}
+	// The Linode target without its host variable is a config error (1), not a crash.
+	t.Setenv("ZB_LINODE_HOST", "")
+	out.Reset()
+	errOut.Reset()
+	code = run([]string{"validate", "--test", "../../tests/m1-datagen.yaml", "--target", "../../targets/linode.yaml"}, &out, &errOut)
+	if code != 1 || !strings.Contains(errOut.String(), "${ZB_LINODE_HOST} is not set") {
+		t.Errorf("validate linode without host: exit %d, stderr %q", code, errOut.String())
+	}
+}
+
 func TestUnknownCommandIsUsageError(t *testing.T) {
 	cases := [][]string{nil, {"bogus"}, {"run-everything"}}
 	for _, args := range cases {

@@ -1,0 +1,24 @@
+# Mutations for internal/config. Columns (TAB-separated): file, old, new, package.
+# Run: bash scripts/mutate.sh testdata/mutations/config.tsv
+internal/config/config.go	dec.KnownFields(true)	dec.KnownFields(false)	./internal/config/
+internal/config/config.go	JMXBrokerTelemetry.ScrapeIntervalMs = 5000	JMXBrokerTelemetry.ScrapeIntervalMs = 4000	./internal/config/
+internal/config/config.go	PassiveE2ELatency.MaxNTPSkewMs = 2.0	PassiveE2ELatency.MaxNTPSkewMs = 3.0	./internal/config/
+internal/config/config.go	t.Output.Directory = "results"	t.Output.Directory = "out"	./internal/config/
+internal/config/config.go	ts.GeneratorConfigPath = filepath.Join(filepath.Dir(path), ts.GeneratorConfig)	ts.GeneratorConfigPath = ts.GeneratorConfig	./internal/config/
+internal/config/config.go	GeneratorConfig       string `yaml:"generator_config" json:"-"`	GeneratorConfig       string `yaml:"generator_config" json:"generator_config"`	./internal/config/
+internal/config/config.go	json:"generator_config_sha256,omitempty"`	json:"-"`	./internal/config/
+internal/config/config.go	errs.add("mode", "%q is not implemented yet (M1 supports observe)", t.Mode)	_ = 0	./internal/config/
+internal/config/config.go	if t.DurationSeconds < 10 {	if t.DurationSeconds < 5 {	./internal/config/
+internal/config/config.go	} else if jt.ScrapeIntervalMs >= t.DurationSeconds*1000 {	} else if false {	./internal/config/
+internal/config/config.go	if t.SchemaVersion != SchemaVersion {	if false {	./internal/config/
+internal/config/config.go	if len(ts.TargetTopics) == 0 {	if false {	./internal/config/
+internal/config/config.go	errs.add("traffic_source.generator_config", "%v", err)	_ = err	./internal/config/
+internal/config/config.go	missing = append(missing, "${"+g[1]+"}")	_ = missing	./internal/config/
+internal/config/config.go	return "http://" + s + "/metrics", nil	return s, nil	./internal/config/
+internal/config/config.go	e.add(field, "%q is not one of %v", v, allowed)	_ = allowed	./internal/config/
+internal/config/config.go	e.add(field, "required, one of %v", allowed)	_ = allowed	./internal/config/
+internal/config/config.go	case "SSL", "SASL_SSL", "SASL_PLAINTEXT":	case "PLAINTEXT_X":	./internal/config/
+internal/config/config.go	if len(ce.JMXEndpoints) == 0 {	if false {	./internal/config/
+internal/config/config.go	tg.Clock.NTPServer = "time.cloudflare.com"	tg.Clock.NTPServer = "pool.ntp.org"	./internal/config/
+internal/config/config.go	ce.SecurityProtocol = "PLAINTEXT"	ce.SecurityProtocol = "SSL"	./internal/config/
+internal/config/config.go	if !filepath.IsAbs(ts.GeneratorConfig) {	if true {	./internal/config/

@@ -1,0 +1,13 @@
+# Mutations for internal/consume. Columns (TAB-separated): file, old, new, package[, tags[, go test args]].
+# Rows tagged integration need the M1 lab and ZBENCHER_IT_BOOTSTRAP=localhost:9092.
+internal/consume/observer.go	if logAppendTime {	if false {	./internal/consume/		
+internal/consume/observer.go	d := now.Sub(ts)	d := ts.Sub(now)	./internal/consume/		
+internal/consume/observer.go	if d < 0 {	if false {	./internal/consume/		
+internal/consume/observer.go	us := d.Microseconds()	us := d.Milliseconds()	./internal/consume/		
+internal/consume/observer.go	b.WireBytes += int64(m.CompressedBytes) + batchHeaderBytes	b.WireBytes += int64(m.CompressedBytes)	./internal/consume/		
+internal/consume/observer.go	if b.Unix < from || b.Unix >= to {	if b.Unix < from || b.Unix > to {	./internal/consume/		
+internal/consume/observer.go	o.record(r.Timestamp, r.Attrs.TimestampType() == 1, time.Now())	o.record(r.Timestamp, false, time.Now())	./internal/consume/	integration	-run TestLiveE2E
+internal/consume/observer.go	kgo.ConsumeResetOffset(kgo.NewOffset().AtEnd()),	kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()),	./internal/consume/	integration	-run TestLiveE2E
+internal/consume/observer.go	o.batch(m, time.Now())	_ = m	./internal/consume/	integration	-run TestLiveE2E
+internal/consume/observer.go	c.hist = hdrhistogram.Import(b.hist.Export())	c.hist = b.hist	./internal/consume/		
+internal/consume/observer.go	if h == nil || h.TotalCount() == 0 {	if h == nil {	./internal/consume/		

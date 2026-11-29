@@ -1,0 +1,4 @@
+# Mutations for cmd/zbencher. Columns (TAB-separated): file, old, new, package.
+cmd/zbencher/main.go	if *test == "" || *target == "" || fs.NArg() != 0 {	if false {	./cmd/zbencher/
+cmd/zbencher/main.go	g, err := config.LoadTarget(targetPath, os.LookupEnv)\n\tif err != nil {\n\t\tfmt.Fprintln(stderr, err)\n\t\treturn 1	g, err := config.LoadTarget(targetPath, os.LookupEnv)\n\tif err != nil {\n\t\tfmt.Fprintln(stderr, err)\n\t\treturn 0	./cmd/zbencher/
+cmd/zbencher/main.go	case "validate":	case "validate-x":	./cmd/zbencher/

@@ -1,0 +1,267 @@
+// Package report writes a run's results: run.json (the source of truth) and the files
+// derived from it, summary.csv, timeseries.csv, hardware.csv, tunings.csv and report.md.
+package report
+
+import (
+	"encoding/csv"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"zbencher/internal/consume"
+	"zbencher/internal/run"
+	"zbencher/internal/window"
+)
+
+// Files are the outputs Write produces, in the order it writes them.
+var Files = []string{"run.json", "summary.csv", "timeseries.csv", "hardware.csv", "tunings.csv", "report.md"}
+
+// Write creates dir and writes every output file into it.
+func Write(dir string, r *run.Result) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "run.json"), append(b, '\n'), 0o644); err != nil {
+		return err
+	}
+	for name, rows := range map[string][][]string{
+		"summary.csv":    summary(r),
+		"timeseries.csv": timeseries(r),
+		"hardware.csv":   hardware(r),
+		"tunings.csv":    tunings(r),
+	} {
+		if err := writeCSV(filepath.Join(dir, name), rows); err != nil {
+			return err
+		}
+	}
+	return os.WriteFile(filepath.Join(dir, "report.md"), []byte(Markdown(r)), 0o644)
+}
+
+func writeCSV(path string, rows [][]string) error {
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	w := csv.NewWriter(f)
+	if err := w.WriteAll(rows); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+// num formats a measured value; a missing one is an empty cell, never 0.
+func num(v window.Value) string {
+	if !v.OK {
+		return ""
+	}
+	return strconv.FormatFloat(v.V, 'g', 10, 64)
+}
+
+func f(x float64) string { return strconv.FormatFloat(x, 'g', 10, 64) }
+
+func lat(l consume.Latency, pick func(consume.Latency) float64) string {
+	if !l.OK {
+		return ""
+	}
+	return f(pick(l))
+}
+
+// worstOf picks the smallest (or largest) value. If any entity has no value the worst is
+// unknown, because the missing one may be the worst: the result is then not OK, and its
+// reason names the missing entity and the worst of the known ones.
+func worstOf(names []string, vals []window.Value, smallest bool) window.Value {
+	best, have := 0.0, false
+	var missing []string
+	for i, v := range vals {
+		if !v.OK {
+			missing = append(missing, names[i]+": "+v.Why)
+			continue
+		}
+		if !have || (smallest && v.V < best) || (!smallest && v.V > best) {
+			best, have = v.V, true
+		}
+	}
+	switch {
+	case len(vals) == 0:
+		return window.Value{Why: "nothing measured"}
+	case len(missing) > 0 && have:
+		return window.Value{Why: fmt.Sprintf("%s unknown; worst of the others %.4g", strings.Join(missing, "; "), best)}
+	case len(missing) > 0:
+		return window.Value{Why: strings.Join(missing, "; ")}
+	}
+	return window.Value{V: best, OK: true}
+}
+
+func worst(r *run.Result, get func(window.Broker) window.Value, smallest bool) window.Value {
+	var names []string
+	var vals []window.Value
+	for _, b := range r.Brokers {
+		names = append(names, "broker "+b.Window.ID)
+		vals = append(vals, get(b.Window))
+	}
+	return worstOf(names, vals, smallest)
+}
+
+func nodeWorst(r *run.Result, get func(window.Node) window.Value) window.Value {
+	var names []string
+	var vals []window.Value
+	for _, n := range r.Nodes {
+		names = append(names, "node "+n.Window.Nodename)
+		vals = append(vals, get(n.Window))
+	}
+	return worstOf(names, vals, false)
+}
+
+func windowSeconds(r *run.Result) float64 { return r.WindowEnd.Sub(r.WindowStart).Seconds() }
+
+// observerRate is records/s over the whole observer seconds that were counted.
+func observerRate(r *run.Result) window.Value { return r.E2E.RecordsPerSec }
+
+func summary(r *run.Result) [][]string {
+	e := r.E2E.Window
+	cols := []struct{ k, v string }{
+		{"run_id", r.RunID},
+		{"status", r.Status},
+		{"test", r.Test.Name},
+		{"test_hash", r.TestHash},
+		{"target", r.Target.Name},
+		{"target_hash", r.TargetHash},
+		{"environment_tag", r.Target.EnvironmentTag},
+		{"traffic_kind", r.Test.TrafficSource.Kind},
+		{"isolation", r.Preflight.Isolation.Tag},
+		{"e2e_clock", r.E2E.Clock.Status},
+		{"e2e_gateable", strconv.FormatBool(r.E2E.Clock.Gateable)},
+		{"window_start", r.WindowStart.Format(time.RFC3339)},
+		{"window_seconds", f(windowSeconds(r))},
+		{"observer_records", strconv.FormatInt(e.Records, 10)},
+		{"observer_records_per_sec", num(observerRate(r))},
+		{"observer_bytes_per_sec", num(r.Reconcile.ObserverBytesPerSec)},
+		{"broker_topic_bytes_in_per_sec", num(r.Reconcile.BrokerBytesPerSec)},
+		{"reconciliation_diff_pct", num(r.Reconcile.DiffPct)},
+		{"reconciliation_ok", strconv.FormatBool(r.Reconcile.OK)},
+		{"e2e_n", strconv.FormatInt(e.E2E.N, 10)},
+		{"e2e_min_ms", lat(e.E2E, func(l consume.Latency) float64 { return l.Min })},
+		{"e2e_p50_ms", lat(e.E2E, func(l consume.Latency) float64 { return l.P50 })},
+		{"e2e_p95_ms", lat(e.E2E, func(l consume.Latency) float64 { return l.P95 })},
+		{"e2e_p99_ms", lat(e.E2E, func(l consume.Latency) float64 { return l.P99 })},
+		{"e2e_p999_ms", lat(e.E2E, func(l consume.Latency) float64 { return l.P999 })},
+		{"e2e_max_ms", lat(e.E2E, func(l consume.Latency) float64 { return l.Max })},
+		{"e2e_negatives", strconv.FormatInt(e.Negatives, 10)},
+		{"rtt_floor_ms", f(r.E2E.MinRTTFloorMs)},
+		{"rh_idle_min", num(worst(r, func(b window.Broker) window.Value { return b.RequestHandlerIdle }, true))},
+		{"rh_idle_bound", strings.TrimSuffix(strings.TrimPrefix(rhBound(r), " ± "), "%")},
+		{"np_idle_min", num(worst(r, func(b window.Broker) window.Value { return b.NetworkProcessorIdle }, true))},
+		{"produce_total_time_ms_max", num(worst(r, func(b window.Broker) window.Value { return b.ProduceTotalTimeMs }, false))},
+		{"fetch_consumer_total_time_ms_max", num(worst(r, func(b window.Broker) window.Value { return b.FetchConsumerTotalTimeMs }, false))},
+		{"under_replicated_max", num(worst(r, func(b window.Broker) window.Value { return b.UnderReplicatedMax }, false))},
+		{"isr_shrinks", num(worst(r, func(b window.Broker) window.Value { return b.ISRShrinks }, false))},
+		{"gc_seconds_per_sec_max", num(worst(r, func(b window.Broker) window.Value { return b.GCSecondsPerSec }, false))},
+		{"node_cpu_busy_max", num(nodeWorst(r, func(n window.Node) window.Value { return n.CPUBusy }))},
+		{"node_cpu_steal_max", num(nodeWorst(r, func(n window.Node) window.Value { return n.CPUSteal }))},
+		{"node_cpu_iowait_max", num(nodeWorst(r, func(n window.Node) window.Value { return n.CPUIOWait }))},
+		{"tool_version", r.Tool.Version},
+	}
+	head, vals := make([]string, len(cols)), make([]string, len(cols))
+	for i, c := range cols {
+		head[i], vals[i] = c.k, c.v
+	}
+	return [][]string{head, vals}
+}
+
+func timeseries(r *run.Result) [][]string {
+	rows := [][]string{{"unix", "phase", "source", "metric", "value"}}
+	for _, p := range r.Series {
+		rows = append(rows, []string{strconv.FormatFloat(p.Unix, 'f', 3, 64), p.Phase, p.Source, p.Metric, f(p.Value)})
+	}
+	return rows
+}
+
+func hardware(r *run.Result) [][]string {
+	rows := [][]string{{"entity", "key", "value", "source"}}
+	add := func(entity, key, value, source string) {
+		if value != "" {
+			rows = append(rows, []string{entity, key, value, source})
+		}
+	}
+	o := r.Preflight.Observer
+	add("observer", "hostname", o.Hostname, "detected")
+	add("observer", "goos/goarch", o.GOOS+"/"+o.GOARCH, "detected")
+	add("observer", "num_cpu", strconv.Itoa(o.NumCPU), "detected")
+	add("observer", "gomaxprocs", strconv.Itoa(o.GOMAXPROCS), "detected")
+	add("observer", "in_container", strconv.FormatBool(o.InContainer), "detected")
+	if o.BootTime != 0 {
+		add("observer", "boot_time", strconv.FormatInt(o.BootTime, 10), "detected (/proc/stat)")
+	}
+	keys := make([]string, 0, len(o.Sysinfo))
+	for k := range o.Sysinfo {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		add("observer", "sysinfo."+k, o.Sysinfo[k], "detected (/proc/sysinfo)")
+	}
+	add("target", "environment_tag", r.Target.EnvironmentTag, "declared")
+	add("target", "placement.observer", r.Target.Placement.Observer, "declared")
+	add("target", "placement.generator", r.Target.Placement.Generator, "declared")
+	add("target", "isolation", r.Preflight.Isolation.Tag+": "+r.Preflight.Isolation.Detail, "assessed (ADR-0002)")
+	if c := r.Preflight.Cluster; c != nil {
+		add("cluster", "cluster_id", c.ClusterID, "detected (metadata)")
+		add("cluster", "brokers", strconv.Itoa(len(c.Brokers)), "detected (metadata)")
+		add("cluster", "controller", strconv.Itoa(int(c.Controller)), "detected (metadata)")
+		for _, b := range c.Brokers {
+			add(fmt.Sprintf("broker:%d", b.ID), "advertised", fmt.Sprintf("%s:%d", b.Host, b.Port), "detected (metadata)")
+			if b.Rack != "" {
+				add(fmt.Sprintf("broker:%d", b.ID), "rack", b.Rack, "detected (metadata)")
+			}
+		}
+	}
+	for _, b := range r.Brokers {
+		add("broker:"+b.Window.ID, "jvm", strings.TrimSpace(b.Window.JVM), "detected (jmx_exporter jvm_runtime_info)")
+		add("broker:"+b.Window.ID, "jmx_endpoint", b.Endpoint, "declared")
+	}
+	for _, n := range r.Nodes {
+		w := n.Window
+		e := "node:" + w.Nodename
+		add(e, "machine", w.Machine, "detected (node_exporter)")
+		add(e, "kernel", w.Release, "detected (node_exporter)")
+		add(e, "os", w.OS, "detected (node_exporter)")
+		add(e, "cpus", strconv.Itoa(w.CPUs), "detected (node_exporter)")
+		add(e, "mem_total_bytes", num(w.MemTotalBytes), "detected (node_exporter)")
+		add(e, "endpoint", n.Endpoint, "declared")
+	}
+	return rows
+}
+
+func tunings(r *run.Result) [][]string {
+	rows := [][]string{{"scope", "resource", "key", "value", "source", "is_default", "synonyms"}}
+	for _, t := range r.Tunings {
+		rows = append(rows, []string{t.Scope, t.Resource, t.Key, t.Value, t.Source, strconv.FormatBool(t.IsDefault), t.Synonyms})
+	}
+	gen := filepath.Base(r.Test.TrafficSource.GeneratorConfig)
+	for _, k := range sortedKeys(r.Generator) {
+		rows = append(rows, []string{"generator", gen, k, r.Generator[k], "archived generator config", "", ""})
+	}
+	for _, k := range sortedKeys(consume.Settings) {
+		rows = append(rows, []string{"observer", "consumer", k, consume.Settings[k], "zbencher", "", ""})
+	}
+	return rows
+}
+
+func sortedKeys(m map[string]string) []string {
+	ks := make([]string, 0, len(m))
+	for k := range m {
+		ks = append(ks, k)
+	}
+	sort.Strings(ks)
+	return ks
+}

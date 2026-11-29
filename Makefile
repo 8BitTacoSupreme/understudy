@@ -36,7 +36,7 @@ IT_NETWORK := broker-1:29092,broker-2:29092,broker-3:29092
 # Static s390x test binaries + runner for a real s390x host (see scripts/s390x-kit-run.sh).
 KIT := dist/s390x-tests
 
-.PHONY: build cross test test-s390x it it-s390x it-seed s390x-kit vet fmt-check check clean
+.PHONY: build cross test test-s390x it it-s390x it-aio it-seed s390x-kit vet fmt-check check clean
 
 build:
 	CGO_ENABLED=0 $(GO) build $(BUILDFLAGS) -o bin/zbencher ./cmd/zbencher
@@ -59,16 +59,22 @@ test-s390x:
 it-seed:
 	bash lab/seed-java-batches.sh $(IT_PREFIX)
 
+# The 3-broker lab runs the codec tests; TestLive* need the M1 all-in-one lab (it-aio).
 it: it-seed
 	ZBENCHER_IT_BOOTSTRAP=$(IT_HOST) ZBENCHER_IT_JAVA_PREFIX=$(IT_PREFIX) \
-	  bash scripts/gotest-count.sh -tags integration ./internal/...
+	  bash scripts/gotest-count.sh -tags integration -skip TestLive ./internal/...
 
 it-s390x: it-seed
 	docker run --rm --platform linux/s390x --network zbencher-lab \
 	  -e ZBENCHER_IT_BOOTSTRAP=$(IT_NETWORK) -e ZBENCHER_IT_JAVA_PREFIX=$(IT_PREFIX) \
 	  -v "$(CURDIR)":/src -w /src \
 	  -v zbencher-gomod-s390x:/go/pkg/mod -v zbencher-gocache-s390x:/root/.cache/go-build \
-	  $(GO_IMAGE) bash scripts/gotest-count.sh -tags integration ./internal/...
+	  $(GO_IMAGE) bash scripts/gotest-count.sh -tags integration -skip TestLive ./internal/...
+
+# M1 lab (bash lab/aio/up.sh): metadata, configs, RTT and the known-offset E2E test.
+it-aio:
+	ZBENCHER_IT_BOOTSTRAP=localhost:9092 \
+	  bash scripts/gotest-count.sh -tags integration -run TestLive ./internal/...
 
 s390x-kit:
 	mkdir -p $(KIT)

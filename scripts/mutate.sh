@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+# Mutation check: prove each test fails when the behaviour it covers is broken.
+#
+#   bash scripts/mutate.sh testdata/mutations/config.tsv
+#
+# Each non-comment line of the TSV is:
+#   file<TAB>old<TAB>new<TAB>package[<TAB>build tags[<TAB>extra go test args]]
+# In old and new, \n, \t and \\ stand for a newline, a tab and a backslash. `new` must not be empty (bash read
+# collapses adjacent tabs): delete code by replacing it with a comment. For every line, the working tree
+# (tracked + untracked, minus ignored) is copied to a scratch dir, `old` is replaced by
+# `new` in the copy (it must occur exactly once), and `go test` runs on the package there.
+# A failing test means the mutant was KILLED (good). A passing test means it SURVIVED: the
+# test doesn't cover that behaviour, which is a defect.
+#
+# Before any mutant of a given (package, tags, args), the same command runs on an
+# unmutated copy. If that baseline fails, its mutants are BROKEN, never KILLED, because a
+# test that already fails proves nothing about the mutant.
+#
+# Your checkout is never edited. Exit 0 only if every mutant was killed and at least one
+# ran, so an empty or unreadable list can't pass. Works with macOS bash 3.2.
+set -euo pipefail
+
+list=${1:?usage: mutate.sh <mutations.tsv>}
+REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+ROOT="${TMPDIR:-/tmp}/zbencher-mutate/run-$(date +%Y%m%dT%H%M%S)-$$"
+mkdir -p "$ROOT/baseline"
+
+copy_tree() {
+  mkdir -p "$1"
+  (cd "$REPO" && git ls-files --cached --others --exclude-standard -z |
+    xargs -0 -I{} sh -c 'mkdir -p "$1/$(dirname "$2")" && cp "$2" "$1/$2"' _ "$1" {})
+}
+
+# go_test <dir> <pkg> <tags> <args> -> sets T_OUT, T_RC
+go_test() {
+  local cmd=(go test -count=1)
+  [ -n "$3" ] && cmd+=(-tags "$3")
+  # shellcheck disable=SC2206 # extra args are deliberately word-split
+  [ -n "$4" ] && cmd+=($4)
+  cmd+=("$2")
+  set +e
+  T_OUT=$(cd "$1" && "${cmd[@]}" 2>&1)
+  T_RC=$?
+  set -e
+}
+
+# baseline_ok <pkg> <tags> <args>: run once per combination, cached as a file.
+baseline_ok() {
+  local key; key=$(printf '%s|%s|%s' "$1" "$2" "$3" | shasum | cut -c1-16)
+  if [ ! -f "$ROOT/baseline/$key" ]; then
+    [ -d "$ROOT/clean" ] || copy_tree "$ROOT/clean"
+    go_test "$ROOT/clean" "$1" "$2" "$3"
+    echo "$T_RC" >"$ROOT/baseline/$key"
+    if [ "$T_RC" -ne 0 ]; then
+      echo "BASELINE FAILED for go test ${2:+-tags $2 }${3:+$3 }$1:"
+      printf '%s\n' "$T_OUT" | tail -5 | sed 's/^/    /'
+    else
+      echo "baseline ok: go test ${2:+-tags $2 }${3:+$3 }$1"
+    fi
+  fi
+  [ "$(cat "$ROOT/baseline/$key")" = 0 ]
+}
+
+killed=0 survived=0 broken=0 n=0
+while IFS=$'\t' read -r file old new pkg tags args || [ -n "${file:-}" ]; do
+  case "$file" in ''|'#'*) continue ;; esac
+  n=$((n + 1))
+  tags=${tags:-} args=${args:-}
+  if ! baseline_ok "$pkg" "$tags" "$args"; then
+    echo "BROKEN   #$n $file: baseline fails, so this mutant proves nothing"
+    broken=$((broken + 1)); continue
+  fi
+  d="$ROOT/m$n"
+  copy_tree "$d"
+  # Literal replacement, exactly one occurrence, done in Python so no regex or shell
+  # quoting can change what is replaced.
+  if ! python3 -I -c '
+import sys
+p, old, new = sys.argv[1:4]
+# A row is one line, so multi-line targets are written with \n and \t escapes.
+def unesc(x):
+    out, i = [], 0
+    while i < len(x):
+        if x[i] == "\\" and i + 1 < len(x) and x[i + 1] in "nt\\":
+            out.append({"n": "\n", "t": "\t", "\\": "\\"}[x[i + 1]])
+            i += 2
+        else:
+            out.append(x[i])
+            i += 1
+    return "".join(out)
+old, new = unesc(old), unesc(new)
+s = open(p).read()
+c = s.count(old)
+if c != 1:
+    sys.exit(f"mutation target occurs {c} times in {p}, need exactly 1")
+open(p, "w").write(s.replace(old, new))' "$d/$file" "$old" "$new"; then
+    echo "BROKEN   #$n $file: could not apply"
+    broken=$((broken + 1)); continue
+  fi
+  go_test "$d" "$pkg" "$tags" "$args"
+  if [ "$T_RC" -eq 0 ]; then
+    echo "SURVIVED #$n $file: [$old] -> [$new]"
+    survived=$((survived + 1))
+  elif printf '%s' "$T_OUT" | grep -qE '^(--- FAIL|FAIL)'; then
+    first=$(printf '%s\n' "$T_OUT" | grep -m1 -E '^\s*--- FAIL' || true)
+    echo "KILLED   #$n $file: [$old] -> [$new]  ${first# }"
+    killed=$((killed + 1))
+  else
+    # Didn't compile or go itself failed: that is not a test catching the mutant.
+    echo "BROKEN   #$n $file: go test exited $T_RC without a test failure: $(printf '%s' "$T_OUT" | head -2 | tr '\n' ' ')"
+    broken=$((broken + 1))
+  fi
+done <"$list"
+
+echo
+echo "mutants: $n run, $killed killed, $survived survived, $broken broken (scratch: $ROOT)"
+if [ "$n" -eq 0 ]; then echo "ERROR: no mutants in $list"; exit 1; fi
+[ "$survived" -eq 0 ] && [ "$broken" -eq 0 ] && rm -rf "$ROOT"
+[ "$survived" -eq 0 ] && [ "$broken" -eq 0 ]

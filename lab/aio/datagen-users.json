@@ -1,0 +1,9 @@
+{
+  "connector.class": "io.confluent.kafka.connect.datagen.DatagenConnector",
+  "kafka.topic": "zbencher.m1.datagen",
+  "quickstart": "users",
+  "tasks.max": "4",
+  "max.interval": "10",
+  "iterations": "-1",
+  "random.seed": "42"
+}

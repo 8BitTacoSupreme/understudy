@@ -1,0 +1,8 @@
+# Mutations for internal/fingerprint. Columns (TAB-separated): file, old, new, package.
+internal/fingerprint/fingerprint.go	if f := strings.Fields(line); len(f) == 2 && f[0] == "btime" {	if f := strings.Fields(line); len(f) == 2 && f[0] == "ctxt" {	./internal/fingerprint/
+internal/fingerprint/fingerprint.go	if _, dup := out[k]; !dup {	if true {	./internal/fingerprint/
+internal/fingerprint/fingerprint.go	if k = strings.TrimSpace(k); ok && sysinfoKeys[k] {	if k = strings.TrimSpace(k); ok {	./internal/fingerprint/
+internal/fingerprint/fingerprint.go	case n.Nodename != "" && n.Nodename == obs.Hostname:	case false:	./internal/fingerprint/
+internal/fingerprint/fingerprint.go	case bt != 0 && bt == obs.BootTime:	case bt == obs.BootTime:	./internal/fingerprint/
+internal/fingerprint/fingerprint.go	if declared == "same-host" {	if false {	./internal/fingerprint/
+internal/fingerprint/fingerprint.go	if len(nodes) == 0 {	if false {	./internal/fingerprint/

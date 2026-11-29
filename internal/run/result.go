@@ -1,0 +1,143 @@
+package run
+
+import (
+	"time"
+
+	"zbencher/internal/clock"
+	"zbencher/internal/config"
+	"zbencher/internal/consume"
+	"zbencher/internal/fingerprint"
+	"zbencher/internal/kadmin"
+	"zbencher/internal/scrape"
+	"zbencher/internal/window"
+)
+
+// ResultSchemaVersion is the version of run.json.
+const ResultSchemaVersion = 1
+
+// Result is everything a run produced. It is written as run.json, and every other output
+// file is derived from it.
+type Result struct {
+	SchemaVersion int    `json:"schema_version"`
+	RunID         string `json:"run_id"`
+	// Status: complete, aborted (signal; window is partial or absent), or failed.
+	Status string `json:"status"`
+	Reason string `json:"reason,omitempty"`
+
+	Tool       Tool           `json:"tool"`
+	Test       *config.Test   `json:"test"`
+	TestHash   string         `json:"test_hash"`
+	TestPath   string         `json:"test_path"`
+	Target     *config.Target `json:"target"`
+	TargetHash string         `json:"target_hash"`
+	TargetPath string         `json:"target_path"`
+
+	Started     time.Time `json:"started"`
+	WindowStart time.Time `json:"window_start"`
+	WindowEnd   time.Time `json:"window_end"`
+	Finished    time.Time `json:"finished"`
+
+	Preflight Preflight         `json:"preflight"`
+	E2E       E2E               `json:"e2e"`
+	Brokers   []EndpointBroker  `json:"brokers"`
+	Nodes     []EndpointNode    `json:"nodes"`
+	Reconcile Reconciliation    `json:"reconciliation"`
+	Tunings   []kadmin.Tuning   `json:"tunings"`
+	Series    []Point           `json:"timeseries"`
+	Notes     []string          `json:"notes"`
+	Generator map[string]string `json:"generator_config,omitempty"`
+}
+
+// Tool identifies the binary.
+type Tool struct {
+	Version string `json:"version"`
+	Go      string `json:"go"`
+	GOOS    string `json:"goos"`
+	GOARCH  string `json:"goarch"`
+}
+
+// Check is one preflight result.
+type Check struct {
+	Name   string `json:"name"`
+	Status string `json:"status"` // pass | warn | fail
+	Detail string `json:"detail"`
+}
+
+// Preflight is what was checked before the clock started.
+type Preflight struct {
+	Checks     []Check               `json:"checks"`
+	Cluster    *kadmin.Cluster       `json:"cluster"`
+	RTTFloorMs map[int32]float64     `json:"rtt_floor_ms"`
+	NTP        clock.NTP             `json:"ntp"`
+	Observer   fingerprint.Observer  `json:"observer"`
+	Isolation  fingerprint.Isolation `json:"isolation"`
+	JMXBroker  map[string]string     `json:"jmx_endpoint_broker"` // endpoint -> broker id
+	Clock      clock.E2E             `json:"clock_preflight"`
+}
+
+// E2E is the passive consumer's window, with what its clock allows it to claim.
+type E2E struct {
+	Window consume.Summary `json:"window"`
+	Clock  clock.E2E       `json:"clock"`
+	// MinRTTFloorMs is the smallest broker RTT floor, used by the in-band check.
+	MinRTTFloorMs float64 `json:"min_rtt_floor_ms"`
+	// Seconds is the number of whole observer seconds summarized, and RecordsPerSec is
+	// Window.Records over exactly those seconds.
+	Seconds       int64        `json:"seconds"`
+	RecordsPerSec window.Value `json:"records_per_sec"`
+}
+
+// Gap is a failed scrape.
+type Gap struct {
+	At  time.Time `json:"at"`
+	Err string    `json:"err"`
+}
+
+// Coverage is how many window scrapes of an endpoint succeeded.
+type Coverage struct {
+	Attempted int   `json:"attempted"`
+	OK        int   `json:"ok"`
+	Gaps      []Gap `json:"gaps,omitempty"`
+}
+
+// EndpointBroker is one jmx_exporter endpoint's window.
+type EndpointBroker struct {
+	Endpoint string        `json:"endpoint"`
+	Coverage Coverage      `json:"coverage"`
+	Window   window.Broker `json:"window"`
+}
+
+// EndpointNode is one node_exporter endpoint's window.
+type EndpointNode struct {
+	Endpoint string      `json:"endpoint"`
+	Coverage Coverage    `json:"coverage"`
+	Window   window.Node `json:"window"`
+}
+
+// Reconciliation cross-checks the observer against the brokers: bytes the observer read
+// from the target topics against the brokers' BytesInPerSec for them. Independent
+// sources: one is the consumer's own byte count, the other the broker's JMX meter.
+type Reconciliation struct {
+	ObserverBytesPerSec window.Value `json:"observer_bytes_per_sec"`
+	BrokerBytesPerSec   window.Value `json:"broker_bytes_per_sec"`
+	DiffPct             window.Value `json:"diff_pct"`
+	// OK: within ±2% (plan, Verification 3).
+	OK     bool   `json:"ok"`
+	Detail string `json:"detail"`
+}
+
+// Point is one long-format time series value.
+type Point struct {
+	Unix   float64 `json:"unix"`
+	Phase  string  `json:"phase"`  // warmup | window
+	Source string  `json:"source"` // observer | broker:<id> | node:<name>
+	Metric string  `json:"metric"`
+	Value  float64 `json:"value"`
+}
+
+// tick is one round of scrapes, one snapshot per endpoint in endpoint order.
+type tick struct {
+	At    time.Time
+	Phase string
+	Snaps []*scrape.Snapshot
+}

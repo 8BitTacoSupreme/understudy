@@ -1,0 +1,16 @@
+# Mutations for internal/scrape. Columns (TAB-separated): file, old, new, package.
+internal/scrape/scrape.go	if seen[k] {	if false {	./internal/scrape/
+internal/scrape/scrape.go	sort.Slice(ls, func(a, b int) bool { return ls[a].Name < ls[b].Name })	// labels left unsorted	./internal/scrape/
+internal/scrape/scrape.go	v.WriteByte('\\n')	v.WriteByte('n')	./internal/scrape/
+internal/scrape/scrape.go	if len(fields) > 2 {	if len(fields) > 3 {	./internal/scrape/
+internal/scrape/scrape.go	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/plain") {	if ct := resp.Header.Get("Content-Type"); false && ct == "" {	./internal/scrape/
+internal/scrape/scrape.go	if int64(len(body)) > maxBytes {	if false {	./internal/scrape/
+internal/scrape/scrape.go	if resp.StatusCode != http.StatusOK {	if false {	./internal/scrape/
+internal/scrape/scrape.go	ctx, cancel := context.WithTimeout(ctx, timeout)	ctx, cancel := context.WithCancel(ctx)	./internal/scrape/
+internal/scrape/scrape.go	return sum, n > 0	return sum, true	./internal/scrape/
+internal/scrape/scrape.go	if smp.Label(w.Name) != w.Value {	if false {	./internal/scrape/
+internal/scrape/scrape.go	return !first	return true	./internal/scrape/
+internal/scrape/scrape.go	if !closed {	if false {	./internal/scrape/
+internal/scrape/scrape.go	return s.Start.Add(s.End.Sub(s.Start) / 2)	return s.End	./internal/scrape/
+internal/scrape/scrape.go	req.Header.Set("Accept", "text/plain;version=0.0.4")	// no Accept header	./internal/scrape/
+internal/scrape/scrape.go	if _, err := strconv.ParseInt(fields[1], 10, 64); err != nil {	if false {	./internal/scrape/

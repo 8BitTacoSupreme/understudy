@@ -1,0 +1,20 @@
+# The laptop lab (lab/aio), observed from a container on the same Docker VM.
+#
+# The observer runs inside Docker Desktop's VM, not natively on macOS, because Connect
+# (the generator) stamps CreateTime with the VM's clock. Same kernel clock means E2E has no
+# skew (ADR-0003). Names below are the lab's Docker network names.
+schema_version: 1
+name: laptop-docker
+environment_tag: docker-desktop-arm64
+cluster_endpoints:
+  bootstrap_servers: ["broker:29092"]
+  security_protocol: PLAINTEXT
+  jmx_endpoints: ["broker:9404"]
+  node_exporter_endpoints: ["node-exporter:9100"]
+placement:
+  # Observer, generator and broker all share the laptop: headroom only, never a ratio
+  # (ADR-0002).
+  observer: same-host
+  generator: observer-host
+clock:
+  ntp_server: time.cloudflare.com

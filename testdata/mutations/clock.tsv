@@ -1,0 +1,10 @@
+# Mutations for internal/clock. Columns (TAB-separated): file, old, new, package.
+internal/clock/clock.go	if best == nil || r.RTT < best.RTT {	if best == nil || r.RTT > best.RTT {	./internal/clock/
+internal/clock/clock.go	err = r.Validate()	err = nil	./internal/clock/
+internal/clock/clock.go	out.ErrorBoundMs = ms(best.RTT)/2 + ms(best.RootDistance)	out.ErrorBoundMs = ms(best.RootDistance)	./internal/clock/
+internal/clock/clock.go	if generatorPlacement == "observer-host" {	if generatorPlacement != "broker-host" {	./internal/clock/
+internal/clock/clock.go	case math.Abs(obs.OffsetMs)+obs.ErrorBoundMs > maxSkewMs:	case math.Abs(obs.OffsetMs) > maxSkewMs:	./internal/clock/
+internal/clock/clock.go	case negatives > 0:	case negatives > 100:	./internal/clock/
+internal/clock/clock.go	case minE2EMs < rttFloorMs/2:	case minE2EMs < 0:	./internal/clock/
+internal/clock/clock.go	if e.Status != "single-clock" {	if false {	./internal/clock/
+internal/clock/clock.go	return E2E{Status: "cross-clock", Gateable: false, Detail: d}	return E2E{Status: "cross-clock", Gateable: true, Detail: d}	./internal/clock/

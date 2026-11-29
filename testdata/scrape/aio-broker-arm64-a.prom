@@ -1,0 +1,876 @@
+# HELP java_lang_compilation_compilationtimemonitoringsupported java.lang:name=null,type=Compilation,attribute=CompilationTimeMonitoringSupported
+# TYPE java_lang_compilation_compilationtimemonitoringsupported untyped
+java_lang_compilation_compilationtimemonitoringsupported 1.0
+# HELP java_lang_compilation_totalcompilationtime java.lang:name=null,type=Compilation,attribute=TotalCompilationTime
+# TYPE java_lang_compilation_totalcompilationtime untyped
+java_lang_compilation_totalcompilationtime 8877.0
+# HELP jmx_config_reload_failure_total Number of times configuration have failed to be reloaded.
+# TYPE jmx_config_reload_failure_total counter
+jmx_config_reload_failure_total 0.0
+# HELP jmx_config_reload_success_total Number of times configuration have successfully been reloaded.
+# TYPE jmx_config_reload_success_total counter
+jmx_config_reload_success_total 0.0
+# HELP jmx_exporter_build_info JMX Exporter build information
+# TYPE jmx_exporter_build_info gauge
+jmx_exporter_build_info{name="jmx_prometheus_javaagent",version="1.7.0"} 1
+# HELP jmx_http_requests_rejected_total Total number of HTTP requests rejected due to pool saturation.
+# TYPE jmx_http_requests_rejected_total counter
+jmx_http_requests_rejected_total 0.0
+# HELP jmx_scrape_cached_beans Number of beans with their matching rule cached
+# TYPE jmx_scrape_cached_beans gauge
+jmx_scrape_cached_beans 0.0
+# HELP jmx_scrape_duration_seconds Time this JMX scrape took, in seconds.
+# TYPE jmx_scrape_duration_seconds gauge
+jmx_scrape_duration_seconds 0.0
+# HELP jmx_scrape_error Non-zero if this scrape failed.
+# TYPE jmx_scrape_error gauge
+jmx_scrape_error 0.0
+# HELP jvm_buffer_pool_capacity_bytes Bytes capacity of a given JVM buffer pool.
+# TYPE jvm_buffer_pool_capacity_bytes gauge
+jvm_buffer_pool_capacity_bytes{pool="direct"} 0.0
+jvm_buffer_pool_capacity_bytes{pool="mapped"} 1.908407956E9
+jvm_buffer_pool_capacity_bytes{pool="mapped - 'non-volatile memory'"} 0.0
+# HELP jvm_buffer_pool_used_buffers Used buffers of a given JVM buffer pool.
+# TYPE jvm_buffer_pool_used_buffers gauge
+jvm_buffer_pool_used_buffers{pool="direct"} 0.0
+jvm_buffer_pool_used_buffers{pool="mapped"} 182.0
+jvm_buffer_pool_used_buffers{pool="mapped - 'non-volatile memory'"} 0.0
+# HELP jvm_buffer_pool_used_bytes Used bytes of a given JVM buffer pool.
+# TYPE jvm_buffer_pool_used_bytes gauge
+jvm_buffer_pool_used_bytes{pool="direct"} 0.0
+jvm_buffer_pool_used_bytes{pool="mapped"} 1.908407956E9
+jvm_buffer_pool_used_bytes{pool="mapped - 'non-volatile memory'"} 0.0
+# HELP jvm_classes_currently_loaded The number of classes that are currently loaded in the JVM
+# TYPE jvm_classes_currently_loaded gauge
+jvm_classes_currently_loaded 17948.0
+# HELP jvm_classes_loaded_total The total number of classes that have been loaded since the JVM has started execution
+# TYPE jvm_classes_loaded_total counter
+jvm_classes_loaded_total 17948.0
+# HELP jvm_classes_unloaded_total The total number of classes that have been unloaded since the JVM has started execution
+# TYPE jvm_classes_unloaded_total counter
+jvm_classes_unloaded_total 0.0
+# HELP jvm_compilation_time_seconds_total The total time in seconds taken for HotSpot class compilation
+# TYPE jvm_compilation_time_seconds_total counter
+jvm_compilation_time_seconds_total 8.859
+# HELP jvm_gc_collection_seconds Time spent in a given JVM garbage collector in seconds.
+# TYPE jvm_gc_collection_seconds summary
+jvm_gc_collection_seconds_count{gc="G1 Concurrent GC"} 6
+jvm_gc_collection_seconds_sum{gc="G1 Concurrent GC"} 0.004
+jvm_gc_collection_seconds_count{gc="G1 Old Generation"} 0
+jvm_gc_collection_seconds_sum{gc="G1 Old Generation"} 0.0
+jvm_gc_collection_seconds_count{gc="G1 Young Generation"} 10
+jvm_gc_collection_seconds_sum{gc="G1 Young Generation"} 0.037
+# HELP jvm_memory_committed_bytes Committed (bytes) of a given JVM memory area.
+# TYPE jvm_memory_committed_bytes gauge
+jvm_memory_committed_bytes{area="heap"} 1.073741824E9
+jvm_memory_committed_bytes{area="nonheap"} 1.42147584E8
+# HELP jvm_memory_init_bytes Initial bytes of a given JVM memory area.
+# TYPE jvm_memory_init_bytes gauge
+jvm_memory_init_bytes{area="heap"} 1.073741824E9
+jvm_memory_init_bytes{area="nonheap"} 7667712.0
+# HELP jvm_memory_max_bytes Max (bytes) of a given JVM memory area.
+# TYPE jvm_memory_max_bytes gauge
+jvm_memory_max_bytes{area="heap"} 1.073741824E9
+jvm_memory_max_bytes{area="nonheap"} -1.0
+# HELP jvm_memory_objects_pending_finalization The number of objects waiting in the finalizer queue.
+# TYPE jvm_memory_objects_pending_finalization gauge
+jvm_memory_objects_pending_finalization 0.0
+# HELP jvm_memory_pool_allocated_bytes_total Total bytes allocated in a given JVM memory pool. Only updated after GC, not continuously.
+# TYPE jvm_memory_pool_allocated_bytes_total counter
+jvm_memory_pool_allocated_bytes_total{pool="CodeHeap 'non-nmethods'"} 3630592.0
+jvm_memory_pool_allocated_bytes_total{pool="CodeHeap 'non-profiled nmethods'"} 5997888.0
+jvm_memory_pool_allocated_bytes_total{pool="CodeHeap 'profiled nmethods'"} 1.8766016E7
+jvm_memory_pool_allocated_bytes_total{pool="Compressed Class Space"} 1.23586E7
+jvm_memory_pool_allocated_bytes_total{pool="G1 Eden Space"} 9.18552576E8
+jvm_memory_pool_allocated_bytes_total{pool="G1 Old Gen"} 2.07259568E8
+jvm_memory_pool_allocated_bytes_total{pool="G1 Survivor Space"} 6.5846416E7
+jvm_memory_pool_allocated_bytes_total{pool="Metaspace"} 9.8255256E7
+# HELP jvm_memory_pool_collection_committed_bytes Committed after last collection bytes of a given JVM memory pool.
+# TYPE jvm_memory_pool_collection_committed_bytes gauge
+jvm_memory_pool_collection_committed_bytes{pool="G1 Eden Space"} 5.44210944E8
+jvm_memory_pool_collection_committed_bytes{pool="G1 Old Gen"} 4.69762048E8
+jvm_memory_pool_collection_committed_bytes{pool="G1 Survivor Space"} 5.9768832E7
+# HELP jvm_memory_pool_collection_init_bytes Initial after last collection bytes of a given JVM memory pool.
+# TYPE jvm_memory_pool_collection_init_bytes gauge
+jvm_memory_pool_collection_init_bytes{pool="G1 Eden Space"} 5.3477376E7
+jvm_memory_pool_collection_init_bytes{pool="G1 Old Gen"} 1.020264448E9
+jvm_memory_pool_collection_init_bytes{pool="G1 Survivor Space"} 0.0
+# HELP jvm_memory_pool_collection_max_bytes Max bytes after last collection of a given JVM memory pool.
+# TYPE jvm_memory_pool_collection_max_bytes gauge
+jvm_memory_pool_collection_max_bytes{pool="G1 Eden Space"} -1.0
+jvm_memory_pool_collection_max_bytes{pool="G1 Old Gen"} 1.073741824E9
+jvm_memory_pool_collection_max_bytes{pool="G1 Survivor Space"} -1.0
+# HELP jvm_memory_pool_collection_used_bytes Used bytes after last collection of a given JVM memory pool.
+# TYPE jvm_memory_pool_collection_used_bytes gauge
+jvm_memory_pool_collection_used_bytes{pool="G1 Eden Space"} 0.0
+jvm_memory_pool_collection_used_bytes{pool="G1 Old Gen"} 2.06210992E8
+jvm_memory_pool_collection_used_bytes{pool="G1 Survivor Space"} 5.9244544E7
+# HELP jvm_memory_pool_committed_bytes Committed bytes of a given JVM memory pool.
+# TYPE jvm_memory_pool_committed_bytes gauge
+jvm_memory_pool_committed_bytes{pool="CodeHeap 'non-nmethods'"} 4063232.0
+jvm_memory_pool_committed_bytes{pool="CodeHeap 'non-profiled nmethods'"} 6422528.0
+jvm_memory_pool_committed_bytes{pool="CodeHeap 'profiled nmethods'"} 1.8743296E7
+jvm_memory_pool_committed_bytes{pool="Compressed Class Space"} 1.2910592E7
+jvm_memory_pool_committed_bytes{pool="G1 Eden Space"} 5.46308096E8
+jvm_memory_pool_committed_bytes{pool="G1 Old Gen"} 4.67664896E8
+jvm_memory_pool_committed_bytes{pool="G1 Survivor Space"} 5.9768832E7
+jvm_memory_pool_committed_bytes{pool="Metaspace"} 1.00007936E8
+# HELP jvm_memory_pool_init_bytes Initial bytes of a given JVM memory pool.
+# TYPE jvm_memory_pool_init_bytes gauge
+jvm_memory_pool_init_bytes{pool="CodeHeap 'non-nmethods'"} 2555904.0
+jvm_memory_pool_init_bytes{pool="CodeHeap 'non-profiled nmethods'"} 2555904.0
+jvm_memory_pool_init_bytes{pool="CodeHeap 'profiled nmethods'"} 2555904.0
+jvm_memory_pool_init_bytes{pool="Compressed Class Space"} 0.0
+jvm_memory_pool_init_bytes{pool="G1 Eden Space"} 5.3477376E7
+jvm_memory_pool_init_bytes{pool="G1 Old Gen"} 1.020264448E9
+jvm_memory_pool_init_bytes{pool="G1 Survivor Space"} 0.0
+jvm_memory_pool_init_bytes{pool="Metaspace"} 0.0
+# HELP jvm_memory_pool_max_bytes Max bytes of a given JVM memory pool.
+# TYPE jvm_memory_pool_max_bytes gauge
+jvm_memory_pool_max_bytes{pool="CodeHeap 'non-nmethods'"} 7606272.0
+jvm_memory_pool_max_bytes{pool="CodeHeap 'non-profiled nmethods'"} 1.22028032E8
+jvm_memory_pool_max_bytes{pool="CodeHeap 'profiled nmethods'"} 1.22028032E8
+jvm_memory_pool_max_bytes{pool="Compressed Class Space"} 1.073741824E9
+jvm_memory_pool_max_bytes{pool="G1 Eden Space"} -1.0
+jvm_memory_pool_max_bytes{pool="G1 Old Gen"} 1.073741824E9
+jvm_memory_pool_max_bytes{pool="G1 Survivor Space"} -1.0
+jvm_memory_pool_max_bytes{pool="Metaspace"} -1.0
+# HELP jvm_memory_pool_used_bytes Used bytes of a given JVM memory pool.
+# TYPE jvm_memory_pool_used_bytes gauge
+jvm_memory_pool_used_bytes{pool="CodeHeap 'non-nmethods'"} 2193344.0
+jvm_memory_pool_used_bytes{pool="CodeHeap 'non-profiled nmethods'"} 6402816.0
+jvm_memory_pool_used_bytes{pool="CodeHeap 'profiled nmethods'"} 1.8713792E7
+jvm_memory_pool_used_bytes{pool="Compressed Class Space"} 1.2447624E7
+jvm_memory_pool_used_bytes{pool="G1 Eden Space"} 1.835008E8
+jvm_memory_pool_used_bytes{pool="G1 Old Gen"} 2.06210992E8
+jvm_memory_pool_used_bytes{pool="G1 Survivor Space"} 5.9244544E7
+jvm_memory_pool_used_bytes{pool="Metaspace"} 9.8900712E7
+# HELP jvm_memory_used_bytes Used bytes of a given JVM memory area.
+# TYPE jvm_memory_used_bytes gauge
+jvm_memory_used_bytes{area="heap"} 4.48956336E8
+jvm_memory_used_bytes{area="nonheap"} 1.3865036E8
+# HELP jvm_runtime_info JVM runtime info
+# TYPE jvm_runtime_info gauge
+jvm_runtime_info{runtime="OpenJDK Runtime Environment",vendor="Eclipse Adoptium",version="25.0.5.1+2-LTS"} 1
+# HELP jvm_threads_current Current thread count of a JVM
+# TYPE jvm_threads_current gauge
+jvm_threads_current 143.0
+# HELP jvm_threads_daemon Daemon thread count of a JVM
+# TYPE jvm_threads_daemon gauge
+jvm_threads_daemon 64.0
+# HELP jvm_threads_deadlocked Cycles of JVM-threads that are in deadlock waiting to acquire object monitors or ownable synchronizers
+# TYPE jvm_threads_deadlocked gauge
+jvm_threads_deadlocked 0.0
+# HELP jvm_threads_deadlocked_monitor Cycles of JVM-threads that are in deadlock waiting to acquire object monitors
+# TYPE jvm_threads_deadlocked_monitor gauge
+jvm_threads_deadlocked_monitor 0.0
+# HELP jvm_threads_peak Peak thread count of a JVM
+# TYPE jvm_threads_peak gauge
+jvm_threads_peak 175.0
+# HELP jvm_threads_started_total Started thread count of a JVM
+# TYPE jvm_threads_started_total counter
+jvm_threads_started_total 183.0
+# HELP jvm_threads_state Current count of threads by state
+# TYPE jvm_threads_state gauge
+jvm_threads_state{state="BLOCKED"} 0.0
+jvm_threads_state{state="NEW"} 0.0
+jvm_threads_state{state="RUNNABLE"} 45.0
+jvm_threads_state{state="TERMINATED"} 0.0
+jvm_threads_state{state="TIMED_WAITING"} 67.0
+jvm_threads_state{state="UNKNOWN"} 0.0
+jvm_threads_state{state="WAITING"} 31.0
+# HELP kafka_network_requestmetrics_50thpercentile Attribute exposed for management kafka.network:name=TotalTimeMs,type=RequestMetrics,attribute=50thPercentile
+# TYPE kafka_network_requestmetrics_50thpercentile untyped
+kafka_network_requestmetrics_50thpercentile{name="TotalTimeMs",request="FetchConsumer"} 501.0
+kafka_network_requestmetrics_50thpercentile{name="TotalTimeMs",request="FetchFollower"} 0.0
+kafka_network_requestmetrics_50thpercentile{name="TotalTimeMs",request="Produce"} 0.0
+# HELP kafka_network_requestmetrics_75thpercentile Attribute exposed for management kafka.network:name=TotalTimeMs,type=RequestMetrics,attribute=75thPercentile
+# TYPE kafka_network_requestmetrics_75thpercentile untyped
+kafka_network_requestmetrics_75thpercentile{name="TotalTimeMs",request="FetchConsumer"} 502.0
+kafka_network_requestmetrics_75thpercentile{name="TotalTimeMs",request="FetchFollower"} 0.0
+kafka_network_requestmetrics_75thpercentile{name="TotalTimeMs",request="Produce"} 0.0
+# HELP kafka_network_requestmetrics_95thpercentile Attribute exposed for management kafka.network:name=TotalTimeMs,type=RequestMetrics,attribute=95thPercentile
+# TYPE kafka_network_requestmetrics_95thpercentile untyped
+kafka_network_requestmetrics_95thpercentile{name="TotalTimeMs",request="FetchConsumer"} 503.0
+kafka_network_requestmetrics_95thpercentile{name="TotalTimeMs",request="FetchFollower"} 0.0
+kafka_network_requestmetrics_95thpercentile{name="TotalTimeMs",request="Produce"} 0.0
+# HELP kafka_network_requestmetrics_98thpercentile Attribute exposed for management kafka.network:name=TotalTimeMs,type=RequestMetrics,attribute=98thPercentile
+# TYPE kafka_network_requestmetrics_98thpercentile untyped
+kafka_network_requestmetrics_98thpercentile{name="TotalTimeMs",request="FetchConsumer"} 504.4
+kafka_network_requestmetrics_98thpercentile{name="TotalTimeMs",request="FetchFollower"} 0.0
+kafka_network_requestmetrics_98thpercentile{name="TotalTimeMs",request="Produce"} 0.0
+# HELP kafka_network_requestmetrics_999thpercentile Attribute exposed for management kafka.network:name=TotalTimeMs,type=RequestMetrics,attribute=999thPercentile
+# TYPE kafka_network_requestmetrics_999thpercentile untyped
+kafka_network_requestmetrics_999thpercentile{name="TotalTimeMs",request="FetchConsumer"} 516.0
+kafka_network_requestmetrics_999thpercentile{name="TotalTimeMs",request="FetchFollower"} 0.0
+kafka_network_requestmetrics_999thpercentile{name="TotalTimeMs",request="Produce"} 1.9710000000000036
+# HELP kafka_network_requestmetrics_99thpercentile Attribute exposed for management kafka.network:name=TotalTimeMs,type=RequestMetrics,attribute=99thPercentile
+# TYPE kafka_network_requestmetrics_99thpercentile untyped
+kafka_network_requestmetrics_99thpercentile{name="TotalTimeMs",request="FetchConsumer"} 507.0
+kafka_network_requestmetrics_99thpercentile{name="TotalTimeMs",request="FetchFollower"} 0.0
+kafka_network_requestmetrics_99thpercentile{name="TotalTimeMs",request="Produce"} 1.0
+# HELP kafka_network_requestmetrics_count Attribute exposed for management kafka.network:name=TotalTimeMs,type=RequestMetrics,attribute=Count
+# TYPE kafka_network_requestmetrics_count untyped
+kafka_network_requestmetrics_count{name="TotalTimeMs",request="FetchConsumer"} 329.0
+kafka_network_requestmetrics_count{name="TotalTimeMs",request="FetchFollower"} 0.0
+kafka_network_requestmetrics_count{name="TotalTimeMs",request="Produce"} 15405.0
+# HELP kafka_network_requestmetrics_max Attribute exposed for management kafka.network:name=TotalTimeMs,type=RequestMetrics,attribute=Max
+# TYPE kafka_network_requestmetrics_max untyped
+kafka_network_requestmetrics_max{name="TotalTimeMs",request="FetchConsumer"} 516.0
+kafka_network_requestmetrics_max{name="TotalTimeMs",request="FetchFollower"} 0.0
+kafka_network_requestmetrics_max{name="TotalTimeMs",request="Produce"} 15.0
+# HELP kafka_network_requestmetrics_mean Attribute exposed for management kafka.network:name=TotalTimeMs,type=RequestMetrics,attribute=Mean
+# TYPE kafka_network_requestmetrics_mean untyped
+kafka_network_requestmetrics_mean{name="TotalTimeMs",request="FetchConsumer"} 480.83586626139817
+kafka_network_requestmetrics_mean{name="TotalTimeMs",request="FetchFollower"} 0.0
+kafka_network_requestmetrics_mean{name="TotalTimeMs",request="Produce"} 0.022200584225900682
+# HELP kafka_network_requestmetrics_min Attribute exposed for management kafka.network:name=TotalTimeMs,type=RequestMetrics,attribute=Min
+# TYPE kafka_network_requestmetrics_min untyped
+kafka_network_requestmetrics_min{name="TotalTimeMs",request="FetchConsumer"} 0.0
+kafka_network_requestmetrics_min{name="TotalTimeMs",request="FetchFollower"} 0.0
+kafka_network_requestmetrics_min{name="TotalTimeMs",request="Produce"} 0.0
+# HELP kafka_network_requestmetrics_stddev Attribute exposed for management kafka.network:name=TotalTimeMs,type=RequestMetrics,attribute=StdDev
+# TYPE kafka_network_requestmetrics_stddev untyped
+kafka_network_requestmetrics_stddev{name="TotalTimeMs",request="FetchConsumer"} 93.26040674255573
+kafka_network_requestmetrics_stddev{name="TotalTimeMs",request="FetchFollower"} 0.0
+kafka_network_requestmetrics_stddev{name="TotalTimeMs",request="Produce"} 0.21655804818962995
+# HELP kafka_network_socketserver_value Attribute exposed for management kafka.network:name=NetworkProcessorAvgIdlePercent,type=SocketServer,attribute=Value
+# TYPE kafka_network_socketserver_value untyped
+kafka_network_socketserver_value{name="NetworkProcessorAvgIdlePercent"} 0.9968756086265044
+# HELP kafka_server_app_info_start_time_ms Metric indicating start-time-ms kafka.server:name=null,type=app-info,attribute=start-time-ms
+# TYPE kafka_server_app_info_start_time_ms untyped
+kafka_server_app_info_start_time_ms 1.795985524471E12
+kafka_server_app_info_start_time_ms{client_id="1"} 1.795985524471E12
+# HELP kafka_server_app_info_starttimems Attribute exposed for management kafka.server:name=null,type=app-info,attribute=StartTimeMs
+# TYPE kafka_server_app_info_starttimems untyped
+kafka_server_app_info_starttimems{id="1"} 1.795985524471E12
+# HELP kafka_server_brokertopicmetrics_50thpercentile Attribute exposed for management kafka.server:name=ConsumerFetchLagTimeMs,type=BrokerTopicMetrics,attribute=50thPercentile
+# TYPE kafka_server_brokertopicmetrics_50thpercentile untyped
+kafka_server_brokertopicmetrics_50thpercentile{name="ConsumerFetchLagTimeMs"} 0.0
+kafka_server_brokertopicmetrics_50thpercentile{name="LogAppendDataSizeInBytes"} 159.0
+kafka_server_brokertopicmetrics_50thpercentile{name="LogAppendLatencyMs"} 0.0
+kafka_server_brokertopicmetrics_50thpercentile{name="LogFetchDataSizeInBytes"} 0.0
+kafka_server_brokertopicmetrics_50thpercentile{name="LogFetchLatencyMs"} 0.0
+kafka_server_brokertopicmetrics_50thpercentile{name="ProduceMaxRecordSizeInBytes"} 98.0
+kafka_server_brokertopicmetrics_50thpercentile{name="TierLogFetchLatencyMs"} 0.0
+# HELP kafka_server_brokertopicmetrics_75thpercentile Attribute exposed for management kafka.server:name=ConsumerFetchLagTimeMs,type=BrokerTopicMetrics,attribute=75thPercentile
+# TYPE kafka_server_brokertopicmetrics_75thpercentile untyped
+kafka_server_brokertopicmetrics_75thpercentile{name="ConsumerFetchLagTimeMs"} 1.0
+kafka_server_brokertopicmetrics_75thpercentile{name="LogAppendDataSizeInBytes"} 160.0
+kafka_server_brokertopicmetrics_75thpercentile{name="LogAppendLatencyMs"} 0.0
+kafka_server_brokertopicmetrics_75thpercentile{name="LogFetchDataSizeInBytes"} 187.0
+kafka_server_brokertopicmetrics_75thpercentile{name="LogFetchLatencyMs"} 0.0
+kafka_server_brokertopicmetrics_75thpercentile{name="ProduceMaxRecordSizeInBytes"} 98.0
+kafka_server_brokertopicmetrics_75thpercentile{name="TierLogFetchLatencyMs"} 0.0
+# HELP kafka_server_brokertopicmetrics_95thpercentile Attribute exposed for management kafka.server:name=ConsumerFetchLagTimeMs,type=BrokerTopicMetrics,attribute=95thPercentile
+# TYPE kafka_server_brokertopicmetrics_95thpercentile untyped
+kafka_server_brokertopicmetrics_95thpercentile{name="ConsumerFetchLagTimeMs"} 7.5
+kafka_server_brokertopicmetrics_95thpercentile{name="LogAppendDataSizeInBytes"} 160.0
+kafka_server_brokertopicmetrics_95thpercentile{name="LogAppendLatencyMs"} 0.0
+kafka_server_brokertopicmetrics_95thpercentile{name="LogFetchDataSizeInBytes"} 672.0
+kafka_server_brokertopicmetrics_95thpercentile{name="LogFetchLatencyMs"} 0.0
+kafka_server_brokertopicmetrics_95thpercentile{name="ProduceMaxRecordSizeInBytes"} 99.0
+kafka_server_brokertopicmetrics_95thpercentile{name="TierLogFetchLatencyMs"} 0.0
+# HELP kafka_server_brokertopicmetrics_98thpercentile Attribute exposed for management kafka.server:name=ConsumerFetchLagTimeMs,type=BrokerTopicMetrics,attribute=98thPercentile
+# TYPE kafka_server_brokertopicmetrics_98thpercentile untyped
+kafka_server_brokertopicmetrics_98thpercentile{name="ConsumerFetchLagTimeMs"} 14.199999999999989
+kafka_server_brokertopicmetrics_98thpercentile{name="LogAppendDataSizeInBytes"} 160.0
+kafka_server_brokertopicmetrics_98thpercentile{name="LogAppendLatencyMs"} 0.0
+kafka_server_brokertopicmetrics_98thpercentile{name="LogFetchDataSizeInBytes"} 2126.999999999998
+kafka_server_brokertopicmetrics_98thpercentile{name="LogFetchLatencyMs"} 0.8999999999999986
+kafka_server_brokertopicmetrics_98thpercentile{name="ProduceMaxRecordSizeInBytes"} 99.0
+kafka_server_brokertopicmetrics_98thpercentile{name="TierLogFetchLatencyMs"} 0.0
+# HELP kafka_server_brokertopicmetrics_999thpercentile Attribute exposed for management kafka.server:name=ConsumerFetchLagTimeMs,type=BrokerTopicMetrics,attribute=999thPercentile
+# TYPE kafka_server_brokertopicmetrics_999thpercentile untyped
+kafka_server_brokertopicmetrics_999thpercentile{name="ConsumerFetchLagTimeMs"} 15.0
+kafka_server_brokertopicmetrics_999thpercentile{name="LogAppendDataSizeInBytes"} 796.847000000002
+kafka_server_brokertopicmetrics_999thpercentile{name="LogAppendLatencyMs"} 1.0
+kafka_server_brokertopicmetrics_999thpercentile{name="LogFetchDataSizeInBytes"} 2273.0
+kafka_server_brokertopicmetrics_999thpercentile{name="LogFetchLatencyMs"} 1.0
+kafka_server_brokertopicmetrics_999thpercentile{name="ProduceMaxRecordSizeInBytes"} 126.971
+kafka_server_brokertopicmetrics_999thpercentile{name="TierLogFetchLatencyMs"} 0.0
+# HELP kafka_server_brokertopicmetrics_99thpercentile Attribute exposed for management kafka.server:name=ConsumerFetchLagTimeMs,type=BrokerTopicMetrics,attribute=99thPercentile
+# TYPE kafka_server_brokertopicmetrics_99thpercentile untyped
+kafka_server_brokertopicmetrics_99thpercentile{name="ConsumerFetchLagTimeMs"} 15.0
+kafka_server_brokertopicmetrics_99thpercentile{name="LogAppendDataSizeInBytes"} 160.0
+kafka_server_brokertopicmetrics_99thpercentile{name="LogAppendLatencyMs"} 1.0
+kafka_server_brokertopicmetrics_99thpercentile{name="LogFetchDataSizeInBytes"} 2273.0
+kafka_server_brokertopicmetrics_99thpercentile{name="LogFetchLatencyMs"} 1.0
+kafka_server_brokertopicmetrics_99thpercentile{name="ProduceMaxRecordSizeInBytes"} 99.0
+kafka_server_brokertopicmetrics_99thpercentile{name="TierLogFetchLatencyMs"} 0.0
+# HELP kafka_server_brokertopicmetrics_count Attribute exposed for management kafka.server:name=TotalProduceRequestsPerSec,type=BrokerTopicMetrics,attribute=Count
+# TYPE kafka_server_brokertopicmetrics_count untyped
+kafka_server_brokertopicmetrics_count{name="BytesInPerSec"} 2498359.0
+kafka_server_brokertopicmetrics_count{name="BytesOutPerSec"} 0.0
+kafka_server_brokertopicmetrics_count{name="BytesRejectedPerSec"} 0.0
+kafka_server_brokertopicmetrics_count{name="CompactedTopicsBytesInPerSec"} 10219.0
+kafka_server_brokertopicmetrics_count{name="ConsumerFetchLagTimeMs"} 69.0
+kafka_server_brokertopicmetrics_count{name="FailedFetchRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_count{name="FailedProduceRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_count{name="FailedShareAcknowledgementRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_count{name="FailedShareFetchRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_count{name="FetchFromFollowerBytesOutPerSec"} 0.0
+kafka_server_brokertopicmetrics_count{name="FetchFromFollowerFetchRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_count{name="FetchMessageConversionsPerSec"} 0.0
+kafka_server_brokertopicmetrics_count{name="FutureMessagesWithTimeDiffMoreThanOneDayPerSec"} 0.0
+kafka_server_brokertopicmetrics_count{name="FutureMessagesWithTimeDiffMoreThanOneHourPerSec"} 0.0
+kafka_server_brokertopicmetrics_count{name="FutureMessagesWithTimeDiffMoreThanOneYearPerSec"} 0.0
+kafka_server_brokertopicmetrics_count{name="InvalidMagicNumberRecordsPerSec"} 0.0
+kafka_server_brokertopicmetrics_count{name="InvalidMessageCrcRecordsPerSec"} 0.0
+kafka_server_brokertopicmetrics_count{name="InvalidOffsetOrSequenceRecordsPerSec"} 0.0
+kafka_server_brokertopicmetrics_count{name="LogAppendDataSizeInBytes"} 15750.0
+kafka_server_brokertopicmetrics_count{name="LogAppendLatencyMs"} 15750.0
+kafka_server_brokertopicmetrics_count{name="LogAppendPerSec"} 15748.0
+kafka_server_brokertopicmetrics_count{name="LogFetchDataSizeInBytes"} 54.0
+kafka_server_brokertopicmetrics_count{name="LogFetchLatencyMs"} 54.0
+kafka_server_brokertopicmetrics_count{name="LogFetchPerSec"} 54.0
+kafka_server_brokertopicmetrics_count{name="LogTruncateLatencyMs"} 0.0
+kafka_server_brokertopicmetrics_count{name="MessagesInPerSec"} 15753.0
+kafka_server_brokertopicmetrics_count{name="MirrorBytesInPerSec"} 0.0
+kafka_server_brokertopicmetrics_count{name="NoKeyCompactedTopicRecordsPerSec"} 0.0
+kafka_server_brokertopicmetrics_count{name="NonFffBytesOutPerSec"} 7857.0
+kafka_server_brokertopicmetrics_count{name="NonIncreasingOffsetRecordsPerSec"} 0.0
+kafka_server_brokertopicmetrics_count{name="PastMessagesWithTimeDiffMoreThanOneDayPerSec"} 0.0
+kafka_server_brokertopicmetrics_count{name="PastMessagesWithTimeDiffMoreThanOneHourPerSec"} 0.0
+kafka_server_brokertopicmetrics_count{name="PastMessagesWithTimeDiffMoreThanOneYearPerSec"} 0.0
+kafka_server_brokertopicmetrics_count{name="ProduceMaxRecordSizeInBytes"} 15663.0
+kafka_server_brokertopicmetrics_count{name="ProduceMessageConversionsPerSec"} 0.0
+kafka_server_brokertopicmetrics_count{name="ReassignmentBytesInPerSec"} 0.0
+kafka_server_brokertopicmetrics_count{name="ReassignmentBytesOutPerSec"} 0.0
+kafka_server_brokertopicmetrics_count{name="RebuildProducerStateLatencyMs"} 7.0
+kafka_server_brokertopicmetrics_count{name="ReplicationBytesInPerSec"} 0.0
+kafka_server_brokertopicmetrics_count{name="ReplicationBytesOutPerSec"} 0.0
+kafka_server_brokertopicmetrics_count{name="SegmentReadsPerSec"} 108.0
+kafka_server_brokertopicmetrics_count{name="SegmentSpeculativePrefetchesPerSec"} 0.0
+kafka_server_brokertopicmetrics_count{name="SpuriousOffsetOutOfRangeExceptionPerSec"} 0.0
+kafka_server_brokertopicmetrics_count{name="TierLogFetchLatencyMs"} 0.0
+kafka_server_brokertopicmetrics_count{name="TotalFetchRequestsPerSec"} 61.0
+kafka_server_brokertopicmetrics_count{name="TotalFollowerFetchRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_count{name="TotalProduceRequestsPerSec"} 15664.0
+kafka_server_brokertopicmetrics_count{name="TotalShareAcknowledgementRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_count{name="TotalShareFetchRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_count{name="BytesInPerSec",topic="__consumer_offsets"} 2265.0
+kafka_server_brokertopicmetrics_count{name="BytesInPerSec",topic="__internal_confluent_only_broker_info"} 97.0
+kafka_server_brokertopicmetrics_count{name="BytesInPerSec",topic="_schemas"} 731.0
+kafka_server_brokertopicmetrics_count{name="BytesInPerSec",topic="docker-connect-configs"} 3114.0
+kafka_server_brokertopicmetrics_count{name="BytesInPerSec",topic="docker-connect-offsets"} 1498.0
+kafka_server_brokertopicmetrics_count{name="BytesInPerSec",topic="docker-connect-status"} 2514.0
+kafka_server_brokertopicmetrics_count{name="BytesInPerSec",topic="zbencher.m1.datagen"} 2489570.0
+kafka_server_brokertopicmetrics_count{name="BytesOutPerSec",topic="_confluent-command"} 0.0
+kafka_server_brokertopicmetrics_count{name="BytesOutPerSec",topic="_schemas"} 731.0
+kafka_server_brokertopicmetrics_count{name="BytesOutPerSec",topic="docker-connect-configs"} 3114.0
+kafka_server_brokertopicmetrics_count{name="BytesOutPerSec",topic="docker-connect-offsets"} 1498.0
+kafka_server_brokertopicmetrics_count{name="BytesOutPerSec",topic="docker-connect-status"} 2514.0
+kafka_server_brokertopicmetrics_count{name="MessagesInPerSec",topic="__consumer_offsets"} 6.0
+kafka_server_brokertopicmetrics_count{name="MessagesInPerSec",topic="__internal_confluent_only_broker_info"} 1.0
+kafka_server_brokertopicmetrics_count{name="MessagesInPerSec",topic="_schemas"} 3.0
+kafka_server_brokertopicmetrics_count{name="MessagesInPerSec",topic="docker-connect-configs"} 7.0
+kafka_server_brokertopicmetrics_count{name="MessagesInPerSec",topic="docker-connect-offsets"} 8.0
+kafka_server_brokertopicmetrics_count{name="MessagesInPerSec",topic="docker-connect-status"} 13.0
+kafka_server_brokertopicmetrics_count{name="MessagesInPerSec",topic="zbencher.m1.datagen"} 15709.0
+kafka_server_brokertopicmetrics_count{name="NonFffBytesOutPerSec",topic="_confluent-command"} 0.0
+kafka_server_brokertopicmetrics_count{name="NonFffBytesOutPerSec",topic="_schemas"} 731.0
+kafka_server_brokertopicmetrics_count{name="NonFffBytesOutPerSec",topic="docker-connect-configs"} 3114.0
+kafka_server_brokertopicmetrics_count{name="NonFffBytesOutPerSec",topic="docker-connect-offsets"} 1498.0
+kafka_server_brokertopicmetrics_count{name="NonFffBytesOutPerSec",topic="docker-connect-status"} 2514.0
+kafka_server_brokertopicmetrics_count{name="TotalFetchRequestsPerSec",topic="_confluent-command"} 2.0
+kafka_server_brokertopicmetrics_count{name="TotalFetchRequestsPerSec",topic="_schemas"} 4.0
+kafka_server_brokertopicmetrics_count{name="TotalFetchRequestsPerSec",topic="docker-connect-configs"} 5.0
+kafka_server_brokertopicmetrics_count{name="TotalFetchRequestsPerSec",topic="docker-connect-offsets"} 38.0
+kafka_server_brokertopicmetrics_count{name="TotalFetchRequestsPerSec",topic="docker-connect-status"} 12.0
+kafka_server_brokertopicmetrics_count{name="TotalProduceRequestsPerSec",topic="__consumer_offsets"} 6.0
+kafka_server_brokertopicmetrics_count{name="TotalProduceRequestsPerSec",topic="__internal_confluent_only_broker_info"} 1.0
+kafka_server_brokertopicmetrics_count{name="TotalProduceRequestsPerSec",topic="_schemas"} 3.0
+kafka_server_brokertopicmetrics_count{name="TotalProduceRequestsPerSec",topic="docker-connect-configs"} 4.0
+kafka_server_brokertopicmetrics_count{name="TotalProduceRequestsPerSec",topic="docker-connect-offsets"} 8.0
+kafka_server_brokertopicmetrics_count{name="TotalProduceRequestsPerSec",topic="docker-connect-status"} 7.0
+kafka_server_brokertopicmetrics_count{name="TotalProduceRequestsPerSec",topic="zbencher.m1.datagen"} 15643.0
+# HELP kafka_server_brokertopicmetrics_fifteenminuterate Attribute exposed for management kafka.server:name=TotalProduceRequestsPerSec,type=BrokerTopicMetrics,attribute=FifteenMinuteRate
+# TYPE kafka_server_brokertopicmetrics_fifteenminuterate untyped
+kafka_server_brokertopicmetrics_fifteenminuterate{name="BytesInPerSec"} 2525.4450310908837
+kafka_server_brokertopicmetrics_fifteenminuterate{name="BytesOutPerSec"} 0.0
+kafka_server_brokertopicmetrics_fifteenminuterate{name="BytesRejectedPerSec"} 0.0
+kafka_server_brokertopicmetrics_fifteenminuterate{name="CompactedTopicsBytesInPerSec"} 193.50805914353427
+kafka_server_brokertopicmetrics_fifteenminuterate{name="FailedFetchRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_fifteenminuterate{name="FailedProduceRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_fifteenminuterate{name="FailedShareAcknowledgementRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_fifteenminuterate{name="FailedShareFetchRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_fifteenminuterate{name="FetchFromFollowerBytesOutPerSec"} 0.0
+kafka_server_brokertopicmetrics_fifteenminuterate{name="FetchFromFollowerFetchRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_fifteenminuterate{name="FetchMessageConversionsPerSec"} 0.0
+kafka_server_brokertopicmetrics_fifteenminuterate{name="FutureMessagesWithTimeDiffMoreThanOneDayPerSec"} 0.0
+kafka_server_brokertopicmetrics_fifteenminuterate{name="FutureMessagesWithTimeDiffMoreThanOneHourPerSec"} 0.0
+kafka_server_brokertopicmetrics_fifteenminuterate{name="FutureMessagesWithTimeDiffMoreThanOneYearPerSec"} 0.0
+kafka_server_brokertopicmetrics_fifteenminuterate{name="InvalidMagicNumberRecordsPerSec"} 0.0
+kafka_server_brokertopicmetrics_fifteenminuterate{name="InvalidMessageCrcRecordsPerSec"} 0.0
+kafka_server_brokertopicmetrics_fifteenminuterate{name="InvalidOffsetOrSequenceRecordsPerSec"} 0.0
+kafka_server_brokertopicmetrics_fifteenminuterate{name="LogAppendPerSec"} 19.795793065300774
+kafka_server_brokertopicmetrics_fifteenminuterate{name="LogFetchPerSec"} 0.8282592318928006
+kafka_server_brokertopicmetrics_fifteenminuterate{name="MessagesInPerSec"} 15.725459063407351
+kafka_server_brokertopicmetrics_fifteenminuterate{name="MirrorBytesInPerSec"} 0.0
+kafka_server_brokertopicmetrics_fifteenminuterate{name="NoKeyCompactedTopicRecordsPerSec"} 0.0
+kafka_server_brokertopicmetrics_fifteenminuterate{name="NonFffBytesOutPerSec"} 44.89360905724845
+kafka_server_brokertopicmetrics_fifteenminuterate{name="NonIncreasingOffsetRecordsPerSec"} 0.0
+kafka_server_brokertopicmetrics_fifteenminuterate{name="PastMessagesWithTimeDiffMoreThanOneDayPerSec"} 0.0
+kafka_server_brokertopicmetrics_fifteenminuterate{name="PastMessagesWithTimeDiffMoreThanOneHourPerSec"} 0.0
+kafka_server_brokertopicmetrics_fifteenminuterate{name="PastMessagesWithTimeDiffMoreThanOneYearPerSec"} 0.0
+kafka_server_brokertopicmetrics_fifteenminuterate{name="ProduceMessageConversionsPerSec"} 0.0
+kafka_server_brokertopicmetrics_fifteenminuterate{name="ReassignmentBytesInPerSec"} 0.0
+kafka_server_brokertopicmetrics_fifteenminuterate{name="ReassignmentBytesOutPerSec"} 0.0
+kafka_server_brokertopicmetrics_fifteenminuterate{name="ReplicationBytesInPerSec"} 0.0
+kafka_server_brokertopicmetrics_fifteenminuterate{name="ReplicationBytesOutPerSec"} 0.0
+kafka_server_brokertopicmetrics_fifteenminuterate{name="SegmentReadsPerSec"} 4.942949958348071
+kafka_server_brokertopicmetrics_fifteenminuterate{name="SegmentSpeculativePrefetchesPerSec"} 0.0
+kafka_server_brokertopicmetrics_fifteenminuterate{name="SpuriousOffsetOutOfRangeExceptionPerSec"} 0.0
+kafka_server_brokertopicmetrics_fifteenminuterate{name="TotalFetchRequestsPerSec"} 1.0260736270678634
+kafka_server_brokertopicmetrics_fifteenminuterate{name="TotalFollowerFetchRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_fifteenminuterate{name="TotalProduceRequestsPerSec"} 15.653883783110006
+kafka_server_brokertopicmetrics_fifteenminuterate{name="TotalShareAcknowledgementRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_fifteenminuterate{name="TotalShareFetchRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_fifteenminuterate{name="BytesInPerSec",topic="__consumer_offsets"} 130.45898406069065
+kafka_server_brokertopicmetrics_fifteenminuterate{name="BytesInPerSec",topic="__internal_confluent_only_broker_info"} 18.868526856057155
+kafka_server_brokertopicmetrics_fifteenminuterate{name="BytesInPerSec",topic="_schemas"} 37.93211494196537
+kafka_server_brokertopicmetrics_fifteenminuterate{name="BytesInPerSec",topic="docker-connect-configs"} 612.5060214401034
+kafka_server_brokertopicmetrics_fifteenminuterate{name="BytesInPerSec",topic="docker-connect-offsets"} 148.97008523113354
+kafka_server_brokertopicmetrics_fifteenminuterate{name="BytesInPerSec",topic="docker-connect-status"} 494.48944698150933
+kafka_server_brokertopicmetrics_fifteenminuterate{name="BytesInPerSec",topic="zbencher.m1.datagen"} 121218.92333680217
+kafka_server_brokertopicmetrics_fifteenminuterate{name="BytesOutPerSec",topic="_confluent-command"} 0.0
+kafka_server_brokertopicmetrics_fifteenminuterate{name="BytesOutPerSec",topic="_schemas"} 37.93211494196537
+kafka_server_brokertopicmetrics_fifteenminuterate{name="BytesOutPerSec",topic="docker-connect-configs"} 612.5060214401034
+kafka_server_brokertopicmetrics_fifteenminuterate{name="BytesOutPerSec",topic="docker-connect-offsets"} 0.8253169149039687
+kafka_server_brokertopicmetrics_fifteenminuterate{name="BytesOutPerSec",topic="docker-connect-status"} 494.48944698150933
+kafka_server_brokertopicmetrics_fifteenminuterate{name="MessagesInPerSec",topic="__consumer_offsets"} 0.39556801406345377
+kafka_server_brokertopicmetrics_fifteenminuterate{name="MessagesInPerSec",topic="__internal_confluent_only_broker_info"} 0.1945208954232697
+kafka_server_brokertopicmetrics_fifteenminuterate{name="MessagesInPerSec",topic="_schemas"} 0.39012546992018976
+kafka_server_brokertopicmetrics_fifteenminuterate{name="MessagesInPerSec",topic="docker-connect-configs"} 1.3768600353502645
+kafka_server_brokertopicmetrics_fifteenminuterate{name="MessagesInPerSec",topic="docker-connect-offsets"} 0.7955678784039174
+kafka_server_brokertopicmetrics_fifteenminuterate{name="MessagesInPerSec",topic="docker-connect-status"} 2.5570257799362053
+kafka_server_brokertopicmetrics_fifteenminuterate{name="MessagesInPerSec",topic="zbencher.m1.datagen"} 768.2744409156589
+kafka_server_brokertopicmetrics_fifteenminuterate{name="NonFffBytesOutPerSec",topic="_confluent-command"} 0.0
+kafka_server_brokertopicmetrics_fifteenminuterate{name="NonFffBytesOutPerSec",topic="_schemas"} 37.93211494196537
+kafka_server_brokertopicmetrics_fifteenminuterate{name="NonFffBytesOutPerSec",topic="docker-connect-configs"} 612.5060214401034
+kafka_server_brokertopicmetrics_fifteenminuterate{name="NonFffBytesOutPerSec",topic="docker-connect-offsets"} 0.8253169149039687
+kafka_server_brokertopicmetrics_fifteenminuterate{name="NonFffBytesOutPerSec",topic="docker-connect-status"} 494.48944698150933
+kafka_server_brokertopicmetrics_fifteenminuterate{name="TotalFetchRequestsPerSec",topic="_confluent-command"} 0.3890417908465394
+kafka_server_brokertopicmetrics_fifteenminuterate{name="TotalFetchRequestsPerSec",topic="_schemas"} 0.5846463653434594
+kafka_server_brokertopicmetrics_fifteenminuterate{name="TotalFetchRequestsPerSec",topic="docker-connect-configs"} 0.9834714538216176
+kafka_server_brokertopicmetrics_fifteenminuterate{name="TotalFetchRequestsPerSec",topic="docker-connect-offsets"} 4.923968619561256
+kafka_server_brokertopicmetrics_fifteenminuterate{name="TotalFetchRequestsPerSec",topic="docker-connect-status"} 2.360331489171882
+kafka_server_brokertopicmetrics_fifteenminuterate{name="TotalProduceRequestsPerSec",topic="__consumer_offsets"} 0.39556801406345377
+kafka_server_brokertopicmetrics_fifteenminuterate{name="TotalProduceRequestsPerSec",topic="__internal_confluent_only_broker_info"} 0.1945208954232697
+kafka_server_brokertopicmetrics_fifteenminuterate{name="TotalProduceRequestsPerSec",topic="_schemas"} 0.39012546992018976
+kafka_server_brokertopicmetrics_fifteenminuterate{name="TotalProduceRequestsPerSec",topic="docker-connect-configs"} 0.786777163057294
+kafka_server_brokertopicmetrics_fifteenminuterate{name="TotalProduceRequestsPerSec",topic="docker-connect-offsets"} 0.7955678784039174
+kafka_server_brokertopicmetrics_fifteenminuterate{name="TotalProduceRequestsPerSec",topic="docker-connect-status"} 1.3768600353502645
+kafka_server_brokertopicmetrics_fifteenminuterate{name="TotalProduceRequestsPerSec",topic="zbencher.m1.datagen"} 766.6314054790724
+# HELP kafka_server_brokertopicmetrics_fiveminuterate Attribute exposed for management kafka.server:name=TotalProduceRequestsPerSec,type=BrokerTopicMetrics,attribute=FiveMinuteRate
+# TYPE kafka_server_brokertopicmetrics_fiveminuterate untyped
+kafka_server_brokertopicmetrics_fiveminuterate{name="BytesInPerSec"} 7064.638696734512
+kafka_server_brokertopicmetrics_fiveminuterate{name="BytesOutPerSec"} 0.0
+kafka_server_brokertopicmetrics_fiveminuterate{name="BytesRejectedPerSec"} 0.0
+kafka_server_brokertopicmetrics_fiveminuterate{name="CompactedTopicsBytesInPerSec"} 201.1367129476185
+kafka_server_brokertopicmetrics_fiveminuterate{name="FailedFetchRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_fiveminuterate{name="FailedProduceRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_fiveminuterate{name="FailedShareAcknowledgementRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_fiveminuterate{name="FailedShareFetchRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_fiveminuterate{name="FetchFromFollowerBytesOutPerSec"} 0.0
+kafka_server_brokertopicmetrics_fiveminuterate{name="FetchFromFollowerFetchRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_fiveminuterate{name="FetchMessageConversionsPerSec"} 0.0
+kafka_server_brokertopicmetrics_fiveminuterate{name="FutureMessagesWithTimeDiffMoreThanOneDayPerSec"} 0.0
+kafka_server_brokertopicmetrics_fiveminuterate{name="FutureMessagesWithTimeDiffMoreThanOneHourPerSec"} 0.0
+kafka_server_brokertopicmetrics_fiveminuterate{name="FutureMessagesWithTimeDiffMoreThanOneYearPerSec"} 0.0
+kafka_server_brokertopicmetrics_fiveminuterate{name="InvalidMagicNumberRecordsPerSec"} 0.0
+kafka_server_brokertopicmetrics_fiveminuterate{name="InvalidMessageCrcRecordsPerSec"} 0.0
+kafka_server_brokertopicmetrics_fiveminuterate{name="InvalidOffsetOrSequenceRecordsPerSec"} 0.0
+kafka_server_brokertopicmetrics_fiveminuterate{name="LogAppendPerSec"} 48.15855337931763
+kafka_server_brokertopicmetrics_fiveminuterate{name="LogFetchPerSec"} 0.8811083059155566
+kafka_server_brokertopicmetrics_fiveminuterate{name="MessagesInPerSec"} 44.339086942058664
+kafka_server_brokertopicmetrics_fiveminuterate{name="MirrorBytesInPerSec"} 0.0
+kafka_server_brokertopicmetrics_fiveminuterate{name="NoKeyCompactedTopicRecordsPerSec"} 0.0
+kafka_server_brokertopicmetrics_fiveminuterate{name="NonFffBytesOutPerSec"} 57.156814293223164
+kafka_server_brokertopicmetrics_fiveminuterate{name="NonIncreasingOffsetRecordsPerSec"} 0.0
+kafka_server_brokertopicmetrics_fiveminuterate{name="PastMessagesWithTimeDiffMoreThanOneDayPerSec"} 0.0
+kafka_server_brokertopicmetrics_fiveminuterate{name="PastMessagesWithTimeDiffMoreThanOneHourPerSec"} 0.0
+kafka_server_brokertopicmetrics_fiveminuterate{name="PastMessagesWithTimeDiffMoreThanOneYearPerSec"} 0.0
+kafka_server_brokertopicmetrics_fiveminuterate{name="ProduceMessageConversionsPerSec"} 0.0
+kafka_server_brokertopicmetrics_fiveminuterate{name="ReassignmentBytesInPerSec"} 0.0
+kafka_server_brokertopicmetrics_fiveminuterate{name="ReassignmentBytesOutPerSec"} 0.0
+kafka_server_brokertopicmetrics_fiveminuterate{name="ReplicationBytesInPerSec"} 0.0
+kafka_server_brokertopicmetrics_fiveminuterate{name="ReplicationBytesOutPerSec"} 0.0
+kafka_server_brokertopicmetrics_fiveminuterate{name="SegmentReadsPerSec"} 4.833095962090431
+kafka_server_brokertopicmetrics_fiveminuterate{name="SegmentSpeculativePrefetchesPerSec"} 0.0
+kafka_server_brokertopicmetrics_fiveminuterate{name="SpuriousOffsetOutOfRangeExceptionPerSec"} 0.0
+kafka_server_brokertopicmetrics_fiveminuterate{name="TotalFetchRequestsPerSec"} 1.0747638180710852
+kafka_server_brokertopicmetrics_fiveminuterate{name="TotalFollowerFetchRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_fiveminuterate{name="TotalProduceRequestsPerSec"} 44.128166691345484
+kafka_server_brokertopicmetrics_fiveminuterate{name="TotalShareAcknowledgementRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_fiveminuterate{name="TotalShareFetchRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_fiveminuterate{name="BytesInPerSec",topic="__consumer_offsets"} 128.16591127552843
+kafka_server_brokertopicmetrics_fiveminuterate{name="BytesInPerSec",topic="__internal_confluent_only_broker_info"} 17.84886164380887
+kafka_server_brokertopicmetrics_fiveminuterate{name="BytesInPerSec",topic="_schemas"} 36.996570611133365
+kafka_server_brokertopicmetrics_fiveminuterate{name="BytesInPerSec",topic="docker-connect-configs"} 592.4256855790446
+kafka_server_brokertopicmetrics_fiveminuterate{name="BytesInPerSec",topic="docker-connect-offsets"} 147.3240237824783
+kafka_server_brokertopicmetrics_fiveminuterate{name="BytesInPerSec",topic="docker-connect-status"} 478.2781546389589
+kafka_server_brokertopicmetrics_fiveminuterate{name="BytesInPerSec",topic="zbencher.m1.datagen"} 121325.7198438787
+kafka_server_brokertopicmetrics_fiveminuterate{name="BytesOutPerSec",topic="_confluent-command"} 0.0
+kafka_server_brokertopicmetrics_fiveminuterate{name="BytesOutPerSec",topic="_schemas"} 36.996570611133365
+kafka_server_brokertopicmetrics_fiveminuterate{name="BytesOutPerSec",topic="docker-connect-configs"} 592.4256855790446
+kafka_server_brokertopicmetrics_fiveminuterate{name="BytesOutPerSec",topic="docker-connect-offsets"} 2.435051930273816
+kafka_server_brokertopicmetrics_fiveminuterate{name="BytesOutPerSec",topic="docker-connect-status"} 478.2781546389589
+kafka_server_brokertopicmetrics_fiveminuterate{name="MessagesInPerSec",topic="__consumer_offsets"} 0.38678074558792414
+kafka_server_brokertopicmetrics_fiveminuterate{name="MessagesInPerSec",topic="__internal_confluent_only_broker_info"} 0.18400888292586465
+kafka_server_brokertopicmetrics_fiveminuterate{name="MessagesInPerSec",topic="_schemas"} 0.3711102799321882
+kafka_server_brokertopicmetrics_fiveminuterate{name="MessagesInPerSec",topic="docker-connect-configs"} 1.3317211943009997
+kafka_server_brokertopicmetrics_fiveminuterate{name="MessagesInPerSec",topic="docker-connect-offsets"} 0.786777163057294
+kafka_server_brokertopicmetrics_fiveminuterate{name="MessagesInPerSec",topic="docker-connect-status"} 2.473196503701857
+kafka_server_brokertopicmetrics_fiveminuterate{name="MessagesInPerSec",topic="zbencher.m1.datagen"} 768.8101799341882
+kafka_server_brokertopicmetrics_fiveminuterate{name="NonFffBytesOutPerSec",topic="_confluent-command"} 0.0
+kafka_server_brokertopicmetrics_fiveminuterate{name="NonFffBytesOutPerSec",topic="_schemas"} 36.996570611133365
+kafka_server_brokertopicmetrics_fiveminuterate{name="NonFffBytesOutPerSec",topic="docker-connect-configs"} 592.4256855790446
+kafka_server_brokertopicmetrics_fiveminuterate{name="NonFffBytesOutPerSec",topic="docker-connect-offsets"} 2.435051930273816
+kafka_server_brokertopicmetrics_fiveminuterate{name="NonFffBytesOutPerSec",topic="docker-connect-status"} 478.2781546389589
+kafka_server_brokertopicmetrics_fiveminuterate{name="TotalFetchRequestsPerSec",topic="_confluent-command"} 0.3680177658517293
+kafka_server_brokertopicmetrics_fiveminuterate{name="TotalFetchRequestsPerSec",topic="_schemas"} 0.5551191628580529
+kafka_server_brokertopicmetrics_fiveminuterate{name="TotalFetchRequestsPerSec",topic="docker-connect-configs"} 0.9512294245007142
+kafka_server_brokertopicmetrics_fiveminuterate{name="TotalFetchRequestsPerSec",topic="docker-connect-offsets"} 4.775653546511104
+kafka_server_brokertopicmetrics_fiveminuterate{name="TotalFetchRequestsPerSec",topic="docker-connect-status"} 2.282950618801713
+kafka_server_brokertopicmetrics_fiveminuterate{name="TotalProduceRequestsPerSec",topic="__consumer_offsets"} 0.38678074558792414
+kafka_server_brokertopicmetrics_fiveminuterate{name="TotalProduceRequestsPerSec",topic="__internal_confluent_only_broker_info"} 0.18400888292586465
+kafka_server_brokertopicmetrics_fiveminuterate{name="TotalProduceRequestsPerSec",topic="_schemas"} 0.3711102799321882
+kafka_server_brokertopicmetrics_fiveminuterate{name="TotalProduceRequestsPerSec",topic="docker-connect-configs"} 0.7609835396005712
+kafka_server_brokertopicmetrics_fiveminuterate{name="TotalProduceRequestsPerSec",topic="docker-connect-offsets"} 0.786777163057294
+kafka_server_brokertopicmetrics_fiveminuterate{name="TotalProduceRequestsPerSec",topic="docker-connect-status"} 1.3317211943009997
+kafka_server_brokertopicmetrics_fiveminuterate{name="TotalProduceRequestsPerSec",topic="zbencher.m1.datagen"} 767.0828345676929
+# HELP kafka_server_brokertopicmetrics_max Attribute exposed for management kafka.server:name=ConsumerFetchLagTimeMs,type=BrokerTopicMetrics,attribute=Max
+# TYPE kafka_server_brokertopicmetrics_max untyped
+kafka_server_brokertopicmetrics_max{name="ConsumerFetchLagTimeMs"} 15.0
+kafka_server_brokertopicmetrics_max{name="LogAppendDataSizeInBytes"} 4169.0
+kafka_server_brokertopicmetrics_max{name="LogAppendLatencyMs"} 5.0
+kafka_server_brokertopicmetrics_max{name="LogFetchDataSizeInBytes"} 2273.0
+kafka_server_brokertopicmetrics_max{name="LogFetchLatencyMs"} 1.0
+kafka_server_brokertopicmetrics_max{name="ProduceMaxRecordSizeInBytes"} 553.0
+kafka_server_brokertopicmetrics_max{name="TierLogFetchLatencyMs"} 0.0
+# HELP kafka_server_brokertopicmetrics_mean Attribute exposed for management kafka.server:name=ConsumerFetchLagTimeMs,type=BrokerTopicMetrics,attribute=Mean
+# TYPE kafka_server_brokertopicmetrics_mean untyped
+kafka_server_brokertopicmetrics_mean{name="ConsumerFetchLagTimeMs"} 1.1014492753623188
+kafka_server_brokertopicmetrics_mean{name="LogAppendDataSizeInBytes"} 159.6273650793651
+kafka_server_brokertopicmetrics_mean{name="LogAppendLatencyMs"} 0.030349206349206348
+kafka_server_brokertopicmetrics_mean{name="LogFetchDataSizeInBytes"} 145.5
+kafka_server_brokertopicmetrics_mean{name="LogFetchLatencyMs"} 0.018518518518518517
+kafka_server_brokertopicmetrics_mean{name="ProduceMaxRecordSizeInBytes"} 97.81229649492434
+kafka_server_brokertopicmetrics_mean{name="TierLogFetchLatencyMs"} 0.0
+# HELP kafka_server_brokertopicmetrics_meanrate Attribute exposed for management kafka.server:name=TotalProduceRequestsPerSec,type=BrokerTopicMetrics,attribute=MeanRate
+# TYPE kafka_server_brokertopicmetrics_meanrate untyped
+kafka_server_brokertopicmetrics_meanrate{name="BytesInPerSec"} 75611.7717615441
+kafka_server_brokertopicmetrics_meanrate{name="BytesOutPerSec"} 0.0
+kafka_server_brokertopicmetrics_meanrate{name="BytesRejectedPerSec"} 0.0
+kafka_server_brokertopicmetrics_meanrate{name="CompactedTopicsBytesInPerSec"} 309.2281599116156
+kafka_server_brokertopicmetrics_meanrate{name="FailedFetchRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_meanrate{name="FailedProduceRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_meanrate{name="FailedShareAcknowledgementRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_meanrate{name="FailedShareFetchRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_meanrate{name="FetchFromFollowerBytesOutPerSec"} 0.0
+kafka_server_brokertopicmetrics_meanrate{name="FetchFromFollowerFetchRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_meanrate{name="FetchMessageConversionsPerSec"} 0.0
+kafka_server_brokertopicmetrics_meanrate{name="FutureMessagesWithTimeDiffMoreThanOneDayPerSec"} 0.0
+kafka_server_brokertopicmetrics_meanrate{name="FutureMessagesWithTimeDiffMoreThanOneHourPerSec"} 0.0
+kafka_server_brokertopicmetrics_meanrate{name="FutureMessagesWithTimeDiffMoreThanOneYearPerSec"} 0.0
+kafka_server_brokertopicmetrics_meanrate{name="InvalidMagicNumberRecordsPerSec"} 0.0
+kafka_server_brokertopicmetrics_meanrate{name="InvalidMessageCrcRecordsPerSec"} 0.0
+kafka_server_brokertopicmetrics_meanrate{name="InvalidOffsetOrSequenceRecordsPerSec"} 0.0
+kafka_server_brokertopicmetrics_meanrate{name="LogAppendPerSec"} 476.5384334280151
+kafka_server_brokertopicmetrics_meanrate{name="LogFetchPerSec"} 1.6342464693197933
+kafka_server_brokertopicmetrics_meanrate{name="MessagesInPerSec"} 476.5989770221287
+kafka_server_brokertopicmetrics_meanrate{name="MirrorBytesInPerSec"} 0.0
+kafka_server_brokertopicmetrics_meanrate{name="NoKeyCompactedTopicRecordsPerSec"} 0.0
+kafka_server_brokertopicmetrics_meanrate{name="NonFffBytesOutPerSec"} 237.7359661812206
+kafka_server_brokertopicmetrics_meanrate{name="NonIncreasingOffsetRecordsPerSec"} 0.0
+kafka_server_brokertopicmetrics_meanrate{name="PastMessagesWithTimeDiffMoreThanOneDayPerSec"} 0.0
+kafka_server_brokertopicmetrics_meanrate{name="PastMessagesWithTimeDiffMoreThanOneHourPerSec"} 0.0
+kafka_server_brokertopicmetrics_meanrate{name="PastMessagesWithTimeDiffMoreThanOneYearPerSec"} 0.0
+kafka_server_brokertopicmetrics_meanrate{name="ProduceMessageConversionsPerSec"} 0.0
+kafka_server_brokertopicmetrics_meanrate{name="ReassignmentBytesInPerSec"} 0.0
+kafka_server_brokertopicmetrics_meanrate{name="ReassignmentBytesOutPerSec"} 0.0
+kafka_server_brokertopicmetrics_meanrate{name="ReplicationBytesInPerSec"} 0.0
+kafka_server_brokertopicmetrics_meanrate{name="ReplicationBytesOutPerSec"} 0.0
+kafka_server_brokertopicmetrics_meanrate{name="SegmentReadsPerSec"} 3.26856198838402
+kafka_server_brokertopicmetrics_meanrate{name="SegmentSpeculativePrefetchesPerSec"} 0.0
+kafka_server_brokertopicmetrics_meanrate{name="SpuriousOffsetOutOfRangeExceptionPerSec"} 0.0
+kafka_server_brokertopicmetrics_meanrate{name="TotalFetchRequestsPerSec"} 1.8465144791589099
+kafka_server_brokertopicmetrics_meanrate{name="TotalFollowerFetchRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_meanrate{name="TotalProduceRequestsPerSec"} 474.0406299651366
+kafka_server_brokertopicmetrics_meanrate{name="TotalShareAcknowledgementRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_meanrate{name="TotalShareFetchRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_meanrate{name="BytesInPerSec",topic="__consumer_offsets"} 76.2793708764031
+kafka_server_brokertopicmetrics_meanrate{name="BytesInPerSec",topic="__internal_confluent_only_broker_info"} 3.12207949891174
+kafka_server_brokertopicmetrics_meanrate{name="BytesInPerSec",topic="_schemas"} 24.317108051911656
+kafka_server_brokertopicmetrics_meanrate{name="BytesInPerSec",topic="docker-connect-configs"} 143.00940821109805
+kafka_server_brokertopicmetrics_meanrate{name="BytesInPerSec",topic="docker-connect-offsets"} 144.17134229616258
+kafka_server_brokertopicmetrics_meanrate{name="BytesInPerSec",topic="docker-connect-status"} 122.28911525032832
+kafka_server_brokertopicmetrics_meanrate{name="BytesInPerSec",topic="zbencher.m1.datagen"} 123594.26639446002
+kafka_server_brokertopicmetrics_meanrate{name="BytesOutPerSec",topic="_confluent-command"} 0.0
+kafka_server_brokertopicmetrics_meanrate{name="BytesOutPerSec",topic="_schemas"} 24.315413073887438
+kafka_server_brokertopicmetrics_meanrate{name="BytesOutPerSec",topic="docker-connect-configs"} 143.06576341027085
+kafka_server_brokertopicmetrics_meanrate{name="BytesOutPerSec",topic="docker-connect-offsets"} 70.00697695093594
+kafka_server_brokertopicmetrics_meanrate{name="BytesOutPerSec",topic="docker-connect-status"} 117.6931298650316
+kafka_server_brokertopicmetrics_meanrate{name="MessagesInPerSec",topic="__consumer_offsets"} 0.20218397633730234
+kafka_server_brokertopicmetrics_meanrate{name="MessagesInPerSec",topic="__internal_confluent_only_broker_info"} 0.032186303363843836
+kafka_server_brokertopicmetrics_meanrate{name="MessagesInPerSec",topic="_schemas"} 0.09981459337801862
+kafka_server_brokertopicmetrics_meanrate{name="MessagesInPerSec",topic="docker-connect-configs"} 0.32157144046786557
+kafka_server_brokertopicmetrics_meanrate{name="MessagesInPerSec",topic="docker-connect-offsets"} 0.7692733964449125
+kafka_server_brokertopicmetrics_meanrate{name="MessagesInPerSec",topic="docker-connect-status"} 0.6326216048332199
+kafka_server_brokertopicmetrics_meanrate{name="MessagesInPerSec",topic="zbencher.m1.datagen"} 780.1252402333886
+kafka_server_brokertopicmetrics_meanrate{name="NonFffBytesOutPerSec",topic="_confluent-command"} 0.0
+kafka_server_brokertopicmetrics_meanrate{name="NonFffBytesOutPerSec",topic="_schemas"} 24.310388983241005
+kafka_server_brokertopicmetrics_meanrate{name="NonFffBytesOutPerSec",topic="docker-connect-configs"} 143.09024812924866
+kafka_server_brokertopicmetrics_meanrate{name="NonFffBytesOutPerSec",topic="docker-connect-offsets"} 70.04157774426454
+kafka_server_brokertopicmetrics_meanrate{name="NonFffBytesOutPerSec",topic="docker-connect-status"} 117.7259217045697
+kafka_server_brokertopicmetrics_meanrate{name="TotalFetchRequestsPerSec",topic="_confluent-command"} 0.061803746168073756
+kafka_server_brokertopicmetrics_meanrate{name="TotalFetchRequestsPerSec",topic="_schemas"} 0.13286242437030907
+kafka_server_brokertopicmetrics_meanrate{name="TotalFetchRequestsPerSec",topic="docker-connect-configs"} 0.22915201456845996
+kafka_server_brokertopicmetrics_meanrate{name="TotalFetchRequestsPerSec",topic="docker-connect-offsets"} 1.7352145868249411
+kafka_server_brokertopicmetrics_meanrate{name="TotalFetchRequestsPerSec",topic="docker-connect-status"} 0.5492489567499749
+kafka_server_brokertopicmetrics_meanrate{name="TotalProduceRequestsPerSec",topic="__consumer_offsets"} 0.20207313585377315
+kafka_server_brokertopicmetrics_meanrate{name="TotalProduceRequestsPerSec",topic="__internal_confluent_only_broker_info"} 0.032191278717742446
+kafka_server_brokertopicmetrics_meanrate{name="TotalProduceRequestsPerSec",topic="_schemas"} 0.09981114451546098
+kafka_server_brokertopicmetrics_meanrate{name="TotalProduceRequestsPerSec",topic="docker-connect-configs"} 0.18382006686175986
+kafka_server_brokertopicmetrics_meanrate{name="TotalProduceRequestsPerSec",topic="docker-connect-offsets"} 0.7705043267939184
+kafka_server_brokertopicmetrics_meanrate{name="TotalProduceRequestsPerSec",topic="docker-connect-status"} 0.34050290561760355
+kafka_server_brokertopicmetrics_meanrate{name="TotalProduceRequestsPerSec",topic="zbencher.m1.datagen"} 776.4803568779765
+# HELP kafka_server_brokertopicmetrics_min Attribute exposed for management kafka.server:name=ConsumerFetchLagTimeMs,type=BrokerTopicMetrics,attribute=Min
+# TYPE kafka_server_brokertopicmetrics_min untyped
+kafka_server_brokertopicmetrics_min{name="ConsumerFetchLagTimeMs"} 0.0
+kafka_server_brokertopicmetrics_min{name="LogAppendDataSizeInBytes"} 72.0
+kafka_server_brokertopicmetrics_min{name="LogAppendLatencyMs"} 0.0
+kafka_server_brokertopicmetrics_min{name="LogFetchDataSizeInBytes"} 0.0
+kafka_server_brokertopicmetrics_min{name="LogFetchLatencyMs"} 0.0
+kafka_server_brokertopicmetrics_min{name="ProduceMaxRecordSizeInBytes"} 35.0
+kafka_server_brokertopicmetrics_min{name="TierLogFetchLatencyMs"} 0.0
+# HELP kafka_server_brokertopicmetrics_oneminuterate Attribute exposed for management kafka.server:name=TotalProduceRequestsPerSec,type=BrokerTopicMetrics,attribute=OneMinuteRate
+# TYPE kafka_server_brokertopicmetrics_oneminuterate untyped
+kafka_server_brokertopicmetrics_oneminuterate{name="BytesInPerSec"} 30921.89937097663
+kafka_server_brokertopicmetrics_oneminuterate{name="BytesOutPerSec"} 0.0
+kafka_server_brokertopicmetrics_oneminuterate{name="BytesRejectedPerSec"} 0.0
+kafka_server_brokertopicmetrics_oneminuterate{name="CompactedTopicsBytesInPerSec"} 232.69644212211543
+kafka_server_brokertopicmetrics_oneminuterate{name="FailedFetchRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_oneminuterate{name="FailedProduceRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_oneminuterate{name="FailedShareAcknowledgementRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_oneminuterate{name="FailedShareFetchRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_oneminuterate{name="FetchFromFollowerBytesOutPerSec"} 0.0
+kafka_server_brokertopicmetrics_oneminuterate{name="FetchFromFollowerFetchRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_oneminuterate{name="FetchMessageConversionsPerSec"} 0.0
+kafka_server_brokertopicmetrics_oneminuterate{name="FutureMessagesWithTimeDiffMoreThanOneDayPerSec"} 0.0
+kafka_server_brokertopicmetrics_oneminuterate{name="FutureMessagesWithTimeDiffMoreThanOneHourPerSec"} 0.0
+kafka_server_brokertopicmetrics_oneminuterate{name="FutureMessagesWithTimeDiffMoreThanOneYearPerSec"} 0.0
+kafka_server_brokertopicmetrics_oneminuterate{name="InvalidMagicNumberRecordsPerSec"} 0.0
+kafka_server_brokertopicmetrics_oneminuterate{name="InvalidMessageCrcRecordsPerSec"} 0.0
+kafka_server_brokertopicmetrics_oneminuterate{name="InvalidOffsetOrSequenceRecordsPerSec"} 0.0
+kafka_server_brokertopicmetrics_oneminuterate{name="LogAppendPerSec"} 197.26256665299823
+kafka_server_brokertopicmetrics_oneminuterate{name="LogFetchPerSec"} 1.1093062249312933
+kafka_server_brokertopicmetrics_oneminuterate{name="MessagesInPerSec"} 194.73761953988299
+kafka_server_brokertopicmetrics_oneminuterate{name="MirrorBytesInPerSec"} 0.0
+kafka_server_brokertopicmetrics_oneminuterate{name="NoKeyCompactedTopicRecordsPerSec"} 0.0
+kafka_server_brokertopicmetrics_oneminuterate{name="NonFffBytesOutPerSec"} 113.13769850111476
+kafka_server_brokertopicmetrics_oneminuterate{name="NonIncreasingOffsetRecordsPerSec"} 0.0
+kafka_server_brokertopicmetrics_oneminuterate{name="PastMessagesWithTimeDiffMoreThanOneDayPerSec"} 0.0
+kafka_server_brokertopicmetrics_oneminuterate{name="PastMessagesWithTimeDiffMoreThanOneHourPerSec"} 0.0
+kafka_server_brokertopicmetrics_oneminuterate{name="PastMessagesWithTimeDiffMoreThanOneYearPerSec"} 0.0
+kafka_server_brokertopicmetrics_oneminuterate{name="ProduceMessageConversionsPerSec"} 0.0
+kafka_server_brokertopicmetrics_oneminuterate{name="ReassignmentBytesInPerSec"} 0.0
+kafka_server_brokertopicmetrics_oneminuterate{name="ReassignmentBytesOutPerSec"} 0.0
+kafka_server_brokertopicmetrics_oneminuterate{name="ReplicationBytesInPerSec"} 0.0
+kafka_server_brokertopicmetrics_oneminuterate{name="ReplicationBytesOutPerSec"} 0.0
+kafka_server_brokertopicmetrics_oneminuterate{name="SegmentReadsPerSec"} 4.2777133247796755
+kafka_server_brokertopicmetrics_oneminuterate{name="SegmentSpeculativePrefetchesPerSec"} 0.0
+kafka_server_brokertopicmetrics_oneminuterate{name="SpuriousOffsetOutOfRangeExceptionPerSec"} 0.0
+kafka_server_brokertopicmetrics_oneminuterate{name="TotalFetchRequestsPerSec"} 1.283033321366389
+kafka_server_brokertopicmetrics_oneminuterate{name="TotalFollowerFetchRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_oneminuterate{name="TotalProduceRequestsPerSec"} 193.7873294775582
+kafka_server_brokertopicmetrics_oneminuterate{name="TotalShareAcknowledgementRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_oneminuterate{name="TotalShareFetchRequestsPerSec"} 0.0
+kafka_server_brokertopicmetrics_oneminuterate{name="BytesInPerSec",topic="__consumer_offsets"} 114.3089289322443
+kafka_server_brokertopicmetrics_oneminuterate{name="BytesInPerSec",topic="__internal_confluent_only_broker_info"} 12.78926822588861
+kafka_server_brokertopicmetrics_oneminuterate{name="BytesInPerSec",topic="_schemas"} 31.49077554394369
+kafka_server_brokertopicmetrics_oneminuterate{name="BytesInPerSec",topic="docker-connect-configs"} 485.03712769687104
+kafka_server_brokertopicmetrics_oneminuterate{name="BytesInPerSec",topic="docker-connect-offsets"} 137.82265331147264
+kafka_server_brokertopicmetrics_oneminuterate{name="BytesInPerSec",topic="docker-connect-status"} 391.5810337283024
+kafka_server_brokertopicmetrics_oneminuterate{name="BytesInPerSec",topic="zbencher.m1.datagen"} 121897.9828045145
+kafka_server_brokertopicmetrics_oneminuterate{name="BytesOutPerSec",topic="_confluent-command"} 0.0
+kafka_server_brokertopicmetrics_oneminuterate{name="BytesOutPerSec",topic="_schemas"} 31.49077554394369
+kafka_server_brokertopicmetrics_oneminuterate{name="BytesOutPerSec",topic="docker-connect-configs"} 485.03712769687104
+kafka_server_brokertopicmetrics_oneminuterate{name="BytesOutPerSec",topic="docker-connect-offsets"} 11.019690922858628
+kafka_server_brokertopicmetrics_oneminuterate{name="BytesOutPerSec",topic="docker-connect-status"} 391.5810337283024
+kafka_server_brokertopicmetrics_oneminuterate{name="MessagesInPerSec",topic="__consumer_offsets"} 0.33642810222760827
+kafka_server_brokertopicmetrics_oneminuterate{name="MessagesInPerSec",topic="__internal_confluent_only_broker_info"} 0.1318481260400888
+kafka_server_brokertopicmetrics_oneminuterate{name="MessagesInPerSec",topic="_schemas"} 0.27515438815484666
+kafka_server_brokertopicmetrics_oneminuterate{name="MessagesInPerSec",topic="docker-connect-configs"} 1.090321096299967
+kafka_server_brokertopicmetrics_oneminuterate{name="MessagesInPerSec",topic="docker-connect-offsets"} 0.7360355317034587
+kafka_server_brokertopicmetrics_oneminuterate{name="MessagesInPerSec",topic="docker-connect-status"} 2.024882035985653
+kafka_server_brokertopicmetrics_oneminuterate{name="MessagesInPerSec",topic="zbencher.m1.datagen"} 771.6845401578101
+kafka_server_brokertopicmetrics_oneminuterate{name="NonFffBytesOutPerSec",topic="_confluent-command"} 0.0
+kafka_server_brokertopicmetrics_oneminuterate{name="NonFffBytesOutPerSec",topic="_schemas"} 31.49077554394369
+kafka_server_brokertopicmetrics_oneminuterate{name="NonFffBytesOutPerSec",topic="docker-connect-configs"} 485.03712769687104
+kafka_server_brokertopicmetrics_oneminuterate{name="NonFffBytesOutPerSec",topic="docker-connect-offsets"} 11.019690922858628
+kafka_server_brokertopicmetrics_oneminuterate{name="NonFffBytesOutPerSec",topic="docker-connect-status"} 391.5810337283024
+kafka_server_brokertopicmetrics_oneminuterate{name="TotalFetchRequestsPerSec",topic="_confluent-command"} 0.2636962520801776
+kafka_server_brokertopicmetrics_oneminuterate{name="TotalFetchRequestsPerSec",topic="_schemas"} 0.40700251419493544
+kafka_server_brokertopicmetrics_oneminuterate{name="TotalFetchRequestsPerSec",topic="docker-connect-configs"} 0.7788007830714051
+kafka_server_brokertopicmetrics_oneminuterate{name="TotalFetchRequestsPerSec",topic="docker-connect-offsets"} 3.982279143043476
+kafka_server_brokertopicmetrics_oneminuterate{name="TotalFetchRequestsPerSec",topic="docker-connect-status"} 1.869121879371372
+kafka_server_brokertopicmetrics_oneminuterate{name="TotalProduceRequestsPerSec",topic="__consumer_offsets"} 0.33642810222760827
+kafka_server_brokertopicmetrics_oneminuterate{name="TotalProduceRequestsPerSec",topic="__internal_confluent_only_broker_info"} 0.1318481260400888
+kafka_server_brokertopicmetrics_oneminuterate{name="TotalProduceRequestsPerSec",topic="_schemas"} 0.27515438815484666
+kafka_server_brokertopicmetrics_oneminuterate{name="TotalProduceRequestsPerSec",topic="docker-connect-configs"} 0.623040626457124
+kafka_server_brokertopicmetrics_oneminuterate{name="TotalProduceRequestsPerSec",topic="docker-connect-offsets"} 0.7360355317034587
+kafka_server_brokertopicmetrics_oneminuterate{name="TotalProduceRequestsPerSec",topic="docker-connect-status"} 1.090321096299967
+kafka_server_brokertopicmetrics_oneminuterate{name="TotalProduceRequestsPerSec",topic="zbencher.m1.datagen"} 769.4971475502442
+# HELP kafka_server_brokertopicmetrics_stddev Attribute exposed for management kafka.server:name=ConsumerFetchLagTimeMs,type=BrokerTopicMetrics,attribute=StdDev
+# TYPE kafka_server_brokertopicmetrics_stddev untyped
+kafka_server_brokertopicmetrics_stddev{name="ConsumerFetchLagTimeMs"} 2.7340173389883926
+kafka_server_brokertopicmetrics_stddev{name="LogAppendDataSizeInBytes"} 41.54818105868151
+kafka_server_brokertopicmetrics_stddev{name="LogAppendLatencyMs"} 0.19314171239535713
+kafka_server_brokertopicmetrics_stddev{name="LogFetchDataSizeInBytes"} 343.3745823056578
+kafka_server_brokertopicmetrics_stddev{name="LogFetchLatencyMs"} 0.1360827634879543
+kafka_server_brokertopicmetrics_stddev{name="ProduceMaxRecordSizeInBytes"} 5.984908462600382
+kafka_server_brokertopicmetrics_stddev{name="TierLogFetchLatencyMs"} 0.0
+# HELP kafka_server_brokertopicmetrics_value Attribute exposed for management kafka.server:name=TierLogFetchLatencyMsPercentile999,type=BrokerTopicMetrics,attribute=Value
+# TYPE kafka_server_brokertopicmetrics_value untyped
+kafka_server_brokertopicmetrics_value{name="LogAppendLatencyMsPercentile999"} 1.0
+kafka_server_brokertopicmetrics_value{name="LogFetchLatencyMsPercentile999"} 1.0
+kafka_server_brokertopicmetrics_value{name="TierLogFetchLatencyMsPercentile99"} 0.0
+kafka_server_brokertopicmetrics_value{name="TierLogFetchLatencyMsPercentile999"} 0.0
+# HELP kafka_server_delayedoperationpurgatory_value Attribute exposed for management kafka.server:name=PurgatorySize,type=DelayedOperationPurgatory,attribute=Value
+# TYPE kafka_server_delayedoperationpurgatory_value untyped
+kafka_server_delayedoperationpurgatory_value{delayedoperation="Produce",name="PurgatorySize"} 0.0
+# HELP kafka_server_kafkarequesthandlerpool_count Attribute exposed for management kafka.server:name=RequestHandlerAvgIdlePercent,type=KafkaRequestHandlerPool,attribute=Count
+# TYPE kafka_server_kafkarequesthandlerpool_count untyped
+kafka_server_kafkarequesthandlerpool_count{name="BrokerRequestHandlerAvgIdlePercent"} 3.243774835E10
+kafka_server_kafkarequesthandlerpool_count{name="ControllerRequestHandlerAvgIdlePercent"} 3.2683182863E10
+kafka_server_kafkarequesthandlerpool_count{name="RequestHandlerAvgIdlePercent"} 3.2581931113E10
+# HELP kafka_server_kafkarequesthandlerpool_fifteenminuterate Attribute exposed for management kafka.server:name=RequestHandlerAvgIdlePercent,type=KafkaRequestHandlerPool,attribute=FifteenMinuteRate
+# TYPE kafka_server_kafkarequesthandlerpool_fifteenminuterate untyped
+kafka_server_kafkarequesthandlerpool_fifteenminuterate{name="BrokerRequestHandlerAvgIdlePercent"} 0.9152210725539499
+kafka_server_kafkarequesthandlerpool_fifteenminuterate{name="ControllerRequestHandlerAvgIdlePercent"} 0.9770450653526646
+kafka_server_kafkarequesthandlerpool_fifteenminuterate{name="RequestHandlerAvgIdlePercent"} 0.9518341073613686
+# HELP kafka_server_kafkarequesthandlerpool_fiveminuterate Attribute exposed for management kafka.server:name=RequestHandlerAvgIdlePercent,type=KafkaRequestHandlerPool,attribute=FiveMinuteRate
+# TYPE kafka_server_kafkarequesthandlerpool_fiveminuterate untyped
+kafka_server_kafkarequesthandlerpool_fiveminuterate{name="BrokerRequestHandlerAvgIdlePercent"} 0.9197807135591826
+kafka_server_kafkarequesthandlerpool_fiveminuterate{name="ControllerRequestHandlerAvgIdlePercent"} 0.9782646308877363
+kafka_server_kafkarequesthandlerpool_fiveminuterate{name="RequestHandlerAvgIdlePercent"} 0.9544156156693739
+# HELP kafka_server_kafkarequesthandlerpool_meanrate Attribute exposed for management kafka.server:name=RequestHandlerAvgIdlePercent,type=KafkaRequestHandlerPool,attribute=MeanRate
+# TYPE kafka_server_kafkarequesthandlerpool_meanrate untyped
+kafka_server_kafkarequesthandlerpool_meanrate{name="BrokerRequestHandlerAvgIdlePercent"} 0.9859785288970762
+kafka_server_kafkarequesthandlerpool_meanrate{name="ControllerRequestHandlerAvgIdlePercent"} 0.9938272154279653
+kafka_server_kafkarequesthandlerpool_meanrate{name="RequestHandlerAvgIdlePercent"} 0.9908631608608041
+# HELP kafka_server_kafkarequesthandlerpool_oneminuterate Attribute exposed for management kafka.server:name=RequestHandlerAvgIdlePercent,type=KafkaRequestHandlerPool,attribute=OneMinuteRate
+# TYPE kafka_server_kafkarequesthandlerpool_oneminuterate untyped
+kafka_server_kafkarequesthandlerpool_oneminuterate{name="BrokerRequestHandlerAvgIdlePercent"} 0.9421438658628531
+kafka_server_kafkarequesthandlerpool_oneminuterate{name="ControllerRequestHandlerAvgIdlePercent"} 0.984401876333127
+kafka_server_kafkarequesthandlerpool_oneminuterate{name="RequestHandlerAvgIdlePercent"} 0.9671370409681496
+# HELP kafka_server_replicamanager_count Attribute exposed for management kafka.server:name=UnderMinIsrTransitionCount,type=ReplicaManager,attribute=Count
+# TYPE kafka_server_replicamanager_count untyped
+kafka_server_replicamanager_count{isclusterlink="true",name="TruncationBelowHWMwoUncleanElectionPerSec"} 0.0
+kafka_server_replicamanager_count{name="AcksEqualToOneRequestPerSec"} 0.0
+kafka_server_replicamanager_count{name="FailedIsrUpdatesPerSec"} 0.0
+kafka_server_replicamanager_count{name="IsrExpandsPerSec"} 0.0
+kafka_server_replicamanager_count{name="IsrShrinksPerSec"} 0.0
+kafka_server_replicamanager_count{name="ProducerIdTotalEvictionRatePerSec"} 0.0
+kafka_server_replicamanager_count{name="ThrottledClusterLinkReplicasPerSec"} 0.0
+kafka_server_replicamanager_count{name="ThrottledFollowerReplicasPerSec"} 0.0
+kafka_server_replicamanager_count{name="ThrottledLeaderReplicasPerSec"} 0.0
+kafka_server_replicamanager_count{name="TruncationBelowHWMwoUncleanElectionPerSec"} 0.0
+kafka_server_replicamanager_count{name="UnderMinIsrTransitionCount"} 0.0
+# HELP kafka_server_replicamanager_fifteenminuterate Attribute exposed for management kafka.server:name=ThrottledFollowerReplicasPerSec,type=ReplicaManager,attribute=FifteenMinuteRate
+# TYPE kafka_server_replicamanager_fifteenminuterate untyped
+kafka_server_replicamanager_fifteenminuterate{isclusterlink="true",name="TruncationBelowHWMwoUncleanElectionPerSec"} 0.0
+kafka_server_replicamanager_fifteenminuterate{name="AcksEqualToOneRequestPerSec"} 0.0
+kafka_server_replicamanager_fifteenminuterate{name="FailedIsrUpdatesPerSec"} 0.0
+kafka_server_replicamanager_fifteenminuterate{name="IsrExpandsPerSec"} 0.0
+kafka_server_replicamanager_fifteenminuterate{name="IsrShrinksPerSec"} 0.0
+kafka_server_replicamanager_fifteenminuterate{name="ProducerIdTotalEvictionRatePerSec"} 0.0
+kafka_server_replicamanager_fifteenminuterate{name="ThrottledClusterLinkReplicasPerSec"} 0.0
+kafka_server_replicamanager_fifteenminuterate{name="ThrottledFollowerReplicasPerSec"} 0.0
+kafka_server_replicamanager_fifteenminuterate{name="ThrottledLeaderReplicasPerSec"} 0.0
+kafka_server_replicamanager_fifteenminuterate{name="TruncationBelowHWMwoUncleanElectionPerSec"} 0.0
+# HELP kafka_server_replicamanager_fiveminuterate Attribute exposed for management kafka.server:name=ThrottledFollowerReplicasPerSec,type=ReplicaManager,attribute=FiveMinuteRate
+# TYPE kafka_server_replicamanager_fiveminuterate untyped
+kafka_server_replicamanager_fiveminuterate{isclusterlink="true",name="TruncationBelowHWMwoUncleanElectionPerSec"} 0.0
+kafka_server_replicamanager_fiveminuterate{name="AcksEqualToOneRequestPerSec"} 0.0
+kafka_server_replicamanager_fiveminuterate{name="FailedIsrUpdatesPerSec"} 0.0
+kafka_server_replicamanager_fiveminuterate{name="IsrExpandsPerSec"} 0.0
+kafka_server_replicamanager_fiveminuterate{name="IsrShrinksPerSec"} 0.0
+kafka_server_replicamanager_fiveminuterate{name="ProducerIdTotalEvictionRatePerSec"} 0.0
+kafka_server_replicamanager_fiveminuterate{name="ThrottledClusterLinkReplicasPerSec"} 0.0
+kafka_server_replicamanager_fiveminuterate{name="ThrottledFollowerReplicasPerSec"} 0.0
+kafka_server_replicamanager_fiveminuterate{name="ThrottledLeaderReplicasPerSec"} 0.0
+kafka_server_replicamanager_fiveminuterate{name="TruncationBelowHWMwoUncleanElectionPerSec"} 0.0
+# HELP kafka_server_replicamanager_meanrate Attribute exposed for management kafka.server:name=ThrottledFollowerReplicasPerSec,type=ReplicaManager,attribute=MeanRate
+# TYPE kafka_server_replicamanager_meanrate untyped
+kafka_server_replicamanager_meanrate{isclusterlink="true",name="TruncationBelowHWMwoUncleanElectionPerSec"} 0.0
+kafka_server_replicamanager_meanrate{name="AcksEqualToOneRequestPerSec"} 0.0
+kafka_server_replicamanager_meanrate{name="FailedIsrUpdatesPerSec"} 0.0
+kafka_server_replicamanager_meanrate{name="IsrExpandsPerSec"} 0.0
+kafka_server_replicamanager_meanrate{name="IsrShrinksPerSec"} 0.0
+kafka_server_replicamanager_meanrate{name="ProducerIdTotalEvictionRatePerSec"} 0.0
+kafka_server_replicamanager_meanrate{name="ThrottledClusterLinkReplicasPerSec"} 0.0
+kafka_server_replicamanager_meanrate{name="ThrottledFollowerReplicasPerSec"} 0.0
+kafka_server_replicamanager_meanrate{name="ThrottledLeaderReplicasPerSec"} 0.0
+kafka_server_replicamanager_meanrate{name="TruncationBelowHWMwoUncleanElectionPerSec"} 0.0
+# HELP kafka_server_replicamanager_oneminuterate Attribute exposed for management kafka.server:name=ThrottledFollowerReplicasPerSec,type=ReplicaManager,attribute=OneMinuteRate
+# TYPE kafka_server_replicamanager_oneminuterate untyped
+kafka_server_replicamanager_oneminuterate{isclusterlink="true",name="TruncationBelowHWMwoUncleanElectionPerSec"} 0.0
+kafka_server_replicamanager_oneminuterate{name="AcksEqualToOneRequestPerSec"} 0.0
+kafka_server_replicamanager_oneminuterate{name="FailedIsrUpdatesPerSec"} 0.0
+kafka_server_replicamanager_oneminuterate{name="IsrExpandsPerSec"} 0.0
+kafka_server_replicamanager_oneminuterate{name="IsrShrinksPerSec"} 0.0
+kafka_server_replicamanager_oneminuterate{name="ProducerIdTotalEvictionRatePerSec"} 0.0
+kafka_server_replicamanager_oneminuterate{name="ThrottledClusterLinkReplicasPerSec"} 0.0
+kafka_server_replicamanager_oneminuterate{name="ThrottledFollowerReplicasPerSec"} 0.0
+kafka_server_replicamanager_oneminuterate{name="ThrottledLeaderReplicasPerSec"} 0.0
+kafka_server_replicamanager_oneminuterate{name="TruncationBelowHWMwoUncleanElectionPerSec"} 0.0
+# HELP kafka_server_replicamanager_value Attribute exposed for management kafka.server:name=BlockedOnMirrorSourcePartitionCount,type=ReplicaManager,attribute=Value
+# TYPE kafka_server_replicamanager_value untyped
+kafka_server_replicamanager_value{name="AcksEqualToOneRequestReplicationEnabled"} 0.0
+kafka_server_replicamanager_value{name="AtMinIsrMirrorPartitionCount"} 0.0
+kafka_server_replicamanager_value{name="AtMinIsrPartitionCount"} 90.0
+kafka_server_replicamanager_value{name="BlockedOnMirrorSourcePartitionCount"} 0.0
+kafka_server_replicamanager_value{name="DeferredUnderMinIsrPartitionCount"} 0.0
+kafka_server_replicamanager_value{name="EffectiveProducerIdExpirationMs"} 8.64E7
+kafka_server_replicamanager_value{name="LeaderCount"} 90.0
+kafka_server_replicamanager_value{name="LogDivergentReplicaCount"} 0.0
+kafka_server_replicamanager_value{name="MaxLastStableOffsetLag"} 0.0
+kafka_server_replicamanager_value{name="NonTieredPartitionsUndergoingUncleanLeaderRecoveryCount"} 0.0
+kafka_server_replicamanager_value{name="NotCaughtUpPartitionCount"} 0.0
+kafka_server_replicamanager_value{name="OfflineReplicaCount"} 0.0
+kafka_server_replicamanager_value{name="PartitionCount"} 90.0
+kafka_server_replicamanager_value{name="PartitionsWithLateTransactionsCount"} 0.0
+kafka_server_replicamanager_value{name="ProducerIdCount"} 2.0
+kafka_server_replicamanager_value{name="ReassigningPartitions"} 0.0
+kafka_server_replicamanager_value{name="StrayPartitionsCount"} 0.0
+kafka_server_replicamanager_value{name="StrayPartitionsMisclassifiedCount"} 0.0
+kafka_server_replicamanager_value{name="StrayPartitionsTotalSize"} 0.0
+kafka_server_replicamanager_value{name="TierTopicPartitionsUndergoingUncleanLeaderRecoveryCount"} 0.0
+kafka_server_replicamanager_value{name="TieredPartitionsUndergoingUncleanLeaderRecoveryCount"} 0.0
+kafka_server_replicamanager_value{name="TotalSize"} 2467901.0
+kafka_server_replicamanager_value{name="UnderMinIsrMirrorPartitionCount"} 0.0
+kafka_server_replicamanager_value{name="UnderMinIsrPartitionCount"} 0.0
+kafka_server_replicamanager_value{name="UnderReplicatedMirrorPartitions"} 0.0
+kafka_server_replicamanager_value{name="UnderReplicatedPartitions"} 0.0
+# HELP process_cpu_seconds_total Total user and system CPU time spent in seconds.
+# TYPE process_cpu_seconds_total counter
+process_cpu_seconds_total 16.96
+# HELP process_max_fds Maximum number of open file descriptors.
+# TYPE process_max_fds gauge
+process_max_fds 1048576.0
+# HELP process_open_fds Number of open file descriptors.
+# TYPE process_open_fds gauge
+process_open_fds 1170.0
+# HELP process_resident_memory_bytes Resident memory size in bytes.
+# TYPE process_resident_memory_bytes gauge
+process_resident_memory_bytes 1.317961728E9
+# HELP process_start_time_seconds Start time of the process since unix epoch in seconds.
+# TYPE process_start_time_seconds gauge
+process_start_time_seconds 1.795985521663E9
+# HELP process_virtual_memory_bytes Virtual memory size in bytes.
+# TYPE process_virtual_memory_bytes gauge
+process_virtual_memory_bytes 1.4680592384E10

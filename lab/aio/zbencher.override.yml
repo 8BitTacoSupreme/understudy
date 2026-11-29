@@ -1,0 +1,75 @@
+# zBencher overlay on the vendored upstream cp-all-in-one compose (upstream/, kept verbatim).
+#
+#   bash lab/aio/up.sh          # brings up broker, schema-registry, connect, node-exporter
+#
+# Only the services the benchmark needs are started. Control Center, ksqlDB, REST Proxy,
+# Prometheus, Alertmanager and Flink stay down, because on a single host they would compete
+# with the broker for CPU.
+#
+# The same files run on the laptop and on a Linode VM. Only ZB_ADVERTISED_HOST changes.
+
+name: zbencher-aio
+
+services:
+  broker:
+    environment:
+      # Clients outside Docker (the observer) connect through PLAINTEXT_HOST. On a remote
+      # host it must advertise an address the laptop can reach.
+      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://broker:29092,PLAINTEXT_HOST://${ZB_ADVERTISED_HOST:-localhost}:9092"
+      # The jmx_exporter javaagent serves /metrics on 9404.
+      KAFKA_OPTS: "-javaagent:/opt/zbencher/agents/jmx_prometheus_javaagent.jar=9404:/opt/zbencher/jmx/rules.yaml"
+      # Upstream exports broker telemetry to a Prometheus service for Control Center. That
+      # service isn't started here, and the exporter's work and retries would be broker
+      # load that isn't the workload. The tunings report shows the effective values.
+      # metric.reporters is set to Kafka's default (JmxReporter), not emptied: an empty
+      # list also drops JmxReporter (seen in kafka-configs --describe --all, 2026-11-29).
+      KAFKA_METRIC_REPORTERS: "org.apache.kafka.common.metrics.JmxReporter"
+      KAFKA_CONFLUENT_TELEMETRY_EXPORTER_C3PLUSPLUS_ENABLED: "false"
+      KAFKA_CONFLUENT_TELEMETRY_ENABLED: "false"
+      KAFKA_CONFLUENT_REPORTERS_TELEMETRY_AUTO_ENABLE: "false"
+      KAFKA_CONFLUENT_CONSUMER_LAG_EMITTER_ENABLED: "false"
+      CONFLUENT_METRICS_ENABLE: "false"
+      # Self-Balancing can move leaders on its own. A leader move mid-window invalidates it.
+      KAFKA_CONFLUENT_BALANCER_ENABLE: "false"
+    volumes:
+      - ../agents:/opt/zbencher/agents:ro
+      - ../../telemetry/kafka-broker-rules.yaml:/opt/zbencher/jmx/rules.yaml:ro
+    ports:
+      - "9404:9404"
+
+  connect:
+    environment:
+      # Local by default. With ZB_ROLE=load (lab/aio/up.sh) Connect runs next to the
+      # observer and produces to a remote cluster, so CreateTime and receive time share
+      # one clock (ADR-0003).
+      CONNECT_BOOTSTRAP_SERVERS: "${ZB_CONNECT_BOOTSTRAP:-broker:29092}"
+      CONNECT_VALUE_CONVERTER_SCHEMA_REGISTRY_URL: "${ZB_SR_URL:-http://schema-registry:8081}"
+      # Upstream's monitoring interceptors write to _confluent-monitoring for Control
+      # Center: extra produce traffic on a topic that isn't the workload.
+      CONNECT_PRODUCER_INTERCEPTOR_CLASSES: ""
+      CONNECT_CONSUMER_INTERCEPTOR_CLASSES: ""
+
+  node-exporter:
+    image: prom/node-exporter:v1.13.1
+    # Share the host's UTS namespace so node_uname_info{nodename} is the host's name, not
+    # the container id. ADR-0002 compares it with the observer's hostname.
+    uts: host
+    command:
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --path.rootfs=/rootfs
+    # CPU, memory and disk come from the host's /proc and /sys. Network counters do not:
+    # /proc/net resolves to this container's network namespace. NIC stats need
+    # network_mode: host, which Docker Desktop doesn't support with port publishing, so
+    # they wait until the NIC becomes a limiting-resource signal (after M1).
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    ports:
+      - "9100:9100"
+
+# A fixed network name, so the observer container (scripts/observe.sh) can join it.
+networks:
+  default:
+    name: zbencher-aio

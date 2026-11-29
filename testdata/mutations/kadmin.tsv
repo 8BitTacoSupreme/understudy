@@ -1,0 +1,13 @@
+# Mutations for internal/kadmin. Columns (TAB-separated): file, old, new, package[, tags].
+# Rows tagged integration need the M1 lab and ZBENCHER_IT_BOOTSTRAP=localhost:9092.
+# In old/new, \n and \t stand for newline and tab.
+internal/kadmin/kadmin.go	case sensitive:	case false:	./internal/kadmin/	
+internal/kadmin/kadmin.go	IsDefault: c.Source == kmsg.ConfigSourceDefaultConfig,	IsDefault: false,	./internal/kadmin/	
+internal/kadmin/kadmin.go	return !a.IsDefault	return a.IsDefault	./internal/kadmin/	
+internal/kadmin/kadmin.go	syn = append(syn, s.Source.String()+"="+strValue(s.Value, c.Sensitive))	syn = append(syn, s.Source.String()+"="+strValue(s.Value, false))	./internal/kadmin/	
+internal/kadmin/kadmin.go	return nil, fmt.Errorf("describe %s %s: %v %s", scope, rc.Name, rc.Err, rc.ErrMessage)	continue	./internal/kadmin/	
+internal/kadmin/kadmin.go	if !ok || td.Err != nil {	if false {	./internal/kadmin/	integration
+internal/kadmin/kadmin.go	if len(p.Replicas) > t.ReplicationFactor {	if len(p.Replicas) < t.ReplicationFactor {	./internal/kadmin/	integration
+internal/kadmin/kadmin.go	if best < 0 || d < best {	if best < 0 {	./internal/kadmin/	
+internal/kadmin/kadmin.go	if n < 1 {	if false {	./internal/kadmin/	
+internal/kadmin/kadmin.go	\t\t\treturn 0, err\n\t\t}\n\t\tif best	\t\t\tcontinue\n\t\t}\n\t\tif best	./internal/kadmin/	

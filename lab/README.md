@@ -1,5 +1,13 @@
 # zBencher dev lab
 
+Two labs live here, and they use the same host ports, so run one at a time:
+
+- **`aio/`, the M1 lab:** cp-all-in-one 8.4.1 (vendored verbatim in `aio/upstream/`, tag
+  v8.4.1, commit `6cd85d4`) plus a zBencher overlay and the Datagen connector. Start it with
+  `bash lab/aio/up.sh`. The top-level README has the M1 steps, local and on Linode.
+- **`compose.yaml`, described below:** the 3-broker lab that the codec integration tests
+  run against (`make it`).
+
 A 3-broker Confluent Platform 8.4 cluster with an isolated KRaft controller, the
 Prometheus JMX exporter on every JVM, and node_exporter. It gives the harness real
 metrics, configs and records to test against.

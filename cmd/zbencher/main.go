@@ -2,16 +2,26 @@
 // its capacity, headroom and per-core efficiency, so x86 and IBM Z (s390x) runs can be
 // compared on the same terms.
 //
-// Subcommands are added phase by phase (see docs/spec and the README). Today only
-// `version` exists; any other subcommand is a usage error, never a silent no-op.
+// Subcommands are added phase by phase (see docs/spec and the README). Any other
+// subcommand is a usage error, never a silent no-op.
 package main
 
 import (
+	"context"
+	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
+	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"syscall"
+
+	"zbencher/internal/config"
+	"zbencher/internal/report"
+	zrun "zbencher/internal/run"
 )
 
 // version is set at release time with -ldflags "-X main.version=<tag>".
@@ -23,7 +33,8 @@ func main() {
 }
 
 // run dispatches a subcommand and returns the process exit code.
-// 0 = success, 2 = usage error.
+// 0 = success, 1 = failed (bad config, preflight), 2 = usage error, 3 = aborted by a
+// signal (a partial report was still written).
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		usage(stderr)
@@ -36,6 +47,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "help", "--help", "-h":
 		usage(stdout)
 		return 0
+	case "validate":
+		return validate(args[1:], stdout, stderr)
+	case "run":
+		return runCmd(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "zbencher: unknown command %q\n\n", args[0])
 		usage(stderr)
@@ -47,8 +62,79 @@ func usage(w io.Writer) {
 	fmt.Fprint(w, `usage: zbencher <command> [flags]
 
 commands:
+  run       --test FILE --target FILE   observe the cluster and write results/<run_id>/
+  validate  --test FILE --target FILE   check both files and print their hashes
   version   print version, VCS revision, Go version and target platform
 `)
+}
+
+func testTargetFlags(name string, args []string, stderr io.Writer) (string, string, bool) {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	test := fs.String("test", "", "test file: what is measured (tests/*.yaml)")
+	target := fs.String("target", "", "target file: where (targets/*.yaml)")
+	if err := fs.Parse(args); err != nil {
+		return "", "", false
+	}
+	if *test == "" || *target == "" || fs.NArg() != 0 {
+		fmt.Fprintf(stderr, "zbencher %s: --test and --target are both required\n", name)
+		return "", "", false
+	}
+	return *test, *target, true
+}
+
+func validate(args []string, stdout, stderr io.Writer) int {
+	testPath, targetPath, ok := testTargetFlags("validate", args, stderr)
+	if !ok {
+		return 2
+	}
+	t, err := config.LoadTest(testPath)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	g, err := config.LoadTarget(targetPath, os.LookupEnv)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	fmt.Fprintf(stdout, "test   %s  %s (%s, %ds window after %ds warmup, topics %v)\n",
+		t.Hash(), t.Name, t.Mode, t.DurationSeconds, t.WarmupSeconds, t.TrafficSource.TargetTopics)
+	fmt.Fprintf(stdout, "target %s  %s (bootstrap %v, jmx %v, node %v, observer %s, generator %s)\n",
+		g.Hash(), g.Name, g.ClusterEndpoints.BootstrapServers, g.ClusterEndpoints.JMXEndpoints,
+		g.ClusterEndpoints.NodeExporterEndpoints, g.Placement.Observer, g.Placement.Generator)
+	return 0
+}
+
+func runCmd(args []string, stdout, stderr io.Writer) int {
+	testPath, targetPath, ok := testTargetFlags("run", args, stderr)
+	if !ok {
+		return 2
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	r, err := zrun.Execute(ctx, zrun.Options{TestPath: testPath, TargetPath: targetPath, Version: versionString(), Out: stdout})
+	if r == nil { // the configs did not load
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	dir := filepath.Join(r.Test.Output.Directory, r.RunID)
+	if werr := report.Write(dir, r); werr != nil {
+		fmt.Fprintf(stderr, "zbencher: writing results: %v\n", werr)
+		return 1
+	}
+	fmt.Fprintf(stdout, "\n%s: results in %s/ (%d files)\n", r.Status, dir, len(report.Files))
+	switch {
+	case errors.Is(err, zrun.ErrPreflight):
+		fmt.Fprintln(stderr, err)
+		return 1
+	case err != nil:
+		fmt.Fprintln(stderr, err)
+		return 1
+	case r.Status == "aborted":
+		return 3
+	}
+	return 0
 }
 
 // versionString identifies the exact build that produced a result. Every run report

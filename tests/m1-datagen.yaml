@@ -1,0 +1,29 @@
+# M1: observe Datagen traffic for 5 minutes after a 1-minute warmup.
+#
+# This file is the *test*: what is measured. It doesn't name a cluster, so the same file
+# runs against every target (targets/*.yaml) and its hash in run.json proves it was the same.
+schema_version: 1
+name: m1-datagen-observe
+# observe = one long window at whatever load arrives. No ladder, no capacity claim.
+mode: observe
+warmup_seconds: 60
+# 300 s windows: long enough to average over log.retention.check.interval.ms work and
+# to make scrape-time jitter negligible against counter deltas.
+duration_seconds: 300
+traffic_source:
+  kind: datagen
+  # The connector config is the workload, so its content hash is part of the test identity.
+  generator_config: ../lab/aio/datagen-users.json
+  target_topics:
+    - name: zbencher.m1.datagen
+      sla_p99_latency_ms: 500
+test_modules:
+  passive_e2e_latency:
+    enabled: true
+    check_ntp_skew: true
+    max_ntp_skew_ms: 2.0
+  jmx_broker_telemetry:
+    enabled: true
+    scrape_interval_ms: 5000
+output:
+  directory: results

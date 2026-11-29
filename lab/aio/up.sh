@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# Bring up the M1 all-in-one lab: cp-all-in-one v8.4.1 (vendored, upstream/) plus the
+# zBencher overlay, start the Datagen connector, and prove records are flowing.
+#
+#   bash lab/aio/up.sh                    # laptop: cluster + generator, advertises localhost
+#   bash lab/aio/up.sh down               # stop and remove (topics are lost)
+#
+# Split across two machines (ADR-0003: the generator runs next to the observer, so E2E is
+# measured on one clock):
+#
+#   # on the remote host: the cluster only, advertising an address the laptop can reach
+#   ZB_ROLE=cluster ZB_ADVERTISED_HOST=203.0.113.7 bash lab/aio/up.sh
+#   # on the laptop: Connect + Datagen only, producing to that cluster
+#   ZB_ROLE=load ZB_REMOTE_HOST=203.0.113.7 bash lab/aio/up.sh
+#
+# Exits non-zero unless the datagen topic's end offsets grow (roles all and load), so a
+# lab that came up without traffic can't pass for a working one.
+set -euo pipefail
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+ROLE=${ZB_ROLE:-all}
+TOPIC=zbencher.m1.datagen
+PARTITIONS=6
+CONNECTOR=zbencher-m1-datagen
+CONNECT_URL=${ZB_CONNECT_URL:-http://localhost:8083}
+compose=(docker compose --project-directory "$here" -f "$here/upstream/docker-compose.yml" -f "$here/zbencher.override.yml")
+
+case "$ROLE" in
+  all)
+    services=(broker schema-registry connect node-exporter)
+    BOOTSTRAP=broker:29092 ;;
+  cluster)
+    services=(broker schema-registry node-exporter)
+    BOOTSTRAP=broker:29092
+    : "${ZB_ADVERTISED_HOST:?ZB_ROLE=cluster needs ZB_ADVERTISED_HOST, the address clients reach this host on}" ;;
+  load)
+    services=(connect)
+    : "${ZB_REMOTE_HOST:?ZB_ROLE=load needs ZB_REMOTE_HOST, the cluster host}"
+    BOOTSTRAP=$ZB_REMOTE_HOST:9092
+    # Read by the overlay: Connect produces to, and registers schemas with, the remote cluster.
+    export ZB_CONNECT_BOOTSTRAP=$BOOTSTRAP ZB_SR_URL=http://$ZB_REMOTE_HOST:8081 ;;
+  *) echo "FAIL: ZB_ROLE must be all, cluster or load (got $ROLE)" >&2; exit 1 ;;
+esac
+
+if [ "${1:-}" = down ]; then
+  echo "+ ${compose[*]} down -v"
+  "${compose[@]}" down -v
+  exit 0
+fi
+
+if [ "$ROLE" != load ] && [ ! -f "$here/../agents/jmx_prometheus_javaagent.jar" ]; then
+  echo "FAIL: jmx_exporter jar missing. Run: bash lab/fetch-agents.sh" >&2
+  exit 1
+fi
+
+# Always start clean. Upstream keeps the broker's log dir inside the container, so
+# recreating only the broker (e.g. after an overlay change) wipes Connect's internal
+# topics while Connect keeps running against them, and the connector PUT fails with 500.
+# A fresh cluster per bring-up also means fresh topics, which the disk protocol wants.
+echo "+ ${compose[*]} down -v --remove-orphans"
+"${compose[@]}" down -v --remove-orphans
+up=(up -d)
+[ "$ROLE" = load ] && up+=(--no-deps) # broker and schema-registry are remote
+echo "+ ZB_ROLE=$ROLE ZB_ADVERTISED_HOST=${ZB_ADVERTISED_HOST:-localhost} ${compose[*]} ${up[*]} ${services[*]}"
+"${compose[@]}" "${up[@]}" "${services[@]}"
+
+# Kafka CLI calls run inside a container of this role. They inherit KAFKA_OPTS, which in
+# the broker would start a second jmx_exporter on 9404 and exit, so it is cleared.
+cli_container=broker
+[ "$ROLE" = load ] && cli_container=connect
+kcli() { docker exec -e KAFKA_OPTS= "$cli_container" "$@"; }
+
+wait_for() { # wait_for <seconds> <description> <command...>
+  local secs=$1 what=$2; shift 2
+  for _ in $(seq "$secs"); do
+    if "$@" >/dev/null 2>&1; then echo "ok: $what"; return 0; fi
+    sleep 1
+  done
+  echo "FAIL: $what not ready after ${secs}s" >&2
+  return 1
+}
+
+wait_for 120 "broker answers metadata at $BOOTSTRAP" kcli kafka-topics --bootstrap-server "$BOOTSTRAP" --list
+if [ "$ROLE" != load ]; then
+  echo "+ kafka-topics --create --if-not-exists --topic $TOPIC --partitions $PARTITIONS --replication-factor 1"
+  kcli kafka-topics --bootstrap-server "$BOOTSTRAP" --create --if-not-exists \
+    --topic "$TOPIC" --partitions "$PARTITIONS" --replication-factor 1
+fi
+if [ "$ROLE" = cluster ]; then
+  echo "ok: cluster up, advertising $ZB_ADVERTISED_HOST:9092; start the generator next to the observer (ZB_ROLE=load)"
+  exit 0
+fi
+
+wait_for 240 "connect REST at $CONNECT_URL" curl -fsS "$CONNECT_URL/connector-plugins"
+if ! curl -fsS "$CONNECT_URL/connector-plugins" | grep -q DatagenConnector; then
+  echo "FAIL: DatagenConnector plugin not installed on the Connect worker" >&2
+  exit 1
+fi
+
+echo "+ PUT $CONNECT_URL/connectors/$CONNECTOR/config < lab/aio/datagen-users.json"
+curl -fsS -X PUT -H 'Content-Type: application/json' \
+  --data @"$here/datagen-users.json" "$CONNECT_URL/connectors/$CONNECTOR/config" >/dev/null
+
+tasks_running() {
+  local status; status=$(curl -fsS "$CONNECT_URL/connectors/$CONNECTOR/status")
+  # Connector RUNNING, at least one task, and no task in any other state.
+  printf '%s' "$status" | grep -q '"connector":{"state":"RUNNING"' &&
+    printf '%s' "$status" | grep -q '"tasks":\[{' &&
+    ! printf '%s' "$status" | grep -oE '"state":"[A-Z]+"' | grep -vq RUNNING
+}
+if ! wait_for 120 "connector $CONNECTOR and all its tasks RUNNING" tasks_running; then
+  curl -sS "$CONNECT_URL/connectors/$CONNECTOR/status" >&2; echo >&2
+  exit 1
+fi
+
+end_offsets_sum() {
+  kcli kafka-get-offsets --bootstrap-server "$BOOTSTRAP" --topic "$TOPIC" --time -1 |
+    awk -F: '{s += $3} END {print s + 0}'
+}
+a=$(end_offsets_sum); sleep 10; b=$(end_offsets_sum)
+echo "end offsets: $a -> $b over 10 s ($(( (b - a) / 10 )) records/s)"
+if [ "$b" -le "$a" ]; then
+  echo "FAIL: no records arriving on $TOPIC" >&2
+  exit 1
+fi
+echo "ok: lab up, datagen flowing on $TOPIC"

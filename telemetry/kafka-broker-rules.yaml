@@ -1,0 +1,43 @@
+# zBencher jmx_exporter config for Kafka / Confluent Platform brokers.
+#
+# Attach as a javaagent on every broker (and KRaft controller):
+#   KAFKA_OPTS="-javaagent:/path/jmx_prometheus_javaagent.jar=9404:/path/kafka-broker-rules.yaml"
+#
+# Why this shape:
+# - includeObjectNames limits collection to the MBeans zBencher reads. A catch-all scrape of
+#   cp-server 8.4.1 was 3.6 MB and 33,815 lines per broker (measured on the lab,
+#   2026-11-29). Collecting that every few seconds costs broker CPU, which is the thing
+#   being measured, and over a WAN it costs bandwidth too.
+# - Names use jmx_exporter's default formatting (one `.*` rule, lowercased). It is
+#   deterministic for a given exporter version and needs no hand-written regexes, so the
+#   scrape parser and this file cannot drift apart. Example:
+#     kafka.server:type=BrokerTopicMetrics,name=BytesInPerSec,topic=t  Count
+#     -> kafka_server_brokertopicmetrics_count{name="BytesInPerSec",topic="t"}
+# - Meters are read through their Count attribute, so window values come from counter
+#   deltas and not from the exponentially weighted OneMinuteRate.
+# - JVM metrics (jvm_gc_*, jvm_memory_*, jvm_runtime_info) come from the exporter's
+#   built-in collectors and are not affected by includeObjectNames.
+lowercaseOutputName: true
+lowercaseOutputLabelNames: true
+includeObjectNames:
+  # Bytes and messages in/out, produce request totals and failures, aggregate and per
+  # topic. On clusters with many topics, narrow this to the target topics.
+  - "kafka.server:type=BrokerTopicMetrics,*"
+  # Request handler idle. In KRaft combined mode the pool reports Broker-, Controller- and
+  # aggregate RequestHandlerAvgIdlePercent separately.
+  - "kafka.server:type=KafkaRequestHandlerPool,*"
+  - "kafka.network:type=SocketServer,name=NetworkProcessorAvgIdlePercent"
+  # Broker-side request latency. Mean and Count give an exact window mean.
+  - "kafka.network:type=RequestMetrics,name=TotalTimeMs,request=Produce"
+  - "kafka.network:type=RequestMetrics,name=TotalTimeMs,request=FetchConsumer"
+  - "kafka.network:type=RequestMetrics,name=TotalTimeMs,request=FetchFollower"
+  # ISR shrinks and expands, under-replicated partitions, leader and partition counts.
+  - "kafka.server:type=ReplicaManager,*"
+  # Produce purgatory size: non-zero only when producers use acks=all.
+  - "kafka.server:type=DelayedOperationPurgatory,name=PurgatorySize,delayedOperation=Produce"
+  # Broker id (the `id` label) and start time, so a scrape identifies its broker.
+  - "kafka.server:type=app-info,*"
+  # JIT compilation time, used to judge when warmup is over.
+  - "java.lang:type=Compilation"
+rules:
+  - pattern: ".*"
