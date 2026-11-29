@@ -1,0 +1,74 @@
+# understudy.yaml — written by `understudy init`, safe to edit by hand.
+version: 1
+name: payments-month-end
+
+source:
+  mode: mirror                  # mirror | shadow | observe
+  cluster: bench                # cluster the mirror topics live on (mirror mode)
+  topics:
+    - name: payments.cdc.v1
+      replayAs: bench.payments.cdc.v1
+    - name: accounts.cdc.v1
+      replayAs: bench.accounts.cdc.v1
+  window:                       # slice of history to replay (mirror mode)
+    from: "2026-10-31T21:00:00Z"
+    to:   "2026-11-01T01:00:00Z"
+  conditions:                   # replay modes only: shapes timing, never content
+    jitterMs: 20
+    events:
+      - at: 10m
+        burst: { compress: 60s, into: 5s }   # one minute of traffic in five seconds
+      - at: 25m
+        pause: 3m                            # upstream outage, then flush
+
+clusters:
+  bench:
+    bootstrap: kafka-bench.example.internal:9092
+    security:
+      protocol: SASL_SSL
+      sasl:
+        mechanism: SCRAM-SHA-512
+        username: understudy
+        passwordEnv: UNDERSTUDY_BENCH_PASSWORD   # secrets come from env vars, never inline
+      tls:
+        caFile: /etc/understudy/ca.pem
+    metrics:
+      prometheus:
+        - http://kafka-bench-0.example.internal:7778/metrics
+        - http://kafka-bench-1.example.internal:7778/metrics
+        - http://kafka-bench-2.example.internal:7778/metrics
+
+target:
+  cluster: bench
+  allowClusterIds: ["Xk3vT9QmR2a8pLw0cZbN1Q"]   # production guard: only these may receive load
+  producer:                     # mirrors the Java producer settings your apps use
+    acks: all
+    idempotent: true
+    compression: zstd
+    lingerMs: 5
+    batchBytes: 131072
+
+flink:
+  rest: https://flink-bench.example.internal:8081
+  jobs: ["payments-enrichment"]
+
+tests:
+  keepUp:
+    multiples: [1, 2, 3, 5]
+    stepMinutes: 20
+  catchUp:
+    backlogMinutes: 60
+  brokerLoss:
+    enabled: true
+    broker: 2
+  noLoss:
+    enabled: true
+
+thresholds:
+  p99Ms: 100
+  maxLagGrowthPerMin: 0         # lag must stay flat
+  recoverySeconds: 120
+
+output:
+  dir: results
+  formats: [html, md, json, csv]

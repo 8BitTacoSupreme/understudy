@@ -1,122 +1,166 @@
-# zBencher
+# Understudy
 
-zBencher measures how Confluent Platform runs on IBM Z / LinuxONE (s390x) against x86, so
-that an x86 : IFL consolidation ratio can be measured instead of guessed. It is an
-external observer: the load comes from a generator you run (ShadowTraffic, Datagen, a
-Cluster Link, live traffic), and zBencher reads the cluster's own signals plus a passive,
-group-less consumer that records end-to-end latency.
+**Will your Kafka and Flink platform hold real peak? Find out with your own traffic, in an afternoon, with no performance engineer needed.**
 
-The spec is [`docs/spec/k-bench-scope.md`](docs/spec/k-bench-scope.md). Decisions:
-[ADR-0001](docs/adr/0001-language.md) (Go + franz-go),
-[ADR-0002](docs/adr/0002-observer-isolation.md) (the observer never shares compute with
-brokers), [ADR-0003](docs/adr/0003-single-clock-e2e.md) (E2E is measured on one clock).
+> **Status: early.** This README describes where Understudy is going. Today the binary
+> runs `observe` mode against one cluster ([milestone 1](docs/milestone-1.md)). Replay,
+> the four tests and the verdict aren't built yet. See [Status](#status).
 
-## Status: milestone M1
+Understudy is a single binary that replays or observes your real production traffic against a Confluent Platform cluster, runs four plain-English tests, and gives you a verdict you can take to a change board.
 
-M1 observes one cluster end to end, from anywhere: a local cp-all-in-one lab with Datagen,
-and the same test against a cluster on Linode.
-
-| Built | Not yet |
-|---|---|
-| `run` in observe mode (one window at the offered load) | load ladder, bisection, capacity claims |
-| `validate` (checks both files, prints their hashes) | `compare` and the consolidation ratio |
-| passive E2E consumer, JMX and node scrapes, effective configs | HTML report, TUI |
-| `run.json`, `summary.csv`, `timeseries.csv`, `hardware.csv`, `tunings.csv`, `report.md` | SASL/TLS (PLAINTEXT only) |
-
-## Build
-
-Go 1.26. One static binary per platform, no cgo:
-
-```bash
-make build        # bin/zbencher for this machine
-make cross        # dist/zbencher-{linux-s390x,linux-amd64,darwin-arm64}
-make check        # go vet (incl. integration-tagged files), gofmt, unit tests with counts
-make test-s390x   # unit tests under s390x (big-endian) emulation in Docker
+```
+✅  Sustains 3.2× your measured peak. p99 stays under 40 ms.
+✅  Clears 1 hour of peak backlog in 6 min 10 s.
+⚠️  Broker loss: recovered in 48 s, but p99 hit 410 ms during the event.
+✅  No records lost or duplicated (14,203,551 checked).
 ```
 
-## A test and a target
+**Any data, any traffic conditions, any platform, one verdict.**
 
-A run takes two files, so one test runs unchanged against any cluster:
+Understudy is built to work wherever your Kafka and Flink clusters live: IBM Z and LinuxONE, on-prem VMs or bare metal, Kubernetes and OpenShift, any public cloud, or Confluent Cloud. If Understudy can reach the cluster over the network, it can test it. (On fully managed services, `broker-loss` is skipped, because you don't control the brokers.) Understudy itself runs on Linux (amd64, arm64, **s390x**) and macOS. No JVM, no Kubernetes, nothing else to install.
 
-- **`tests/*.yaml`, the test:** what is measured. Topics, warmup and window, scrape interval,
-  SLA, and the generator config, whose content is hashed into the test.
-- **`targets/*.yaml`, the target:** where it runs. Bootstrap servers, jmx_exporter and
-  node_exporter endpoints, the declared placement of observer and generator, and the NTP
-  server. `${VAR}` and `${VAR:-default}` are expanded, so one file serves any host.
+![Understudy architecture](docs/architecture.png)
 
-`run.json` records a hash of each. Two runs ran the same test exactly when their test hashes
-match:
+---
 
-```bash
-bin/zbencher validate --test tests/m1-datagen.yaml --target targets/local.yaml
-ZB_LINODE_HOST=203.0.113.7 bin/zbencher validate --test tests/m1-datagen.yaml --target targets/linode.yaml
+## Who it's for
+
+Platform and mainframe engineers who own a Kafka or Flink estate but don't live in Kafka tuning. If you know your batch windows and month-end peaks, you know enough. Understudy supplies the Kafka expertise as presets.
+
+## What it tests
+
+| Test | Question it answers |
+| --- | --- |
+| `keep-up` | Can the platform keep up with 1×, 2×, 3× and 5× our real peak? |
+| `catch-up` | If consumers or a Flink job stop, how fast do they clear the backlog? |
+| `broker-loss` | What happens to latency and clients when a broker restarts? |
+| `no-loss` | Did every record arrive, once, in order? |
+
+## Where the data comes from
+
+Understudy never makes up data. Pick one:
+
+- **`mirror`** — replay a Cluster Link or MirrorMaker 2 mirror topic at 1× to 5× speed, keeping the original timing between records.
+- **`shadow`** — tail a live production topic read-only and replay it to your test cluster as it happens.
+- **`observe`** — produce nothing; measure traffic from your own apps or any generator: ShadowTraffic, the Datagen connector, JMeter, or OpenMessaging Benchmark.
+
+Records pass through as opaque bytes. **Payloads are never written to disk, logs or reports.**
+
+## Traffic conditions
+
+In `mirror` and `shadow` mode, Understudy is the producer, so it can shape the traffic: bursts, pause-then-flush (a CDC agent restarting after a batch window), jitter, rate multiples and looping the peak window (mirror only). It shapes **timing, never content**: keys, values and headers stay exactly as they were.
+
+```yaml
+source:
+  mode: mirror
+  conditions:
+    events:
+      - at: 10m
+        burst: { compress: 60s, into: 5s }   # one minute of traffic in five seconds
+      - at: 25m
+        pause: 3m                            # upstream outage, then flush
 ```
 
-## M1 locally
+In `observe` mode, whoever produces controls these conditions, so set them in your generator.
+
+## Same data, same conditions, different platform
+
+Every results bundle records the exact source offsets and the conditions as they actually ran (never the payloads). `understudy rerun results/<run>/` replays the same records with the same timing, against the same cluster or a different one. Use it to compare x86 and LinuxONE, two Confluent Platform versions, or a cluster before and after a config change.
+
+## Quick start
 
 ```bash
-bash lab/fetch-agents.sh     # once: the jmx_exporter jar, checked against a pinned SHA-256
-bash lab/aio/up.sh           # cp-all-in-one 8.4.1 + exporters + Datagen; fails unless records flow
-bash scripts/observe.sh --test tests/m1-smoke.yaml   --target targets/local.yaml   # ~1 min
-bash scripts/observe.sh --test tests/m1-datagen.yaml --target targets/local.yaml   # 60 s + 300 s
+# 1. Download the binary for your platform
+curl -LO https://github.com/8BitTacoSupreme/understudy/releases/latest/download/understudy-linux-s390x
+chmod +x understudy-linux-s390x && mv understudy-linux-s390x /usr/local/bin/understudy
+
+# 2. Let the wizard find your clusters and topics, then write understudy.yaml
+understudy init
+
+# 3. Check everything before you start (connectivity, ACLs, disk, safety)
+understudy preflight
+
+# 4. Run the tests (live view in the terminal)
+understudy run
+
+# 5. Open the report
+open results/latest/report.html
 ```
 
-`scripts/observe.sh` runs zBencher in a container on Docker Desktop's VM, next to the
-generator. That VM's clock isn't the macOS clock, so a native macOS observer would measure
-the offset between the two clocks as latency (ADR-0003). Results go to
-`results/<run_id>/`. The local lab shares one laptop, so its isolation tag is `contended`.
-It gives headroom readings only, never a ratio (ADR-0002).
+Prefer no TUI? `understudy run --headless` does the same for scripts and CI.
 
-## M1 against Linode
+## Safety
 
-The cluster runs on a Dedicated CPU Linode, and the generator and observer stay on the
-laptop. The generator stamps CreateTime and the observer reads it on the same clock, so E2E
-is still single-clock. It then includes the WAN in both directions, and the report says so.
+- Understudy **never writes to the source cluster**.
+- If the target looks like production, the run stops and asks you to type the cluster name to confirm.
+- Shadow tails use follower fetching and a client quota, so they place minimal load on production.
+- `broker-loss` asks before every step. Nothing restarts without you.
 
-```bash
-# creates billed resources: a firewall allowing only your IP, and a Linode
-ZB_ALLOW_CIDR=<your-public-ip>/32 bash lab/linode/provision.sh
-ZB_ROLE=load ZB_REMOTE_HOST=<linode-ip> bash lab/aio/up.sh         # Connect + Datagen on the laptop
-ZB_LINODE_HOST=<linode-ip> bash scripts/observe.sh --test tests/m1-datagen.yaml --target targets/linode.yaml
-bash lab/linode/destroy.sh                                         # stops the billing
-```
+## What you get
 
-Kafka is PLAINTEXT in M1, so the Cloud Firewall is what keeps the cluster private. Ports
-22, 8081, 9092, 9100 and 9404 are open to your address only. There is no tunnel, because
-tunnel encryption would add CPU on the broker host being measured.
+Every run writes `results/<timestamp>-<name>/`:
 
-## Reading the results
+| File | Use it for |
+| --- | --- |
+| `report.html` | The full report. One file, opens anywhere, no server needed |
+| `summary.md` | Paste into a change ticket, email or deck |
+| `run.yaml` | Resolved config, source offsets, realized schedule and cluster fingerprint; `understudy rerun` repeats the exact run |
+| `results.json` | Raw results per test step |
+| `timeseries.csv` | Per-second metrics for your own analysis |
 
-- **`report.md`:** status, hashes, the reproduce command, the headline, preflight, per-broker
-  and per-node windows, hardware, non-default tunings, gaps and notes.
-- **`summary.csv`:** one row for spreadsheets.
-- **`timeseries.csv`:** long format (`unix, phase, source, metric, value`). Per second for the
-  observer, per scrape interval for brokers and nodes.
-- **`hardware.csv`:** every value marked detected or declared, with its source.
-- **`tunings.csv`:**
-  - effective broker and topic configs from DescribeConfigs, with source and synonyms;
-  - the archived generator config;
-  - the observer's own consumer settings.
-- **`run.json`:** everything above in one file, with `schema_version`.
+## Metrics
 
-A value that couldn't be measured is `n/a (reason)` in the report and an empty cell in CSV,
-never 0.
+Understudy uses whatever monitoring you already have: the Prometheus JMX exporter, Jolokia, the Kafka Admin API and the Flink REST API. If something is missing, the report says which panels are empty and why. It never fails the run because of it.
 
-The report also does a cross-check: the observer's bytes against the brokers'
-BytesInPerSec for the same topics. They are independent sources, and they must agree
-within 2%.
+## Configuration
 
-## Testing
+`understudy init` writes the config for you. For the full reference, see the JSON Schema at [`schema/understudy.schema.json`](schema/understudy.schema.json) and the annotated example at [`examples/understudy.yaml`](examples/understudy.yaml).
 
-```bash
-make check                                           # unit tests: zero tests run is a failure
-make it-aio                                          # against lab/aio: metadata, configs, RTT, known-offset E2E
-bash scripts/mutate.sh testdata/mutations/<pkg>.tsv  # each test must fail when its code is broken
-```
+## Commands
 
-The known-offset E2E test produces records stamped 250 ms in the past, and the observer
-must report a p50 between 250 ms and 250 ms plus one round trip plus 5 ms.
+| Command | What it does |
+| --- | --- |
+| `understudy init` | Discovery wizard; writes `understudy.yaml` |
+| `understudy preflight` | Checks connectivity, ACLs, disk, retention, quotas and safety |
+| `understudy run [test…]` | Runs all tests, or the ones named |
+| `understudy rerun results/<run>/` | Repeats a past run exactly, here or against another cluster |
+| `understudy report <dir>` | Rebuilds the report from a results folder |
 
-The mutation lists keep each package's tests honest. For each mutant the harness checks
-that the unmutated tree passes first, so a test that fails for another reason can't count
-as killing it.
+## Inspired by
+
+Understudy shares no code with these projects, but its design owes them a lot:
+
+- [Dimster](https://github.com/dimster-hq/dimster) by Jack Vanlightly: per-step test lifecycle, explore and drain-backlog modes, correctness checks, self-contained result bundles.
+- [ducktape](https://github.com/confluentinc/ducktape): keeping the service separate from the test, SSH-driven service control, automatic log collection, isolation by default.
+- [OpenMessaging Benchmark](https://openmessaging.cloud/docs/benchmarks/): pub delay as the load-generator health signal, named workload libraries, the driver/worker split.
+
+## Status
+
+Early (0.x). The config format may change before 1.0.
+
+**Works today ([milestone 1](docs/milestone-1.md)):** `observe` mode against one cluster.
+- `understudy run --test tests/<name>.yaml --target targets/<name>.yaml` and `understudy validate`.
+- A passive, group-less consumer records end-to-end latency, measured on one clock ([ADR-0003](docs/adr/0003-single-clock-e2e.md)).
+- Broker and node metrics come from the Prometheus JMX exporter (with [these rules](telemetry/kafka-broker-rules.yaml)) and node_exporter.
+- Effective broker and topic configs come from the Admin API, with where each value came from.
+- Output is `report.md`, `run.json` and CSVs for the summary, time series, hardware and tunings.
+- Linux (amd64, arm64, s390x) and macOS builds, with unit tests run under s390x emulation.
+- A local lab (cp-all-in-one 8.4.1 plus Datagen) and scripts for a Linode cluster.
+
+M1 reads its own two-file config (test and target). `understudy.yaml` replaces it as the
+replay modes land.
+
+**Not built yet:**
+- `mirror` and `shadow` replay, and traffic conditions;
+- the four tests, thresholds and the verdict;
+- `init`, `preflight` as its own command, `rerun` and `report`;
+- the HTML report and the TUI;
+- Flink, Jolokia, and SASL/TLS (M1 is PLAINTEXT only);
+- release binaries.
+
+Design records are in [`docs/adr/`](docs/adr/). The original brief is
+[`docs/spec/k-bench-scope.md`](docs/spec/k-bench-scope.md).
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).

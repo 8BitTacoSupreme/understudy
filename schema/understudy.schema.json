@@ -1,0 +1,591 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/8BitTacoSupreme/understudy/main/schema/understudy.schema.json",
+  "title": "Understudy configuration",
+  "description": "Configuration for an Understudy run. Usually written by `understudy init`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "name",
+    "source",
+    "clusters",
+    "target"
+  ],
+  "properties": {
+    "version": {
+      "const": 1,
+      "description": "Config format version."
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+      "description": "Run name; used in the results folder and the report title."
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "topics"
+      ],
+      "properties": {
+        "mode": {
+          "enum": [
+            "mirror",
+            "shadow",
+            "observe"
+          ],
+          "description": "mirror: replay a mirror topic. shadow: tail a live topic read-only. observe: produce nothing, only measure."
+        },
+        "cluster": {
+          "type": "string",
+          "description": "Key in `clusters` that the source topics are read from. Defaults to `target.cluster` in mirror and observe modes."
+        },
+        "topics": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Topic to read (or, in observe mode, to measure)."
+              },
+              "replayAs": {
+                "type": "string",
+                "description": "Topic to write replayed records to. Required in mirror and shadow modes; must differ from `name` when source and target are the same cluster."
+              }
+            }
+          }
+        },
+        "window": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "from",
+            "to"
+          ],
+          "description": "Slice of history to replay (mirror mode). Pick a window that contains your real peak.",
+          "properties": {
+            "from": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "to": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        },
+        "quotaPercent": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20,
+          "description": "Shadow mode: cap on fetch rate from the source, as a percent of the topic's measured rate."
+        },
+        "conditions": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Replay modes only. Shapes timing, never content.",
+          "properties": {
+            "jitterMs": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "description": "Random delay added to each send."
+            },
+            "loop": {
+              "type": "boolean",
+              "default": false,
+              "description": "Mirror only: repeat the window until the test step ends."
+            },
+            "events": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "at"
+                ],
+                "properties": {
+                  "at": {
+                    "type": "string",
+                    "pattern": "^[0-9]+(ms|s|m|h)$",
+                    "description": "Start time from the beginning of the run."
+                  },
+                  "burst": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "compress",
+                      "into"
+                    ],
+                    "properties": {
+                      "compress": {
+                        "type": "string",
+                        "pattern": "^[0-9]+(ms|s|m|h)$"
+                      },
+                      "into": {
+                        "type": "string",
+                        "pattern": "^[0-9]+(ms|s|m|h)$"
+                      }
+                    },
+                    "description": "Replay `compress` worth of traffic within `into`."
+                  },
+                  "pause": {
+                    "type": "string",
+                    "pattern": "^[0-9]+(ms|s|m|h)$",
+                    "description": "Hold sends for this long, then flush."
+                  }
+                },
+                "oneOf": [
+                  {
+                    "required": [
+                      "burst"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "pause"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "enum": [
+                  "mirror",
+                  "shadow"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "topics": {
+                "items": {
+                  "required": [
+                    "name",
+                    "replayAs"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "mirror"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "window"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "observe"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "conditions"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "shadow"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "conditions": {
+                "properties": {
+                  "loop": {
+                    "const": false
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "clusters": {
+      "type": "object",
+      "minProperties": 1,
+      "description": "Named cluster connections, referenced from `source.cluster` and `target.cluster`.",
+      "additionalProperties": {
+        "$ref": "#/$defs/cluster"
+      }
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cluster",
+        "allowClusterIds"
+      ],
+      "properties": {
+        "cluster": {
+          "type": "string",
+          "description": "Key in `clusters` that receives load."
+        },
+        "allowClusterIds": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          },
+          "description": "Production guard. Load is only sent to a cluster whose ID is listed here."
+        },
+        "producer": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Producer settings. Match your applications' Java producer config.",
+          "properties": {
+            "acks": {
+              "enum": [
+                "all",
+                "1",
+                "0"
+              ],
+              "default": "all"
+            },
+            "idempotent": {
+              "type": "boolean",
+              "default": true
+            },
+            "compression": {
+              "enum": [
+                "none",
+                "gzip",
+                "snappy",
+                "lz4",
+                "zstd"
+              ],
+              "default": "zstd"
+            },
+            "lingerMs": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 5
+            },
+            "batchBytes": {
+              "type": "integer",
+              "minimum": 1024,
+              "default": 131072
+            }
+          }
+        }
+      }
+    },
+    "flink": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rest",
+        "jobs"
+      ],
+      "properties": {
+        "rest": {
+          "type": "string",
+          "format": "uri",
+          "description": "Flink REST or CMF endpoint."
+        },
+        "jobs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          },
+          "description": "Job names to observe and include in catch-up."
+        },
+        "tokenEnv": {
+          "type": "string",
+          "description": "Env var holding a bearer token, if needed."
+        }
+      }
+    },
+    "tests": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Omit a test to use its defaults; set `enabled: false` to skip it.",
+      "properties": {
+        "keepUp": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": true
+            },
+            "multiples": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "default": [
+                1,
+                2,
+                3,
+                5
+              ]
+            },
+            "stepMinutes": {
+              "type": "integer",
+              "minimum": 5,
+              "default": 20
+            },
+            "warmupMinutes": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 3
+            }
+          }
+        },
+        "catchUp": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": true
+            },
+            "backlogMinutes": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 60
+            }
+          }
+        },
+        "brokerLoss": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "broker": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Broker ID to restart. The operator confirms each step."
+            }
+          }
+        },
+        "noLoss": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": true
+            }
+          }
+        }
+      }
+    },
+    "thresholds": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Pass/fail limits for the verdict.",
+      "properties": {
+        "p99Ms": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 100
+        },
+        "maxLagGrowthPerMin": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0
+        },
+        "recoverySeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 120
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dir": {
+          "type": "string",
+          "default": "results"
+        },
+        "formats": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "html",
+              "md",
+              "json",
+              "csv"
+            ]
+          },
+          "default": [
+            "html",
+            "md",
+            "json",
+            "csv"
+          ]
+        }
+      }
+    }
+  },
+  "$defs": {
+    "cluster": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "bootstrap"
+      ],
+      "properties": {
+        "bootstrap": {
+          "type": "string",
+          "description": "Comma-separated host:port list."
+        },
+        "security": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "protocol": {
+              "enum": [
+                "PLAINTEXT",
+                "SSL",
+                "SASL_PLAINTEXT",
+                "SASL_SSL"
+              ],
+              "default": "SASL_SSL"
+            },
+            "sasl": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "mechanism"
+              ],
+              "properties": {
+                "mechanism": {
+                  "enum": [
+                    "PLAIN",
+                    "SCRAM-SHA-256",
+                    "SCRAM-SHA-512",
+                    "OAUTHBEARER",
+                    "GSSAPI"
+                  ]
+                },
+                "username": {
+                  "type": "string"
+                },
+                "passwordEnv": {
+                  "type": "string",
+                  "description": "Env var holding the password. Secrets are never stored in the file."
+                }
+              }
+            },
+            "tls": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "caFile": {
+                  "type": "string"
+                },
+                "certFile": {
+                  "type": "string"
+                },
+                "keyFile": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "metrics": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Optional. Without it, Understudy falls back to the Admin API and client-side metrics.",
+          "properties": {
+            "prometheus": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uri"
+              }
+            },
+            "jolokia": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uri"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "source": {
+            "properties": {
+              "mode": {
+                "const": "shadow"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "tests": {
+            "properties": {
+              "keepUp": {
+                "properties": {
+                  "multiples": {
+                    "items": {
+                      "maximum": 1
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}
