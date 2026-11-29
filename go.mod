@@ -1,4 +1,4 @@
-module zbencher
+module github.com/8BitTacoSupreme/understudy
 
 go 1.26.0
 

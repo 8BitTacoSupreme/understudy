@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"zbencher/internal/window"
+	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
 
 func TestBootTime(t *testing.T) {

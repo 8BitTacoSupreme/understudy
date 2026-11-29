@@ -142,7 +142,7 @@ func RTTFloor(ctx context.Context, cl *kgo.Client, broker int32, n int) (time.Du
 	b := cl.Broker(int(broker))
 	return fastest(n, func() (time.Duration, error) {
 		req := kmsg.NewPtrApiVersionsRequest()
-		req.ClientSoftwareName = "zbencher"
+		req.ClientSoftwareName = "understudy"
 		req.ClientSoftwareVersion = "m1"
 		start := time.Now()
 		if _, err := b.Request(ctx, req); err != nil {

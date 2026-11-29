@@ -1,9 +1,9 @@
-# zBencher dev lab
+# Understudy dev lab
 
 Two labs live here, and they use the same host ports, so run one at a time:
 
 - **`aio/`, the M1 lab:** cp-all-in-one 8.4.1 (vendored verbatim in `aio/upstream/`, tag
-  v8.4.1, commit `6cd85d4`) plus a zBencher overlay and the Datagen connector. Start it with
+  v8.4.1, commit `6cd85d4`) plus a Understudy overlay and the Datagen connector. Start it with
   `bash lab/aio/up.sh`. The top-level README has the M1 steps, local and on Linode.
 - **`compose.yaml`, described below:** the 3-broker lab that the codec integration tests
   run against (`make it`).
@@ -14,7 +14,7 @@ metrics, configs and records to test against.
 
 **This lab is not a benchmark target.** All brokers share one Docker VM on a laptop,
 and `cp-server` images exist only for amd64 and arm64. Run benchmarks against real
-clusters; use this to develop and test zBencher.
+clusters; use this to develop and test Understudy.
 
 ## Start, check, stop
 
@@ -32,7 +32,7 @@ docker compose -f lab/compose.yaml down -v   # -v also deletes the logs, so the 
 | 9410 | jmx_exporter `/metrics` on controller-1 |
 | 9100 | node_exporter (this reports the Docker VM, not each container) |
 
-Containers joined to the `zbencher-lab` network, such as the s390x qemu test runs, reach
+Containers joined to the `understudy-lab` network, such as the s390x qemu test runs, reach
 the brokers at `broker-N:29092`.
 
 ## Settings that differ from cp-all-in-one, and why

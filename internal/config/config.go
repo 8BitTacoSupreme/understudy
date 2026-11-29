@@ -35,7 +35,7 @@ type Test struct {
 	Output          Output        `yaml:"output" json:"output"`
 }
 
-// TrafficSource describes the external load. zBencher never produces it; Kind is a label
+// TrafficSource describes the external load. In observe mode Understudy never produces it; Kind is a label
 // and the generator config is archived and hashed with the run.
 type TrafficSource struct {
 	Kind         string        `yaml:"kind" json:"kind"`

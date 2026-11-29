@@ -1,4 +1,4 @@
-// Command zbencher observes a Confluent Platform cluster under external load and scores
+// Command understudy observes a Confluent Platform cluster under external load and scores
 // its capacity, headroom and per-core efficiency, so x86 and IBM Z (s390x) runs can be
 // compared on the same terms.
 //
@@ -19,9 +19,9 @@ import (
 	"runtime/debug"
 	"syscall"
 
-	"zbencher/internal/config"
-	"zbencher/internal/report"
-	zrun "zbencher/internal/run"
+	"github.com/8BitTacoSupreme/understudy/internal/config"
+	"github.com/8BitTacoSupreme/understudy/internal/report"
+	zrun "github.com/8BitTacoSupreme/understudy/internal/run"
 )
 
 // version is set at release time with -ldflags "-X main.version=<tag>".
@@ -52,14 +52,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "run":
 		return runCmd(args[1:], stdout, stderr)
 	default:
-		fmt.Fprintf(stderr, "zbencher: unknown command %q\n\n", args[0])
+		fmt.Fprintf(stderr, "understudy: unknown command %q\n\n", args[0])
 		usage(stderr)
 		return 2
 	}
 }
 
 func usage(w io.Writer) {
-	fmt.Fprint(w, `usage: zbencher <command> [flags]
+	fmt.Fprint(w, `usage: understudy <command> [flags]
 
 commands:
   run       --test FILE --target FILE   observe the cluster and write results/<run_id>/
@@ -77,7 +77,7 @@ func testTargetFlags(name string, args []string, stderr io.Writer) (string, stri
 		return "", "", false
 	}
 	if *test == "" || *target == "" || fs.NArg() != 0 {
-		fmt.Fprintf(stderr, "zbencher %s: --test and --target are both required\n", name)
+		fmt.Fprintf(stderr, "understudy %s: --test and --target are both required\n", name)
 		return "", "", false
 	}
 	return *test, *target, true
@@ -120,7 +120,7 @@ func runCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	dir := filepath.Join(r.Test.Output.Directory, r.RunID)
 	if werr := report.Write(dir, r); werr != nil {
-		fmt.Fprintf(stderr, "zbencher: writing results: %v\n", werr)
+		fmt.Fprintf(stderr, "understudy: writing results: %v\n", werr)
 		return 1
 	}
 	fmt.Fprintf(stdout, "\n%s: results in %s/ (%d files)\n", r.Status, dir, len(report.Files))
@@ -153,6 +153,6 @@ func versionString() string {
 			}
 		}
 	}
-	return fmt.Sprintf("zbencher %s (rev %s%s, %s, %s/%s)",
+	return fmt.Sprintf("understudy %s (rev %s%s, %s, %s/%s)",
 		version, revision, modified, runtime.Version(), runtime.GOOS, runtime.GOARCH)
 }

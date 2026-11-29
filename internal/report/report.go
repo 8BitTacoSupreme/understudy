@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"zbencher/internal/consume"
-	"zbencher/internal/run"
-	"zbencher/internal/window"
+	"github.com/8BitTacoSupreme/understudy/internal/consume"
+	"github.com/8BitTacoSupreme/understudy/internal/run"
+	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
 
 // Files are the outputs Write produces, in the order it writes them.
@@ -252,7 +252,7 @@ func tunings(r *run.Result) [][]string {
 		rows = append(rows, []string{"generator", gen, k, r.Generator[k], "archived generator config", "", ""})
 	}
 	for _, k := range sortedKeys(consume.Settings) {
-		rows = append(rows, []string{"observer", "consumer", k, consume.Settings[k], "zbencher", "", ""})
+		rows = append(rows, []string{"observer", "consumer", k, consume.Settings[k], "understudy", "", ""})
 	}
 	return rows
 }

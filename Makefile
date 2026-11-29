@@ -1,4 +1,4 @@
-# zBencher build and gate targets.
+# Understudy build and gate targets.
 #
 # Every gate prints what it ran, and the counts, so a gate that silently checked
 # nothing cannot pass for green.
@@ -15,21 +15,21 @@ VERSION   ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo de
 BUILDFLAGS := -trimpath -ldflags "-s -w -X main.version=$(VERSION)"
 
 # Cross targets: the observer must be the same code on all three placements.
-TARGETS := linux/s390x linux/amd64 darwin/arm64
+TARGETS := linux/s390x linux/amd64 linux/arm64 darwin/arm64
 
 # s390x is big-endian. Tests run under qemu in an s390x container so byte-order bugs
 # show up on the laptop, not on the customer's LPAR. Named volumes cache modules/builds.
 GO_IMAGE ?= golang:1.26
 S390X_RUN := docker run --rm --platform linux/s390x \
 	-v "$(CURDIR)":/src -w /src \
-	-v zbencher-gomod-s390x:/go/pkg/mod \
-	-v zbencher-gocache-s390x:/root/.cache/go-build \
+	-v understudy-gomod-s390x:/go/pkg/mod \
+	-v understudy-gocache-s390x:/root/.cache/go-build \
 	$(GO_IMAGE)
 
 # Integration tests against the lab (`docker compose -f lab/compose.yaml up -d` first).
 # Native runs reach the brokers on their EXTERNAL listeners; the s390x container joins
 # the lab network and uses INTERNAL ones.
-IT_PREFIX  ?= zbencher-it-java
+IT_PREFIX  ?= understudy-it-java
 IT_HOST    := localhost:9092,localhost:9093,localhost:9094
 IT_NETWORK := broker-1:29092,broker-2:29092,broker-3:29092
 
@@ -39,14 +39,14 @@ KIT := dist/s390x-tests
 .PHONY: build cross test test-s390x it it-s390x it-aio it-seed s390x-kit vet fmt-check check clean
 
 build:
-	CGO_ENABLED=0 $(GO) build $(BUILDFLAGS) -o bin/zbencher ./cmd/zbencher
-	./bin/zbencher version
+	CGO_ENABLED=0 $(GO) build $(BUILDFLAGS) -o bin/understudy ./cmd/understudy
+	./bin/understudy version
 
 cross:
 	@for t in $(TARGETS); do \
-	  os=$${t%/*}; arch=$${t#*/}; out=dist/zbencher-$$os-$$arch; \
+	  os=$${t%/*}; arch=$${t#*/}; out=dist/understudy-$$os-$$arch; \
 	  echo "+ GOOS=$$os GOARCH=$$arch CGO_ENABLED=0 go build -o $$out"; \
-	  GOOS=$$os GOARCH=$$arch CGO_ENABLED=0 $(GO) build $(BUILDFLAGS) -o $$out ./cmd/zbencher; \
+	  GOOS=$$os GOARCH=$$arch CGO_ENABLED=0 $(GO) build $(BUILDFLAGS) -o $$out ./cmd/understudy; \
 	  file $$out; \
 	done
 
@@ -61,30 +61,30 @@ it-seed:
 
 # The 3-broker lab runs the codec tests; TestLive* need the M1 all-in-one lab (it-aio).
 it: it-seed
-	ZBENCHER_IT_BOOTSTRAP=$(IT_HOST) ZBENCHER_IT_JAVA_PREFIX=$(IT_PREFIX) \
+	UNDERSTUDY_IT_BOOTSTRAP=$(IT_HOST) UNDERSTUDY_IT_JAVA_PREFIX=$(IT_PREFIX) \
 	  bash scripts/gotest-count.sh -tags integration -skip TestLive ./internal/...
 
 it-s390x: it-seed
-	docker run --rm --platform linux/s390x --network zbencher-lab \
-	  -e ZBENCHER_IT_BOOTSTRAP=$(IT_NETWORK) -e ZBENCHER_IT_JAVA_PREFIX=$(IT_PREFIX) \
+	docker run --rm --platform linux/s390x --network understudy-lab \
+	  -e UNDERSTUDY_IT_BOOTSTRAP=$(IT_NETWORK) -e UNDERSTUDY_IT_JAVA_PREFIX=$(IT_PREFIX) \
 	  -v "$(CURDIR)":/src -w /src \
-	  -v zbencher-gomod-s390x:/go/pkg/mod -v zbencher-gocache-s390x:/root/.cache/go-build \
+	  -v understudy-gomod-s390x:/go/pkg/mod -v understudy-gocache-s390x:/root/.cache/go-build \
 	  $(GO_IMAGE) bash scripts/gotest-count.sh -tags integration -skip TestLive ./internal/...
 
 # M1 lab (bash lab/aio/up.sh): metadata, configs, RTT and the known-offset E2E test.
 it-aio:
-	ZBENCHER_IT_BOOTSTRAP=localhost:9092 \
+	UNDERSTUDY_IT_BOOTSTRAP=localhost:9092 \
 	  bash scripts/gotest-count.sh -tags integration -run TestLive ./internal/...
 
 s390x-kit:
 	mkdir -p $(KIT)
-	GOOS=linux GOARCH=s390x CGO_ENABLED=0 $(GO) build $(BUILDFLAGS) -o $(KIT)/zbencher ./cmd/zbencher
-	GOOS=linux GOARCH=s390x CGO_ENABLED=0 $(GO) test -c -o $(KIT)/zbencher-cmd.test ./cmd/zbencher
+	GOOS=linux GOARCH=s390x CGO_ENABLED=0 $(GO) build $(BUILDFLAGS) -o $(KIT)/understudy ./cmd/understudy
+	GOOS=linux GOARCH=s390x CGO_ENABLED=0 $(GO) test -c -o $(KIT)/understudy-cmd.test ./cmd/understudy
 	GOOS=linux GOARCH=s390x CGO_ENABLED=0 $(GO) test -c -tags integration -o $(KIT)/consume-integration.test ./internal/consume
 	GOOS=linux GOARCH=s390x CGO_ENABLED=0 $(GO) test -c -o $(KIT)/franz-kbin.test github.com/twmb/franz-go/pkg/kbin
 	GOOS=linux GOARCH=s390x CGO_ENABLED=0 $(GO) test -c -o $(KIT)/franz-kmsg.test github.com/twmb/franz-go/pkg/kmsg
 	cp scripts/s390x-kit-run.sh $(KIT)/run.sh
-	@echo "kit ready: scp -r $(KIT) <host>:/tmp/zbencher-kit && ssh <host> bash /tmp/zbencher-kit/run.sh"
+	@echo "kit ready: scp -r $(KIT) <host>:/tmp/understudy-kit && ssh <host> bash /tmp/understudy-kit/run.sh"
 
 # -tags integration: otherwise vet never compiles the integration test files.
 vet:

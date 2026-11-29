@@ -43,11 +43,11 @@ func TestValidatePrintsHashesOfTheRepoFiles(t *testing.T) {
 		t.Errorf("validate output = %q", out.String())
 	}
 	// The Linode target without its host variable is a config error (1), not a crash.
-	t.Setenv("ZB_LINODE_HOST", "")
+	t.Setenv("UNDERSTUDY_LINODE_HOST", "")
 	out.Reset()
 	errOut.Reset()
 	code = run([]string{"validate", "--test", "../../tests/m1-datagen.yaml", "--target", "../../targets/linode.yaml"}, &out, &errOut)
-	if code != 1 || !strings.Contains(errOut.String(), "${ZB_LINODE_HOST} is not set") {
+	if code != 1 || !strings.Contains(errOut.String(), "${UNDERSTUDY_LINODE_HOST} is not set") {
 		t.Errorf("validate linode without host: exit %d, stderr %q", code, errOut.String())
 	}
 }

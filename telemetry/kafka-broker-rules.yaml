@@ -1,10 +1,10 @@
-# zBencher jmx_exporter config for Kafka / Confluent Platform brokers.
+# Understudy jmx_exporter config for Kafka / Confluent Platform brokers.
 #
 # Attach as a javaagent on every broker (and KRaft controller):
 #   KAFKA_OPTS="-javaagent:/path/jmx_prometheus_javaagent.jar=9404:/path/kafka-broker-rules.yaml"
 #
 # Why this shape:
-# - includeObjectNames limits collection to the MBeans zBencher reads. A catch-all scrape of
+# - includeObjectNames limits collection to the MBeans Understudy reads. A catch-all scrape of
 #   cp-server 8.4.1 was 3.6 MB and 33,815 lines per broker (measured on the lab,
 #   2026-11-29). Collecting that every few seconds costs broker CPU, which is the thing
 #   being measured, and over a WAN it costs bandwidth too.

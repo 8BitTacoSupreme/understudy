@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Bring up the M1 all-in-one lab: cp-all-in-one v8.4.1 (vendored, upstream/) plus the
-# zBencher overlay, start the Datagen connector, and prove records are flowing.
+# Understudy overlay, start the Datagen connector, and prove records are flowing.
 #
 #   bash lab/aio/up.sh                    # laptop: cluster + generator, advertises localhost
 #   bash lab/aio/up.sh down               # stop and remove (topics are lost)
@@ -9,21 +9,21 @@
 # measured on one clock):
 #
 #   # on the remote host: the cluster only, advertising an address the laptop can reach
-#   ZB_ROLE=cluster ZB_ADVERTISED_HOST=203.0.113.7 bash lab/aio/up.sh
+#   UNDERSTUDY_ROLE=cluster UNDERSTUDY_ADVERTISED_HOST=203.0.113.7 bash lab/aio/up.sh
 #   # on the laptop: Connect + Datagen only, producing to that cluster
-#   ZB_ROLE=load ZB_REMOTE_HOST=203.0.113.7 bash lab/aio/up.sh
+#   UNDERSTUDY_ROLE=load UNDERSTUDY_REMOTE_HOST=203.0.113.7 bash lab/aio/up.sh
 #
 # Exits non-zero unless the datagen topic's end offsets grow (roles all and load), so a
 # lab that came up without traffic can't pass for a working one.
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
-ROLE=${ZB_ROLE:-all}
-TOPIC=zbencher.m1.datagen
+ROLE=${UNDERSTUDY_ROLE:-all}
+TOPIC=understudy.m1.datagen
 PARTITIONS=6
-CONNECTOR=zbencher-m1-datagen
-CONNECT_URL=${ZB_CONNECT_URL:-http://localhost:8083}
-compose=(docker compose --project-directory "$here" -f "$here/upstream/docker-compose.yml" -f "$here/zbencher.override.yml")
+CONNECTOR=understudy-m1-datagen
+CONNECT_URL=${UNDERSTUDY_CONNECT_URL:-http://localhost:8083}
+compose=(docker compose --project-directory "$here" -f "$here/upstream/docker-compose.yml" -f "$here/understudy.override.yml")
 
 case "$ROLE" in
   all)
@@ -32,14 +32,14 @@ case "$ROLE" in
   cluster)
     services=(broker schema-registry node-exporter)
     BOOTSTRAP=broker:29092
-    : "${ZB_ADVERTISED_HOST:?ZB_ROLE=cluster needs ZB_ADVERTISED_HOST, the address clients reach this host on}" ;;
+    : "${UNDERSTUDY_ADVERTISED_HOST:?UNDERSTUDY_ROLE=cluster needs UNDERSTUDY_ADVERTISED_HOST, the address clients reach this host on}" ;;
   load)
     services=(connect)
-    : "${ZB_REMOTE_HOST:?ZB_ROLE=load needs ZB_REMOTE_HOST, the cluster host}"
-    BOOTSTRAP=$ZB_REMOTE_HOST:9092
+    : "${UNDERSTUDY_REMOTE_HOST:?UNDERSTUDY_ROLE=load needs UNDERSTUDY_REMOTE_HOST, the cluster host}"
+    BOOTSTRAP=$UNDERSTUDY_REMOTE_HOST:9092
     # Read by the overlay: Connect produces to, and registers schemas with, the remote cluster.
-    export ZB_CONNECT_BOOTSTRAP=$BOOTSTRAP ZB_SR_URL=http://$ZB_REMOTE_HOST:8081 ;;
-  *) echo "FAIL: ZB_ROLE must be all, cluster or load (got $ROLE)" >&2; exit 1 ;;
+    export UNDERSTUDY_CONNECT_BOOTSTRAP=$BOOTSTRAP UNDERSTUDY_SR_URL=http://$UNDERSTUDY_REMOTE_HOST:8081 ;;
+  *) echo "FAIL: UNDERSTUDY_ROLE must be all, cluster or load (got $ROLE)" >&2; exit 1 ;;
 esac
 
 if [ "${1:-}" = down ]; then
@@ -61,7 +61,7 @@ echo "+ ${compose[*]} down -v --remove-orphans"
 "${compose[@]}" down -v --remove-orphans
 up=(up -d)
 [ "$ROLE" = load ] && up+=(--no-deps) # broker and schema-registry are remote
-echo "+ ZB_ROLE=$ROLE ZB_ADVERTISED_HOST=${ZB_ADVERTISED_HOST:-localhost} ${compose[*]} ${up[*]} ${services[*]}"
+echo "+ UNDERSTUDY_ROLE=$ROLE UNDERSTUDY_ADVERTISED_HOST=${UNDERSTUDY_ADVERTISED_HOST:-localhost} ${compose[*]} ${up[*]} ${services[*]}"
 "${compose[@]}" "${up[@]}" "${services[@]}"
 
 # Kafka CLI calls run inside a container of this role. They inherit KAFKA_OPTS, which in
@@ -87,7 +87,7 @@ if [ "$ROLE" != load ]; then
     --topic "$TOPIC" --partitions "$PARTITIONS" --replication-factor 1
 fi
 if [ "$ROLE" = cluster ]; then
-  echo "ok: cluster up, advertising $ZB_ADVERTISED_HOST:9092; start the generator next to the observer (ZB_ROLE=load)"
+  echo "ok: cluster up, advertising $UNDERSTUDY_ADVERTISED_HOST:9092; start the generator next to the observer (UNDERSTUDY_ROLE=load)"
   exit 0
 fi
 

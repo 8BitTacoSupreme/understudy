@@ -203,7 +203,7 @@ func latency(h *hdrhistogram.Histogram) Latency {
 // Settings are the observer consumer settings, set explicitly so tunings.csv can state
 // them rather than rely on client defaults.
 var Settings = map[string]string{
-	"client.id":       "zbencher-observer",
+	"client.id":       "understudy-observer",
 	"group.id":        "(none: direct partition consumption, nothing committed)",
 	"start.offset":    "end of log at assignment",
 	"fetch.min.bytes": "1",
@@ -218,7 +218,7 @@ var Settings = map[string]string{
 func Run(ctx context.Context, seeds, topics []string, o *Observer, extra ...kgo.Opt) error {
 	opts := append([]kgo.Opt{
 		kgo.SeedBrokers(seeds...),
-		kgo.ClientID("zbencher-observer"),
+		kgo.ClientID("understudy-observer"),
 		// No ConsumerGroup: direct consumption of every partition, nothing committed.
 		kgo.ConsumeTopics(topics...),
 		kgo.ConsumeResetOffset(kgo.NewOffset().AtEnd()),

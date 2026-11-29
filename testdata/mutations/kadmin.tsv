@@ -1,5 +1,5 @@
 # Mutations for internal/kadmin. Columns (TAB-separated): file, old, new, package[, tags].
-# Rows tagged integration need the M1 lab and ZBENCHER_IT_BOOTSTRAP=localhost:9092.
+# Rows tagged integration need the M1 lab and UNDERSTUDY_IT_BOOTSTRAP=localhost:9092.
 # In old/new, \n and \t stand for newline and tab.
 internal/kadmin/kadmin.go	case sensitive:	case false:	./internal/kadmin/	
 internal/kadmin/kadmin.go	IsDefault: c.Source == kmsg.ConfigSourceDefaultConfig,	IsDefault: false,	./internal/kadmin/	

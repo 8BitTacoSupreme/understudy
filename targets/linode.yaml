@@ -1,6 +1,6 @@
 # The same lab on a Linode VM, observed from the laptop.
 #
-#   ZB_LINODE_HOST=203.0.113.7 zbencher run --test tests/m1-datagen.yaml --target targets/linode.yaml
+#   UNDERSTUDY_LINODE_HOST=203.0.113.7 understudy run --test tests/m1-datagen.yaml --target targets/linode.yaml
 #
 # The generator (Connect + Datagen) runs on the laptop next to the observer, so E2E is
 # measured on one clock (ADR-0003). It then includes the WAN in both directions, and the
@@ -9,10 +9,10 @@ schema_version: 1
 name: linode
 environment_tag: linode-x86
 cluster_endpoints:
-  bootstrap_servers: ["${ZB_LINODE_HOST}:9092"]
+  bootstrap_servers: ["${UNDERSTUDY_LINODE_HOST}:9092"]
   security_protocol: PLAINTEXT
-  jmx_endpoints: ["${ZB_LINODE_HOST}:9404"]
-  node_exporter_endpoints: ["${ZB_LINODE_HOST}:9100"]
+  jmx_endpoints: ["${UNDERSTUDY_LINODE_HOST}:9404"]
+  node_exporter_endpoints: ["${UNDERSTUDY_LINODE_HOST}:9100"]
 placement:
   observer: isolated
   generator: observer-host

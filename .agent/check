@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# zBencher edit-check: the per-repo contract run by ~/agent-harness/harness/dispatch.sh
+# Understudy edit-check: the per-repo contract run by ~/agent-harness/harness/dispatch.sh
 # after every agent edit (PostToolUse). Findings reach the agent in the same turn.
 # Ported from z-stream-sizer's .agent/check on 2026-11-28. Tests: .agent/tests/run.sh
 #

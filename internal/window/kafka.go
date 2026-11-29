@@ -1,7 +1,7 @@
 package window
 
 import (
-	"zbencher/internal/scrape"
+	"github.com/8BitTacoSupreme/understudy/internal/scrape"
 )
 
 // Series names produced by telemetry/kafka-broker-rules.yaml (jmx_exporter default

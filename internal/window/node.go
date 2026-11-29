@@ -1,7 +1,7 @@
 package window
 
 import (
-	"zbencher/internal/scrape"
+	"github.com/8BitTacoSupreme/understudy/internal/scrape"
 )
 
 // Node is one host's window from node_exporter.

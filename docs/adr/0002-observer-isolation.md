@@ -6,7 +6,7 @@
 
 ## Context
 
-zBencher has to run anywhere: a laptop pointing at a remote cluster, a host next to
+Understudy has to run anywhere: a laptop pointing at a remote cluster, a host next to
 z/OS, or the same LPAR as the brokers. A measurement is only fair, though, if the
 observer doesn't compete with the system it measures. The source spec doesn't say
 this. Two effects make it matter:

@@ -5,9 +5,9 @@ import (
 	"math"
 	"time"
 
-	"zbencher/internal/consume"
-	"zbencher/internal/scrape"
-	"zbencher/internal/window"
+	"github.com/8BitTacoSupreme/understudy/internal/consume"
+	"github.com/8BitTacoSupreme/understudy/internal/scrape"
+	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
 
 // windowSnaps returns endpoint i's successful window-phase snapshots in time order, with

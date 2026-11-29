@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"zbencher/internal/consume"
-	"zbencher/internal/scrape"
-	"zbencher/internal/window"
+	"github.com/8BitTacoSupreme/understudy/internal/consume"
+	"github.com/8BitTacoSupreme/understudy/internal/scrape"
+	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
 
 var t0 = time.Unix(1_795_985_000, 0)

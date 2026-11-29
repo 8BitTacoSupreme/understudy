@@ -20,13 +20,13 @@ import (
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
 
-	"zbencher/internal/clock"
-	"zbencher/internal/config"
-	"zbencher/internal/consume"
-	"zbencher/internal/fingerprint"
-	"zbencher/internal/kadmin"
-	"zbencher/internal/scrape"
-	"zbencher/internal/window"
+	"github.com/8BitTacoSupreme/understudy/internal/clock"
+	"github.com/8BitTacoSupreme/understudy/internal/config"
+	"github.com/8BitTacoSupreme/understudy/internal/consume"
+	"github.com/8BitTacoSupreme/understudy/internal/fingerprint"
+	"github.com/8BitTacoSupreme/understudy/internal/kadmin"
+	"github.com/8BitTacoSupreme/understudy/internal/scrape"
+	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
 
 // Options configure one run.
@@ -118,7 +118,7 @@ func (e *engine) preflight(ctx context.Context) error {
 	pf.Observer = fingerprint.Self(e.o.Version)
 	e.check("observer", "pass", "%s %s/%s, %d CPUs, container=%v", pf.Observer.Hostname, pf.Observer.GOOS, pf.Observer.GOARCH, pf.Observer.NumCPU, pf.Observer.InContainer)
 
-	cl, err := kgo.NewClient(kgo.SeedBrokers(ce.BootstrapServers...), kgo.ClientID("zbencher-preflight"))
+	cl, err := kgo.NewClient(kgo.SeedBrokers(ce.BootstrapServers...), kgo.ClientID("understudy-preflight"))
 	if err != nil {
 		e.check("kafka", "fail", "%v", err)
 		return err

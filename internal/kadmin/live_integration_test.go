@@ -22,9 +22,9 @@ import (
 
 func liveClient(t *testing.T) (*kgo.Client, *kadm.Client) {
 	t.Helper()
-	seeds := os.Getenv("ZBENCHER_IT_BOOTSTRAP")
+	seeds := os.Getenv("UNDERSTUDY_IT_BOOTSTRAP")
 	if seeds == "" {
-		t.Fatal("ZBENCHER_IT_BOOTSTRAP is not set (integration tests never skip)")
+		t.Fatal("UNDERSTUDY_IT_BOOTSTRAP is not set (integration tests never skip)")
 	}
 	cl, err := kgo.NewClient(kgo.SeedBrokers(strings.Split(seeds, ",")...))
 	if err != nil {
@@ -39,7 +39,7 @@ func TestLiveDescribeAndTunings(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	c, err := Describe(ctx, adm, []string{"zbencher.m1.datagen"})
+	c, err := Describe(ctx, adm, []string{"understudy.m1.datagen"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestLiveDescribeAndTunings(t *testing.T) {
 		t.Errorf("topic = %+v, want 6 partitions RF 1 (lab/aio/up.sh)", tp)
 	}
 
-	if _, err := Describe(ctx, adm, []string{"zbencher.no.such.topic"}); err == nil {
+	if _, err := Describe(ctx, adm, []string{"understudy.no.such.topic"}); err == nil {
 		t.Error("a missing topic was not an error")
 	}
 

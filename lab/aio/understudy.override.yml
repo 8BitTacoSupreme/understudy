@@ -1,4 +1,4 @@
-# zBencher overlay on the vendored upstream cp-all-in-one compose (upstream/, kept verbatim).
+# Understudy overlay on the vendored upstream cp-all-in-one compose (upstream/, kept verbatim).
 #
 #   bash lab/aio/up.sh          # brings up broker, schema-registry, connect, node-exporter
 #
@@ -6,18 +6,18 @@
 # Prometheus, Alertmanager and Flink stay down, because on a single host they would compete
 # with the broker for CPU.
 #
-# The same files run on the laptop and on a Linode VM. Only ZB_ADVERTISED_HOST changes.
+# The same files run on the laptop and on a Linode VM. Only UNDERSTUDY_ADVERTISED_HOST changes.
 
-name: zbencher-aio
+name: understudy-aio
 
 services:
   broker:
     environment:
       # Clients outside Docker (the observer) connect through PLAINTEXT_HOST. On a remote
       # host it must advertise an address the laptop can reach.
-      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://broker:29092,PLAINTEXT_HOST://${ZB_ADVERTISED_HOST:-localhost}:9092"
+      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://broker:29092,PLAINTEXT_HOST://${UNDERSTUDY_ADVERTISED_HOST:-localhost}:9092"
       # The jmx_exporter javaagent serves /metrics on 9404.
-      KAFKA_OPTS: "-javaagent:/opt/zbencher/agents/jmx_prometheus_javaagent.jar=9404:/opt/zbencher/jmx/rules.yaml"
+      KAFKA_OPTS: "-javaagent:/opt/understudy/agents/jmx_prometheus_javaagent.jar=9404:/opt/understudy/jmx/rules.yaml"
       # Upstream exports broker telemetry to a Prometheus service for Control Center. That
       # service isn't started here, and the exporter's work and retries would be broker
       # load that isn't the workload. The tunings report shows the effective values.
@@ -32,18 +32,18 @@ services:
       # Self-Balancing can move leaders on its own. A leader move mid-window invalidates it.
       KAFKA_CONFLUENT_BALANCER_ENABLE: "false"
     volumes:
-      - ../agents:/opt/zbencher/agents:ro
-      - ../../telemetry/kafka-broker-rules.yaml:/opt/zbencher/jmx/rules.yaml:ro
+      - ../agents:/opt/understudy/agents:ro
+      - ../../telemetry/kafka-broker-rules.yaml:/opt/understudy/jmx/rules.yaml:ro
     ports:
       - "9404:9404"
 
   connect:
     environment:
-      # Local by default. With ZB_ROLE=load (lab/aio/up.sh) Connect runs next to the
+      # Local by default. With UNDERSTUDY_ROLE=load (lab/aio/up.sh) Connect runs next to the
       # observer and produces to a remote cluster, so CreateTime and receive time share
       # one clock (ADR-0003).
-      CONNECT_BOOTSTRAP_SERVERS: "${ZB_CONNECT_BOOTSTRAP:-broker:29092}"
-      CONNECT_VALUE_CONVERTER_SCHEMA_REGISTRY_URL: "${ZB_SR_URL:-http://schema-registry:8081}"
+      CONNECT_BOOTSTRAP_SERVERS: "${UNDERSTUDY_CONNECT_BOOTSTRAP:-broker:29092}"
+      CONNECT_VALUE_CONVERTER_SCHEMA_REGISTRY_URL: "${UNDERSTUDY_SR_URL:-http://schema-registry:8081}"
       # Upstream's monitoring interceptors write to _confluent-monitoring for Control
       # Center: extra produce traffic on a topic that isn't the workload.
       CONNECT_PRODUCER_INTERCEPTOR_CLASSES: ""
@@ -72,4 +72,4 @@ services:
 # A fixed network name, so the observer container (scripts/observe.sh) can join it.
 networks:
   default:
-    name: zbencher-aio
+    name: understudy-aio

@@ -1,4 +1,4 @@
-# zBencher dev lab: a 3-broker Confluent Platform cluster with an isolated KRaft
+# Understudy dev lab: a 3-broker Confluent Platform cluster with an isolated KRaft
 # controller, the Prometheus JMX exporter on every JVM, and node_exporter.
 #
 #   bash lab/fetch-agents.sh            # once: download + verify the jmx_exporter jar
@@ -15,9 +15,9 @@
 #   9404-9406   jmx_exporter /metrics for broker-1..3
 #   9410        jmx_exporter /metrics for controller-1
 #   9100        node_exporter (the Docker VM, not each container)
-# Containers on the `zbencher-lab` network use broker-N:29092 (e.g. the s390x qemu tests).
+# Containers on the `understudy-lab` network use broker-N:29092 (e.g. the s390x qemu tests).
 
-name: zbencher-lab
+name: understudy-lab
 
 x-cp-image: &cp-image confluentinc/cp-server:8.4.1
 
@@ -37,15 +37,15 @@ x-common-env: &common-env
   # cluster came up with a cluster-wide DYNAMIC_DEFAULT_BROKER_CONFIG of
   # min.insync.replicas=1, which matched the controller's default and outranked the
   # brokers' static 2 (found by /falsify on P0; check with kafka-configs --describe
-  # --all, which shows the synonyms). This is also why zBencher records effective
+  # --all, which shows the synonyms). This is also why Understudy records effective
   # configs with their source, never server.properties alone.
   KAFKA_MIN_INSYNC_REPLICAS: 2
   # Every JVM exposes /metrics on 9404 via the attached javaagent.
-  KAFKA_OPTS: "-javaagent:/opt/zbencher/agents/jmx_prometheus_javaagent.jar=9404:/opt/zbencher/jmx/rules.yaml"
+  KAFKA_OPTS: "-javaagent:/opt/understudy/agents/jmx_prometheus_javaagent.jar=9404:/opt/understudy/jmx/rules.yaml"
 
 x-agent-mounts: &agent-mounts
-  - ./agents:/opt/zbencher/agents:ro
-  - ./jmx/catchall-rules.yaml:/opt/zbencher/jmx/rules.yaml:ro
+  - ./agents:/opt/understudy/agents:ro
+  - ./jmx/catchall-rules.yaml:/opt/understudy/jmx/rules.yaml:ro
 
 x-broker-env: &broker-env
   <<: *common-env
@@ -126,4 +126,4 @@ services:
 
 networks:
   default:
-    name: zbencher-lab
+    name: understudy-lab

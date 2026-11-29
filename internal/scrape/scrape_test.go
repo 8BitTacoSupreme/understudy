@@ -27,6 +27,8 @@ func load(t *testing.T, name string) []Sample {
 
 // The fixtures are real scrapes of the M1 lab (cp-server 8.4.1 + jmx_exporter 1.7.0, and
 // node_exporter 1.13.1) taken 2026-11-29. Expected values were read off the files by grep.
+// They were captured before the project was renamed from zBencher, so the topic in them
+// is zbencher.m1.datagen. They are kept verbatim as evidence.
 func TestParseRealBrokerScrape(t *testing.T) {
 	samples := load(t, "aio-broker-arm64-b.prom")
 	// `grep -vE '^#|^$' aio-broker-arm64-a.prom | wc -l` = 702; b has the same shape.

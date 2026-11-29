@@ -1,6 +1,6 @@
 {
   "connector.class": "io.confluent.kafka.connect.datagen.DatagenConnector",
-  "kafka.topic": "zbencher.m1.datagen",
+  "kafka.topic": "understudy.m1.datagen",
   "quickstart": "users",
   "tasks.max": "4",
   "max.interval": "10",

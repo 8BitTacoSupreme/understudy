@@ -27,7 +27,7 @@ traffic_source:
   kind: datagen
   generator_config: gen.json
   target_topics:
-    - name: zbencher.m1.datagen
+    - name: understudy.m1.datagen
       sla_p99_latency_ms: 500
 test_modules:
   passive_e2e_latency:
@@ -73,11 +73,11 @@ func TestLoadTestAppliesDefaults(t *testing.T) {
 func TestLoadTargetAppliesDefaults(t *testing.T) {
 	body := strings.Replace(strings.Replace(validTarget,
 		"  security_protocol: PLAINTEXT\n", "", 1),
-		"clock:\n  ntp_server: \"${ZB_NTP:-time.cloudflare.com}\"\n", "", 1)
+		"clock:\n  ntp_server: \"${UNDERSTUDY_NTP:-time.cloudflare.com}\"\n", "", 1)
 	if body == validTarget {
 		t.Fatal("fixture edit did not apply")
 	}
-	tg, err := LoadTarget(write(t, t.TempDir(), "target.yaml", body), env(map[string]string{"ZB_HOST": "h"}))
+	tg, err := LoadTarget(write(t, t.TempDir(), "target.yaml", body), env(map[string]string{"UNDERSTUDY_HOST": "h"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestLoadTestRejects(t *testing.T) {
 					"  jmx_broker_telemetry:\n    enabled: true\n    scrape_interval_ms: 400000\n", 1)
 			case "no topics":
 				body = strings.Replace(body,
-					"  target_topics:\n    - name: zbencher.m1.datagen\n      sla_p99_latency_ms: 500\n",
+					"  target_topics:\n    - name: understudy.m1.datagen\n      sla_p99_latency_ms: 500\n",
 					"  target_topics: []\n", 1)
 			case "wrong schema version":
 				body = strings.Replace(body, "schema_version: 1", "schema_version: 2", 1)
@@ -195,15 +195,15 @@ schema_version: 1
 name: linode
 environment_tag: linode-dedicated-x86
 cluster_endpoints:
-  bootstrap_servers: ["${ZB_HOST}:9092"]
+  bootstrap_servers: ["${UNDERSTUDY_HOST}:9092"]
   security_protocol: PLAINTEXT
-  jmx_endpoints: ["${ZB_HOST}:9404"]
-  node_exporter_endpoints: ["http://${ZB_HOST}:9100/metrics"]
+  jmx_endpoints: ["${UNDERSTUDY_HOST}:9404"]
+  node_exporter_endpoints: ["http://${UNDERSTUDY_HOST}:9100/metrics"]
 placement:
   observer: isolated
   generator: observer-host
 clock:
-  ntp_server: "${ZB_NTP:-time.cloudflare.com}"
+  ntp_server: "${UNDERSTUDY_NTP:-time.cloudflare.com}"
 `
 
 func env(m map[string]string) func(string) (string, bool) {
@@ -212,7 +212,7 @@ func env(m map[string]string) func(string) (string, bool) {
 
 func TestLoadTargetInterpolatesAndNormalizes(t *testing.T) {
 	dir := t.TempDir()
-	tg, err := LoadTarget(write(t, dir, "target.yaml", validTarget), env(map[string]string{"ZB_HOST": "203.0.113.7"}))
+	tg, err := LoadTarget(write(t, dir, "target.yaml", validTarget), env(map[string]string{"UNDERSTUDY_HOST": "203.0.113.7"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,14 +237,14 @@ func TestLoadTargetRejects(t *testing.T) {
 		name, from, to, want string
 		env                  map[string]string
 	}{
-		{"unset variable", "", "", "cluster_endpoints.bootstrap_servers[0]: ${ZB_HOST} is not set", map[string]string{}},
+		{"unset variable", "", "", "cluster_endpoints.bootstrap_servers[0]: ${UNDERSTUDY_HOST} is not set", map[string]string{}},
 		{"sasl not built yet", "security_protocol: PLAINTEXT", "security_protocol: SASL_SSL",
 			`cluster_endpoints.security_protocol: "SASL_SSL" is not implemented yet`, nil},
 		{"placement required", "  observer: isolated\n", "", "placement.observer: required", nil},
 		{"placement enum", "observer: isolated", "observer: nearby", `placement.observer: "nearby" is not one of`, nil},
-		{"no jmx endpoints", `jmx_endpoints: ["${ZB_HOST}:9404"]`, "jmx_endpoints: []",
+		{"no jmx endpoints", `jmx_endpoints: ["${UNDERSTUDY_HOST}:9404"]`, "jmx_endpoints: []",
 			"cluster_endpoints.jmx_endpoints: at least one endpoint", nil},
-		{"bad endpoint", `jmx_endpoints: ["${ZB_HOST}:9404"]`, `jmx_endpoints: ["ftp://x/metrics"]`,
+		{"bad endpoint", `jmx_endpoints: ["${UNDERSTUDY_HOST}:9404"]`, `jmx_endpoints: ["ftp://x/metrics"]`,
 			`cluster_endpoints.jmx_endpoints[0]: "ftp://x/metrics" must be host:port or an http(s) URL`, nil},
 		{"unknown field", "  ntp_server:", "  ntp_serv:", "field ntp_serv not found", nil},
 	}
@@ -252,7 +252,7 @@ func TestLoadTargetRejects(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			e := c.env
 			if e == nil {
-				e = map[string]string{"ZB_HOST": "h"}
+				e = map[string]string{"UNDERSTUDY_HOST": "h"}
 			}
 			body := validTarget
 			if c.from != "" {

@@ -3,12 +3,12 @@
 # compression codec, so the integration tests can check that the observer decodes
 # Java-produced batches on each architecture (the codec path ShadowTraffic exercises).
 #
-# usage: bash lab/seed-java-batches.sh [topic-prefix]     (default zbencher-it-java)
+# usage: bash lab/seed-java-batches.sh [topic-prefix]     (default understudy-it-java)
 # Topics: <prefix>-{none,gzip,snappy,lz4,zstd}, recreated on every run.
 # The record count and size must match TestDecodeJavaProducedBatches.
 set -euo pipefail
 
-prefix="${1:-zbencher-it-java}"
+prefix="${1:-understudy-it-java}"
 records=20000
 size=1024
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)

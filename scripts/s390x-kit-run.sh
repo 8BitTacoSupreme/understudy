@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Run zBencher's s390x test kit on a real s390x host (LinuxONE, IBM Z, or an s390x cloud VM).
+# Run Understudy's s390x test kit on a real s390x host (LinuxONE, IBM Z, or an s390x cloud VM).
 #
 # Build and copy (on the laptop):
-#   make s390x-kit && scp -r dist/s390x-tests <host>:/tmp/zbencher-kit
+#   make s390x-kit && scp -r dist/s390x-tests <host>:/tmp/understudy-kit
 # Run (on the host; invoked through bash, so file modes don't matter after scp):
-#   bash /tmp/zbencher-kit/run.sh               # hardware only: unit tests, no cluster contact
-#   ZBENCHER_IT_BOOTSTRAP=broker:9092 bash /tmp/zbencher-kit/run.sh --integration
-#       # also the codec round trip, which CREATES and DELETES temp topics zbencher-it-rt-*
-#       # (3 partitions, RF from ZBENCHER_IT_RF or 3, ~15k records of up to 4 KB each)
+#   bash /tmp/understudy-kit/run.sh               # hardware only: unit tests, no cluster contact
+#   UNDERSTUDY_IT_BOOTSTRAP=broker:9092 bash /tmp/understudy-kit/run.sh --integration
+#       # also the codec round trip, which CREATES and DELETES temp topics understudy-it-rt-*
+#       # (3 partitions, RF from UNDERSTUDY_IT_RF or 3, ~15k records of up to 4 KB each)
 #
 # Every binary is static, so nothing is installed on the host. Each suite must report at
 # least one test run; zero counts as a failure.
@@ -27,7 +27,7 @@ echo "== host: $(uname -srm)"
 if [ -r /proc/sysinfo ]; then
   grep -E '^(Type|Model|LPAR Name|LPAR CPUs Total|LPAR CPUs Dedicated|LPAR CPUs Shared):' /proc/sysinfo || true
 fi
-./zbencher version
+./understudy version
 
 total_fail=0
 run_suite() { # run_suite <binary> [go test flags...]
@@ -52,13 +52,13 @@ run_suite() { # run_suite <binary> [go test flags...]
   rm -f "$log"
 }
 
-run_suite zbencher-cmd.test
+run_suite understudy-cmd.test
 run_suite franz-kbin.test
 run_suite franz-kmsg.test
 
 if [ "${1:-}" = "--integration" ]; then
-  if [ -z "${ZBENCHER_IT_BOOTSTRAP:-}" ]; then
-    echo "FAIL: --integration needs ZBENCHER_IT_BOOTSTRAP=host:port[,host:port]" >&2
+  if [ -z "${UNDERSTUDY_IT_BOOTSTRAP:-}" ]; then
+    echo "FAIL: --integration needs UNDERSTUDY_IT_BOOTSTRAP=host:port[,host:port]" >&2
     exit 1
   fi
   # Only the round trip: TestDecodeJavaProducedBatches needs topics seeded by

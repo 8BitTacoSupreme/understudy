@@ -9,10 +9,10 @@ import (
 	"strconv"
 	"strings"
 
-	"zbencher/internal/window"
+	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
 
-// Observer is the machine zBencher runs on.
+// Observer is the machine Understudy runs on.
 type Observer struct {
 	Hostname   string `json:"hostname"`
 	GOOS       string `json:"goos"`
@@ -20,7 +20,7 @@ type Observer struct {
 	NumCPU     int    `json:"num_cpu"`
 	GOMAXPROCS int    `json:"gomaxprocs"`
 	GoVersion  string `json:"go_version"`
-	Version    string `json:"zbencher_version"`
+	Version    string `json:"understudy_version"`
 	// BootTime is the kernel boot time (unix seconds) from /proc/stat, 0 if unknown.
 	// /proc/stat isn't namespaced, so a container reports its host's boot time, the same
 	// value node_exporter exports as node_boot_time_seconds.

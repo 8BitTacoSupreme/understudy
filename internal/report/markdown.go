@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"zbencher/internal/run"
-	"zbencher/internal/window"
+	"github.com/8BitTacoSupreme/understudy/internal/run"
+	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
 
 // v formats a Value for the report: the number, or "n/a (why)".
@@ -50,7 +50,7 @@ func Markdown(r *run.Result) string {
 		return h
 	}
 
-	p("# zBencher run `%s`", r.RunID)
+	p("# Understudy run `%s`", r.RunID)
 	p("")
 	p("**Status:** %s · **Window:** %.0f s · **Isolation:** %s · **E2E clock:** %s", r.Status, windowSeconds(r), r.Preflight.Isolation.Tag, r.E2E.Clock.Status)
 	if r.Reason != "" {
@@ -66,7 +66,7 @@ func Markdown(r *run.Result) string {
 	p("| Window | %s → %s (warmup %d s) |", r.WindowStart.Format("2006-01-02 15:04:05Z"), r.WindowEnd.Format("15:04:05Z"), r.Test.WarmupSeconds)
 	p("| Tool | %s |", r.Tool.Version)
 	p("")
-	p("Reproduce: `zbencher run --test %s --target %s`. Two runs ran the same test when their test hashes match.", r.TestPath, r.TargetPath)
+	p("Reproduce: `understudy run --test %s --target %s`. Two runs ran the same test when their test hashes match.", r.TestPath, r.TargetPath)
 	p("")
 
 	e := r.E2E.Window

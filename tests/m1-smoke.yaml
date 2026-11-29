@@ -10,7 +10,7 @@ traffic_source:
   kind: datagen
   generator_config: ../lab/aio/datagen-users.json
   target_topics:
-    - name: zbencher.m1.datagen
+    - name: understudy.m1.datagen
       sla_p99_latency_ms: 500
 test_modules:
   passive_e2e_latency:

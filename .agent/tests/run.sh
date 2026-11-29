@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for zBencher's .agent/check (the agent edit-check contract).
+# Tests for Understudy's .agent/check (the agent edit-check contract).
 #
 #   bash .agent/tests/run.sh
 #
@@ -17,13 +17,13 @@ set -euo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
 # The .agent/ under test. Mutation runs point this at a mutated copy.
 AGENT_SRC="${AGENT_SRC:-$REPO/.agent}"
-TMP_ROOT="${TMPDIR:-/tmp}/zbencher-agent-check-tests/run-$(date +%Y%m%dT%H%M%S)-$$"
+TMP_ROOT="${TMPDIR:-/tmp}/understudy-agent-check-tests/run-$(date +%Y%m%dT%H%M%S)-$$"
 mkdir -p "$TMP_ROOT"
 TMP_ROOT=$(cd "$TMP_ROOT" && pwd -P)
 
 # The Go file fixtures are appended to. Any stable file in the module works.
-FIXTURE=cmd/zbencher/main.go
-OTHER=cmd/zbencher/main_test.go
+FIXTURE=cmd/understudy/main.go
+OTHER=cmd/understudy/main_test.go
 
 PASS=0 FAIL=0 CUR_FAILED=0
 fail() { CUR_FAILED=1; printf '    FAIL: %s\n' "$*"; }

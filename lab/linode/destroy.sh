@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Delete the M1 Linode and its firewall (by label), which stops the billing.
 #
-#   bash lab/linode/destroy.sh            # label zbencher-m1, or ZB_LINODE_LABEL
+#   bash lab/linode/destroy.sh            # label understudy-m1, or UNDERSTUDY_LINODE_LABEL
 #
 # Deletion is permanent. The script lists what it will delete and asks first.
 set -euo pipefail
 
-LABEL=${ZB_LINODE_LABEL:-zbencher-m1}
+LABEL=${UNDERSTUDY_LINODE_LABEL:-understudy-m1}
 ids=$(linode-cli linodes list --label "$LABEL" --text --no-headers --format id,ipv4,status || true)
 fws=$(linode-cli firewalls list --text --no-headers --format id,label | awk -v l="$LABEL" '$2 == l {print $1}')
 if [ -z "$ids" ] && [ -z "$fws" ]; then

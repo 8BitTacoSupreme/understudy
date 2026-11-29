@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"zbencher/internal/scrape"
+	"github.com/8BitTacoSupreme/understudy/internal/scrape"
 )
 
 var t0 = time.Unix(1_795_985_000, 0)
@@ -57,6 +57,8 @@ func wantMissing(t *testing.T, what string, got Value, why string) {
 //	Produce TotalTimeMs  Mean*Count: 0.01803363967400728*23068 = 416 (sum of whole ms),
 //	                     0.022200584225900682*15405 = 342, so (416-342)/(23068-15405) = 74/7663
 //	NP idle            mean of the two gauge samples
+//
+// The fixtures predate the rename from zBencher, so their topic is zbencher.m1.datagen.
 func TestBrokerWindowFromRealScrapes(t *testing.T) {
 	a := fixture(t, "aio-broker-arm64-a.prom", 0)
 	b := fixture(t, "aio-broker-arm64-b.prom", 10*time.Second)

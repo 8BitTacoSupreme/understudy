@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"math"
 
-	"zbencher/internal/scrape"
+	"github.com/8BitTacoSupreme/understudy/internal/scrape"
 )
 
 // Value is a measured number, or the reason there isn't one.

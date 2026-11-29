@@ -4,7 +4,7 @@
 // architecture it runs on. They are the P0 big-endian spike (ADR-0001). Run them
 // natively, under s390x qemu and on real s390x hardware with `make it` / `make it-s390x`.
 //
-// Requires a running cluster. ZBENCHER_IT_BOOTSTRAP is mandatory: with the
+// Requires a running cluster. UNDERSTUDY_IT_BOOTSTRAP is mandatory: with the
 // `integration` tag set, a missing broker is a failure, never a skip, so this can't
 // pass without testing anything.
 package consume
@@ -32,19 +32,19 @@ const (
 
 func itBootstrap(t *testing.T) []string {
 	t.Helper()
-	v := os.Getenv("ZBENCHER_IT_BOOTSTRAP")
+	v := os.Getenv("UNDERSTUDY_IT_BOOTSTRAP")
 	if v == "" {
-		t.Fatal("ZBENCHER_IT_BOOTSTRAP is not set; integration tests need a cluster (see `make it`)")
+		t.Fatal("UNDERSTUDY_IT_BOOTSTRAP is not set; integration tests need a cluster (see `make it`)")
 	}
 	return strings.Split(v, ",")
 }
 
 func itRF(t *testing.T) int16 {
 	t.Helper()
-	if v := os.Getenv("ZBENCHER_IT_RF"); v != "" {
+	if v := os.Getenv("UNDERSTUDY_IT_RF"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {
-			t.Fatalf("ZBENCHER_IT_RF=%q: %v", v, err)
+			t.Fatalf("UNDERSTUDY_IT_RF=%q: %v", v, err)
 		}
 		return int16(n)
 	}
@@ -204,7 +204,7 @@ func TestRoundTripEveryCodec(t *testing.T) {
 
 	for _, c := range itCodecs {
 		t.Run(c.name, func(t *testing.T) {
-			topic := fmt.Sprintf("zbencher-it-rt-%s-%d", c.name, time.Now().UnixNano())
+			topic := fmt.Sprintf("understudy-it-rt-%s-%d", c.name, time.Now().UnixNano())
 			createTopic(t, adm, topic, itRF(t))
 
 			prodHook := &batchCodecs{}
@@ -283,9 +283,9 @@ func TestRoundTripEveryCodec(t *testing.T) {
 // checked byte by byte too, not just length.
 func TestDecodeJavaProducedBatches(t *testing.T) {
 	seeds := itBootstrap(t)
-	prefix := os.Getenv("ZBENCHER_IT_JAVA_PREFIX")
+	prefix := os.Getenv("UNDERSTUDY_IT_JAVA_PREFIX")
 	if prefix == "" {
-		t.Fatal("ZBENCHER_IT_JAVA_PREFIX is not set; run lab/seed-java-batches.sh first (see `make it`)")
+		t.Fatal("UNDERSTUDY_IT_JAVA_PREFIX is not set; run lab/seed-java-batches.sh first (see `make it`)")
 	}
 	const want, size = 20000, 1024 // must match lab/seed-java-batches.sh
 

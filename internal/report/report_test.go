@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"zbencher/internal/config"
-	"zbencher/internal/consume"
-	"zbencher/internal/kadmin"
-	"zbencher/internal/run"
-	"zbencher/internal/window"
+	"github.com/8BitTacoSupreme/understudy/internal/config"
+	"github.com/8BitTacoSupreme/understudy/internal/consume"
+	"github.com/8BitTacoSupreme/understudy/internal/kadmin"
+	"github.com/8BitTacoSupreme/understudy/internal/run"
+	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
 
 var t0 = time.Date(2026, 11, 29, 21, 0, 0, 0, time.UTC)
@@ -25,7 +25,7 @@ func sample() *run.Result {
 		RunID: "r1", Status: "complete",
 		Test:        &config.Test{Name: "t", TrafficSource: config.TrafficSource{Kind: "datagen", GeneratorConfig: "../lab/gen.json"}},
 		Target:      &config.Target{Name: "g", EnvironmentTag: "tag"},
-		Tool:        run.Tool{Version: "zbencher dev (rev x, go1.26.0, linux/arm64)"},
+		Tool:        run.Tool{Version: "understudy dev (rev x, go1.26.0, linux/arm64)"},
 		WindowStart: t0, WindowEnd: t0.Add(40 * time.Second),
 		E2E: run.E2E{
 			Window:        consume.Summary{Records: 3900, E2E: consume.Latency{OK: true, N: 3900, Min: 0.2, P50: 1, P95: 1.5, P99: 2, P999: 3, Max: 9}},
@@ -54,7 +54,7 @@ func TestMarkdownNeverTurnsMissingIntoZero(t *testing.T) {
 		"- 21:00:05Z http://b2/metrics: connection refused", // the gap is listed
 		"| Observer throughput | 100.0 records/s",
 		"p50 1.00 · p95 1.50 · p99 2.00 · p99.9 3.00 · max 9.00 ms",
-		"| Tool | zbencher dev (rev x, go1.26.0, linux/arm64) |",
+		"| Tool | understudy dev (rev x, go1.26.0, linux/arm64) |",
 		"| broker | 1 | min.insync.replicas | 2 | STATIC_BROKER_CONFIG |",
 		"| generator | gen.json | max.interval | 10 | archived generator config |",
 	} {

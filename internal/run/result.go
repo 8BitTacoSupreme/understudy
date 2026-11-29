@@ -3,13 +3,13 @@ package run
 import (
 	"time"
 
-	"zbencher/internal/clock"
-	"zbencher/internal/config"
-	"zbencher/internal/consume"
-	"zbencher/internal/fingerprint"
-	"zbencher/internal/kadmin"
-	"zbencher/internal/scrape"
-	"zbencher/internal/window"
+	"github.com/8BitTacoSupreme/understudy/internal/clock"
+	"github.com/8BitTacoSupreme/understudy/internal/config"
+	"github.com/8BitTacoSupreme/understudy/internal/consume"
+	"github.com/8BitTacoSupreme/understudy/internal/fingerprint"
+	"github.com/8BitTacoSupreme/understudy/internal/kadmin"
+	"github.com/8BitTacoSupreme/understudy/internal/scrape"
+	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
 
 // ResultSchemaVersion is the version of run.json.

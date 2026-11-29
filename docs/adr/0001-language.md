@@ -6,7 +6,7 @@
 
 ## Context
 
-zBencher watches a Confluent Platform cluster from outside and scores it. The same observer
+Understudy watches a Confluent Platform cluster from outside and scores it. The same observer
 has to run in three places:
 
 - a laptop (darwin/arm64) pointing at a remote cluster;
@@ -35,9 +35,9 @@ Facts checked on 2026-11-28:
 
 ## Decision
 
-Write zBencher in **Go**, with the **franz-go** Kafka client. It ships as one static binary
+Write Understudy in **Go**, with the **franz-go** Kafka client. It ships as one static binary
 per target: linux/s390x, linux/amd64 and darwin/arm64. Java appears only as the stock
-Prometheus jmx_exporter on brokers. zBencher contains no Java code of its own.
+Prometheus jmx_exporter on brokers. Understudy contains no Java code of its own.
 
 ## Options considered
 

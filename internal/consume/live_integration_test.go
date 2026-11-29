@@ -17,14 +17,14 @@ import (
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
 
-	"zbencher/internal/kadmin"
+	"github.com/8BitTacoSupreme/understudy/internal/kadmin"
 )
 
 func liveSeeds(t *testing.T) []string {
 	t.Helper()
-	s := os.Getenv("ZBENCHER_IT_BOOTSTRAP")
+	s := os.Getenv("UNDERSTUDY_IT_BOOTSTRAP")
 	if s == "" {
-		t.Fatal("ZBENCHER_IT_BOOTSTRAP is not set (integration tests never skip)")
+		t.Fatal("UNDERSTUDY_IT_BOOTSTRAP is not set (integration tests never skip)")
 	}
 	return strings.Split(s, ",")
 }
@@ -87,7 +87,7 @@ func observe(t *testing.T, seeds []string, topic string, produce func(*kgo.Clien
 func produceAt(t *testing.T, offset time.Duration, n int) func(*kgo.Client) {
 	return func(p *kgo.Client) {
 		for i := 0; i < n; i++ {
-			r := &kgo.Record{Value: []byte("zbencher-it"), Timestamp: time.Now().Add(offset)}
+			r := &kgo.Record{Value: []byte("understudy-it"), Timestamp: time.Now().Add(offset)}
 			if err := p.ProduceSync(context.Background(), r).FirstErr(); err != nil {
 				t.Fatal(err)
 			}
@@ -113,7 +113,7 @@ func TestLiveE2EKnownOffset(t *testing.T) {
 	rttMs := float64(rtt) / float64(time.Millisecond)
 
 	t.Run("CreateTime 250 ms in the past", func(t *testing.T) {
-		topic := "zbencher.it.e2e.past"
+		topic := "understudy.it.e2e.past"
 		freshTopic(t, ctx, adm, topic, nil)
 		s := observe(t, seeds, topic, produceAt(t, -250*time.Millisecond, 100))
 		if s.Records < 90 || s.Records > 100 || !s.E2E.OK {
@@ -144,7 +144,7 @@ func TestLiveE2EKnownOffset(t *testing.T) {
 	})
 
 	t.Run("CreateTime in the future counts as negative", func(t *testing.T) {
-		topic := "zbencher.it.e2e.future"
+		topic := "understudy.it.e2e.future"
 		freshTopic(t, ctx, adm, topic, nil)
 		s := observe(t, seeds, topic, produceAt(t, 10*time.Second, 50))
 		if s.Records < 45 || s.Negatives != s.Records || s.E2E.OK {
@@ -153,7 +153,7 @@ func TestLiveE2EKnownOffset(t *testing.T) {
 	})
 
 	t.Run("LogAppendTime is counted, not measured", func(t *testing.T) {
-		topic := "zbencher.it.e2e.logappend"
+		topic := "understudy.it.e2e.logappend"
 		lat := "LogAppendTime"
 		freshTopic(t, ctx, adm, topic, map[string]*string{"message.timestamp.type": &lat})
 		s := observe(t, seeds, topic, produceAt(t, -250*time.Millisecond, 50))

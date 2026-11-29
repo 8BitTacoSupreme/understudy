@@ -22,7 +22,7 @@ set -euo pipefail
 
 list=${1:?usage: mutate.sh <mutations.tsv>}
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
-ROOT="${TMPDIR:-/tmp}/zbencher-mutate/run-$(date +%Y%m%dT%H%M%S)-$$"
+ROOT="${TMPDIR:-/tmp}/understudy-mutate/run-$(date +%Y%m%dT%H%M%S)-$$"
 mkdir -p "$ROOT/baseline"
 
 copy_tree() {
