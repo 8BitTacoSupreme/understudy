@@ -13,6 +13,37 @@ var base = time.Unix(1_795_985_000, 0)
 // hdrNear: got is within HDR precision of want: never below it, at most 0.1% above.
 func hdrNear(got, want float64) bool { return got >= want && got <= want*1.001 }
 
+// In replay mode the observer doesn't use CreateTime: it counts each record and hands its
+// topic, partition, offset and read time to the matcher, which reports the E2E back.
+func TestKeyedModeHandsRecordsToTheMatcher(t *testing.T) {
+	var got []string
+	o := NewKeyedObserver(func(topic string, partition int32, offset int64, at time.Time) {
+		got = append(got, topic)
+		if partition != 2 || offset != 41 || at.IsZero() {
+			t.Errorf("matcher got %s/%d@%d at %v", topic, partition, offset, at)
+		}
+	})
+	o.OnFetchRecordBuffered(&kgo.Record{Topic: "t.replay", Partition: 2, Offset: 41, Timestamp: time.Now().Add(-time.Hour)})
+	if len(got) != 1 || got[0] != "t.replay" {
+		t.Fatalf("matcher calls = %v", got)
+	}
+	s := Summarize(o.Seconds(), 0, 1<<62)
+	if s.Records != 1 || s.E2E.OK {
+		t.Errorf("summary = %+v: the record counts, but CreateTime (an hour old) must not become an E2E", s)
+	}
+	o.RecordE2E(base.Add(300*time.Millisecond), 7*time.Millisecond)
+	secs := o.Seconds()
+	var l Latency
+	for _, b := range secs {
+		if b.Unix == base.Unix() {
+			l = b.Latency()
+		}
+	}
+	if !l.OK || l.N != 1 || !hdrNear(l.P50, 7) {
+		t.Errorf("RecordE2E second = %+v", l)
+	}
+}
+
 func TestRecordBucketsE2EBySecond(t *testing.T) {
 	o := NewObserver()
 	// Second 0: E2E of 10, 20, 30 ms. Second 1: 250 ms.

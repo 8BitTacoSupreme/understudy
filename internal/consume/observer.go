@@ -46,10 +46,26 @@ type Observer struct {
 	mu      sync.Mutex
 	secs    map[int64]*Second
 	lastErr string
+	// keyed, when set, receives every record instead of the CreateTime E2E (replay mode).
+	keyed func(topic string, partition int32, offset int64, at time.Time)
 }
 
-// NewObserver returns an empty observer.
+// NewObserver returns an empty observer that measures E2E from CreateTime.
 func NewObserver() *Observer { return &Observer{secs: map[int64]*Second{}} }
+
+// NewKeyedObserver returns an observer for replay mode (ADR-0004). It counts records and
+// passes each one's topic, partition, offset and read time to match; the matcher reports
+// E2E back with RecordE2E. CreateTime is not used.
+func NewKeyedObserver(match func(topic string, partition int32, offset int64, at time.Time)) *Observer {
+	return &Observer{secs: map[int64]*Second{}, keyed: match}
+}
+
+// RecordE2E adds one E2E measured elsewhere (by the replay matcher), in the second of at.
+func (o *Observer) RecordE2E(at time.Time, d time.Duration) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.recordLatency(o.bucket(at.Unix()), d)
+}
 
 func (o *Observer) bucket(sec int64) *Second {
 	b := o.secs[sec]
@@ -64,7 +80,16 @@ func (o *Observer) bucket(sec int64) *Second {
 // OnFetchRecordBuffered is called by franz-go once a fetch response has been decoded,
 // for each record, before the record is polled. Measuring here leaves the poll loop out.
 func (o *Observer) OnFetchRecordBuffered(r *kgo.Record) {
-	o.record(r.Timestamp, r.Attrs.TimestampType() == 1, time.Now())
+	now := time.Now()
+	if o.keyed != nil {
+		o.mu.Lock()
+		o.bucket(now.Unix()).Records++
+		o.mu.Unlock()
+		// Outside the lock: the matcher may call RecordE2E.
+		o.keyed(r.Topic, r.Partition, r.Offset, now)
+		return
+	}
+	o.record(r.Timestamp, r.Attrs.TimestampType() == 1, now)
 }
 
 func (o *Observer) record(ts time.Time, logAppendTime bool, now time.Time) {
@@ -81,6 +106,11 @@ func (o *Observer) record(ts time.Time, logAppendTime bool, now time.Time) {
 		b.Negatives++
 		return
 	}
+	o.recordLatency(b, d)
+}
+
+// recordLatency adds d to b's histogram; the caller holds mu.
+func (o *Observer) recordLatency(b *Second, d time.Duration) {
 	us := d.Microseconds()
 	if us < 1 {
 		us = 1 // CreateTime has 1 ms resolution, so a sub-µs E2E only means "this millisecond"
@@ -216,19 +246,38 @@ var Settings = map[string]string{
 // Run consumes topics from their current end until ctx ends. Records are dropped after the
 // hooks have measured them.
 func Run(ctx context.Context, seeds, topics []string, o *Observer, extra ...kgo.Opt) error {
-	opts := append([]kgo.Opt{
-		kgo.SeedBrokers(seeds...),
-		kgo.ClientID("understudy-observer"),
+	return run(ctx, seeds, o, append([]kgo.Opt{
 		// No ConsumerGroup: direct consumption of every partition, nothing committed.
 		kgo.ConsumeTopics(topics...),
 		kgo.ConsumeResetOffset(kgo.NewOffset().AtEnd()),
+	}, extra...)...)
+}
+
+// RunFrom consumes exactly the given partitions, each from its given offset, until ctx
+// ends. Replay mode starts it at the end offsets taken before the first send, so no
+// replayed record is missed while the client finds the end.
+func RunFrom(ctx context.Context, seeds []string, offsets map[string]map[int32]int64, o *Observer) error {
+	at := map[string]map[int32]kgo.Offset{}
+	for t, ps := range offsets {
+		at[t] = map[int32]kgo.Offset{}
+		for p, off := range ps {
+			at[t][p] = kgo.NewOffset().At(off)
+		}
+	}
+	return run(ctx, seeds, o, kgo.ConsumePartitions(at))
+}
+
+func run(ctx context.Context, seeds []string, o *Observer, consume ...kgo.Opt) error {
+	opts := append([]kgo.Opt{
+		kgo.SeedBrokers(seeds...),
+		kgo.ClientID("understudy-observer"),
 		// fetch.min.bytes=1: the broker answers as soon as any record lands, so the
 		// long-poll wait never adds to E2E. 500 ms matches the Java client default.
 		kgo.FetchMinBytes(1),
 		kgo.FetchMaxWait(500 * time.Millisecond),
 		kgo.FetchIsolationLevel(kgo.ReadUncommitted()),
 		kgo.WithHooks(o),
-	}, extra...)
+	}, consume...)
 	cl, err := kgo.NewClient(opts...)
 	if err != nil {
 		return err
