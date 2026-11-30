@@ -41,11 +41,14 @@ x-common-env: &common-env
   # configs with their source, never server.properties alone.
   KAFKA_MIN_INSYNC_REPLICAS: 2
   # Every JVM exposes /metrics on 9404 via the attached javaagent.
-  KAFKA_OPTS: "-javaagent:/opt/understudy/agents/jmx_prometheus_javaagent.jar=9404:/opt/understudy/jmx/rules.yaml"
+  KAFKA_OPTS: "-javaagent:/opt/understudy/agents/jmx_prometheus_javaagent.jar=9404:/opt/understudy/jmx/catchall-rules.yaml"
 
 x-agent-mounts: &agent-mounts
   - ./agents:/opt/understudy/agents:ro
-  - ./jmx/catchall-rules.yaml:/opt/understudy/jmx/rules.yaml:ro
+  # The directory, not the single file: a replaced file (git checkout, most editors) leaves
+  # a single-file bind mount pointing at the deleted original, and jmx_exporter's per-scrape
+  # stat of it hung on Docker Desktop (see lab/aio/understudy.override.yml).
+  - ./jmx:/opt/understudy/jmx:ro
 
 x-broker-env: &broker-env
   <<: *common-env

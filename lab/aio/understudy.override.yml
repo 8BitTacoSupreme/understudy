@@ -17,7 +17,7 @@ services:
       # host it must advertise an address the laptop can reach.
       KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://broker:29092,PLAINTEXT_HOST://${UNDERSTUDY_ADVERTISED_HOST:-localhost}:9092"
       # The jmx_exporter javaagent serves /metrics on 9404.
-      KAFKA_OPTS: "-javaagent:/opt/understudy/agents/jmx_prometheus_javaagent.jar=9404:/opt/understudy/jmx/rules.yaml"
+      KAFKA_OPTS: "-javaagent:/opt/understudy/agents/jmx_prometheus_javaagent.jar=9404:/opt/understudy/telemetry/kafka-broker-rules.yaml"
       # Upstream exports broker telemetry to a Prometheus service for Control Center. That
       # service isn't started here, and the exporter's work and retries would be broker
       # load that isn't the workload. The tunings report shows the effective values.
@@ -33,7 +33,11 @@ services:
       KAFKA_CONFLUENT_BALANCER_ENABLE: "false"
     volumes:
       - ../agents:/opt/understudy/agents:ro
-      - ../../telemetry/kafka-broker-rules.yaml:/opt/understudy/jmx/rules.yaml:ro
+      # The directory, not the single file: git checkouts and most editors replace a file
+      # rather than rewrite it, and a single-file bind mount then points at the deleted
+      # original. jmx_exporter stats its rules file on every scrape (to reload it), and on
+      # Docker Desktop that stat hung and wedged every scrape (seen 2026-11-29).
+      - ../../telemetry:/opt/understudy/telemetry:ro
     ports:
       - "9404:9404"
 
