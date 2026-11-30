@@ -59,6 +59,10 @@ bash scripts/observe.sh --test tests/m1-smoke.yaml   --target targets/local.yaml
 bash scripts/observe.sh --test tests/m1-datagen.yaml --target targets/local.yaml   # 60 s + 300 s
 ```
 
+`up.sh` takes two more settings:
+- `UNDERSTUDY_PARTITIONS` (default 6) sets the topic layout. It's recorded in each report but isn't part of the test hash.
+- `UNDERSTUDY_DATAGEN_CONFIG` sets the generator config. Use the one the test names; for example, `tests/m1-datagen-5x.yaml` runs with `lab/aio/datagen-users-5x.json`, which has 20 tasks and keys on `registertime`. The quickstart's default key, `userid`, has only nine values, so it leaves partitions empty.
+
 `scripts/observe.sh` runs Understudy in a container on Docker Desktop's VM, next to the
 generator. That VM's clock isn't the macOS clock, so a native macOS observer would measure
 the offset between the two clocks as latency (ADR-0003). Results go to

@@ -1,0 +1,10 @@
+{
+  "connector.class": "io.confluent.kafka.connect.datagen.DatagenConnector",
+  "kafka.topic": "understudy.m1.datagen",
+  "quickstart": "users",
+  "schema.keyfield": "registertime",
+  "tasks.max": "20",
+  "max.interval": "10",
+  "iterations": "-1",
+  "random.seed": "42"
+}

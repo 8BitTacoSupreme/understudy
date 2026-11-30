@@ -20,7 +20,12 @@ set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 ROLE=${UNDERSTUDY_ROLE:-all}
 TOPIC=understudy.m1.datagen
-PARTITIONS=6
+# Topic layout is the cluster's, not the test's: it's recorded in every report but not in
+# the test hash, so the same test can run against different layouts.
+PARTITIONS=${UNDERSTUDY_PARTITIONS:-6}
+# The generator config is the workload, and its hash is part of the test. Pass the one
+# the test file names.
+DATAGEN_CONFIG=${UNDERSTUDY_DATAGEN_CONFIG:-$here/datagen-users.json}
 CONNECTOR=understudy-m1-datagen
 CONNECT_URL=${UNDERSTUDY_CONNECT_URL:-http://localhost:8083}
 compose=(docker compose --project-directory "$here" -f "$here/upstream/docker-compose.yml" -f "$here/understudy.override.yml")
@@ -97,9 +102,9 @@ if ! curl -fsS "$CONNECT_URL/connector-plugins" | grep -q DatagenConnector; then
   exit 1
 fi
 
-echo "+ PUT $CONNECT_URL/connectors/$CONNECTOR/config < lab/aio/datagen-users.json"
+echo "+ PUT $CONNECT_URL/connectors/$CONNECTOR/config < $DATAGEN_CONFIG"
 curl -fsS -X PUT -H 'Content-Type: application/json' \
-  --data @"$here/datagen-users.json" "$CONNECT_URL/connectors/$CONNECTOR/config" >/dev/null
+  --data @"$DATAGEN_CONFIG" "$CONNECT_URL/connectors/$CONNECTOR/config" >/dev/null
 
 tasks_running() {
   local status; status=$(curl -fsS "$CONNECT_URL/connectors/$CONNECTOR/status")
