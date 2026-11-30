@@ -44,6 +44,8 @@ Understudy never makes up data. Pick one:
 - **`shadow`** — tail a live production topic read-only and replay it to your test cluster as it happens.
 - **`observe`** — produce nothing; measure traffic from your own apps or any generator: ShadowTraffic, the Datagen connector, JMeter, or OpenMessaging Benchmark.
 
+In observe mode, Understudy produces nothing, so the verdict rests on broker metrics and consumer lag. End-to-end latency is always reported. It counts toward the verdict only when the generator runs on the same host as Understudy, so both timestamps come from one clock. In mirror and shadow mode, Understudy is the producer, so end-to-end latency always counts.
+
 Records pass through as opaque bytes. **Payloads are never written to disk, logs or reports.**
 
 ## Traffic conditions
@@ -153,7 +155,7 @@ Understudy shares no code with these projects, but its design owes them a lot:
 Early (0.x). The config format may change before 1.0.
 
 **Works today ([milestone 1](docs/milestone-1.md)):** `observe` mode against one cluster.
-- `understudy run --test tests/<name>.yaml --target targets/<name>.yaml`, `understudy preflight` (the same flags; lists the broker metrics found and missing) and `understudy validate`.
+- `understudy run`, `understudy preflight` (lists the broker metrics found and missing) and `understudy validate`, reading `understudy.yaml`. `-c` names another file, and `--cluster` runs the same test against another of its clusters, with the same test hash.
 - A passive, group-less consumer records end-to-end latency, measured on one clock ([ADR-0003](docs/adr/0003-single-clock-e2e.md)).
 - Broker and node metrics come from the Prometheus JMX exporter (with [these rules](telemetry/kafka-broker-rules.yaml)) and node_exporter.
 - Effective broker and topic configs come from the Admin API, with where each value came from.
@@ -161,8 +163,8 @@ Early (0.x). The config format may change before 1.0.
 - Linux (amd64, arm64, s390x) and macOS builds, with unit tests run under s390x emulation.
 - A local lab (cp-all-in-one 8.4.1 plus Datagen) and scripts for a Linode cluster.
 
-M1 reads its own two-file config (test and target). `understudy.yaml` replaces it as the
-replay modes land.
+This build runs `observe` mode. `understudy validate` lists anything else a file asks for
+that isn't built yet, and `run` refuses such a file.
 
 **Not built yet:**
 - `mirror` and `shadow` replay, and traffic conditions;

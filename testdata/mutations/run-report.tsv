@@ -19,7 +19,16 @@ internal/report/report.go	case len(missing) > 0 && have:	case false:	./internal/
 internal/report/report.go	if !v.OK {\n\t\t\tmissing = append(missing, names[i]+": "+v.Why)\n\t\t\tcontinue\n\t\t}	// removed	./internal/report/
 internal/report/report.go	case len(vals) == 0:	case false:	./internal/report/
 internal/report/markdown.go	return fmt.Sprintf(" ± %.1f%%", b*100)	return ""	./internal/report/
+internal/report/report.go	{"cluster", r.Cluster},	{"cluster", r.Config.Name},	./internal/report/
+internal/report/report.go	{"environment_tag", environmentTag(r)},	{"environment_tag", ""},	./internal/report/
+internal/report/report.go	return g.Kind	return r.Config.Source.Mode	./internal/report/
+internal/report/report.go	return r.Config.Source.Mode	return "observe"	./internal/report/
+internal/report/report.go	add("cluster", "placement.observer", cl.Placement.Observer, "declared")	add("cluster", "placement.observer", cl.Placement.Generator, "declared")	./internal/report/
+internal/report/markdown.go	r.ConfigPath, r.Cluster)	r.ConfigPath, r.Config.Name)	./internal/report/
+internal/run/engine.go	if u := cfg.Unsupported(); len(u) > 0 {	if u := cfg.Unsupported(); len(u) > 99 {	./internal/run/
 internal/run/engine.go	case len(found) == 0:	case false:	./internal/run/	integration	-run TestLivePreflight
 internal/run/engine.go	pf.BrokerMetrics = append(pf.BrokerMetrics, MetricCoverage{Endpoint: ep, Found: found, Missing: missing})	_ = MetricCoverage{}	./internal/run/	integration	-run TestLivePreflight
 internal/run/engine.go	if o.PreflightOnly {	if false {	./internal/run/	integration	-run TestLivePreflight
+internal/run/engine.go	kgo.SeedBrokers(cl.Brokers...)	kgo.SeedBrokers("localhost:1")	./internal/run/	integration	-run TestLivePreflight
+internal/run/engine.go	e.jmx, e.node = cl.Metrics.Prometheus, cl.Metrics.Node	e.jmx, e.node = cl.Metrics.Node, cl.Metrics.Prometheus	./internal/run/	integration	-run TestLivePreflight
 internal/run/engine.go	found, missing := window.BrokerCoverage(s, e.topics)	found, missing := window.BrokerCoverage(s, nil)	./internal/run/	integration	-run TestLivePreflight

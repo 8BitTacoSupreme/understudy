@@ -23,8 +23,11 @@ func ok(x float64) window.Value { return window.Value{V: x, OK: true} }
 func sample() *run.Result {
 	return &run.Result{
 		RunID: "r1", Status: "complete",
-		Test:        &config.Test{Name: "t", TrafficSource: config.TrafficSource{Kind: "datagen", GeneratorConfig: "../lab/gen.json"}},
-		Target:      &config.Target{Name: "g", EnvironmentTag: "tag"},
+		Config: &config.Config{Name: "t",
+			Source:   config.Source{Mode: "observe", Generator: &config.Generator{Kind: "datagen", Config: "../lab/gen.json", ConfigSHA256: "abcdef0123456789"}},
+			Clusters: map[string]*config.Cluster{"g": {EnvironmentTag: "tag", Placement: config.Placement{Observer: "isolated", Generator: "observer-host"}}},
+		},
+		ConfigPath: "lab/u.yaml", TestHash: "0123456789abcdef", Cluster: "g", ClusterHash: "fedcba9876543210",
 		Tool:        run.Tool{Version: "understudy dev (rev x, go1.26.0, linux/arm64)"},
 		WindowStart: t0, WindowEnd: t0.Add(40 * time.Second),
 		E2E: run.E2E{
@@ -119,9 +122,49 @@ func TestSummaryCSVLeavesMissingCellsEmpty(t *testing.T) {
 	}
 }
 
+// Every output names the test, its hash and the cluster it ran on, so two results can be
+// told apart and matched up as the same test.
+func TestReportNamesTheTestAndCluster(t *testing.T) {
+	r := sample()
+	md := Markdown(r)
+	for _, want := range []string{
+		"| Test | t (`lab/u.yaml`, test hash `0123456789ab`) |",
+		"| Cluster | g (cluster hash `fedcba987654`, tag `tag`) |",
+		"| Traffic | datagen, generator config sha256 `abcdef012345` |",
+		"Reproduce: `understudy run -c lab/u.yaml --cluster g`.",
+	} {
+		if !strings.Contains(md, want) {
+			t.Errorf("report.md is missing %q", want)
+		}
+	}
+	rows := summary(r)
+	got := map[string]string{}
+	for i, k := range rows[0] {
+		got[k] = rows[1][i]
+	}
+	for k, want := range map[string]string{"test": "t", "test_hash": "0123456789abcdef", "cluster": "g",
+		"cluster_hash": "fedcba9876543210", "environment_tag": "tag", "traffic_kind": "datagen"} {
+		if got[k] != want {
+			t.Errorf("summary.csv %s = %q, want %q", k, got[k], want)
+		}
+	}
+	hw := map[string]string{}
+	for _, row := range hardware(r)[1:] {
+		hw[row[0]+"/"+row[1]] = row[2]
+	}
+	if hw["cluster/placement.observer"] != "isolated" || hw["cluster/placement.generator"] != "observer-host" || hw["cluster/environment_tag"] != "tag" {
+		t.Errorf("hardware.csv cluster rows = %v", hw)
+	}
+	// In a replay mode there is no generator: the traffic is the replay itself.
+	r.Config.Source = config.Source{Mode: "mirror"}
+	if got := trafficKind(r); got != "mirror" {
+		t.Errorf("traffic kind in mirror mode = %q", got)
+	}
+}
+
 func TestFailedPreflightStillRenders(t *testing.T) {
 	r := &run.Result{RunID: "f", Status: "failed", Reason: "kafka: cannot describe",
-		Test: &config.Test{Name: "t"}, Target: &config.Target{Name: "g"}}
+		Config: &config.Config{Name: "t"}, Cluster: "g"}
 	md := Markdown(r)
 	if !strings.Contains(md, "**Status:** failed") || !strings.Contains(md, "> kafka: cannot describe") {
 		t.Errorf("failed report:\n%s", md)

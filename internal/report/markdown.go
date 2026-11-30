@@ -60,13 +60,20 @@ func Markdown(r *run.Result) string {
 	p("")
 	p("| | |")
 	p("|---|---|")
-	p("| Test | %s (`%s`, test hash `%s`) |", r.Test.Name, r.TestPath, short(r.TestHash))
-	p("| Target | %s (`%s`, target hash `%s`, tag `%s`) |", r.Target.Name, r.TargetPath, short(r.TargetHash), r.Target.EnvironmentTag)
-	p("| Traffic | %s, generator config sha256 `%s` |", r.Test.TrafficSource.Kind, short(r.Test.TrafficSource.GeneratorConfigSHA256))
-	p("| Window | %s → %s (warmup %d s) |", r.WindowStart.Format("2006-01-02 15:04:05Z"), r.WindowEnd.Format("15:04:05Z"), r.Test.WarmupSeconds)
+	genSHA, warmup := "", 0
+	if g := r.Config.Source.Generator; g != nil {
+		genSHA = g.ConfigSHA256
+	}
+	if w := r.Config.Tests.KeepUp.WarmupMinutes; w != nil {
+		warmup = *w
+	}
+	p("| Test | %s (`%s`, test hash `%s`) |", r.Config.Name, r.ConfigPath, short(r.TestHash))
+	p("| Cluster | %s (cluster hash `%s`, tag `%s`) |", r.Cluster, short(r.ClusterHash), environmentTag(r))
+	p("| Traffic | %s, generator config sha256 `%s` |", trafficKind(r), short(genSHA))
+	p("| Window | %s → %s (warmup %d min) |", r.WindowStart.Format("2006-01-02 15:04:05Z"), r.WindowEnd.Format("15:04:05Z"), warmup)
 	p("| Tool | %s |", r.Tool.Version)
 	p("")
-	p("Reproduce: `understudy run --test %s --target %s`. Two runs ran the same test when their test hashes match.", r.TestPath, r.TargetPath)
+	p("Reproduce: `understudy run -c %s --cluster %s`. Two runs ran the same test when their test hashes match.", r.ConfigPath, r.Cluster)
 	p("")
 
 	e := r.E2E.Window

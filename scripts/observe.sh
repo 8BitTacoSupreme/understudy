@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # Run `understudy run` in a container on the Docker VM, next to the generator.
 #
-#   bash scripts/observe.sh --test tests/m1-datagen.yaml --target targets/local.yaml
+#   bash scripts/observe.sh -c lab/m1-datagen.yaml
 #   UNDERSTUDY_LINODE_HOST=203.0.113.7 UNDERSTUDY_DOCKER_NETWORK=bridge \
-#     bash scripts/observe.sh --test tests/m1-datagen.yaml --target targets/linode.yaml
+#     bash scripts/observe.sh -c lab/m1-datagen.yaml --cluster linode
 #
 # Why a container: Connect stamps CreateTime with the Docker VM's clock, and Docker
 # Desktop's VM clock is not the macOS clock. In the VM, the observer reads the same kernel
 # clock as the generator, so E2E has no skew (ADR-0003). --uts=host gives it the VM's
 # hostname, so preflight can see that it shares the host with the broker (ADR-0002).
 #
-# UNDERSTUDY_* variables are passed into the container for target interpolation. Results land in
+# UNDERSTUDY_* variables are passed into the container for ${VAR} expansion in the config. Results land in
 # ./results/ as usual. Exit codes are understudy's.
 set -euo pipefail
 

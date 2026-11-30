@@ -1,5 +1,12 @@
 # Mutations for cmd/understudy. Columns (TAB-separated): file, old, new, package.
-cmd/understudy/main.go	if *test == "" || *target == "" || fs.NArg() != 0 {	if false {	./cmd/understudy/
-cmd/understudy/main.go	g, err := config.LoadTarget(targetPath, os.LookupEnv)\n\tif err != nil {\n\t\tfmt.Fprintln(stderr, err)\n\t\treturn 1	g, err := config.LoadTarget(targetPath, os.LookupEnv)\n\tif err != nil {\n\t\tfmt.Fprintln(stderr, err)\n\t\treturn 0	./cmd/understudy/
+# The -c default is set twice (-c and --config share one variable); the second definition
+# is the one that sticks, so that is the row that can be killed.
+cmd/understudy/main.go	fs.StringVar(&path, "config", "understudy.yaml", "config file (same as -c)")	fs.StringVar(&path, "config", "x.yaml", "config file (same as -c)")	./cmd/understudy/
+cmd/understudy/main.go	if fs.NArg() != 0 {	if false {	./cmd/understudy/
+cmd/understudy/main.go	if *cluster != "" {	if false {	./cmd/understudy/
+cmd/understudy/main.go	fmt.Fprintln(stderr, err)\n\t\treturn nil, "", 1	fmt.Fprintln(stderr, err)\n\t\treturn nil, "", 2	./cmd/understudy/
+cmd/understudy/main.go	if u := cfg.Unsupported(); len(u) > 0 {	if u := cfg.Unsupported(); len(u) > 99 {	./cmd/understudy/
+cmd/understudy/main.go	cl.Hash(), cfg.Target.Cluster	cfg.Hash(), cfg.Target.Cluster	./cmd/understudy/
 cmd/understudy/main.go	case "validate":	case "validate-x":	./cmd/understudy/
 cmd/understudy/main.go	case "preflight":	case "preflight-x":	./cmd/understudy/
+cmd/understudy/main.go	case "run":	case "run-x":	./cmd/understudy/

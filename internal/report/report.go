@@ -132,12 +132,12 @@ func summary(r *run.Result) [][]string {
 	cols := []struct{ k, v string }{
 		{"run_id", r.RunID},
 		{"status", r.Status},
-		{"test", r.Test.Name},
+		{"test", r.Config.Name},
 		{"test_hash", r.TestHash},
-		{"target", r.Target.Name},
-		{"target_hash", r.TargetHash},
-		{"environment_tag", r.Target.EnvironmentTag},
-		{"traffic_kind", r.Test.TrafficSource.Kind},
+		{"cluster", r.Cluster},
+		{"cluster_hash", r.ClusterHash},
+		{"environment_tag", environmentTag(r)},
+		{"traffic_kind", trafficKind(r)},
 		{"isolation", r.Preflight.Isolation.Tag},
 		{"e2e_clock", r.E2E.Clock.Status},
 		{"e2e_gateable", strconv.FormatBool(r.E2E.Clock.Gateable)},
@@ -210,10 +210,12 @@ func hardware(r *run.Result) [][]string {
 	for _, k := range keys {
 		add("observer", "sysinfo."+k, o.Sysinfo[k], "detected (/proc/sysinfo)")
 	}
-	add("target", "environment_tag", r.Target.EnvironmentTag, "declared")
-	add("target", "placement.observer", r.Target.Placement.Observer, "declared")
-	add("target", "placement.generator", r.Target.Placement.Generator, "declared")
-	add("target", "isolation", r.Preflight.Isolation.Tag+": "+r.Preflight.Isolation.Detail, "assessed (ADR-0002)")
+	if cl := r.Config.Clusters[r.Cluster]; cl != nil {
+		add("cluster", "environment_tag", cl.EnvironmentTag, "declared")
+		add("cluster", "placement.observer", cl.Placement.Observer, "declared")
+		add("cluster", "placement.generator", cl.Placement.Generator, "declared")
+	}
+	add("cluster", "isolation", r.Preflight.Isolation.Tag+": "+r.Preflight.Isolation.Detail, "assessed (ADR-0002)")
 	if c := r.Preflight.Cluster; c != nil {
 		add("cluster", "cluster_id", c.ClusterID, "detected (metadata)")
 		add("cluster", "brokers", strconv.Itoa(len(c.Brokers)), "detected (metadata)")
@@ -247,7 +249,10 @@ func tunings(r *run.Result) [][]string {
 	for _, t := range r.Tunings {
 		rows = append(rows, []string{t.Scope, t.Resource, t.Key, t.Value, t.Source, strconv.FormatBool(t.IsDefault), t.Synonyms})
 	}
-	gen := filepath.Base(r.Test.TrafficSource.GeneratorConfig)
+	gen := ""
+	if g := r.Config.Source.Generator; g != nil {
+		gen = filepath.Base(g.Config)
+	}
 	for _, k := range sortedKeys(r.Generator) {
 		rows = append(rows, []string{"generator", gen, k, r.Generator[k], "archived generator config", "", ""})
 	}
@@ -255,6 +260,23 @@ func tunings(r *run.Result) [][]string {
 		rows = append(rows, []string{"observer", "consumer", k, consume.Settings[k], "understudy", "", ""})
 	}
 	return rows
+}
+
+// environmentTag is the run cluster's declared platform label.
+func environmentTag(r *run.Result) string {
+	if cl := r.Config.Clusters[r.Cluster]; cl != nil {
+		return cl.EnvironmentTag
+	}
+	return ""
+}
+
+// trafficKind says where the load came from: the generator's kind in observe mode, the
+// replay mode otherwise.
+func trafficKind(r *run.Result) string {
+	if g := r.Config.Source.Generator; g != nil {
+		return g.Kind
+	}
+	return r.Config.Source.Mode
 }
 
 func sortedKeys(m map[string]string) []string {

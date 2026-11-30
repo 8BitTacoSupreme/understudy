@@ -81,7 +81,7 @@ cat <<EOF
 ok: cluster running on $LABEL ($ip, $TYPE in $REGION).
 Next, on this laptop (the generator runs next to the observer, ADR-0003):
   UNDERSTUDY_ROLE=load UNDERSTUDY_REMOTE_HOST=$ip bash lab/aio/up.sh
-  UNDERSTUDY_LINODE_HOST=$ip bash scripts/observe.sh --test tests/m1-datagen.yaml --target targets/linode.yaml
+  UNDERSTUDY_LINODE_HOST=$ip bash scripts/observe.sh -c lab/m1-datagen.yaml --cluster linode
 When done (stops the billing):
   bash lab/linode/destroy.sh
 EOF

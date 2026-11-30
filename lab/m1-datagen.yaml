@@ -1,0 +1,78 @@
+# M1: observe Datagen traffic for 5 minutes after a 1-minute warmup.
+#
+#   bash lab/aio/up.sh
+#   bash scripts/observe.sh -c lab/m1-datagen.yaml                     # the laptop lab
+#
+#   UNDERSTUDY_LINODE_HOST=203.0.113.7 UNDERSTUDY_DOCKER_NETWORK=bridge \
+#     bash scripts/observe.sh -c lab/m1-datagen.yaml --cluster linode  # the Linode lab
+#
+# One file, two clusters. --cluster changes where the test runs, never the test: the test
+# hash leaves out `clusters`, `target.cluster`, `target.allowClusterIds` and `output`, so
+# both runs report the same hash.
+version: 1
+name: m1-datagen-observe
+
+source:
+  # observe: Understudy produces nothing, and measures one window at whatever load arrives.
+  mode: observe
+  topics:
+    - name: understudy.m1.datagen
+  generator:
+    kind: datagen
+    # The connector config is the workload, so its content hash is part of the test.
+    config: aio/datagen-users.json
+
+clusters:
+  # The laptop lab (lab/aio), observed from a container on the same Docker VM. The
+  # observer runs inside Docker Desktop's VM rather than natively on macOS because Connect
+  # (the generator) stamps CreateTime with the VM's clock: one clock, so E2E has no skew
+  # (ADR-0003). Host names are the lab's Docker network names.
+  laptop-docker:
+    bootstrap: broker:29092
+    security:
+      protocol: PLAINTEXT
+    metrics:
+      prometheus: ["broker:9404"]
+      node: ["node-exporter:9100"]
+    environmentTag: docker-desktop-arm64
+    placement:
+      # Observer, generator and broker share the laptop: headroom only, never a ratio
+      # (ADR-0002).
+      observer: same-host
+      generator: observer-host
+
+  # The same lab on a Linode VM, observed from the laptop. Connect runs on the laptop next
+  # to the observer, so E2E is one clock but includes the WAN both ways, and the report
+  # says so.
+  linode:
+    bootstrap: ${UNDERSTUDY_LINODE_HOST}:9092
+    security:
+      protocol: PLAINTEXT
+    metrics:
+      prometheus: ["${UNDERSTUDY_LINODE_HOST}:9404"]
+      node: ["${UNDERSTUDY_LINODE_HOST}:9100"]
+    environmentTag: linode-x86
+    placement:
+      observer: isolated
+      generator: observer-host
+
+target:
+  cluster: laptop-docker
+  # cp-all-in-one pins CLUSTER_ID, so the lab keeps this ID across rebuilds, on the laptop
+  # and on the Linode alike.
+  allowClusterIds: ["MkU3OEVBNTcwNTJENDM2Qk"]
+
+tests:
+  keepUp:
+    # 5-minute windows: long enough to average over log.retention.check.interval.ms work
+    # and to make scrape-time jitter negligible against counter deltas.
+    warmupMinutes: 1
+    stepMinutes: 5
+  # Neither applies to observe mode, and neither is built yet.
+  catchUp:
+    enabled: false
+  noLoss:
+    enabled: false
+
+thresholds:
+  p99Ms: 500

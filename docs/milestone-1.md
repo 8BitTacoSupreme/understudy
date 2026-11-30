@@ -9,15 +9,17 @@ Decisions: [ADR-0001](adr/0001-language.md) (Go + franz-go),
 [ADR-0002](adr/0002-observer-isolation.md) (the observer never shares compute with
 brokers), [ADR-0003](adr/0003-single-clock-e2e.md) (E2E is measured on one clock).
 
-M1 reads its own two-file config, described below. The target config format is
-[`understudy.yaml`](../schema/understudy.schema.json), and it replaces these files as the
-replay modes land.
+M1 was built on a two-file config (a test and a target). Since M2 it reads one
+[`understudy.yaml`](../schema/understudy.schema.json); the M1 test and target files became
+`lab/m1-datagen.yaml` and `lab/m1-datagen-5x.yaml`, described below. Results from before
+the change carry the old test hashes (`deacba77…`, `5022ef13…`), which the new hashes don't
+match.
 
 | Built | Not yet |
 |---|---|
 | `run` in observe mode (one window at the offered load) | load ladder, the four tests, the verdict |
 | `preflight` (the run's checks only, with found and missing broker metrics per broker) | `init`, `rerun`, `report`, replay modes |
-| `validate` (checks both files, prints their hashes) | |
+| `validate` (checks the file, prints the test and cluster hashes) | |
 | passive E2E consumer, JMX and node scrapes, effective configs | HTML report, TUI, Flink |
 | `run.json`, `summary.csv`, `timeseries.csv`, `hardware.csv`, `tunings.csv`, `report.md` | SASL/TLS (PLAINTEXT only) |
 
@@ -32,36 +34,41 @@ make check        # go vet (incl. integration-tagged files), gofmt, unit tests w
 make test-s390x   # unit tests under s390x (big-endian) emulation in Docker
 ```
 
-## A test and a target
+## One test, two clusters
 
-A run takes two files, so one test runs unchanged against any cluster:
+Each lab file holds the test and both clusters it runs on:
 
-- **`tests/*.yaml`, the test:** what is measured. Topics, warmup and window, scrape
-  interval, SLA, and the generator config, whose content is hashed into the test.
-- **`targets/*.yaml`, the target:** where it runs. Bootstrap servers, jmx_exporter and
-  node_exporter endpoints, the declared placement of observer and generator, and the NTP
-  server. `${VAR}` and `${VAR:-default}` are expanded, so one file serves any host.
+- **The test:** `source` (the topic and the generator config, whose content is hashed into
+  the test), `tests.keepUp` (warmup and window) and `thresholds`.
+- **`clusters`:** where it runs. `laptop-docker` and `linode`, each with its bootstrap
+  servers, jmx_exporter and node_exporter endpoints, the declared placement of observer and
+  generator, and the NTP server. `${VAR}` and `${VAR:-default}` are expanded, so one file
+  serves any host. A variable only has to be set for the cluster a run uses.
 
-`run.json` records a hash of each. Two runs ran the same test exactly when their test hashes
-match:
+`run.json` records the test hash and the cluster's hash. The test hash leaves out
+`clusters`, `target.cluster`, `target.allowClusterIds` and `output`, so two runs ran the same
+test exactly when their test hashes match, whichever cluster they used:
 
 ```bash
-bin/understudy validate --test tests/m1-datagen.yaml --target targets/local.yaml
-UNDERSTUDY_LINODE_HOST=203.0.113.7 bin/understudy validate --test tests/m1-datagen.yaml --target targets/linode.yaml
+bin/understudy validate -c lab/m1-datagen.yaml
+UNDERSTUDY_LINODE_HOST=203.0.113.7 bin/understudy validate -c lab/m1-datagen.yaml --cluster linode
 ```
+
+The scrape interval (5 s) and the clock-skew limit (2 ms) are fixed now; M1's test files
+carried them but never changed them. The windows have a 5-minute minimum, so the 1-minute
+smoke test is gone.
 
 ## Locally
 
 ```bash
 bash lab/fetch-agents.sh     # once: the jmx_exporter jar, checked against a pinned SHA-256
 bash lab/aio/up.sh           # cp-all-in-one 8.4.1 + exporters + Datagen; fails unless records flow
-bash scripts/observe.sh --test tests/m1-smoke.yaml   --target targets/local.yaml   # ~1 min
-bash scripts/observe.sh --test tests/m1-datagen.yaml --target targets/local.yaml   # 60 s + 300 s
+bash scripts/observe.sh -c lab/m1-datagen.yaml   # 1 min warmup + 5 min window
 ```
 
 `up.sh` takes two more settings:
 - `UNDERSTUDY_PARTITIONS` (default 6) sets the topic layout. It's recorded in each report but isn't part of the test hash.
-- `UNDERSTUDY_DATAGEN_CONFIG` sets the generator config. Use the one the test names; for example, `tests/m1-datagen-5x.yaml` runs with `lab/aio/datagen-users-5x.json`, which has 20 tasks and keys on `registertime`. The quickstart's default key, `userid`, has only nine values, so it leaves partitions empty.
+- `UNDERSTUDY_DATAGEN_CONFIG` sets the generator config. Use the one the test names; for example, `lab/m1-datagen-5x.yaml` runs with `lab/aio/datagen-users-5x.json`, which has 20 tasks and keys on `registertime`. The quickstart's default key, `userid`, has only nine values, so it leaves partitions empty.
 
 `scripts/observe.sh` runs Understudy in a container on Docker Desktop's VM, next to the
 generator. That VM's clock isn't the macOS clock, so a native macOS observer would measure
@@ -79,7 +86,7 @@ is still single-clock. It then includes the WAN in both directions, and the repo
 # creates billed resources: a firewall allowing only your IP, and a Linode
 UNDERSTUDY_ALLOW_CIDR=<your-public-ip>/32 bash lab/linode/provision.sh
 UNDERSTUDY_ROLE=load UNDERSTUDY_REMOTE_HOST=<linode-ip> bash lab/aio/up.sh    # Connect + Datagen on the laptop
-UNDERSTUDY_LINODE_HOST=<linode-ip> bash scripts/observe.sh --test tests/m1-datagen.yaml --target targets/linode.yaml
+UNDERSTUDY_LINODE_HOST=<linode-ip> bash scripts/observe.sh -c lab/m1-datagen.yaml --cluster linode
 bash lab/linode/destroy.sh                                                    # stops the billing
 ```
 

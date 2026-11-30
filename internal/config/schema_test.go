@@ -1,0 +1,243 @@
+package config
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"reflect"
+	"slices"
+	"sort"
+	"strings"
+	"testing"
+)
+
+// The JSON Schema is the published contract and the Go types are what Load actually
+// accepts. Load decodes strictly, so a field in the schema but not in Go would make a
+// schema-valid config fail to load; these tests keep the two from drifting apart.
+
+const schemaPath = "../../schema/understudy.schema.json"
+
+type schemaNode map[string]any
+
+func readSchema(t *testing.T) schemaNode {
+	t.Helper()
+	b, err := os.ReadFile(schemaPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s schemaNode
+	if err := json.Unmarshal(b, &s); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// walkSchema visits every property path. Objects add ".name", arrays add "[]", and maps
+// (additionalProperties with a schema) add ".*". Conditional subschemas (allOf/if/then)
+// only constrain values, so they are not walked.
+func walkSchema(root, n schemaNode, path string, visit func(path string, n schemaNode)) {
+	if ref, ok := n["$ref"].(string); ok {
+		name := strings.TrimPrefix(ref, "#/$defs/")
+		n = schemaNode(root["$defs"].(map[string]any)[name].(map[string]any))
+	}
+	if path != "" {
+		visit(path, n)
+	}
+	if props, ok := n["properties"].(map[string]any); ok {
+		for k, v := range props {
+			walkSchema(root, schemaNode(v.(map[string]any)), strings.TrimPrefix(path+"."+k, "."), visit)
+		}
+	}
+	if ap, ok := n["additionalProperties"].(map[string]any); ok {
+		walkSchema(root, schemaNode(ap), path+".*", visit)
+	}
+	if it, ok := n["items"].(map[string]any); ok {
+		walkSchema(root, schemaNode(it), path+"[]", visit)
+	}
+}
+
+// walkGo visits every yaml path of a type the same way walkSchema does.
+func walkGo(t reflect.Type, path string, visit func(string)) {
+	if path != "" {
+		visit(path)
+	}
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	switch t.Kind() {
+	case reflect.Struct:
+		for i := 0; i < t.NumField(); i++ {
+			f := t.Field(i)
+			name, _, _ := strings.Cut(f.Tag.Get("yaml"), ",")
+			if name == "" || name == "-" {
+				continue
+			}
+			walkGo(f.Type, strings.TrimPrefix(path+"."+name, "."), visit)
+		}
+	case reflect.Slice:
+		walkGo(t.Elem(), path+"[]", visit)
+	case reflect.Map:
+		walkGo(t.Elem(), path+".*", visit)
+	}
+}
+
+func TestSchemaAndStructHaveTheSameFields(t *testing.T) {
+	root := readSchema(t)
+	var fromSchema, fromGo []string
+	walkSchema(root, root, "", func(p string, _ schemaNode) { fromSchema = append(fromSchema, p) })
+	walkGo(reflect.TypeOf(Config{}), "", func(p string) { fromGo = append(fromGo, p) })
+	sort.Strings(fromSchema)
+	sort.Strings(fromGo)
+	if len(fromSchema) < 50 {
+		t.Fatalf("walked only %d schema paths; the walker is broken", len(fromSchema))
+	}
+	for _, p := range fromSchema {
+		if !slices.Contains(fromGo, p) {
+			t.Errorf("in the schema but not in Config (Load would reject it): %s", p)
+		}
+	}
+	for _, p := range fromGo {
+		if !slices.Contains(fromSchema, p) {
+			t.Errorf("in Config but not in the schema (undocumented): %s", p)
+		}
+	}
+	t.Logf("%d paths compared", len(fromSchema))
+}
+
+func TestSchemaAndStructHaveTheSameEnums(t *testing.T) {
+	root := readSchema(t)
+	fromSchema := map[string][]string{}
+	walkSchema(root, root, "", func(p string, n schemaNode) {
+		if e, ok := n["enum"].([]any); ok {
+			for _, v := range e {
+				fromSchema[p] = append(fromSchema[p], fmt.Sprint(v))
+			}
+		}
+	})
+	if len(fromSchema) < 8 {
+		t.Fatalf("found only %d enums in the schema; the walker is broken", len(fromSchema))
+	}
+	for p, want := range fromSchema {
+		if got, ok := Enums[p]; !ok || !slices.Equal(got, want) {
+			t.Errorf("enum %s: Go %v, schema %v", p, got, want)
+		}
+	}
+	for p := range Enums {
+		if _, ok := fromSchema[p]; !ok {
+			t.Errorf("Go validates enum %s, which the schema doesn't have", p)
+		}
+	}
+}
+
+// Every schema default must be the value Load fills in.
+func TestSchemaDefaultsAreTheLoadDefaults(t *testing.T) {
+	// A mirror config with every defaulted field left out.
+	const minimal = `version: 1
+name: minimal
+source:
+  mode: mirror
+  topics:
+    - name: a
+      replayAs: b
+  window:
+    from: "2026-10-31T21:00:00Z"
+    to: "2026-11-01T01:00:00Z"
+  conditions:
+    events:
+      - at: 1m
+        pause: 1s
+clusters:
+  x:
+    bootstrap: x:9092
+target:
+  cluster: x
+  allowClusterIds: [id]
+`
+	c := mustLoad(t, minimal, nil)
+	b, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var loaded map[string]any
+	if err := json.Unmarshal(b, &loaded); err != nil {
+		t.Fatal(err)
+	}
+	// Defaults Load deliberately doesn't fill in, and why.
+	skip := map[string]string{
+		// Output is never part of the test identity, and "everything this build writes" is
+		// the honest default while html isn't built.
+		"output.formats": "left empty: means every format this build writes",
+	}
+	root := readSchema(t)
+	n := 0
+	walkSchema(root, root, "", func(p string, node schemaNode) {
+		want, ok := node["default"]
+		if !ok || skip[p] != "" {
+			return
+		}
+		n++
+		got, found := lookupPath(loaded, p)
+		if !found {
+			t.Errorf("default %s = %v in the schema, but Load left it unset", p, want)
+			return
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("default %s: Load gives %v, schema says %v", p, got, want)
+		}
+	})
+	if n < 20 {
+		t.Fatalf("checked only %d defaults; the walker or the fixture is broken", n)
+	}
+	t.Logf("%d schema defaults checked", n)
+}
+
+// lookupPath reads a schema path from decoded JSON. ".*" takes the first map entry.
+func lookupPath(v any, path string) (any, bool) {
+	for _, part := range strings.Split(path, ".") {
+		m, ok := v.(map[string]any)
+		if !ok {
+			return nil, false
+		}
+		if part == "*" {
+			keys := make([]string, 0, len(m))
+			for k := range m {
+				keys = append(keys, k)
+			}
+			if len(keys) == 0 {
+				return nil, false
+			}
+			sort.Strings(keys)
+			v = m[keys[0]]
+			continue
+		}
+		if v, ok = m[part]; !ok {
+			return nil, false
+		}
+	}
+	return v, true
+}
+
+// The repo's own configs: the schema's example and the lab configs must load, and the
+// lab configs must be runnable by this build.
+func TestRepoConfigsLoad(t *testing.T) {
+	lookup := env(map[string]string{"UNDERSTUDY_LINODE_HOST": "203.0.113.7"})
+	if _, err := Load("../../examples/understudy.yaml", lookup); err != nil {
+		t.Errorf("examples/understudy.yaml: %v", err)
+	}
+	for _, p := range []string{"../../lab/m1-datagen.yaml", "../../lab/m1-datagen-5x.yaml"} {
+		c, err := Load(p, lookup)
+		if err != nil {
+			t.Errorf("%s: %v", p, err)
+			continue
+		}
+		for _, name := range []string{"laptop-docker", "linode"} {
+			if err := c.WithCluster(name); err != nil {
+				t.Errorf("%s: %v", p, err)
+				continue
+			}
+			if u := c.Unsupported(); len(u) != 0 {
+				t.Errorf("%s on %s is not runnable: %q", p, name, u)
+			}
+		}
+	}
+}

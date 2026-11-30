@@ -15,30 +15,57 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/beevik/ntp"
+
+	"github.com/8BitTacoSupreme/understudy/internal/config"
 )
 
-func liveTarget(t *testing.T, jmx string) string {
+// liveConfig is the M1 observe test pointed at the local lab, with jmx as its broker
+// metrics endpoint.
+func liveConfig(t *testing.T, jmx string) (*config.Config, string) {
 	t.Helper()
 	if os.Getenv("UNDERSTUDY_IT_BOOTSTRAP") == "" {
 		t.Fatal("UNDERSTUDY_IT_BOOTSTRAP is not set (integration tests never skip)")
 	}
-	body := `schema_version: 1
+	body := `version: 1
 name: it-local
-cluster_endpoints:
-  bootstrap_servers: ["` + os.Getenv("UNDERSTUDY_IT_BOOTSTRAP") + `"]
-  jmx_endpoints: ["` + jmx + `"]
-  node_exporter_endpoints: ["localhost:9100"]
-placement:
-  observer: same-host
-  generator: observer-host
+source:
+  mode: observe
+  topics:
+    - name: understudy.m1.datagen
+clusters:
+  it-local:
+    bootstrap: ${UNDERSTUDY_IT_BOOTSTRAP}
+    security:
+      protocol: PLAINTEXT
+    metrics:
+      prometheus: ["` + jmx + `"]
+      node: ["localhost:9100"]
+    placement:
+      observer: same-host
+      generator: observer-host
+target:
+  cluster: it-local
+  allowClusterIds: ["MkU3OEVBNTcwNTJENDM2Qk"]
+tests:
+  keepUp:
+    stepMinutes: 5
+  catchUp:
+    enabled: false
+  noLoss:
+    enabled: false
 `
-	p := filepath.Join(t.TempDir(), "target.yaml")
+	p := filepath.Join(t.TempDir(), "understudy.yaml")
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return p
+	cfg, err := config.Load(p, os.LookupEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cfg, p
 }
 
 // noNTP keeps the test off the network; NTP failure is only a warning.
@@ -47,8 +74,13 @@ func noNTP(string) (*ntp.Response, error) { return nil, errors.New("ntp disabled
 func preflight(t *testing.T, jmx string) (*Result, error, string) {
 	t.Helper()
 	var out strings.Builder
-	r, err := Execute(context.Background(), Options{
-		TestPath: "../../tests/m1-smoke.yaml", TargetPath: liveTarget(t, jmx),
+	cfg, path := liveConfig(t, jmx)
+	// Preflight takes seconds. If it ever started measuring, the timeout aborts it in a
+	// minute instead of the config's 3 + 5 minutes, and the status check below fails.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	r, err := Execute(ctx, Options{
+		Config: cfg, ConfigPath: path,
 		Version: "test", Out: &out, NTPQuery: noNTP, PreflightOnly: true,
 	})
 	return r, err, out.String()

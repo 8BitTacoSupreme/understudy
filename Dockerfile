@@ -1,6 +1,6 @@
 # Observer image: the static understudy binary and nothing else.
 #
-#   bash scripts/observe.sh --test tests/m1-datagen.yaml --target targets/local.yaml
+#   bash scripts/observe.sh -c lab/m1-datagen.yaml
 #
 # Running the observer in a container on the same Docker VM as the generator puts both on
 # one kernel clock (ADR-0003). The binary is built outside (CGO_ENABLED=0, static), so the
