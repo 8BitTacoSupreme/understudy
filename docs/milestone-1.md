@@ -79,6 +79,18 @@ UNDERSTUDY_LINODE_HOST=<linode-ip> bash scripts/observe.sh --test tests/m1-datag
 bash lab/linode/destroy.sh                                                    # stops the billing
 ```
 
+**On a host you already have** (how the first Linode run was done, 2026-11-30):
+1. Attach a Cloud Firewall. Keep SSH as it is; open 8081, 9092, 9100 and 9404 to your
+   IP only; drop everything else. Docker-published ports bypass firewalld, so the
+   host's own firewall doesn't protect them.
+2. Copy `lab/aio`, `lab/fetch-agents.sh` and `telemetry` to `/opt/understudy/`.
+3. On the host, run `bash /opt/understudy/lab/fetch-agents.sh`, then
+   `UNDERSTUDY_ROLE=cluster UNDERSTUDY_ADVERTISED_HOST=<host-ip> bash /opt/understudy/lab/aio/up.sh`.
+4. Continue on the laptop with the load role and `observe.sh`, as above.
+
+To check the firewall, test port 9101 (remote JMX, no auth). Upstream publishes it,
+but it isn't on the allowlist, so from the laptop it must not connect while 9092 does.
+
 Kafka is PLAINTEXT in M1, so the Cloud Firewall is what keeps the cluster private. Ports
 22, 8081, 9092, 9100 and 9404 are open to your address only. There is no tunnel, because
 tunnel encryption would add CPU on the broker host being measured.

@@ -24,7 +24,10 @@ if [ -f "$dest" ] && [ "$(sha256 "$dest")" = "$JMX_SHA256" ]; then
 fi
 
 echo "+ curl -fL $url"
-tmp=$(mktemp "$here/agents/.jar.XXXXXX")
+# Not mktemp: it creates files 0600, and a broker container's user (a different uid on a
+# Linux host) then can't read the jar through the bind mount. curl creates the file with
+# the normal umask (0644).
+tmp="$here/agents/.jar.$$"
 trap 'rm -f "$tmp"' EXIT
 curl -fsSL "$url" -o "$tmp"
 got=$(sha256 "$tmp")

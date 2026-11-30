@@ -29,7 +29,6 @@ PUBKEY=${UNDERSTUDY_SSH_PUBKEY:-$HOME/.ssh/id_ed25519.pub}
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
 
 [ -f "$PUBKEY" ] || { echo "FAIL: no SSH public key at $PUBKEY (set UNDERSTUDY_SSH_PUBKEY)" >&2; exit 1; }
-[ -f "$repo/lab/agents/jmx_prometheus_javaagent.jar" ] || { echo "FAIL: run bash lab/fetch-agents.sh first" >&2; exit 1; }
 if linode-cli linodes list --label "$LABEL" --text --no-headers --format id | grep -q .; then
   echo "FAIL: a Linode labelled $LABEL already exists (destroy it, or set UNDERSTUDY_LINODE_LABEL)" >&2
   exit 1
@@ -65,10 +64,14 @@ for _ in $(seq 30); do ssh_ true 2>/dev/null && break; sleep 5; done
 echo "+ install docker.io and docker-compose-v2 from the Ubuntu archive"
 ssh_ 'export DEBIAN_FRONTEND=noninteractive; apt-get update -q && apt-get install -yq docker.io docker-compose-v2 rsync && systemctl enable --now docker'
 
-echo "+ rsync lab/aio lab/agents telemetry -> root@$ip:/opt/understudy/"
+echo "+ rsync lab/aio lab/fetch-agents.sh telemetry -> root@$ip:/opt/understudy/"
 ssh_ mkdir -p /opt/understudy/lab
-rsync -a "$repo/lab/aio" "$repo/lab/agents" "root@$ip:/opt/understudy/lab/"
+rsync -a "$repo/lab/aio" "$repo/lab/fetch-agents.sh" "root@$ip:/opt/understudy/lab/"
 rsync -a "$repo/telemetry" "root@$ip:/opt/understudy/"
+# The host downloads the jmx_exporter jar itself, checked against the pinned SHA-256, so
+# the file has the host's normal permissions. The broker container runs as another uid,
+# and a copy of the laptop's file can arrive 0600 and unreadable.
+ssh_ bash /opt/understudy/lab/fetch-agents.sh
 
 echo "+ ssh root@$ip UNDERSTUDY_ROLE=cluster UNDERSTUDY_ADVERTISED_HOST=$ip bash /opt/understudy/lab/aio/up.sh"
 ssh_ "UNDERSTUDY_ROLE=cluster UNDERSTUDY_ADVERTISED_HOST=$ip bash /opt/understudy/lab/aio/up.sh"
