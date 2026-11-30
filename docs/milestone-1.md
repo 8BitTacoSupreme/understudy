@@ -16,7 +16,8 @@ replay modes land.
 | Built | Not yet |
 |---|---|
 | `run` in observe mode (one window at the offered load) | load ladder, the four tests, the verdict |
-| `validate` (checks both files, prints their hashes) | `init`, `rerun`, `report`, replay modes |
+| `preflight` (the run's checks only, with found and missing broker metrics per broker) | `init`, `rerun`, `report`, replay modes |
+| `validate` (checks both files, prints their hashes) | |
 | passive E2E consumer, JMX and node scrapes, effective configs | HTML report, TUI, Flink |
 | `run.json`, `summary.csv`, `timeseries.csv`, `hardware.csv`, `tunings.csv`, `report.md` | SASL/TLS (PLAINTEXT only) |
 

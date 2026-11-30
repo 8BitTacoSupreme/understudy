@@ -36,6 +36,8 @@ type Options struct {
 	Out                  io.Writer // progress lines
 	LookupEnv            func(string) (string, bool)
 	NTPQuery             clock.Query
+	// PreflightOnly stops after the checks: nothing is consumed or measured.
+	PreflightOnly bool
 }
 
 // maxScrapeBytes caps one exporter response. The curated rules give ~80 KB per broker.
@@ -80,6 +82,10 @@ func Execute(ctx context.Context, o Options) (*Result, error) {
 	if err := e.preflight(ctx); err != nil {
 		r.Status, r.Reason, r.Finished = "failed", err.Error(), time.Now().UTC()
 		return r, fmt.Errorf("%w: %v", ErrPreflight, err)
+	}
+	if o.PreflightOnly {
+		r.Status, r.Finished = "preflight-passed", time.Now().UTC()
+		return r, nil
 	}
 	e.measure(ctx)
 	return r, nil
@@ -191,14 +197,22 @@ func (e *engine) preflight(ctx context.Context) error {
 			failed = append(failed, ep)
 			continue
 		}
-		if _, ok := s.Get("kafka_server_brokertopicmetrics_count", "name", "BytesInPerSec"); !ok {
-			e.check("jmx "+ep, "fail", "no kafka_server_brokertopicmetrics_count{name=BytesInPerSec}: not exported with telemetry/kafka-broker-rules.yaml?")
-			failed = append(failed, ep)
-			continue
-		}
 		w := window.BrokerWindow([]*scrape.Snapshot{s}, nil)
 		pf.JMXBroker[ep] = w.ID
-		e.check("jmx "+ep, "pass", "broker %s, %d series, %s", w.ID, len(s.Samples), w.JVM)
+		// Missing metrics never fail a run: their panels are empty and say why. The
+		// endpoint answering at all is what this check requires.
+		found, missing := window.BrokerCoverage(s, e.topics)
+		pf.BrokerMetrics = append(pf.BrokerMetrics, MetricCoverage{Endpoint: ep, Found: found, Missing: missing})
+		switch {
+		case len(missing) == 0:
+			e.check("jmx "+ep, "pass", "broker %s, all %d broker metrics found, %s", w.ID, len(found), w.JVM)
+		case len(found) == 0:
+			e.check("jmx "+ep, "warn", "answers, but none of the %d broker metrics Understudy reads are there: "+
+				"exported with other rules than telemetry/kafka-broker-rules.yaml? Their panels will be empty", len(missing))
+		default:
+			e.check("jmx "+ep, "warn", "broker %s, %d of %d broker metrics found; missing (panels will be empty): %s",
+				w.ID, len(found), len(found)+len(missing), strings.Join(missing, "; "))
+		}
 	}
 	for _, id := range ids {
 		found := false

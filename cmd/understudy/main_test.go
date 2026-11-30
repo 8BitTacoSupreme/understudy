@@ -25,11 +25,20 @@ func TestVersionNamesTargetPlatform(t *testing.T) {
 }
 
 func TestRunAndValidateNeedBothFiles(t *testing.T) {
-	for _, args := range [][]string{{"run"}, {"run", "--test", "x.yaml"}, {"validate", "--target", "y.yaml"}, {"run", "--bogus"}} {
+	for _, args := range [][]string{{"run"}, {"run", "--test", "x.yaml"}, {"validate", "--target", "y.yaml"}, {"run", "--bogus"}, {"preflight"}} {
 		var out, errOut bytes.Buffer
 		if code := run(args, &out, &errOut); code != 2 {
 			t.Errorf("run(%q) exit = %d, want 2 (usage)", args, code)
 		}
+	}
+}
+
+func TestPreflightIsACommand(t *testing.T) {
+	// Both an unknown command and a command missing its flags exit 2, so check that
+	// `preflight` reached its own flag parsing.
+	var out, errOut bytes.Buffer
+	if code := run([]string{"preflight"}, &out, &errOut); code != 2 || !strings.Contains(errOut.String(), "understudy preflight: --test and --target are both required") {
+		t.Errorf("preflight without flags: exit %d, stderr %q", code, errOut.String())
 	}
 }
 

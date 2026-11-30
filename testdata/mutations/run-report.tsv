@@ -19,3 +19,7 @@ internal/report/report.go	case len(missing) > 0 && have:	case false:	./internal/
 internal/report/report.go	if !v.OK {\n\t\t\tmissing = append(missing, names[i]+": "+v.Why)\n\t\t\tcontinue\n\t\t}	// removed	./internal/report/
 internal/report/report.go	case len(vals) == 0:	case false:	./internal/report/
 internal/report/markdown.go	return fmt.Sprintf(" ± %.1f%%", b*100)	return ""	./internal/report/
+internal/run/engine.go	case len(found) == 0:	case false:	./internal/run/	integration	-run TestLivePreflight
+internal/run/engine.go	pf.BrokerMetrics = append(pf.BrokerMetrics, MetricCoverage{Endpoint: ep, Found: found, Missing: missing})	_ = MetricCoverage{}	./internal/run/	integration	-run TestLivePreflight
+internal/run/engine.go	if o.PreflightOnly {	if false {	./internal/run/	integration	-run TestLivePreflight
+internal/run/engine.go	found, missing := window.BrokerCoverage(s, e.topics)	found, missing := window.BrokerCoverage(s, nil)	./internal/run/	integration	-run TestLivePreflight

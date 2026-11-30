@@ -2,3 +2,4 @@
 cmd/understudy/main.go	if *test == "" || *target == "" || fs.NArg() != 0 {	if false {	./cmd/understudy/
 cmd/understudy/main.go	g, err := config.LoadTarget(targetPath, os.LookupEnv)\n\tif err != nil {\n\t\tfmt.Fprintln(stderr, err)\n\t\treturn 1	g, err := config.LoadTarget(targetPath, os.LookupEnv)\n\tif err != nil {\n\t\tfmt.Fprintln(stderr, err)\n\t\treturn 0	./cmd/understudy/
 cmd/understudy/main.go	case "validate":	case "validate-x":	./cmd/understudy/
+cmd/understudy/main.go	case "preflight":	case "preflight-x":	./cmd/understudy/

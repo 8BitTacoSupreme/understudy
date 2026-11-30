@@ -51,6 +51,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return validate(args[1:], stdout, stderr)
 	case "run":
 		return runCmd(args[1:], stdout, stderr)
+	case "preflight":
+		return preflightCmd(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "understudy: unknown command %q\n\n", args[0])
 		usage(stderr)
@@ -63,6 +65,7 @@ func usage(w io.Writer) {
 
 commands:
   run       --test FILE --target FILE   observe the cluster and write results/<run_id>/
+  preflight --test FILE --target FILE   run only the checks, incl. found/missing broker metrics
   validate  --test FILE --target FILE   check both files and print their hashes
   version   print version, VCS revision, Go version and target platform
 `)
@@ -103,6 +106,34 @@ func validate(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stdout, "target %s  %s (bootstrap %v, jmx %v, node %v, observer %s, generator %s)\n",
 		g.Hash(), g.Name, g.ClusterEndpoints.BootstrapServers, g.ClusterEndpoints.JMXEndpoints,
 		g.ClusterEndpoints.NodeExporterEndpoints, g.Placement.Observer, g.Placement.Generator)
+	return 0
+}
+
+// preflightCmd runs the checks a run starts with, lists the broker metrics found and
+// missing at each jmx endpoint, and stops: nothing is consumed, measured or written.
+func preflightCmd(args []string, stdout, stderr io.Writer) int {
+	testPath, targetPath, ok := testTargetFlags("preflight", args, stderr)
+	if !ok {
+		return 2
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	r, err := zrun.Execute(ctx, zrun.Options{TestPath: testPath, TargetPath: targetPath,
+		Version: versionString(), Out: stdout, PreflightOnly: true})
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	for _, c := range r.Preflight.BrokerMetrics {
+		fmt.Fprintf(stdout, "\nbroker metrics at %s: %d found, %d missing\n", c.Endpoint, len(c.Found), len(c.Missing))
+		for _, f := range c.Found {
+			fmt.Fprintf(stdout, "  found    %s\n", f)
+		}
+		for _, m := range c.Missing {
+			fmt.Fprintf(stdout, "  MISSING  %s (panel will be empty)\n", m)
+		}
+	}
+	fmt.Fprintln(stdout, "\npreflight passed; nothing was measured")
 	return 0
 }
 

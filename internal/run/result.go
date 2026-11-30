@@ -73,6 +73,16 @@ type Preflight struct {
 	Isolation  fingerprint.Isolation `json:"isolation"`
 	JMXBroker  map[string]string     `json:"jmx_endpoint_broker"` // endpoint -> broker id
 	Clock      clock.E2E             `json:"clock_preflight"`
+	// BrokerMetrics lists, per jmx endpoint, which broker series were found and which
+	// were missing (their panels are empty; a missing metric never fails the run).
+	BrokerMetrics []MetricCoverage `json:"broker_metrics"`
+}
+
+// MetricCoverage is one jmx endpoint's found and missing broker series.
+type MetricCoverage struct {
+	Endpoint string   `json:"endpoint"`
+	Found    []string `json:"found"`
+	Missing  []string `json:"missing"`
 }
 
 // E2E is the passive consumer's window, with what its clock allows it to claim.

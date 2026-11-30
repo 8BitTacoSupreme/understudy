@@ -110,7 +110,21 @@ Every run writes `results/<timestamp>-<name>/`:
 
 ## Metrics
 
-Understudy uses whatever monitoring you already have: the Prometheus JMX exporter, Jolokia, the Kafka Admin API and the Flink REST API. If something is missing, the report says which panels are empty and why. It never fails the run because of it.
+| Source | What Understudy reads | Setup needed |
+| --- | --- | --- |
+| Kafka Admin API | Consumer lag, ISR, partition placement, topic configs | None |
+| Flink REST API | Backpressure, busy time, checkpoints, records in and out | None |
+| Its own clients | End-to-end latency, send delay, errors | None |
+| Prometheus JMX exporter | Broker internals: request latency, handler idle, under-replicated partitions | **Understudy's exporter rules file** (see below) |
+
+**Broker metrics: today, Understudy only recognises metric names produced by its own JMX exporter rules file.** If your brokers already export metrics through a different rules file, such as Confluent for Kubernetes, CP Ansible or your own, the names won't match and those panels will be empty. You have two options:
+
+- **Replace your brokers' exporter rules with Understudy's.** The exporter rereads its rules file when it changes, so no restart, but dashboards built on your current metric names will break. The two rule sets can't be merged: jmx_exporter uses the first rule that matches each metric.
+- **Run a second exporter with Understudy's rules on another port.** As a second javaagent this needs a broker restart, so plan it as a change. As the standalone exporter pointed at the broker's remote JMX port, if it's already open, it needs no restart.
+
+`understudy preflight` lists every broker metric it found and every one it couldn't, before the run starts. Missing metrics never fail a run: the report marks those panels empty and says why.
+
+Reading your existing exporter setup as-is is on the roadmap: built-in mappings for common rules files, a custom mapping file, and Jolokia, which reads JMX MBeans directly and needs no mapping.
 
 ## Configuration
 
@@ -139,7 +153,7 @@ Understudy shares no code with these projects, but its design owes them a lot:
 Early (0.x). The config format may change before 1.0.
 
 **Works today ([milestone 1](docs/milestone-1.md)):** `observe` mode against one cluster.
-- `understudy run --test tests/<name>.yaml --target targets/<name>.yaml` and `understudy validate`.
+- `understudy run --test tests/<name>.yaml --target targets/<name>.yaml`, `understudy preflight` (the same flags; lists the broker metrics found and missing) and `understudy validate`.
 - A passive, group-less consumer records end-to-end latency, measured on one clock ([ADR-0003](docs/adr/0003-single-clock-e2e.md)).
 - Broker and node metrics come from the Prometheus JMX exporter (with [these rules](telemetry/kafka-broker-rules.yaml)) and node_exporter.
 - Effective broker and topic configs come from the Admin API, with where each value came from.
