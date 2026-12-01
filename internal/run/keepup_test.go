@@ -1,0 +1,161 @@
+package run
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/8BitTacoSupreme/understudy/internal/consume"
+	"github.com/8BitTacoSupreme/understudy/internal/window"
+)
+
+func val(x float64) window.Value { return window.Value{V: x, OK: true} }
+
+// healthy is a step that passes every check at a 100 ms threshold.
+func healthy(m float64) Step {
+	return Step{
+		Multiple: m,
+		Send:     SendSummary{Scheduled: 10000, Sent: 10000, Acked: 10000, P99DelayMs: 2, MaxDelayMs: 4, AckP99Ms: 5, AckMaxMs: 9},
+		E2E:      consume.Summary{E2E: consume.Latency{OK: true, N: 10000, P50: 5, P99: 20}},
+		Brokers: []EndpointBroker{{Window: window.Broker{ID: "1", RequestHandlerIdle: val(0.9),
+			UnderReplicatedMax: val(0), ISRShrinks: val(0)}}},
+		Nodes: []EndpointNode{{Endpoint: "n", Window: window.Node{Nodename: "n", CPUSteal: val(0.01)}}},
+	}
+}
+
+func TestJudgeStep(t *testing.T) {
+	cases := []struct {
+		name   string
+		edit   func(*Step)
+		status string
+		reason string
+	}{
+		{"healthy", func(*Step) {}, "pass", ""},
+		{"E2E over the threshold", func(s *Step) { s.E2E.E2E.P99 = 150 }, "fail", "E2E p99 150.0 ms is over the 100 ms threshold"},
+		{"produce errors", func(s *Step) { s.Send.Failed = 3; s.Send.LastError = "NOT_ENOUGH_REPLICAS" }, "fail", "3 produce errors (last: NOT_ENOUGH_REPLICAS)"},
+		{"handlers saturated", func(s *Step) { s.Brokers[0].Window.RequestHandlerIdle = val(0.12) }, "fail", "request handlers 12% idle on broker 1 (below 20%)"},
+		{"under-replicated", func(s *Step) { s.Brokers[0].Window.UnderReplicatedMax = val(2) }, "fail", "2 under-replicated partitions on broker 1"},
+		{"ISR shrink", func(s *Step) { s.Brokers[0].Window.ISRShrinks = val(1) }, "fail", "1 ISR shrinks on broker 1"},
+		// Behind schedule with a cluster that shows strain: the cluster is the limit.
+		{"behind and saturated", func(s *Step) { s.Send.Sent = 8000; s.Brokers[0].Window.RequestHandlerIdle = val(0.05) }, "fail",
+			"fell behind schedule: sent 8000 of 10000 scheduled records, p99 send delay 2 ms"},
+		// Behind schedule with a healthy cluster: Understudy may be the limit, so no verdict.
+		{"behind but healthy", func(s *Step) { s.Send.P99DelayMs = 2500 }, "inconclusive",
+			"fell behind schedule: sent 10000 of 10000 scheduled records, p99 send delay 2500 ms: the cluster showed no sign of saturation, so Understudy itself may be the limit"},
+		// What landed, not what was handed to the producer: Understudy sent on time, so
+		// records the cluster didn't acknowledge are the cluster's.
+		{"acks short, sends on time", func(s *Step) { s.Send.Acked = 9000; s.Send.AckP99Ms = 900 }, "fail",
+			"the cluster acknowledged 9000 of 10000 scheduled records (ack p99 900 ms)"},
+		{"acks short even when fast", func(s *Step) { s.Send.Acked = 9000 }, "fail",
+			"the cluster acknowledged 9000 of 10000 scheduled records (ack p99 5 ms)"},
+		// Slow acks put the blame on the cluster even when Understudy also fell behind.
+		{"acks short and slow, sends behind", func(s *Step) { s.Send.Sent, s.Send.Acked, s.Send.AckP99Ms = 7000, 7000, 900 }, "fail",
+			"the cluster acknowledged 7000 of 10000 scheduled records (ack p99 900 ms)"},
+		// Everything landed, but late, and acks were slow: the cluster held Understudy back.
+		{"behind with slow acks", func(s *Step) { s.Send.P99DelayMs, s.Send.AckP99Ms = 2500, 900 }, "fail",
+			"fell behind schedule: sent 10000 of 10000 scheduled records, p99 send delay 2500 ms"},
+		// Fast acks and Understudy behind: Understudy is the limit, not the cluster.
+		{"acks short and fast, sends behind", func(s *Step) { s.Send.Sent, s.Send.Acked = 7000, 7000 }, "inconclusive",
+			"fell behind schedule: sent 7000 of 10000 scheduled records"},
+		{"steal", func(s *Step) { s.Nodes[0].Window.CPUSteal = val(0.08) }, "inconclusive", "host steal 8.0% on n: the host was contended"},
+		{"observer missed records", func(s *Step) { s.E2E.E2E.N = 9000 }, "inconclusive", "the observer matched 9000 of 10000 acked records"},
+		{"no E2E", func(s *Step) { s.E2E.E2E = consume.Latency{} }, "inconclusive", "no E2E was measured"},
+		{"missing broker metric", func(s *Step) { s.Brokers[0].Window.RequestHandlerIdle = window.Value{Why: "gap"} }, "inconclusive",
+			"request-handler idle unknown on broker 1 (gap)"},
+		{"nothing scheduled", func(s *Step) { s.Send = SendSummary{} }, "inconclusive", "nothing was scheduled in the window"},
+		// A failure outranks an unknown, and every reason is kept.
+		{"fail and unknown", func(s *Step) { s.E2E.E2E.P99 = 150; s.Nodes[0].Window.CPUSteal = val(0.08) }, "fail", "host steal 8.0%"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s := healthy(2)
+			c.edit(&s)
+			v := judge(s, 100)
+			if v.Status != c.status {
+				t.Errorf("status = %s, want %s (reasons %q)", v.Status, c.status, v.Reasons)
+			}
+			if c.reason == "" && len(v.Reasons) != 0 {
+				t.Errorf("a pass has no reasons, got %q", v.Reasons)
+			}
+			if c.reason != "" && !strings.Contains(strings.Join(v.Reasons, "\n"), c.reason) {
+				t.Errorf("reasons %q are missing %q", v.Reasons, c.reason)
+			}
+			// When the cluster failed too, falling behind is the cluster's, never Understudy's.
+			if v.Status == "fail" && strings.Contains(strings.Join(v.Reasons, "\n"), "Understudy itself may be the limit") {
+				t.Errorf("a failed step blames Understudy: %q", v.Reasons)
+			}
+		})
+	}
+}
+
+func stepWith(m float64, status string, refine bool) Step {
+	return Step{Multiple: m, Refine: refine, Verdict: StepVerdict{Status: status}}
+}
+
+func TestNextMultiple(t *testing.T) {
+	ms := []float64{1, 2, 3, 5}
+	cases := []struct {
+		name   string
+		steps  []Step
+		want   float64
+		refine bool
+		done   bool
+	}{
+		{"start", nil, 1, false, false},
+		{"climb", []Step{stepWith(1, "pass", false)}, 2, false, false},
+		{"all passed", []Step{stepWith(1, "pass", false), stepWith(2, "pass", false), stepWith(3, "pass", false), stepWith(5, "pass", false)}, 0, false, true},
+		// 3 passed and 5 failed: halve the gap.
+		{"first refine", []Step{stepWith(1, "pass", false), stepWith(2, "pass", false), stepWith(3, "pass", false), stepWith(5, "fail", false)}, 4, true, false},
+		{"second refine after a pass", []Step{stepWith(1, "pass", false), stepWith(2, "pass", false), stepWith(3, "pass", false), stepWith(5, "fail", false), stepWith(4, "pass", true)}, 4.5, true, false},
+		{"second refine after a fail", []Step{stepWith(1, "pass", false), stepWith(2, "pass", false), stepWith(3, "pass", false), stepWith(5, "fail", false), stepWith(4, "fail", true)}, 3.5, true, false},
+		{"refine budget spent", []Step{stepWith(1, "pass", false), stepWith(2, "pass", false), stepWith(3, "pass", false), stepWith(5, "fail", false), stepWith(4, "fail", true), stepWith(3.5, "pass", true)}, 0, false, true},
+		// Nothing above an inconclusive step can be trusted, and an unknown can't be bisected.
+		{"inconclusive stops the ladder", []Step{stepWith(1, "pass", false), stepWith(2, "inconclusive", false)}, 0, false, true},
+		{"inconclusive refine stops", []Step{stepWith(1, "pass", false), stepWith(2, "fail", false), stepWith(1.5, "inconclusive", true)}, 0, false, true},
+		// Failing the first multiple: nothing passed to bisect from.
+		{"first multiple fails", []Step{stepWith(1, "fail", false)}, 0, false, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			m, refine, ok := nextMultiple(ms, 2, c.steps)
+			if ok == c.done || (ok && (m != c.want || refine != c.refine)) {
+				t.Errorf("nextMultiple = %v, refine %v, ok %v; want %v, refine %v, done %v", m, refine, ok, c.want, c.refine, c.done)
+			}
+		})
+	}
+	// Gaps narrower than 0.05x aren't worth a step.
+	if _, _, ok := nextMultiple([]float64{1, 1.05}, 5, []Step{stepWith(1, "pass", false), stepWith(1.05, "fail", false)}); ok {
+		t.Error("a 0.05x gap should not be refined")
+	}
+}
+
+func TestCapacityAndVerdict(t *testing.T) {
+	p99 := func(s Step, ms float64) Step { s.E2E.E2E = consume.Latency{OK: true, P99: ms}; return s }
+	cases := []struct {
+		name    string
+		steps   []Step
+		low, hi float64
+		verdict string
+	}{
+		{"all passed", []Step{p99(stepWith(1, "pass", false), 8), p99(stepWith(5, "pass", false), 31.5)}, 5, 0,
+			"✅ Sustains at least 5x the recorded window's rate: every step passed. p99 31.5 ms at 5x."},
+		{"bracketed", []Step{p99(stepWith(3, "pass", false), 12), p99(stepWith(5, "fail", false), 400), p99(stepWith(4, "pass", true), 19.25), p99(stepWith(4.5, "fail", true), 300)}, 4, 4.5,
+			"✅ Sustains 4x the recorded window's rate and fails at 4.5x. p99 19.2 ms at 4x."},
+		{"first fails", []Step{{Multiple: 1, Verdict: StepVerdict{Status: "fail", Reasons: []string{"E2E p99 150.0 ms is over the 100 ms threshold"}}}}, 0, 1,
+			"❌ Doesn't sustain 1x the recorded window's rate: E2E p99 150.0 ms is over the 100 ms threshold."},
+		{"first inconclusive", []Step{{Multiple: 1, Verdict: StepVerdict{Status: "inconclusive", Reasons: []string{"no E2E was measured"}}}}, 0, 0,
+			"⚠️ Inconclusive at 1x: no E2E was measured."},
+		{"inconclusive after a pass", []Step{p99(stepWith(1, "pass", false), 8), {Multiple: 2, Verdict: StepVerdict{Status: "inconclusive", Reasons: []string{"host steal 8.0% on n: the host was contended"}}}}, 1, 0,
+			"✅ Sustains 1x the recorded window's rate; 2x was inconclusive (host steal 8.0% on n: the host was contended). p99 8.0 ms at 1x."},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			lo, hi := capacity(c.steps)
+			if lo != c.low || hi != c.hi {
+				t.Errorf("capacity = [%v, %v), want [%v, %v)", lo, hi, c.low, c.hi)
+			}
+			if got := verdictLine(c.steps); got != c.verdict {
+				t.Errorf("verdict:\n got %q\nwant %q", got, c.verdict)
+			}
+		})
+	}
+}

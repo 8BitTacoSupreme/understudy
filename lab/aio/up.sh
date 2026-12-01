@@ -90,6 +90,11 @@ if [ "$ROLE" != load ]; then
   echo "+ kafka-topics --create --if-not-exists --topic $TOPIC --partitions $PARTITIONS --replication-factor 1"
   kcli kafka-topics --bootstrap-server "$BOOTSTRAP" --create --if-not-exists \
     --topic "$TOPIC" --partitions "$PARTITIONS" --replication-factor 1
+  # M2's replay target (lab/m2-keepup.yaml). Understudy never creates topics; the lab does.
+  # Same partition count, so replayed records keep their source partition.
+  echo "+ kafka-topics --create --if-not-exists --topic understudy.m2.replay --partitions $PARTITIONS --replication-factor 1"
+  kcli kafka-topics --bootstrap-server "$BOOTSTRAP" --create --if-not-exists \
+    --topic understudy.m2.replay --partitions "$PARTITIONS" --replication-factor 1
 fi
 if [ "$ROLE" = cluster ]; then
   echo "ok: cluster up, advertising $UNDERSTUDY_ADVERTISED_HOST:9092; start the generator next to the observer (UNDERSTUDY_ROLE=load)"

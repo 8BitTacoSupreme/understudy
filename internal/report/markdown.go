@@ -71,11 +71,199 @@ func Markdown(r *run.Result) string {
 	p("| Cluster | %s (cluster hash `%s`, tag `%s`) |", r.Cluster, short(r.ClusterHash), environmentTag(r))
 	p("| Traffic | %s, generator config sha256 `%s` |", trafficKind(r), short(genSHA))
 	p("| Window | %s → %s (warmup %d min) |", r.WindowStart.Format("2006-01-02 15:04:05Z"), r.WindowEnd.Format("15:04:05Z"), warmup)
-	p("| Tool | %s |", r.Tool.Version)
+	dirty := ""
+	if dirtyBuild(r) {
+		dirty = " · **built from uncommitted code: no commit reproduces this result**"
+	}
+	p("| Tool | %s%s |", r.Tool.Version, dirty)
 	p("")
 	p("Reproduce: `understudy run -c %s --cluster %s`. Two runs ran the same test when their test hashes match.", r.ConfigPath, r.Cluster)
 	p("")
 
+	if r.KeepUp != nil {
+		keepUpMarkdown(p, r)
+	} else {
+		headline(p, r)
+	}
+
+	p("## Preflight")
+	p("")
+	p("| Check | Status | Detail |")
+	p("|---|---|---|")
+	for _, c := range r.Preflight.Checks {
+		p("| %s | %s | %s |", esc(c.Name), strings.ToUpper(c.Status), esc(c.Detail))
+	}
+	p("")
+
+	brokers, nodes := []labelled[run.EndpointBroker]{{"", r.Brokers}}, []labelled[run.EndpointNode]{{"", r.Nodes}}
+	if r.KeepUp != nil {
+		brokers, nodes = nil, nil
+		for _, s := range r.KeepUp.Steps {
+			l := fmt.Sprintf("%d (%gx)", s.Index, s.Multiple)
+			brokers = append(brokers, labelled[run.EndpointBroker]{l, s.Brokers})
+			nodes = append(nodes, labelled[run.EndpointNode]{l, s.Nodes})
+		}
+	}
+	stepCol, stepSep := "", ""
+	if r.KeepUp != nil {
+		stepCol, stepSep = "Step | ", "---|"
+	}
+	cell := func(l string) string {
+		if r.KeepUp == nil {
+			return ""
+		}
+		return l + " | "
+	}
+	p("## Brokers")
+	p("")
+	p("| %sBroker | Scrapes ok | Bytes in/s | Msgs in/s | RH idle | NP idle | Produce ms | FetchConsumer ms | URP max | ISR shrinks | Leader Δ | GC s/s | JVM |", stepCol)
+	p("|%s---|---|---|---|---|---|---|---|---|---|---|---|---|", stepSep)
+	for _, lb := range brokers {
+		for _, br := range lb.items {
+			w := br.Window
+			p("| %s%s | %d/%d | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |", cell(lb.label), w.ID, br.Coverage.OK, br.Coverage.Attempted,
+				v(w.BytesInPerSec, "", 1, 0), v(w.MessagesInPerSec, "", 1, 1), pct(w.RequestHandlerIdle)+bound(w.RequestHandlerIdle, w.RequestHandlerIdleBound), pct(w.NetworkProcessorIdle),
+				v(w.ProduceTotalTimeMs, "", 1, 3), v(w.FetchConsumerTotalTimeMs, "", 1, 1), v(w.UnderReplicatedMax, "", 1, 0),
+				v(w.ISRShrinks, "", 1, 0), v(w.LeaderCountChange, "", 1, 0), v(w.GCSecondsPerSec, "", 1, 4), esc(strings.TrimSpace(w.JVM)))
+		}
+	}
+	p("")
+	p("Request-handler pool used: %s.", poolNames(r))
+	p("")
+
+	p("## Nodes")
+	p("")
+	p("| %sNode | Scrapes ok | Machine | CPUs | Memory | CPU busy | Steal | iowait | Kernel | OS |", stepCol)
+	p("|%s---|---|---|---|---|---|---|---|---|---|", stepSep)
+	for _, ln := range nodes {
+		for _, n := range ln.items {
+			w := n.Window
+			p("| %s%s | %d/%d | %s | %d | %s | %s | %s | %s | %s | %s |", cell(ln.label), w.Nodename, n.Coverage.OK, n.Coverage.Attempted, w.Machine, w.CPUs,
+				v(w.MemTotalBytes, " GiB", 1.0/(1<<30), 1), pct(w.CPUBusy), pct(w.CPUSteal), pct(w.CPUIOWait), w.Release, esc(w.OS))
+		}
+	}
+	p("")
+
+	p("## Hardware")
+	p("")
+	p("| Entity | Key | Value | Source |")
+	p("|---|---|---|---|")
+	for _, row := range hardware(r)[1:] {
+		p("| %s | %s | %s | %s |", esc(row[0]), esc(row[1]), esc(row[2]), esc(row[3]))
+	}
+	p("")
+
+	p("## Tunings")
+	p("")
+	p("Values set away from their defaults, with where each came from. The full list, defaults included, is in `tunings.csv`.")
+	p("")
+	p("| Scope | Resource | Key | Value | Source |")
+	p("|---|---|---|---|---|")
+	for _, row := range tunings(r)[1:] {
+		if row[5] == "true" { // is_default
+			continue
+		}
+		p("| %s | %s | %s | %s | %s |", esc(row[0]), esc(row[1]), esc(row[2]), esc(row[3]), esc(row[4]))
+	}
+	p("")
+
+	var gaps []string
+	stepOf := func(l string) string {
+		if l == "" {
+			return ""
+		}
+		return "step " + strings.Fields(l)[0] + " "
+	}
+	for _, lb := range brokers {
+		for _, br := range lb.items {
+			for _, g := range br.Coverage.Gaps {
+				gaps = append(gaps, fmt.Sprintf("- %s %s%s: %s", g.At.UTC().Format("15:04:05Z"), stepOf(lb.label), br.Endpoint, g.Err))
+			}
+		}
+	}
+	for _, ln := range nodes {
+		for _, n := range ln.items {
+			for _, g := range n.Coverage.Gaps {
+				gaps = append(gaps, fmt.Sprintf("- %s %s%s: %s", g.At.UTC().Format("15:04:05Z"), stepOf(ln.label), n.Endpoint, g.Err))
+			}
+		}
+	}
+	p("## Gaps")
+	p("")
+	if len(gaps) == 0 {
+		p("None: every window scrape succeeded.")
+	} else {
+		p("Failed scrapes in the window. They are gaps, never zeros; window values span the successful scrapes.")
+		p("")
+		for _, g := range gaps {
+			p("%s", g)
+		}
+	}
+	p("")
+	p("## Notes")
+	p("")
+	for _, n := range r.Notes {
+		p("- %s", n)
+	}
+	p("")
+	p("Files: %s.", strings.Join(Files, ", "))
+	return b.String()
+}
+
+// labelled is a list of per-endpoint windows with the step they belong to ("" in observe mode).
+type labelled[T any] struct {
+	label string
+	items []T
+}
+
+// keepUpMarkdown is the keep-up section: the verdict, what was replayed, and one row per step.
+func keepUpMarkdown(p func(string, ...any), r *run.Result) {
+	ku, rp := r.KeepUp, r.Replay
+	p("## Keep-up")
+	p("")
+	p("**%s**", ku.Verdict)
+	p("")
+	if rp != nil {
+		var src, dst []string
+		for _, rt := range rp.Routes {
+			src, dst = append(src, rt.Source), append(dst, rt.Target)
+		}
+		p("Replayed %d records from %s (cluster %s) into %s, in steps of %.0f s warmup + %.0f s window.",
+			rp.WindowRecords, strings.Join(src, ", "), rp.SourceCluster, strings.Join(dst, ", "), ku.WarmupSeconds, ku.StepSeconds)
+		if rp.SameCluster {
+			p("")
+			p("The source topics are on the target cluster, so reading them added outbound load equal to the replay rate (ADR-0004).")
+		}
+		p("")
+	}
+	// Landed is what the broker acknowledged; sent only means Understudy's producer took it.
+	p("| Step | Multiple | Result | Landed / sent / scheduled | Sent B/s | Send delay p99 / max | Time to ack p99 / max | E2E p50 / p99 / max | RH idle (worst) | Produce ms (worst) | Reasons |")
+	p("|---|---|---|---|---|---|---|---|---|---|---|")
+	for _, s := range ku.Steps {
+		status := s.Verdict.Status
+		if status != "pass" {
+			status = "**" + status + "**"
+		}
+		mult := fmt.Sprintf("%gx", s.Multiple)
+		if s.Refine {
+			mult += " (refine)"
+		}
+		e, e2e := s.E2E.E2E, "n/a"
+		if e.OK {
+			e2e = fmt.Sprintf("%.2f / %.2f / %.2f ms", e.P50, e.P99, e.Max)
+		}
+		p("| %d | %s | %s | %d / %d / %d | %.0f | %.1f / %.1f ms | %.1f / %.1f ms | %s | %s | %s | %s |", s.Index, mult, status,
+			s.Send.Acked, s.Send.Sent, s.Send.Scheduled,
+			s.Send.BytesPerSec, s.Send.P99DelayMs, s.Send.MaxDelayMs, s.Send.AckP99Ms, s.Send.AckMaxMs, e2e,
+			pct(worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.RequestHandlerIdle }, true)),
+			v(worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.ProduceTotalTimeMs }, false), " ms", 1, 3),
+			esc(strings.Join(s.Verdict.Reasons, "; ")))
+	}
+	p("")
+}
+
+// headline is observe mode's one-window summary.
+func headline(p func(string, ...any), r *run.Result) {
 	e := r.E2E.Window
 	p("## Headline")
 	p("")
@@ -111,96 +299,6 @@ func Markdown(r *run.Result) string {
 		pct(nodeWorst(r, func(n window.Node) window.Value { return n.CPUIOWait })))
 	p("| RTT floor (min over brokers) | %.3f ms |", r.E2E.MinRTTFloorMs)
 	p("")
-
-	p("## Preflight")
-	p("")
-	p("| Check | Status | Detail |")
-	p("|---|---|---|")
-	for _, c := range r.Preflight.Checks {
-		p("| %s | %s | %s |", esc(c.Name), strings.ToUpper(c.Status), esc(c.Detail))
-	}
-	p("")
-
-	p("## Brokers")
-	p("")
-	p("| Broker | Scrapes ok | Bytes in/s | Msgs in/s | RH idle | NP idle | Produce ms | FetchConsumer ms | URP max | ISR shrinks | Leader Δ | GC s/s | JVM |")
-	p("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
-	for _, br := range r.Brokers {
-		w := br.Window
-		p("| %s | %d/%d | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |", w.ID, br.Coverage.OK, br.Coverage.Attempted,
-			v(w.BytesInPerSec, "", 1, 0), v(w.MessagesInPerSec, "", 1, 1), pct(w.RequestHandlerIdle)+bound(w.RequestHandlerIdle, w.RequestHandlerIdleBound), pct(w.NetworkProcessorIdle),
-			v(w.ProduceTotalTimeMs, "", 1, 3), v(w.FetchConsumerTotalTimeMs, "", 1, 1), v(w.UnderReplicatedMax, "", 1, 0),
-			v(w.ISRShrinks, "", 1, 0), v(w.LeaderCountChange, "", 1, 0), v(w.GCSecondsPerSec, "", 1, 4), esc(strings.TrimSpace(w.JVM)))
-	}
-	p("")
-	p("Request-handler pool used: %s.", poolNames(r))
-	p("")
-
-	p("## Nodes")
-	p("")
-	p("| Node | Scrapes ok | Machine | CPUs | Memory | CPU busy | Steal | iowait | Kernel | OS |")
-	p("|---|---|---|---|---|---|---|---|---|---|")
-	for _, n := range r.Nodes {
-		w := n.Window
-		p("| %s | %d/%d | %s | %d | %s | %s | %s | %s | %s | %s |", w.Nodename, n.Coverage.OK, n.Coverage.Attempted, w.Machine, w.CPUs,
-			v(w.MemTotalBytes, " GiB", 1.0/(1<<30), 1), pct(w.CPUBusy), pct(w.CPUSteal), pct(w.CPUIOWait), w.Release, esc(w.OS))
-	}
-	p("")
-
-	p("## Hardware")
-	p("")
-	p("| Entity | Key | Value | Source |")
-	p("|---|---|---|---|")
-	for _, row := range hardware(r)[1:] {
-		p("| %s | %s | %s | %s |", esc(row[0]), esc(row[1]), esc(row[2]), esc(row[3]))
-	}
-	p("")
-
-	p("## Tunings")
-	p("")
-	p("Values set away from their defaults, with where each came from. The full list, defaults included, is in `tunings.csv`.")
-	p("")
-	p("| Scope | Resource | Key | Value | Source |")
-	p("|---|---|---|---|---|")
-	for _, row := range tunings(r)[1:] {
-		if row[5] == "true" { // is_default
-			continue
-		}
-		p("| %s | %s | %s | %s | %s |", esc(row[0]), esc(row[1]), esc(row[2]), esc(row[3]), esc(row[4]))
-	}
-	p("")
-
-	var gaps []string
-	for _, br := range r.Brokers {
-		for _, g := range br.Coverage.Gaps {
-			gaps = append(gaps, fmt.Sprintf("- %s %s: %s", g.At.UTC().Format("15:04:05Z"), br.Endpoint, g.Err))
-		}
-	}
-	for _, n := range r.Nodes {
-		for _, g := range n.Coverage.Gaps {
-			gaps = append(gaps, fmt.Sprintf("- %s %s: %s", g.At.UTC().Format("15:04:05Z"), n.Endpoint, g.Err))
-		}
-	}
-	p("## Gaps")
-	p("")
-	if len(gaps) == 0 {
-		p("None: every window scrape succeeded.")
-	} else {
-		p("Failed scrapes in the window. They are gaps, never zeros; window values span the successful scrapes.")
-		p("")
-		for _, g := range gaps {
-			p("%s", g)
-		}
-	}
-	p("")
-	p("## Notes")
-	p("")
-	for _, n := range r.Notes {
-		p("- %s", n)
-	}
-	p("")
-	p("Files: %s.", strings.Join(Files, ", "))
-	return b.String()
 }
 
 func poolNames(r *run.Result) string {

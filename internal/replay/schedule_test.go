@@ -63,6 +63,23 @@ func TestSchedulePeriodAndCoverage(t *testing.T) {
 	}
 }
 
+// Every step replays the same traffic: its measured window must hold at least one whole
+// pass of the window, even at the lowest multiple. A longer window would leave the low
+// steps replaying only its beginning.
+func TestEveryStepCoversTheWholeWindow(t *testing.T) {
+	s := sched(1, true) // a 10-minute window
+	if err := s.CheckSameTraffic(10*time.Minute, 1); err != nil {
+		t.Errorf("a 10-minute step covers a 10-minute window at 1x: %v", err)
+	}
+	if err := s.CheckSameTraffic(5*time.Minute, 2); err != nil {
+		t.Errorf("at a lowest multiple of 2x, 5 minutes is a whole pass: %v", err)
+	}
+	err := s.CheckSameTraffic(5*time.Minute, 1)
+	if err == nil || !strings.Contains(err.Error(), "at 1x one pass of the 10m0s window takes 10m0s, longer than the 5m0s step: steps would replay different parts of it. Make source.window just the peak") {
+		t.Errorf("CheckSameTraffic(5m, 1x) = %v", err)
+	}
+}
+
 // Within a partition, records go out in their log order even when their timestamps
 // don't increase: a later offset is never sent before an earlier one.
 func TestPartitionOrderWinsOverTimestamps(t *testing.T) {

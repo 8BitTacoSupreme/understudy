@@ -105,7 +105,7 @@ func TestSeriesLabelsPhasesAndSources(t *testing.T) {
 		{At: t0.Add(15 * time.Second), Phase: "window", Snaps: []*scrape.Snapshot{b(1500, 15*time.Second)}},
 	}
 	secs := []consume.Second{{Unix: t0.Unix(), Records: 7}, {Unix: t0.Unix() + 6, Records: 9}}
-	pts := series(ticks, jmx, nil, ids, secs, t0.Add(5*time.Second), nil)
+	pts := series(ticks, jmx, nil, ids, secs, warmupThen(t0.Add(5*time.Second)), nil)
 	phases := map[float64]string{}
 	for _, p := range pts {
 		if p.Source == "observer" && p.Metric == "records" {

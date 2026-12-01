@@ -47,6 +47,19 @@ func (s Schedule) Check(step time.Duration) error {
 		s.Multiple, s.Length, s.Period(), step)
 }
 
+// CheckSameTraffic refuses a window whose single pass at the lowest multiple is longer than
+// a step's measured window: the steps would then replay different parts of the window, and
+// "sustains 3x" would compare different traffic. Keep-up replays the same window at every
+// step, looping it to fill the step.
+func (s Schedule) CheckSameTraffic(step time.Duration, lowest float64) error {
+	s.Multiple = lowest
+	if s.Period() <= step {
+		return nil
+	}
+	return fmt.Errorf("at %gx one pass of the %v window takes %v, longer than the %v step: steps would replay different parts of it. Make source.window just the peak",
+		lowest, s.Length, s.Period(), step)
+}
+
 // PartitionClock keeps one partition's records in log order: a record is never sent
 // before the record ahead of it, even when its timestamp is earlier.
 type PartitionClock struct{ last time.Duration }

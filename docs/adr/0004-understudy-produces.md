@@ -29,6 +29,13 @@ Two ways to get a controllable rate:
 2. **The rate is a multiple of the recorded rate.** A record recorded at time `t` in the
    window `[from, to]` is sent at `step start + (t − from) / N` for multiple `N`. The same
    window replayed at the same multiples is the same absolute load on every platform.
+   - **Every step replays the same traffic** (decided 2026-11-30). The window loops to
+     fill the step (`conditions.loop`, default true in mirror mode). Preflight refuses a
+     window longer than one step at the lowest multiple. Otherwise a 1× step would replay
+     only the window's beginning and a 5× step five times as much of it, and "sustains
+     3×" would compare different traffic. So the window should be just the peak.
+   - Replaying a longer stretch faster (`loop: false`) is not built. Clearing a long
+     recording as fast as possible is what `catch-up` measures.
 3. **Record timestamps are the send time by default** (`target.timestamps: send`).
    - The broker deletes segments whose newest timestamp is older than `retention.ms`.
      Replaying a month-old window with its original timestamps into a topic with 7-day

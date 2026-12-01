@@ -64,6 +64,7 @@ func (r *Replayer) Step(ctx context.Context, multiple float64, step time.Duratio
 						if !due.Before(end) || sctx.Err() != nil {
 							continue // past the step: drain until the reader stops
 						}
+						r.Producer.stats.scheduled(due)
 						if wait := time.Until(due); wait > sendEarly {
 							t := time.NewTimer(wait)
 							select {

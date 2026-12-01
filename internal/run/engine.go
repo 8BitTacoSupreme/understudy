@@ -37,6 +37,9 @@ type Options struct {
 	Version    string
 	Out        io.Writer // progress lines
 	NTPQuery   clock.Query
+	// Timing replaces the config's warmup and step lengths when set. Tests use seconds,
+	// where the schema's minimum is 5 minutes; the result records what was used.
+	Timing Timing
 	// PreflightOnly stops after the checks: nothing is consumed or measured.
 	PreflightOnly bool
 }
@@ -83,8 +86,24 @@ func Execute(ctx context.Context, o Options) (*Result, error) {
 		r.Status, r.Finished = "preflight-passed", time.Now().UTC()
 		return r, nil
 	}
-	e.measure(ctx)
+	if cfg.Source.Mode == "mirror" {
+		e.keepUp(ctx)
+	} else {
+		e.measure(ctx)
+	}
 	return r, nil
+}
+
+// Timing is a warmup and a step length.
+type Timing struct{ Warmup, Step time.Duration }
+
+// timing is Options.Timing when set, else the config's minutes.
+func (e *engine) timing() Timing {
+	if t := e.o.Timing; t.Step > 0 {
+		return t
+	}
+	ku := e.cfg.Tests.KeepUp
+	return Timing{Warmup: time.Duration(*ku.WarmupMinutes) * time.Minute, Step: time.Duration(*ku.StepMinutes) * time.Minute}
 }
 
 type engine struct {
@@ -93,6 +112,7 @@ type engine struct {
 	cfg     *config.Config
 	cluster *config.Cluster
 	http    *http.Client
+	replay  *replayPlan // mirror mode: what preflight approved
 	cl      *kgo.Client
 	topics  []string
 	jmx     []string
@@ -110,8 +130,15 @@ func (e *engine) check(name, status, format string, a ...any) {
 func (e *engine) preflight(ctx context.Context) error {
 	pf := &e.r.Preflight
 	cl := e.cluster
+	mirror := e.cfg.Source.Mode == "mirror"
+	// The observer reads, and the broker metrics are for, the topics records land on: the
+	// source topics in observe mode, the replayAs topics in mirror mode.
 	for _, t := range e.cfg.Source.Topics {
-		e.topics = append(e.topics, t.Name)
+		if mirror {
+			e.topics = append(e.topics, t.ReplayAs)
+		} else {
+			e.topics = append(e.topics, t.Name)
+		}
 	}
 	e.jmx, e.node = cl.Metrics.Prometheus, cl.Metrics.Node
 	e.logf("preflight: test %s (%s…) against cluster %s (%s…)", e.cfg.Name, e.r.TestHash[:12], e.r.Cluster, e.r.ClusterHash[:12])
@@ -130,6 +157,12 @@ func (e *engine) preflight(ctx context.Context) error {
 	adm := kadm.NewClient(kc)
 	mctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	if mirror {
+		if missing := missingTopics(mctx, adm, e.topics); len(missing) > 0 {
+			e.check("replayAs topics", "fail", "%v don't exist on the target cluster: create them first (Understudy never changes a cluster)", missing)
+			return fmt.Errorf("replayAs topics %v don't exist", missing)
+		}
+	}
 	cluster, err := kadmin.Describe(mctx, adm, e.topics)
 	if err != nil {
 		e.check("kafka", "fail", "cannot describe %v via %v: %v", e.topics, cl.Brokers, err)
@@ -240,7 +273,12 @@ func (e *engine) preflight(ctx context.Context) error {
 	} else {
 		e.check("ntp", "pass", "observer offset %+.3f ± %.3f ms vs %s (stratum %d)", pf.NTP.OffsetMs, pf.NTP.ErrorBoundMs, pf.NTP.Server, pf.NTP.Stratum)
 	}
-	pf.Clock = clock.Assess(cl.Placement.Generator, pf.NTP, config.MaxNTPSkewMs)
+	if mirror {
+		pf.Clock = clock.E2E{Status: "single-clock", Gateable: true,
+			Detail: "replay: each record's send and read are matched by partition and offset on Understudy's own monotonic clock (ADR-0004)"}
+	} else {
+		pf.Clock = clock.Assess(cl.Placement.Generator, pf.NTP, config.MaxNTPSkewMs)
+	}
 	status := "pass"
 	if !pf.Clock.Gateable {
 		status = "warn"
@@ -253,6 +291,9 @@ func (e *engine) preflight(ctx context.Context) error {
 		status = "warn"
 	}
 	e.check("isolation", status, "%s: %s", pf.Isolation.Tag, pf.Isolation.Detail)
+	if mirror {
+		return e.preflightReplay(ctx, adm, cluster)
+	}
 	return nil
 }
 
@@ -280,8 +321,8 @@ func (e *engine) measure(ctx context.Context) {
 	}()
 
 	interval := e.interval()
-	ku := e.cfg.Tests.KeepUp
-	warmup, step := time.Duration(*ku.WarmupMinutes)*time.Minute, time.Duration(*ku.StepMinutes)*time.Minute
+	tm := e.timing()
+	warmup, step := tm.Warmup, tm.Step
 	start := time.Now()
 	warmupEnd := start.Add(warmup)
 	windowEnd := warmupEnd.Add(step)
@@ -417,7 +458,7 @@ func (e *engine) finalize(ticks []tick, obs *consume.Observer, warmupEnd time.Ti
 	}
 
 	ids := r.Preflight.JMXBroker
-	r.Series = series(ticks, e.jmx, e.node, ids, secs, warmupEnd, e.topics)
+	r.Series = series(ticks, e.jmx, e.node, ids, secs, warmupThen(warmupEnd), e.topics)
 	r.Notes = append(r.Notes,
 		"Broker TotalTimeMs is rounded to whole ms per request by Kafka (RequestChannel.scala), so sub-ms requests count as 0.",
 		"E2E is measured when franz-go has decoded a fetch response (OnFetchRecordBuffered); CreateTime has 1 ms resolution.",

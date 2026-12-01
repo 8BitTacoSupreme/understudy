@@ -172,13 +172,14 @@ func TestLiveShortStepSendsOnlyWhatFits(t *testing.T) {
 	if err := prod.Close(10 * time.Second); err != nil {
 		t.Fatal(err)
 	}
-	var sentN, acked int64
+	var scheduled, sentN, acked int64
 	for _, s := range stats.Seconds() {
+		scheduled += s.Scheduled
 		sentN += s.Sent
 		acked += s.Acked
 	}
-	if sentN != 150 || acked != 150 {
-		t.Errorf("a 500 ms step at 3x sent %d and acked %d records; want 150 and 150", sentN, acked)
+	if scheduled != 150 || sentN != 150 || acked != 150 {
+		t.Errorf("a 500 ms step at 3x scheduled %d, sent %d and acked %d records; want 150 of each", scheduled, sentN, acked)
 	}
 	// And a step longer than the window is refused, since it doesn't loop.
 	if err := rp.Step(ctx, 3, 2*time.Second); err == nil || !strings.Contains(err.Error(), "lengthen source.window or set source.conditions.loop") {
@@ -248,6 +249,69 @@ func TestLiveWindowIsAnOffsetRange(t *testing.T) {
 	}
 	if sent != 10 {
 		t.Errorf("sent %d records; want the 10 in the window, none of the 5 late ones", sent)
+	}
+}
+
+// More records per partition than the read-ahead holds: a partition whose buffer is full
+// (its sender waiting for the schedule) must not hold up the others. Found by the first
+// lab run: one shared reader blocked on a full partition and the rest fell 80 s behind.
+func TestLivePartitionsDontWaitForEachOther(t *testing.T) {
+	boot := liveBootstrap(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cl, err := kgo.NewClient(kgo.SeedBrokers(boot), kgo.RecordPartitioner(kgo.ManualPartitioner()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	adm := kadm.NewClient(cl)
+	src, dst := liveTopics(t, adm, 3)
+	const perPartition = 6000 // > readAhead (4096)
+	from := time.Now().Add(-time.Hour).Truncate(time.Second)
+	to := from.Add(3 * time.Second)
+	for i := 0; i < 3*perPartition; i++ {
+		cl.Produce(ctx, &kgo.Record{Topic: src, Partition: int32(i % 3), Value: []byte("v"),
+			Timestamp: from.Add(time.Duration(i) * 3 * time.Second / (3 * perPartition))}, nil)
+	}
+	if err := cl.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	cfg := liveConfig(t, boot, src, dst, from, to)
+	desc, err := kadmin.Describe(ctx, adm, []string{src, dst})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := Guard(cfg, desc, desc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ranges, _, err := WindowOffsets(ctx, adm, []string{src}, from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stats := NewStats()
+	prod, err := NewProducer(ctx, []string{boot}, a, cfg.Target, NewJoiner(func(time.Time, time.Duration) {}), stats)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Two passes of a window that ends at the log end: each partition's reader must see
+	// that it reached the window's end, or the second pass never starts.
+	rp := &Replayer{SourceBrokers: []string{boot}, Ranges: ranges, Routes: a.Routes(),
+		Window: Schedule{From: from, Length: to.Sub(from), Loop: true}, Producer: prod}
+	if err := rp.Step(ctx, 1, 6*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := prod.Close(10 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	var sent int64
+	var maxDelay float64
+	for _, s := range stats.Seconds() {
+		sent += s.Sent
+		maxDelay = max(maxDelay, s.MaxDelayMs)
+	}
+	if sent != 2*3*perPartition || maxDelay > 250 {
+		t.Errorf("sent %d of %d records in two passes, max send delay %.0f ms; want all of them, none more than 250 ms late", sent, 2*3*perPartition, maxDelay)
 	}
 }
 
@@ -336,6 +400,13 @@ func TestLiveReplayRoundTrip(t *testing.T) {
 		total.Acked += s.Acked
 		total.Failed += s.Failed
 		total.MaxDelayMs = max(total.MaxDelayMs, s.MaxDelayMs)
+		total.AckP99Ms = max(total.AckP99Ms, s.AckP99Ms)
+		total.AckMaxMs = max(total.AckMaxMs, s.AckMaxMs)
+	}
+	// Time to ack is measured: at least a millisecond (the producer lingers 5 ms before a
+	// batch goes out), and no longer than the slowest E2E could allow.
+	if total.AckP99Ms < 1 || total.AckMaxMs < total.AckP99Ms || total.AckMaxMs > 5000 {
+		t.Errorf("time to ack: p99 %.2f ms, max %.2f ms", total.AckP99Ms, total.AckMaxMs)
 	}
 	if total.Sent != n || total.Acked != n || total.Failed != 0 {
 		t.Errorf("producer: %d sent, %d acked, %d failed (%s); want %d, %d, 0", total.Sent, total.Acked, total.Failed, stats.LastError(), n, n)

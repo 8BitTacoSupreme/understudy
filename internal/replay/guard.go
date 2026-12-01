@@ -14,11 +14,13 @@ import (
 
 // Route is one source topic and the topic its records are replayed to.
 type Route struct {
-	Source, Target                     string
-	SourcePartitions, TargetPartitions int
+	Source           string `json:"source"`
+	Target           string `json:"target"`
+	SourcePartitions int    `json:"source_partitions"`
+	TargetPartitions int    `json:"target_partitions"`
 	// KeepPartition: both topics have the same partition count, so every record goes to
 	// its source partition number and the replay keeps the source's skew.
-	KeepPartition bool
+	KeepPartition bool `json:"keep_partition"`
 }
 
 // Approved is a replay the guards let through. Only Guard makes one, and the producer

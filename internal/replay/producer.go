@@ -125,7 +125,8 @@ func (p *Producer) Send(ctx context.Context, src *kgo.Record, route Route, due t
 			p.stats.failed(time.Now(), err)
 			return
 		}
-		p.stats.acked(time.Now())
+		ackedAt := time.Now()
+		p.stats.acked(ackedAt, ackedAt.Sub(sentAt))
 		p.joiner.Acked(r.Topic, r.Partition, r.Offset, sentAt)
 	})
 }
@@ -142,16 +143,22 @@ func (p *Producer) Close(timeout time.Duration) error {
 // SendSecond is what the producer did in one second, bucketed by send time (acks by ack
 // time).
 type SendSecond struct {
-	Unix   int64 `json:"unix"`
-	Sent   int64 `json:"sent"`
-	Acked  int64 `json:"acked"`
-	Failed int64 `json:"failed"`
-	Bytes  int64 `json:"bytes"` // key + value bytes sent
+	Unix int64 `json:"unix"`
+	// Scheduled counts records due in this second, whenever they were actually sent.
+	Scheduled int64 `json:"scheduled"`
+	Sent      int64 `json:"sent"`
+	Acked     int64 `json:"acked"`
+	Failed    int64 `json:"failed"`
+	Bytes     int64 `json:"bytes"` // key + value bytes sent
 	// MaxDelayMs and P99DelayMs: how far behind schedule sends were. Sends up to sendEarly
 	// ahead of schedule count as 0.
 	MaxDelayMs float64 `json:"max_delay_ms"`
 	P99DelayMs float64 `json:"p99_delay_ms"`
-	delay      *hdrhistogram.Histogram
+	// AckP99Ms and AckMaxMs: time from send to the broker's ack, for acks in this second.
+	AckP99Ms float64 `json:"ack_p99_ms"`
+	AckMaxMs float64 `json:"ack_max_ms"`
+	delay    *hdrhistogram.Histogram
+	ack      *hdrhistogram.Histogram
 }
 
 // Stats collects SendSeconds.
@@ -167,10 +174,17 @@ func NewStats() *Stats { return &Stats{secs: map[int64]*SendSecond{}} }
 func (s *Stats) bucket(sec int64) *SendSecond {
 	b := s.secs[sec]
 	if b == nil {
-		b = &SendSecond{Unix: sec, delay: hdrhistogram.New(1, int64(time.Hour/time.Microsecond), 3)}
+		b = &SendSecond{Unix: sec, delay: hdrhistogram.New(1, int64(time.Hour/time.Microsecond), 3),
+			ack: hdrhistogram.New(1, int64(time.Hour/time.Microsecond), 3)}
 		s.secs[sec] = b
 	}
 	return b
+}
+
+func (s *Stats) scheduled(due time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.bucket(due.Unix()).Scheduled++
 }
 
 func (s *Stats) sent(at time.Time, delay time.Duration, bytes int) {
@@ -182,10 +196,12 @@ func (s *Stats) sent(at time.Time, delay time.Duration, bytes int) {
 	_ = b.delay.RecordValue(max(delay.Microseconds(), 1)) // an hour behind is past the histogram: the step is long lost anyway
 }
 
-func (s *Stats) acked(at time.Time) {
+func (s *Stats) acked(at time.Time, took time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.bucket(at.Unix()).Acked++
+	b := s.bucket(at.Unix())
+	b.Acked++
+	_ = b.ack.RecordValue(max(took.Microseconds(), 1)) // over an hour: off the histogram, and the step long failed
 }
 
 func (s *Stats) failed(at time.Time, err error) {
@@ -206,7 +222,11 @@ func (s *Stats) Seconds() []SendSecond {
 			c.MaxDelayMs = float64(b.delay.Max()) / 1000
 			c.P99DelayMs = float64(b.delay.ValueAtQuantile(99)) / 1000
 		}
-		c.delay = nil
+		if b.ack.TotalCount() > 0 {
+			c.AckMaxMs = float64(b.ack.Max()) / 1000
+			c.AckP99Ms = float64(b.ack.ValueAtQuantile(99)) / 1000
+		}
+		c.delay, c.ack = nil, nil
 		out = append(out, c)
 	}
 	sortSeconds(out)

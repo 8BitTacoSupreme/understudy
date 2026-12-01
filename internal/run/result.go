@@ -50,6 +50,11 @@ type Result struct {
 	Series    []Point           `json:"timeseries"`
 	Notes     []string          `json:"notes"`
 	Generator map[string]string `json:"generator_config,omitempty"`
+	// Mirror mode: the keep-up ladder and what the replay read and wrote. In mirror mode the
+	// run-level window fields above (E2E window, Brokers, Nodes, Reconcile) stay empty; each
+	// step has its own.
+	KeepUp *KeepUp     `json:"keep_up,omitempty"`
+	Replay *ReplayInfo `json:"replay,omitempty"`
 }
 
 // Tool identifies the binary.

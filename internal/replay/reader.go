@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kadm"
@@ -81,39 +82,46 @@ func WindowOffsets(ctx context.Context, adm *kadm.Client, topics []string, from,
 }
 
 // readPass reads one pass of the window and sends each record to its partition's channel,
-// in log order. It closes every channel when it returns.
+// in log order. It closes every channel when it returns. Each partition has its own reader,
+// so a partition whose channel is full (its sender waiting for the schedule) never holds
+// up another: one shared reader blocked like that and starved the rest.
 func readPass(ctx context.Context, brokers []string, rs Ranges, out map[string]map[int32]chan *kgo.Record) error {
-	defer func() {
-		for _, ps := range out {
-			for _, ch := range ps {
-				close(ch)
-			}
-		}
-	}()
-	offsets := map[string]map[int32]kgo.Offset{}
-	remaining := 0
-	for t, ps := range rs {
-		for p, r := range ps {
-			if r.End > r.Start && out[t][p] != nil {
-				if offsets[t] == nil {
-					offsets[t] = map[int32]kgo.Offset{}
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var first error
+	for t, ps := range out {
+		for p, ch := range ps {
+			wg.Add(1)
+			go func(t string, p int32, rg Range, ch chan *kgo.Record) {
+				defer wg.Done()
+				defer close(ch)
+				if rg.End <= rg.Start {
+					return
 				}
-				offsets[t][p] = kgo.NewOffset().At(r.Start)
-				remaining++
-			}
+				if err := readPartition(ctx, brokers, t, p, rg, ch); err != nil {
+					mu.Lock()
+					if first == nil {
+						first = err
+					}
+					mu.Unlock()
+				}
+			}(t, p, rs[t][p], ch)
 		}
 	}
-	if remaining == 0 {
-		return nil
-	}
+	wg.Wait()
+	return first
+}
+
+// readPartition reads one partition's part of the window into ch, in log order.
+func readPartition(ctx context.Context, brokers []string, topic string, p int32, rg Range, ch chan<- *kgo.Record) error {
 	cl, err := kgo.NewClient(kgo.SeedBrokers(brokers...), kgo.ClientID("understudy-replay-reader"),
-		kgo.ConsumePartitions(offsets), kgo.FetchIsolationLevel(kgo.ReadUncommitted()))
+		kgo.ConsumePartitions(map[string]map[int32]kgo.Offset{topic: {p: kgo.NewOffset().At(rg.Start)}}),
+		kgo.FetchIsolationLevel(kgo.ReadUncommitted()))
 	if err != nil {
 		return err
 	}
 	defer cl.Close()
-	done := map[string]map[int32]bool{}
-	for remaining > 0 {
+	for {
 		pctx, cancel := context.WithTimeout(ctx, stuckAfter)
 		fs := cl.PollFetches(pctx)
 		timedOut := pctx.Err() != nil && ctx.Err() == nil
@@ -122,42 +130,31 @@ func readPass(ctx context.Context, brokers []string, rs Ranges, out map[string]m
 			return nil // the step ended
 		}
 		if timedOut {
-			return fmt.Errorf("replay reader: no progress for %v with %d partitions short of the window's end", stuckAfter, remaining)
+			return fmt.Errorf("replay reader: %s[%d] made no progress for %v, short of the window's end at offset %d", topic, p, stuckAfter, rg.End)
 		}
 		for _, fe := range fs.Errors() {
 			if !errors.Is(fe.Err, context.DeadlineExceeded) && !errors.Is(fe.Err, context.Canceled) {
 				return fmt.Errorf("replay reader: %s[%d]: %w", fe.Topic, fe.Partition, fe.Err)
 			}
 		}
-		var stop error
-		fs.EachPartition(func(fp kgo.FetchTopicPartition) {
-			if stop != nil || done[fp.Topic][fp.Partition] {
-				return
+		done := false
+		for _, rec := range fs.Records() {
+			if rec.Offset >= rg.End {
+				done = true // fetched past the window
+				break
 			}
-			end := rs[fp.Topic][fp.Partition].End
-			for _, r := range fp.Records {
-				if r.Offset >= end {
-					break // fetched past the window
-				}
-				select {
-				case out[fp.Topic][fp.Partition] <- r:
-				case <-ctx.Done():
-					stop = ctx.Err()
-					return
-				}
+			select {
+			case ch <- rec:
+			case <-ctx.Done():
+				return nil // the step ended mid-pass
 			}
-			if n := len(fp.Records); n > 0 && fp.Records[n-1].Offset >= end-1 {
-				if done[fp.Topic] == nil {
-					done[fp.Topic] = map[int32]bool{}
-				}
-				done[fp.Topic][fp.Partition] = true
-				cl.PauseFetchPartitions(map[string][]int32{fp.Topic: {fp.Partition}})
-				remaining--
+			if rec.Offset >= rg.End-1 {
+				done = true
+				break
 			}
-		})
-		if stop != nil {
-			return nil // the step ended mid-pass
+		}
+		if done {
+			return nil
 		}
 	}
-	return nil
 }

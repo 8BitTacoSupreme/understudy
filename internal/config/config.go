@@ -77,7 +77,7 @@ type Window struct {
 // Conditions shape replay timing, never content.
 type Conditions struct {
 	JitterMs int     `yaml:"jitterMs" json:"jitterMs"`
-	Loop     bool    `yaml:"loop" json:"loop"`
+	Loop     *bool   `yaml:"loop" json:"loop"`
 	Events   []Event `yaml:"events" json:"events,omitempty"`
 }
 
@@ -192,6 +192,7 @@ type KeepUp struct {
 	Multiples     []float64 `yaml:"multiples" json:"multiples"`
 	StepMinutes   *int      `yaml:"stepMinutes" json:"stepMinutes"`
 	WarmupMinutes *int      `yaml:"warmupMinutes" json:"warmupMinutes"`
+	RefineSteps   *int      `yaml:"refineSteps" json:"refineSteps"`
 }
 
 // CatchUp measures how fast a backlog clears.
@@ -265,7 +266,7 @@ func Load(path string, lookup func(string) (string, bool)) (*Config, error) {
 	if !namePattern.MatchString(c.Name) {
 		errs.add("name", "%q must match %s", c.Name, namePattern)
 	}
-	c.checkSource(&errs, path)
+	c.checkSource(&errs, path, lookup)
 	c.checkClusters(&errs, lookup)
 	c.checkTarget(&errs)
 	c.checkTests(&errs)
@@ -314,6 +315,11 @@ func orDefault[T any](p **T, v T) {
 // applyDefaults fills in every schema default (TestSchemaDefaultsAreTheLoadDefaults).
 func (c *Config) applyDefaults() {
 	orDefault(&c.Source.QuotaPercent, 20.0)
+	if cd := c.Source.Conditions; cd != nil {
+		// Mirror: every keep-up step replays the same window, looping it. A live tail
+		// (shadow) can't loop.
+		orDefault(&cd.Loop, c.Source.Mode == "mirror")
+	}
 	p := &c.Target.Producer
 	if p.Acks == "" {
 		p.Acks = "all"
@@ -338,6 +344,7 @@ func (c *Config) applyDefaults() {
 	}
 	orDefault(&k.StepMinutes, 20)
 	orDefault(&k.WarmupMinutes, 3)
+	orDefault(&k.RefineSteps, 2)
 	orDefault(&c.Tests.CatchUp.Enabled, true)
 	orDefault(&c.Tests.CatchUp.BacklogMinutes, 60)
 	orDefault(&c.Tests.BrokerLoss.Enabled, false)
@@ -370,7 +377,7 @@ func (c *Config) applyDefaults() {
 
 func (c *Config) replays() bool { return c.Source.Mode == "mirror" || c.Source.Mode == "shadow" }
 
-func (c *Config) checkSource(errs *fieldErrors, path string) {
+func (c *Config) checkSource(errs *fieldErrors, path string, lookup func(string) (string, bool)) {
 	s := &c.Source
 	errs.oneOf("source.mode", s.Mode, Enums["source.mode"])
 	if len(s.Topics) == 0 {
@@ -401,6 +408,15 @@ func (c *Config) checkSource(errs *fieldErrors, path string) {
 	case s.Mode != "mirror" && s.Window != nil:
 		errs.add("source.window", "only mirror mode replays a window")
 	case s.Window != nil:
+		// The window may come from variables. It is part of the test, so an unset one is
+		// always an error, whichever cluster runs it.
+		for field, v := range map[string]*string{"source.window.from": &s.Window.From, "source.window.to": &s.Window.To} {
+			x, err := expand(*v, lookup)
+			if err != nil {
+				errs.add(field, "%v", err)
+			}
+			*v = x
+		}
 		from, ferr := time.Parse(time.RFC3339Nano, s.Window.From)
 		if ferr != nil {
 			errs.add("source.window.from", "%q is not an RFC 3339 date-time", s.Window.From)
@@ -437,7 +453,7 @@ func (c *Config) checkSource(errs *fieldErrors, path string) {
 		if cd.JitterMs < 0 {
 			errs.add("source.conditions.jitterMs", "%d is below the minimum of 0", cd.JitterMs)
 		}
-		if cd.Loop && s.Mode != "mirror" {
+		if *cd.Loop && s.Mode != "mirror" {
 			errs.add("source.conditions.loop", "mirror mode only: a live tail can't be looped")
 		}
 		for i, ev := range cd.Events {
@@ -639,6 +655,9 @@ func (c *Config) checkTests(errs *fieldErrors) {
 	if *k.WarmupMinutes < 0 {
 		errs.add("tests.keepUp.warmupMinutes", "%d is below the minimum of 0", *k.WarmupMinutes)
 	}
+	if *k.RefineSteps < 0 {
+		errs.add("tests.keepUp.refineSteps", "%d is below the minimum of 0", *k.RefineSteps)
+	}
 	if b := *c.Tests.CatchUp.BacklogMinutes; b < 1 {
 		errs.add("tests.catchUp.backlogMinutes", "%d is below the minimum of 1", b)
 	}
@@ -694,11 +713,14 @@ func (c *Config) WithCluster(name string) error {
 func (c *Config) Unsupported() []string {
 	var u []string
 	add := func(format string, a ...any) { u = append(u, fmt.Sprintf(format, a...)) }
-	if c.replays() {
-		add("source.mode: %s is not built yet (observe only)", c.Source.Mode)
+	if c.Source.Mode == "shadow" {
+		add("source.mode: shadow is not built yet (observe and mirror are)")
 	}
-	if c.Source.Conditions != nil {
-		add("source.conditions: not built yet")
+	if cd := c.Source.Conditions; cd != nil && (cd.JitterMs != 0 || len(cd.Events) > 0) {
+		add("source.conditions: only loop is built (jitterMs and events are not)")
+	}
+	if cd := c.Source.Conditions; c.Source.Mode == "mirror" && cd != nil && !*cd.Loop {
+		add("source.conditions.loop: false is not built: keep-up replays the same window at every step, looping it")
 	}
 	if c.Flink != nil {
 		add("flink: not built yet")

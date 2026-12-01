@@ -1,5 +1,5 @@
 # Mutations for internal/run (analysis) and internal/report. Columns (TAB-separated): file, old, new, package.
-internal/run/analyze.go	if t.Phase != "window" {\n\t\t\tcontinue\n\t\t}\n\t\tc.Attempted++	c.Attempted++	./internal/run/
+internal/run/analyze.go	if !keep(t) {\n\t\t\tcontinue\n\t\t}\n\t\tc.Attempted++	c.Attempted++	./internal/run/
 internal/run/analyze.go	c.Gaps = append(c.Gaps, Gap{At: t.At, Err: s.Err})\n\t\t\tcontinue	c.Gaps = append(c.Gaps, Gap{At: t.At, Err: s.Err})	./internal/run/
 internal/run/analyze.go	if from.Nanosecond() != 0 {	if false {	./internal/run/
 internal/run/analyze.go	r.OK = math.Abs(d) <= 2	r.OK = math.Abs(d) <= 20	./internal/run/

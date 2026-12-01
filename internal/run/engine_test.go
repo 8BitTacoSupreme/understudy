@@ -14,15 +14,13 @@ import (
 // bootstrap below doesn't exist, so reaching preflight would fail differently.
 func TestExecuteRefusesWhatThisBuildCantRun(t *testing.T) {
 	body := `version: 1
-name: mirror-not-built
+name: shadow-not-built
 source:
-  mode: mirror
+  mode: shadow
+  cluster: x
   topics:
     - name: a
       replayAs: b
-  window:
-    from: "2026-10-31T21:00:00Z"
-    to: "2026-11-01T01:00:00Z"
 clusters:
   x:
     bootstrap: 192.0.2.1:9092
@@ -50,7 +48,7 @@ tests:
 	var out strings.Builder
 	r, err := Execute(context.Background(), Options{Config: cfg, ConfigPath: p, Out: &out})
 	if r != nil || err == nil || !strings.Contains(err.Error(), "this build can't run it") ||
-		!strings.Contains(err.Error(), "source.mode: mirror is not built yet") {
+		!strings.Contains(err.Error(), "source.mode: shadow is not built yet") {
 		t.Fatalf("Execute = %v, %v", r, err)
 	}
 	if out.Len() != 0 {

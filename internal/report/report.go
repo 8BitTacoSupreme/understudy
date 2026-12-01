@@ -19,7 +19,7 @@ import (
 )
 
 // Files are the outputs Write produces, in the order it writes them.
-var Files = []string{"run.json", "summary.csv", "timeseries.csv", "hardware.csv", "tunings.csv", "report.md"}
+var Files = []string{"run.json", "summary.csv", "steps.csv", "timeseries.csv", "hardware.csv", "tunings.csv", "report.md"}
 
 // Write creates dir and writes every output file into it.
 func Write(dir string, r *run.Result) error {
@@ -35,6 +35,7 @@ func Write(dir string, r *run.Result) error {
 	}
 	for name, rows := range map[string][][]string{
 		"summary.csv":    summary(r),
+		"steps.csv":      steps(r),
 		"timeseries.csv": timeseries(r),
 		"hardware.csv":   hardware(r),
 		"tunings.csv":    tunings(r),
@@ -103,9 +104,13 @@ func worstOf(names []string, vals []window.Value, smallest bool) window.Value {
 }
 
 func worst(r *run.Result, get func(window.Broker) window.Value, smallest bool) window.Value {
+	return worstBroker(r.Brokers, get, smallest)
+}
+
+func worstBroker(bs []run.EndpointBroker, get func(window.Broker) window.Value, smallest bool) window.Value {
 	var names []string
 	var vals []window.Value
-	for _, b := range r.Brokers {
+	for _, b := range bs {
 		names = append(names, "broker "+b.Window.ID)
 		vals = append(vals, get(b.Window))
 	}
@@ -113,9 +118,13 @@ func worst(r *run.Result, get func(window.Broker) window.Value, smallest bool) w
 }
 
 func nodeWorst(r *run.Result, get func(window.Node) window.Value) window.Value {
+	return worstNode(r.Nodes, get)
+}
+
+func worstNode(ns []run.EndpointNode, get func(window.Node) window.Value) window.Value {
 	var names []string
 	var vals []window.Value
-	for _, n := range r.Nodes {
+	for _, n := range ns {
 		names = append(names, "node "+n.Window.Nodename)
 		vals = append(vals, get(n.Window))
 	}
@@ -129,6 +138,7 @@ func observerRate(r *run.Result) window.Value { return r.E2E.RecordsPerSec }
 
 func summary(r *run.Result) [][]string {
 	e := r.E2E.Window
+	kuVerdict, kuLow, kuHigh := keepUpCells(r)
 	cols := []struct{ k, v string }{
 		{"run_id", r.RunID},
 		{"status", r.Status},
@@ -138,6 +148,10 @@ func summary(r *run.Result) [][]string {
 		{"cluster_hash", r.ClusterHash},
 		{"environment_tag", environmentTag(r)},
 		{"traffic_kind", trafficKind(r)},
+		{"mode", r.Config.Source.Mode},
+		{"keep_up_verdict", kuVerdict},
+		{"capacity_low", kuLow},
+		{"capacity_high", kuHigh},
 		{"isolation", r.Preflight.Isolation.Tag},
 		{"e2e_clock", r.E2E.Clock.Status},
 		{"e2e_gateable", strconv.FormatBool(r.E2E.Clock.Gateable)},
@@ -170,6 +184,7 @@ func summary(r *run.Result) [][]string {
 		{"node_cpu_steal_max", num(nodeWorst(r, func(n window.Node) window.Value { return n.CPUSteal }))},
 		{"node_cpu_iowait_max", num(nodeWorst(r, func(n window.Node) window.Value { return n.CPUIOWait }))},
 		{"tool_version", r.Tool.Version},
+		{"dirty_build", strconv.FormatBool(dirtyBuild(r))},
 	}
 	head, vals := make([]string, len(cols)), make([]string, len(cols))
 	for i, c := range cols {
@@ -259,7 +274,62 @@ func tunings(r *run.Result) [][]string {
 	for _, k := range sortedKeys(consume.Settings) {
 		rows = append(rows, []string{"observer", "consumer", k, consume.Settings[k], "understudy", "", ""})
 	}
+	if r.Replay != nil {
+		for _, k := range sortedKeys(r.Replay.Producer) {
+			rows = append(rows, []string{"producer", "understudy-replay", k, r.Replay.Producer[k], "understudy", "", ""})
+		}
+	}
 	return rows
+}
+
+// steps is steps.csv: one row per keep-up step (header only in observe mode).
+func steps(r *run.Result) [][]string {
+	rows := [][]string{{"step", "multiple", "refine", "status", "reasons", "window_start", "window_seconds",
+		"scheduled", "sent", "acked", "failed", "send_bytes_per_sec", "send_delay_p99_ms", "send_delay_max_ms", "ack_p99_ms", "ack_max_ms",
+		"e2e_n", "e2e_p50_ms", "e2e_p99_ms", "e2e_max_ms", "rh_idle_min", "produce_total_time_ms_max",
+		"under_replicated_max", "isr_shrinks", "node_cpu_busy_max", "node_cpu_steal_max", "reconciliation_diff_pct"}}
+	if r.KeepUp == nil {
+		return rows
+	}
+	i64 := func(n int64) string { return strconv.FormatInt(n, 10) }
+	for _, s := range r.KeepUp.Steps {
+		e := s.E2E.E2E
+		rows = append(rows, []string{
+			strconv.Itoa(s.Index), f(s.Multiple), strconv.FormatBool(s.Refine), s.Verdict.Status, strings.Join(s.Verdict.Reasons, "; "),
+			s.WindowStart.Format(time.RFC3339), f(s.WindowEnd.Sub(s.WindowStart).Seconds()),
+			i64(s.Send.Scheduled), i64(s.Send.Sent), i64(s.Send.Acked), i64(s.Send.Failed),
+			f(s.Send.BytesPerSec), f(s.Send.P99DelayMs), f(s.Send.MaxDelayMs), f(s.Send.AckP99Ms), f(s.Send.AckMaxMs),
+			i64(e.N), lat(e, func(l consume.Latency) float64 { return l.P50 }), lat(e, func(l consume.Latency) float64 { return l.P99 }),
+			lat(e, func(l consume.Latency) float64 { return l.Max }),
+			num(worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.RequestHandlerIdle }, true)),
+			num(worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.ProduceTotalTimeMs }, false)),
+			num(worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.UnderReplicatedMax }, false)),
+			num(worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.ISRShrinks }, false)),
+			num(worstNode(s.Nodes, func(n window.Node) window.Value { return n.CPUBusy })),
+			num(worstNode(s.Nodes, func(n window.Node) window.Value { return n.CPUSteal })),
+			num(s.Reconcile.DiffPct),
+		})
+	}
+	return rows
+}
+
+// dirtyBuild: the binary was built from a working tree with uncommitted changes (Go's
+// vcs.modified, which versionString renders as "+dirty").
+func dirtyBuild(r *run.Result) bool { return strings.Contains(r.Tool.Version, "+dirty") }
+
+// keepUpCells are summary.csv's keep-up verdict and capacity range; empty without a ladder.
+func keepUpCells(r *run.Result) (verdict, low, high string) {
+	ku := r.KeepUp
+	if ku == nil {
+		return "", "", ""
+	}
+	if ku.CapacityLow > 0 {
+		low = f(ku.CapacityLow)
+	}
+	if ku.CapacityHigh > 0 {
+		high = f(ku.CapacityHigh)
+	}
+	return ku.Verdict, low, high
 }
 
 // environmentTag is the run cluster's declared platform label.

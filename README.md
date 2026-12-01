@@ -109,6 +109,10 @@ Every run writes `results/<timestamp>-<name>/`:
 | `run.yaml` | Resolved config, source offsets, realized schedule and cluster fingerprint; `understudy rerun` repeats the exact run |
 | `results.json` | Raw results per test step |
 | `timeseries.csv` | Per-second metrics for your own analysis |
+| `summary.csv` | One row per run, for spreadsheets: verdict, capacity range, headline numbers |
+| `steps.csv` | One row per keep-up step: offered and achieved rate, latency, broker health, pass or fail with reasons |
+| `hardware.csv` | Every host, broker and JVM fact, each marked detected or declared |
+| `tunings.csv` | Effective broker and topic configs with where each came from, plus Understudy's own client settings |
 
 ## Metrics
 
@@ -154,7 +158,8 @@ Understudy shares no code with these projects, but its design owes them a lot:
 
 Early (0.x). The config format may change before 1.0.
 
-**Works today ([milestone 1](docs/milestone-1.md)):** `observe` mode against one cluster.
+**Works today:** `observe` mode ([milestone 1](docs/milestone-1.md)) and, from M2, `mirror` mode with the `keep-up` test.
+- `mirror` replays a recorded window at 1×, 2×, 3× and 5× its rate (ADR-0004), judges each step, narrows the range between the last pass and the first fail, and prints a one-line verdict. Try it on the lab with `lab/m2-keepup.yaml`.
 - `understudy run`, `understudy preflight` (lists the broker metrics found and missing) and `understudy validate`, reading `understudy.yaml`. `-c` names another file, and `--cluster` runs the same test against another of its clusters, with the same test hash.
 - A passive, group-less consumer records end-to-end latency, measured on one clock ([ADR-0003](docs/adr/0003-single-clock-e2e.md)).
 - Broker and node metrics come from the Prometheus JMX exporter (with [these rules](telemetry/kafka-broker-rules.yaml)) and node_exporter.
@@ -167,8 +172,8 @@ This build runs `observe` mode. `understudy validate` lists anything else a file
 that isn't built yet, and `run` refuses such a file.
 
 **Not built yet:**
-- `mirror` and `shadow` replay, and traffic conditions;
-- the four tests, thresholds and the verdict;
+- `shadow` replay, and traffic conditions other than `loop`;
+- `catch-up`, `broker-loss` and `no-loss`, and consumer-lag thresholds;
 - `init`, `preflight` as its own command, `rerun` and `report`;
 - the HTML report and the TUI;
 - Flink, Jolokia, and SASL/TLS (M1 is PLAINTEXT only);

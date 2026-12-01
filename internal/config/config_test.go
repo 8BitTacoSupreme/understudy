@@ -125,8 +125,8 @@ func TestLoadAppliesSchemaDefaults(t *testing.T) {
 		"  other:\n    bootstrap: other:9092\n")
 	c := mustLoad(t, body, benchEnv)
 	ku := c.Tests.KeepUp
-	if !*ku.Enabled || !slices.Equal(ku.Multiples, []float64{1, 2, 3, 5}) || *ku.StepMinutes != 20 || *ku.WarmupMinutes != 3 {
-		t.Errorf("keepUp defaults = enabled %v, multiples %v, step %d, warmup %d", *ku.Enabled, ku.Multiples, *ku.StepMinutes, *ku.WarmupMinutes)
+	if !*ku.Enabled || !slices.Equal(ku.Multiples, []float64{1, 2, 3, 5}) || *ku.StepMinutes != 20 || *ku.WarmupMinutes != 3 || *ku.RefineSteps != 2 {
+		t.Errorf("keepUp defaults = enabled %v, multiples %v, step %d, warmup %d, refine %d", *ku.Enabled, ku.Multiples, *ku.StepMinutes, *ku.WarmupMinutes, *ku.RefineSteps)
 	}
 	if !*c.Tests.CatchUp.Enabled || *c.Tests.CatchUp.BacklogMinutes != 60 {
 		t.Errorf("catchUp defaults = %v, %d", *c.Tests.CatchUp.Enabled, *c.Tests.CatchUp.BacklogMinutes)
@@ -184,6 +184,23 @@ func TestLoadResolvesClusters(t *testing.T) {
 	// Mirror mode with no source.cluster reads from the target cluster.
 	if c.SourceCluster() != "bench" {
 		t.Errorf("SourceCluster() = %q, want bench", c.SourceCluster())
+	}
+}
+
+// The window can come from variables (a lab replays "the last few minutes"). It is part of
+// the test, so an unset one is always an error, and the expanded value is what's hashed.
+func TestWindowFromVariables(t *testing.T) {
+	body := edit(t, edit(t, validMirror, `from: "2026-10-31T21:00:00Z"`, `from: "${W_FROM}"`), `to: "2026-11-01T01:00:00Z"`, `to: "${W_TO}"`)
+	c := mustLoad(t, body, env(map[string]string{"BENCH_HOST": "h", "W_FROM": "2026-10-31T22:00:00+01:00", "W_TO": "2026-11-01T01:00:00Z"}))
+	if c.Source.Window.From != "2026-10-31T21:00:00Z" {
+		t.Errorf("window.from = %q, want the expanded, normalized time", c.Source.Window.From)
+	}
+	if c.Hash() != mustLoad(t, validMirror, benchEnv).Hash() {
+		t.Error("the same window written as variables must hash the same")
+	}
+	_, err := load(t, body, env(map[string]string{"BENCH_HOST": "h", "W_TO": "2026-11-01T01:00:00Z"}))
+	if err == nil || !strings.Contains(err.Error(), "source.window.from: ${W_FROM} is not set") {
+		t.Errorf("unset window variable: %v", err)
 	}
 }
 
@@ -285,6 +302,7 @@ func TestLoadRejects(t *testing.T) {
 		{"shadow multiples", s, "target:\n", "tests:\n  keepUp:\n    multiples: [1, 2]\ntarget:\n", "tests.keepUp.multiples: shadow mode can't exceed 1"},
 		{"stepMinutes", o, "stepMinutes: 5", "stepMinutes: 4", "tests.keepUp.stepMinutes: 4 is below the minimum of 5"},
 		{"warmupMinutes", o, "warmupMinutes: 1", "warmupMinutes: -1", "tests.keepUp.warmupMinutes: -1 is below the minimum of 0"},
+		{"refineSteps", o, "warmupMinutes: 1", "warmupMinutes: 1\n    refineSteps: -1", "tests.keepUp.refineSteps: -1 is below the minimum of 0"},
 		{"backlogMinutes", o, "    enabled: false\n  noLoss", "    enabled: false\n    backlogMinutes: 0\n  noLoss", "tests.catchUp.backlogMinutes: 0 is below the minimum of 1"},
 		{"broker id", o, "  noLoss:\n", "  brokerLoss:\n    broker: -1\n  noLoss:\n", "tests.brokerLoss.broker: -1 is below the minimum of 0"},
 		{"p99Ms", o, "p99Ms: 500", "p99Ms: 0", "thresholds.p99Ms: 0 must be greater than 0"},
@@ -427,9 +445,11 @@ func TestUnsupported(t *testing.T) {
 		t.Fatalf("the schema's own example must load: %v", err)
 	}
 	got := strings.Join(ex.Unsupported(), "\n")
+	if strings.Contains(got, "source.mode") {
+		t.Errorf("mirror mode is built; got %q", got)
+	}
 	for _, want := range []string{
-		"source.mode: mirror is not built yet", // until the replay engine lands
-		"source.conditions: not built yet",
+		"source.conditions: only loop is built (jitterMs and events are not)",
 		"flink: not built yet",
 		"tests.catchUp: not built yet",
 		"tests.brokerLoss: not built yet",
@@ -445,6 +465,30 @@ func TestUnsupported(t *testing.T) {
 	if got := strings.Join(mustLoad(t, noProm, nil).Unsupported(), "\n"); !strings.Contains(got,
 		"clusters.laptop-docker.metrics.prometheus: running without broker metrics is not built yet") {
 		t.Errorf("a cluster without broker metrics should be unsupported; got %q", got)
+	}
+	// Mirror with only loop set is runnable; shadow isn't built.
+	loop := edit(t, edit(t, validMirror, "  window:\n", "  conditions:\n    loop: true\n  window:\n"), "target:\n",
+		"tests:\n  catchUp:\n    enabled: false\n  noLoss:\n    enabled: false\ntarget:\n")
+	if u := mustLoad(t, loop, benchEnv).Unsupported(); len(u) != 0 {
+		t.Errorf("mirror with loop should be runnable, got %q", u)
+	}
+	// Keep-up replays the same window at every step; replaying a longer stretch instead
+	// (loop: false) isn't built.
+	stretch := edit(t, loop, "    loop: true\n", "    loop: false\n")
+	if got := strings.Join(mustLoad(t, stretch, benchEnv).Unsupported(), "\n"); !strings.Contains(got, "source.conditions.loop: false is not built") {
+		t.Errorf("loop: false should be unsupported; got %q", got)
+	}
+	if c := mustLoad(t, edit(t, loop, "  conditions:\n    loop: true\n", "  conditions: {}\n"), benchEnv); !*c.Source.Conditions.Loop {
+		t.Error("loop defaults to true in mirror mode")
+	}
+	events := edit(t, loop, "    loop: true\n", "    loop: true\n    events:\n      - at: 1m\n        pause: 10s\n")
+	if got := strings.Join(mustLoad(t, events, benchEnv).Unsupported(), "\n"); !strings.Contains(got, "source.conditions: only loop is built") {
+		t.Errorf("events without jitter should be unsupported; got %q", got)
+	}
+	shadow := edit(t, edit(t, validMirror, "  mode: mirror\n", "  mode: shadow\n  cluster: other\n"),
+		"  window:\n    from: \"2026-10-31T21:00:00Z\"\n    to: \"2026-11-01T01:00:00Z\"\n", "")
+	if got := strings.Join(mustLoad(t, shadow, benchEnv).Unsupported(), "\n"); !strings.Contains(got, "source.mode: shadow is not built yet (observe and mirror are)") {
+		t.Errorf("shadow should be unsupported; got %q", got)
 	}
 	off := edit(t, validObserve, "    stepMinutes: 5\n", "    stepMinutes: 5\n    enabled: false\n")
 	if got := strings.Join(mustLoad(t, off, nil).Unsupported(), "\n"); !strings.Contains(got, "tests.keepUp: disabled") {

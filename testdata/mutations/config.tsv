@@ -30,7 +30,9 @@ internal/config/config.go	if !from.Before(to) {	if false {	./internal/config/
 internal/config/config.go	if q := *s.QuotaPercent; q < 1 || q > 100 {	if q := *s.QuotaPercent; q < 0 || q > 100 {	./internal/config/
 internal/config/config.go	if s.Mode == "shadow" && s.Cluster == "" {	if false {	./internal/config/
 internal/config/config.go	errs.add("source.conditions", "replay modes only: in observe mode the generator shapes the traffic")	_ = 0	./internal/config/
-internal/config/config.go	if cd.Loop && s.Mode != "mirror" {	if false {	./internal/config/
+internal/config/config.go	if *cd.Loop && s.Mode != "mirror" {	if false {	./internal/config/
+internal/config/config.go	orDefault(&cd.Loop, c.Source.Mode == "mirror")	orDefault(&cd.Loop, false)	./internal/config/
+internal/config/config.go	c.Source.Mode == "mirror" && cd != nil && !*cd.Loop	false && cd != nil && !*cd.Loop	./internal/config/
 internal/config/config.go	if (ev.Burst == nil) == (ev.Pause == "") {	if false {	./internal/config/
 internal/config/config.go	checkDuration(errs, p+".burst.into", ev.Burst.Into)	_ = 0	./internal/config/
 internal/config/config.go	errs.add("source.generator", "only observe mode has an external generator; in %s mode Understudy produces", s.Mode)	_ = 0	./internal/config/
@@ -68,7 +70,12 @@ internal/config/config.go	if cl.Security.Protocol != "PLAINTEXT" {	if false {	./
 internal/config/config.go	if len(cl.Metrics.Prometheus) == 0 {	if false {	./internal/config/
 internal/config/config.go	if slices.Contains(c.Output.Formats, "html") {	if false {	./internal/config/
 internal/config/config.go	if *c.Tests.CatchUp.Enabled {	if false {	./internal/config/
-internal/config/config.go	add("source.mode: %s is not built yet (observe only)", c.Source.Mode)	_ = 0	./internal/config/
+internal/config/config.go	add("source.mode: shadow is not built yet (observe and mirror are)")	_ = 0	./internal/config/
+internal/config/config.go	cd != nil && (cd.JitterMs != 0 || len(cd.Events) > 0)	cd != nil	./internal/config/
+internal/config/config.go	cd != nil && (cd.JitterMs != 0 || len(cd.Events) > 0)	cd != nil && cd.JitterMs != 0	./internal/config/
+internal/config/config.go	orDefault(&k.RefineSteps, 2)	orDefault(&k.RefineSteps, 3)	./internal/config/
+internal/config/config.go	if *k.RefineSteps < 0 {	if false {	./internal/config/
+internal/config/config.go	x, err := expand(*v, lookup)	x, err := *v, error(nil)	./internal/config/
 internal/config/config.go	if !*c.Tests.KeepUp.Enabled {	if false {	./internal/config/
 internal/config/config.go	if c.Target.Timestamps == "source" {	if false {	./internal/config/
 internal/config/config.go	add("%s.metrics.jolokia: not built yet", p)	_ = p	./internal/config/

@@ -126,8 +126,8 @@
             },
             "loop": {
               "type": "boolean",
-              "default": false,
-              "description": "Mirror only: repeat the window until the test step ends."
+              "default": true,
+              "description": "Mirror only: repeat the window until the test step ends, so every keep-up step replays the same traffic. Make the window just the peak. Shadow mode must set false."
             },
             "events": {
               "type": "array",
@@ -410,6 +410,12 @@
               "type": "integer",
               "minimum": 0,
               "default": 3
+            },
+            "refineSteps": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 2,
+              "description": "Extra steps that halve the gap between the last multiple that passed and the first that failed. Each costs warmupMinutes + stepMinutes."
             }
           }
         },

@@ -13,10 +13,15 @@ import (
 // windowSnaps returns endpoint i's successful window-phase snapshots in time order, with
 // the window's coverage. Failed scrapes are gaps: listed, never filled.
 func windowSnaps(ticks []tick, i int) ([]*scrape.Snapshot, Coverage) {
+	return snapsWhere(ticks, i, func(t tick) bool { return t.Phase == "window" })
+}
+
+// snapsWhere is windowSnaps over the ticks keep selects.
+func snapsWhere(ticks []tick, i int, keep func(tick) bool) ([]*scrape.Snapshot, Coverage) {
 	var ok []*scrape.Snapshot
 	var c Coverage
 	for _, t := range ticks {
-		if t.Phase != "window" {
+		if !keep(t) {
 			continue
 		}
 		c.Attempted++
@@ -103,15 +108,20 @@ func reconcile(brokers []EndpointBroker, topics []string, secs []consume.Second,
 	return r
 }
 
-// series builds the long-format time series: observer per second, and broker and node
-// values per scrape interval (between consecutive successful scrapes).
-func series(ticks []tick, jmx, node []string, ids map[string]string, secs []consume.Second, windowStart time.Time, topics []string) []Point {
-	phase := func(at float64) string {
+// warmupThen labels times before windowStart warmup and the rest window (observe mode).
+func warmupThen(windowStart time.Time) func(at float64) string {
+	return func(at float64) string {
 		if at < float64(windowStart.UnixNano())/1e9 {
 			return "warmup"
 		}
 		return "window"
 	}
+}
+
+// series builds the long-format time series: observer per second, and broker and node
+// values per scrape interval (between consecutive successful scrapes). phase labels each
+// point by its unix time.
+func series(ticks []tick, jmx, node []string, ids map[string]string, secs []consume.Second, phase func(at float64) string, topics []string) []Point {
 	var pts []Point
 	add := func(at float64, src, metric string, v window.Value) {
 		if v.OK {

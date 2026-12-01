@@ -1,0 +1,414 @@
+package run
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/twmb/franz-go/pkg/kadm"
+	"github.com/twmb/franz-go/pkg/kgo"
+
+	"github.com/8BitTacoSupreme/understudy/internal/consume"
+	"github.com/8BitTacoSupreme/understudy/internal/kadmin"
+	"github.com/8BitTacoSupreme/understudy/internal/replay"
+	"github.com/8BitTacoSupreme/understudy/internal/scrape"
+	"github.com/8BitTacoSupreme/understudy/internal/window"
+)
+
+// KeepUp is the keep-up test in mirror mode: its steps, the capacity range they bracket,
+// and the verdict in one sentence.
+type KeepUp struct {
+	WarmupSeconds float64 `json:"warmup_seconds"`
+	StepSeconds   float64 `json:"step_seconds"`
+	Steps         []Step  `json:"steps"`
+	// CapacityLow is the highest multiple that passed and CapacityHigh the lowest that
+	// failed; 0 means none.
+	CapacityLow  float64 `json:"capacity_low"`
+	CapacityHigh float64 `json:"capacity_high"`
+	Verdict      string  `json:"verdict"`
+}
+
+// ReplayInfo is what the replay read and where it wrote.
+type ReplayInfo struct {
+	SourceCluster   string `json:"source_cluster"`
+	SourceClusterID string `json:"source_cluster_id"`
+	TargetClusterID string `json:"target_cluster_id"`
+	// SameCluster: the source topics are on the target, so reading them is load on the
+	// cluster under test (ADR-0004).
+	SameCluster   bool              `json:"same_cluster"`
+	Routes        []replay.Route    `json:"routes"`
+	WindowOffsets replay.Ranges     `json:"window_offsets"`
+	WindowRecords int64             `json:"window_records"`
+	Producer      map[string]string `json:"producer"`
+	// Records the matcher couldn't pair: reads with no send (someone else writes to a
+	// replayAs topic), sends never read, and reads timed before their send (a bug).
+	Foreign    int `json:"foreign"`
+	Missed     int `json:"missed"`
+	Impossible int `json:"impossible"`
+}
+
+// replayPlan is what preflight approved for the replay.
+type replayPlan struct {
+	approved   *replay.Approved
+	ranges     replay.Ranges
+	srcBrokers []string
+	window     replay.Schedule
+}
+
+// missingTopics lists topics the cluster doesn't have. A failed listing returns none:
+// Describe reports the error next.
+func missingTopics(ctx context.Context, adm *kadm.Client, topics []string) []string {
+	td, err := adm.ListTopics(ctx, topics...)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, t := range topics {
+		if d, ok := td[t]; !ok || d.Err != nil {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// preflightReplay runs the replay's own checks: the source topics, the guards
+// (ADR-0004), the window's offsets, and whether every step fits in the window.
+func (e *engine) preflightReplay(ctx context.Context, adm *kadm.Client, dst *kadmin.Cluster) error {
+	cfg := e.cfg
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	srcKey := cfg.SourceCluster()
+	srcCluster := cfg.Clusters[srcKey]
+	srcAdm := adm
+	if srcKey != cfg.Target.Cluster {
+		kc, err := kgo.NewClient(kgo.SeedBrokers(srcCluster.Brokers...), kgo.ClientID("understudy-preflight"))
+		if err != nil {
+			e.check("source", "fail", "%v", err)
+			return err
+		}
+		defer kc.Close()
+		srcAdm = kadm.NewClient(kc)
+	}
+	var names []string
+	for _, t := range cfg.Source.Topics {
+		names = append(names, t.Name)
+	}
+	src, err := kadmin.Describe(ctx, srcAdm, names)
+	if err != nil {
+		e.check("source topics", "fail", "cannot describe %v on cluster %s: %v", names, srcKey, err)
+		return fmt.Errorf("source: %v", err)
+	}
+	a, err := replay.Guard(cfg, src, dst)
+	if err != nil {
+		e.check("replay guard", "fail", "%v", err)
+		return err
+	}
+	e.check("replay guard", "pass", "target cluster %s is in allowClusterIds; %d topics to replay", a.ClusterID(), len(a.Routes()))
+	for _, n := range a.Notes() {
+		e.check("route", "warn", "%s", n)
+	}
+	from, _ := time.Parse(time.RFC3339Nano, cfg.Source.Window.From) // Load checked both
+	to, _ := time.Parse(time.RFC3339Nano, cfg.Source.Window.To)
+	ranges, notes, err := replay.WindowOffsets(ctx, srcAdm, names, from, to)
+	if err != nil {
+		e.check("window", "fail", "%v", err)
+		return err
+	}
+	for _, n := range notes {
+		e.check("window", "warn", "%s", n)
+	}
+	if ranges.Offsets() == 0 {
+		e.check("window", "fail", "no records between %s and %s in %v", cfg.Source.Window.From, cfg.Source.Window.To, names)
+		return fmt.Errorf("the window holds no records")
+	}
+	e.check("window", "pass", "%d records between %s and %s", ranges.Offsets(), cfg.Source.Window.From, cfg.Source.Window.To)
+
+	// Without a conditions block, loop takes its mirror-mode default: true.
+	loop := cfg.Source.Conditions == nil || *cfg.Source.Conditions.Loop
+	sched := replay.Schedule{From: from, Length: to.Sub(from), Loop: loop}
+	tm := e.timing()
+	// Every step must replay the whole window at least once, so each multiple sees the same
+	// traffic.
+	if err := sched.CheckSameTraffic(tm.Step, slices.Min(cfg.Tests.KeepUp.Multiples)); err != nil {
+		e.check("window length", "fail", "%v", err)
+		return err
+	}
+	// The highest multiple has the shortest pass; refined multiples lie below it.
+	check := sched
+	for _, m := range cfg.Tests.KeepUp.Multiples {
+		check.Multiple = max(check.Multiple, m)
+	}
+	if err := check.Check(tm.Warmup + tm.Step); err != nil {
+		e.check("window length", "fail", "%v", err)
+		return err
+	}
+	same := src.ClusterID == dst.ClusterID
+	if same {
+		e.check("replay read load", "warn", "the source topics are on the target cluster: reading them adds outbound load equal to the replay rate (ADR-0004)")
+	}
+	e.replay = &replayPlan{approved: a, ranges: ranges, srcBrokers: srcCluster.Brokers, window: sched}
+	e.r.Replay = &ReplayInfo{SourceCluster: srcKey, SourceClusterID: src.ClusterID, TargetClusterID: dst.ClusterID,
+		SameCluster: same, Routes: a.Routes(), WindowOffsets: ranges, WindowRecords: ranges.Offsets(),
+		Producer: replay.ProducerSettings(cfg.Target.Producer, cfg.Target.Timestamps)}
+	return nil
+}
+
+// keepUp runs the keep-up ladder: each step replays the window at a multiple of its
+// recorded rate for a warmup and a measured window, and is judged before the next.
+func (e *engine) keepUp(ctx context.Context) {
+	r, cfg, p := e.r, e.cfg, e.replay
+	tm := e.timing()
+	r.KeepUp = &KeepUp{WarmupSeconds: tm.Warmup.Seconds(), StepSeconds: tm.Step.Seconds()}
+	r.E2E.Clock = r.Preflight.Clock
+	fail := func(format string, a ...any) {
+		r.Status, r.Reason, r.Finished = "failed", fmt.Sprintf(format, a...), time.Now().UTC()
+	}
+
+	// The observer starts at the replayAs topics' current end, before anything is sent.
+	kc, err := kgo.NewClient(kgo.SeedBrokers(e.cluster.Brokers...), kgo.ClientID("understudy-preflight"))
+	if err != nil {
+		fail("%v", err)
+		return
+	}
+	ends, err := kadm.NewClient(kc).ListEndOffsets(ctx, e.topics...)
+	kc.Close()
+	if err != nil {
+		fail("end offsets of %v: %v", e.topics, err)
+		return
+	}
+	start := map[string]map[int32]int64{}
+	ends.Each(func(o kadm.ListedOffset) {
+		if start[o.Topic] == nil {
+			start[o.Topic] = map[int32]int64{}
+		}
+		start[o.Topic][o.Partition] = o.Offset
+	})
+	var j *replay.Joiner
+	obs := consume.NewKeyedObserver(func(t string, part int32, off int64, at time.Time) { j.Read(t, part, off, at) })
+	j = replay.NewJoiner(obs.RecordE2E)
+	octx, stopObserver := context.WithCancel(context.Background())
+	var owg sync.WaitGroup
+	var oerr error
+	owg.Add(1)
+	go func() { defer owg.Done(); oerr = consume.RunFrom(octx, e.cluster.Brokers, start, obs) }()
+	stats := replay.NewStats()
+	prod, err := replay.NewProducer(ctx, e.cluster.Brokers, p.approved, cfg.Target, j, stats)
+	if err != nil {
+		stopObserver()
+		owg.Wait()
+		fail("%v", err)
+		return
+	}
+	rp := &replay.Replayer{SourceBrokers: p.srcBrokers, Ranges: p.ranges, Routes: p.approved.Routes(), Window: p.window, Producer: prod}
+
+	sc := e.startScraper(ctx, time.Now())
+	e.logf("keep-up: %d records in the window; steps of %v warmup + %v window; scrape every %v (Ctrl-C stops and writes a partial report)",
+		p.ranges.Offsets(), tm.Warmup, tm.Step, e.interval())
+	ku := cfg.Tests.KeepUp
+	aborted := false
+	for i := 0; ; i++ {
+		m, refine, ok := nextMultiple(ku.Multiples, *ku.RefineSteps, r.KeepUp.Steps)
+		if !ok {
+			break
+		}
+		st := Step{Index: i, Multiple: m, Refine: refine, Started: time.Now().UTC()}
+		st.WindowStart = st.Started.Add(tm.Warmup)
+		st.WindowEnd = st.WindowStart.Add(tm.Step)
+		e.logf("  step %d: %gx%s", i, m, map[bool]string{true: " (narrowing the range)"}[refine])
+		serr := rp.Step(ctx, m, tm.Warmup+tm.Step)
+		// Let the window's last scrape, acks and reads land.
+		select {
+		case <-ctx.Done():
+		case <-time.After(time.Until(st.WindowEnd.Add(e.scrapeTimeout() + 200*time.Millisecond))):
+		}
+		if ctx.Err() != nil {
+			aborted = true
+			break
+		}
+		j.Sweep(time.Now(), time.Minute)
+		e.analyzeStep(&st, sc.ticks(), obs.Seconds(), stats.Seconds(), stats.LastError())
+		if serr != nil {
+			st.Verdict = StepVerdict{Status: "inconclusive", Reasons: []string{"replay error: " + serr.Error()}}
+		} else {
+			st.Verdict = judge(st, *cfg.Thresholds.P99Ms)
+		}
+		r.KeepUp.Steps = append(r.KeepUp.Steps, st)
+		e.logf("  step %d: %gx %s, landed %d / sent %d / scheduled %d, ack p99 %.1f ms, E2E p99 %s%s", i, m, st.Verdict.Status,
+			st.Send.Acked, st.Send.Sent, st.Send.Scheduled, st.Send.AckP99Ms, p99String(st.E2E.E2E), reasonsString(st.Verdict.Reasons))
+	}
+	sc.stop()
+	if err := prod.Close(10 * time.Second); err != nil {
+		r.Notes = append(r.Notes, "producer close: "+err.Error())
+	}
+	// Give the observer a moment to read what was acked last.
+	for t := time.Now(); time.Since(t) < 5*time.Second; time.Sleep(100 * time.Millisecond) {
+		if s, _ := j.Pending(); s == 0 {
+			break
+		}
+	}
+	stopObserver()
+	owg.Wait()
+
+	r.Finished = time.Now().UTC()
+	r.Status = "complete"
+	if aborted {
+		r.Status, r.Reason = "aborted", "stopped by signal; the last step is not judged"
+	}
+	steps := r.KeepUp.Steps
+	r.KeepUp.CapacityLow, r.KeepUp.CapacityHigh = capacity(steps)
+	r.KeepUp.Verdict = verdictLine(steps)
+	if len(steps) > 0 {
+		r.WindowStart, r.WindowEnd = steps[0].WindowStart, steps[len(steps)-1].WindowEnd
+	}
+	r.Replay.Foreign, r.Replay.Missed = j.Totals()
+	r.Replay.Impossible = j.Impossible()
+	if r.Replay.Foreign > 0 {
+		r.Notes = append(r.Notes, fmt.Sprintf("%d records on the replayAs topics weren't Understudy's: something else writes to them", r.Replay.Foreign))
+	}
+	if r.Replay.Missed > 0 {
+		r.Notes = append(r.Notes, fmt.Sprintf("%d acked records were never read by the observer", r.Replay.Missed))
+	}
+	if oerr != nil {
+		r.Notes = append(r.Notes, "observer stopped with error: "+oerr.Error())
+	}
+	r.Series = series(sc.ticks(), e.jmx, e.node, r.Preflight.JMXBroker, obs.Seconds(), stepPhase(steps), e.topics)
+	r.Notes = append(r.Notes,
+		"Mirror mode: each step replays the window at a multiple of its recorded rate. E2E is send to read, matched by partition and offset on Understudy's own clock (ADR-0004), so it includes the producer's linger and batching.",
+		"A step passes when Understudy kept the schedule, E2E p99 stayed under the threshold, no produce failed, every broker's request handlers were at least 20% idle, and no partition was under-replicated or shrank its ISR. Host steal over 5%, a missing measurement, or Understudy itself falling behind make a step inconclusive.",
+		"Consumer lag (thresholds.maxLagGrowthPerMin) is not measured yet: M2 watches no application consumers.",
+		"Broker TotalTimeMs is rounded to whole ms per request by Kafka (RequestChannel.scala), so sub-ms requests count as 0.",
+	)
+}
+
+// analyzeStep fills a step's measurements from its window [WindowStart, WindowEnd].
+func (e *engine) analyzeStep(st *Step, ticks []tick, secs []consume.Second, sends []replay.SendSecond, lastErr string) {
+	in := func(t tick) bool { return !t.At.Before(st.WindowStart) && !t.At.After(st.WindowEnd) }
+	var first, last time.Time
+	n := 0
+	for _, t := range ticks {
+		if in(t) {
+			if n == 0 {
+				first = t.At
+			}
+			last, n = t.At, n+1
+		}
+	}
+	for i, ep := range e.jmx {
+		snaps, cov := snapsWhere(ticks, i, in)
+		st.Brokers = append(st.Brokers, EndpointBroker{Endpoint: ep, Coverage: cov, Window: window.BrokerWindow(snaps, e.topics)})
+	}
+	for i, ep := range e.node {
+		snaps, cov := snapsWhere(ticks, len(e.jmx)+i, in)
+		st.Nodes = append(st.Nodes, EndpointNode{Endpoint: ep, Coverage: cov, Window: window.NodeWindow(snaps)})
+	}
+	a, z := fullSeconds(st.WindowStart, st.WindowEnd)
+	st.E2E = consume.Summarize(secs, a, z)
+	var bytes int64
+	for _, s := range sends {
+		if s.Unix < a || s.Unix >= z {
+			continue
+		}
+		st.Send.Scheduled += s.Scheduled
+		st.Send.Sent += s.Sent
+		st.Send.Acked += s.Acked
+		st.Send.Failed += s.Failed
+		bytes += s.Bytes
+		st.Send.P99DelayMs = max(st.Send.P99DelayMs, s.P99DelayMs)
+		st.Send.MaxDelayMs = max(st.Send.MaxDelayMs, s.MaxDelayMs)
+		st.Send.AckP99Ms = max(st.Send.AckP99Ms, s.AckP99Ms)
+		st.Send.AckMaxMs = max(st.Send.AckMaxMs, s.AckMaxMs)
+	}
+	if z > a {
+		st.Send.BytesPerSec = float64(bytes) / float64(z-a)
+	}
+	if st.Send.Failed > 0 {
+		st.Send.LastError = lastErr
+	}
+	if n >= 2 {
+		st.Reconcile = reconcile(st.Brokers, e.topics, secs, first, last)
+	} else {
+		st.Reconcile = Reconciliation{Detail: "fewer than two scrapes in the window"}
+	}
+}
+
+// stepPhase labels a time by the step it falls in: "step 2 warmup", "step 2 window".
+func stepPhase(steps []Step) func(at float64) string {
+	return func(at float64) string {
+		t := time.Unix(0, int64(at*1e9))
+		for _, s := range steps {
+			switch {
+			case !t.Before(s.Started) && t.Before(s.WindowStart):
+				return fmt.Sprintf("step %d warmup", s.Index)
+			case !t.Before(s.WindowStart) && !t.After(s.WindowEnd):
+				return fmt.Sprintf("step %d window", s.Index)
+			}
+		}
+		return "between steps"
+	}
+}
+
+func p99String(l consume.Latency) string {
+	if !l.OK {
+		return "n/a"
+	}
+	return fmt.Sprintf("%.2f ms", l.P99)
+}
+
+func reasonsString(reasons []string) string {
+	if len(reasons) == 0 {
+		return ""
+	}
+	return ": " + reasons[0]
+}
+
+// scraper scrapes every endpoint on a fixed grid in the background.
+type scraper struct {
+	mu     sync.Mutex
+	got    []tick
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+func (e *engine) startScraper(parent context.Context, start time.Time) *scraper {
+	ctx, cancel := context.WithCancel(parent)
+	s := &scraper{cancel: cancel, done: make(chan struct{})}
+	endpoints := append(append([]string{}, e.jmx...), e.node...)
+	go func() {
+		defer close(s.done)
+		for k := 0; ; k++ {
+			at := start.Add(time.Duration(k) * e.interval())
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Until(at)):
+			}
+			snaps := make([]*scrape.Snapshot, len(endpoints))
+			var wg sync.WaitGroup
+			for i, ep := range endpoints {
+				wg.Add(1)
+				go func(i int, ep string) {
+					defer wg.Done()
+					snaps[i] = scrape.Fetch(ctx, e.http, ep, e.scrapeTimeout(), maxScrapeBytes)
+				}(i, ep)
+			}
+			wg.Wait()
+			s.mu.Lock()
+			s.got = append(s.got, tick{At: at, Snaps: snaps})
+			s.mu.Unlock()
+		}
+	}()
+	return s
+}
+
+func (s *scraper) ticks() []tick {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]tick(nil), s.got...)
+}
+
+func (s *scraper) stop() {
+	s.cancel()
+	<-s.done
+}
