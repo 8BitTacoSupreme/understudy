@@ -73,6 +73,7 @@ Every results bundle records the exact source offsets and the conditions as they
 
 ```bash
 # 1. Download the binary for your platform
+#    Other builds: understudy-linux-amd64, understudy-linux-arm64, understudy-darwin-arm64 (Apple silicon), understudy-darwin-amd64 (Intel Mac)
 curl -LO https://github.com/8BitTacoSupreme/understudy/releases/latest/download/understudy-linux-s390x
 chmod +x understudy-linux-s390x && mv understudy-linux-s390x /usr/local/bin/understudy
 

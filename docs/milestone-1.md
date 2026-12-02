@@ -29,9 +29,10 @@ Go 1.26. One static binary per platform, no cgo:
 
 ```bash
 make build        # bin/understudy for this machine
-make cross        # dist/understudy-{linux-s390x,linux-amd64,linux-arm64,darwin-arm64}
+make cross        # dist/understudy-{linux-s390x,linux-amd64,linux-arm64,darwin-arm64,darwin-amd64}
 make check        # go vet (incl. integration-tagged files), gofmt, unit tests with counts
 make test-s390x   # unit tests under s390x (big-endian) emulation in Docker
+make test-darwin-amd64  # unit tests as Intel macOS (under Rosetta on Apple silicon)
 ```
 
 ## One test, two clusters

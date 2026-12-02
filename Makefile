@@ -15,7 +15,7 @@ VERSION   ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo de
 BUILDFLAGS := -trimpath -ldflags "-s -w -X main.version=$(VERSION)"
 
 # Cross targets: the observer must be the same code on all three placements.
-TARGETS := linux/s390x linux/amd64 linux/arm64 darwin/arm64
+TARGETS := linux/s390x linux/amd64 linux/arm64 darwin/arm64 darwin/amd64
 
 # s390x is big-endian. Tests run under qemu in an s390x container so byte-order bugs
 # show up on the laptop, not on the customer's LPAR. Named volumes cache modules/builds.
@@ -36,7 +36,7 @@ IT_NETWORK := broker-1:29092,broker-2:29092,broker-3:29092
 # Static s390x test binaries + runner for a real s390x host (see scripts/s390x-kit-run.sh).
 KIT := dist/s390x-tests
 
-.PHONY: build cross test test-s390x it it-s390x it-aio it-seed s390x-kit vet fmt-check check clean
+.PHONY: build cross test test-s390x test-darwin-amd64 it it-s390x it-aio it-seed s390x-kit vet fmt-check check clean
 
 build:
 	CGO_ENABLED=0 $(GO) build $(BUILDFLAGS) -o bin/understudy ./cmd/understudy
@@ -55,6 +55,11 @@ test:
 
 test-s390x:
 	$(S390X_RUN) bash scripts/gotest-count.sh $(PKGS)
+
+# Intel Macs: the tests are built as darwin/amd64, cgo off like the shipped binary. On
+# Apple silicon they run under Rosetta, which must be installed.
+test-darwin-amd64:
+	GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 bash scripts/gotest-count.sh $(PKGS)
 
 it-seed:
 	bash lab/seed-java-batches.sh $(IT_PREFIX)
