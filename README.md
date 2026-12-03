@@ -3,8 +3,9 @@
 **Will your Kafka and Flink platform hold real peak? Find out with your own traffic, in an afternoon, with no performance engineer needed.**
 
 > **Status: early.** This README describes where Understudy is going. Today the binary
-> runs `observe` mode against one cluster ([milestone 1](docs/milestone-1.md)). Replay,
-> the four tests and the verdict aren't built yet. See [Status](#status).
+> runs `observe` mode ([milestone 1](docs/milestone-1.md)) and, from milestone 2 (in
+> progress), `mirror` replay with the `keep-up` test and its one-line verdict. `shadow`,
+> the other three tests and the HTML report aren't built yet. See [Status](#status).
 
 Understudy is a single binary that replays or observes your real production traffic against a Confluent Platform cluster, runs four plain-English tests, and gives you a verdict you can take to a change board.
 
@@ -160,24 +161,24 @@ Understudy shares no code with these projects, but its design owes them a lot:
 Early (0.x). The config format may change before 1.0.
 
 **Works today:** `observe` mode ([milestone 1](docs/milestone-1.md)) and, from M2, `mirror` mode with the `keep-up` test.
-- `mirror` replays a recorded window at 1×, 2×, 3× and 5× its rate (ADR-0004), judges each step, narrows the range between the last pass and the first fail, and prints a one-line verdict. Try it on the lab with `lab/m2-keepup.yaml`.
+- `mirror` replays a recorded window at 1×, 2×, 3× and 5× its rate (ADR-0004), judges each step, narrows the range between the last pass and the first fail, and prints a one-line verdict. Every step replays the same window, looped to fill the step, so set the window to just the peak. Try it on the lab with `lab/m2-keepup.yaml`.
 - `understudy run`, `understudy preflight` (lists the broker metrics found and missing) and `understudy validate`, reading `understudy.yaml`. `-c` names another file, and `--cluster` runs the same test against another of its clusters, with the same test hash.
 - A passive, group-less consumer records end-to-end latency, measured on one clock ([ADR-0003](docs/adr/0003-single-clock-e2e.md)).
 - Broker and node metrics come from the Prometheus JMX exporter (with [these rules](telemetry/kafka-broker-rules.yaml)) and node_exporter.
 - Effective broker and topic configs come from the Admin API, with where each value came from.
-- Output is `report.md`, `run.json` and CSVs for the summary, time series, hardware and tunings.
-- Linux (amd64, arm64, s390x) and macOS builds, with unit tests run under s390x emulation.
+- Output is `report.md`, `run.json` and CSVs for the summary, keep-up steps, time series, hardware and tunings.
+- Linux (amd64, arm64, s390x) and macOS (Apple silicon and Intel) builds, with unit tests also run under s390x emulation and, for Intel Macs, under Rosetta.
 - A local lab (cp-all-in-one 8.4.1 plus Datagen) and scripts for a Linode cluster.
 
-This build runs `observe` mode. `understudy validate` lists anything else a file asks for
+This build runs `observe` and `mirror` mode. `understudy validate` lists anything else a file asks for
 that isn't built yet, and `run` refuses such a file.
 
 **Not built yet:**
 - `shadow` replay, and traffic conditions other than `loop`;
 - `catch-up`, `broker-loss` and `no-loss`, and consumer-lag thresholds;
-- `init`, `preflight` as its own command, `rerun` and `report`;
+- `init`, `rerun` and `report`;
 - the HTML report and the TUI;
-- Flink, Jolokia, and SASL/TLS (M1 is PLAINTEXT only);
+- Flink, Jolokia, and SASL/TLS (PLAINTEXT only so far);
 - release binaries.
 
 Design records are in [`docs/adr/`](docs/adr/). The original brief is
