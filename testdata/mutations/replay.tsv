@@ -75,3 +75,9 @@ internal/replay/step.go	due := start.Add(clock.Next(s.At(rec.Timestamp, pass)))	
 internal/replay/step.go	if !due.Before(end) || sctx.Err() != nil {	if sctx.Err() != nil {	./internal/replay/	integration	-run TestLive
 internal/replay/step.go	if wait := time.Until(due); wait > sendEarly {	if wait := time.Until(due); wait > sendEarly && false {	./internal/replay/	integration	-run TestLive
 internal/replay/step.go	if err := s.Check(step); err != nil {	if err := s.Check(step); err != nil && false {	./internal/replay/	integration	-run TestLive
+internal/replay/step.go	<-after	_ = after	./internal/replay/	integration	-run TestLive
+internal/replay/step.go	prev = done	_ = done	./internal/replay/	integration	-run TestLive
+internal/replay/step.go	defer wg.Wait()	defer func() {}()	./internal/replay/	integration	-run TestLive
+internal/replay/reader.go	time.Sleep(time.Until(r.idle.Add(2 * fetchMaxWait)))	time.Sleep(0)	./internal/run/	integration	-run TestLiveKeepUp
+# No row for `defer close(d)`: without it the next pass's sender waits forever and the
+# mutant hangs until go test's 10-minute timeout instead of failing.

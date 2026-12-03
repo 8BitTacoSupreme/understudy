@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -296,15 +297,33 @@ func TestLivePartitionsDontWaitForEachOther(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Two passes of a window that ends at the log end: each partition's reader must see
-	// that it reached the window's end, or the second pass never starts.
+	// Three passes of a window that ends at the log end: each partition's reader must see
+	// that it reached the window's end, or the next pass never starts.
 	rp := &Replayer{SourceBrokers: []string{boot}, Ranges: ranges, Routes: a.Routes(),
 		Window: Schedule{From: from, Length: to.Sub(from), Loop: true}, Producer: prod}
-	if err := rp.Step(ctx, 1, 6*time.Second); err != nil {
+	const passes = 3
+	var mu sync.Mutex
+	ready := map[[2]int]int{} // {partition, pass}: records waiting when the pass started
+	rp.passStarted = func(_ string, p int32, pass, n int) {
+		mu.Lock()
+		ready[[2]int{int(p), pass}] = n
+		mu.Unlock()
+	}
+	if err := rp.Step(ctx, 1, passes*3*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	if err := prod.Close(10 * time.Second); err != nil {
 		t.Fatal(err)
+	}
+	// Each later pass is read while the one before it is still being sent, so its first
+	// records are waiting when they're due. Read only after the previous pass's senders
+	// finished, they came one fetch late: the send-delay spike at every pass boundary.
+	for p := 0; p < 3; p++ {
+		for pass := 1; pass < passes; pass++ {
+			if n := ready[[2]int{p, pass}]; n != readAhead {
+				t.Errorf("partition %d: %d records were read ahead when pass %d started; want a full read-ahead (%d)", p, n, pass, readAhead)
+			}
+		}
 	}
 	var sent int64
 	var maxDelay float64
@@ -312,18 +331,19 @@ func TestLivePartitionsDontWaitForEachOther(t *testing.T) {
 		sent += s.Sent
 		maxDelay = max(maxDelay, s.MaxDelayMs)
 	}
-	if sent != 2*3*perPartition || maxDelay > 250 {
-		t.Errorf("sent %d of %d records in two passes, max send delay %.0f ms; want all of them, none more than 250 ms late", sent, 2*3*perPartition, maxDelay)
+	if sent != passes*3*perPartition || maxDelay > 250 {
+		t.Errorf("sent %d of %d records in %d passes, max send delay %.0f ms; want all of them, none more than 250 ms late", sent, passes*3*perPartition, passes, maxDelay)
 	}
 	// One client reads the whole step. A consumer client connects at most twice to each
 	// broker (metadata and fetch) plus once to each seed, however many partitions and
-	// passes; a client per partition per pass churned connections on the source cluster.
+	// passes; a client per partition per pass churned connections on the source cluster,
+	// and so would a seek that cancels a long-polling fetch at every pass.
 	brokers, err := adm.ListBrokers(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if n, limit := rp.ReaderConnects(), int64(2*len(brokers)+1); n == 0 || n > limit {
-		t.Errorf("the reader opened %d broker connections for 2 passes over 3 partitions; want 1 to %d (one client for the step)", n, limit)
+		t.Errorf("the reader opened %d broker connections for %d passes over 3 partitions; want 1 to %d (one client for the step)", n, passes, limit)
 	}
 }
 

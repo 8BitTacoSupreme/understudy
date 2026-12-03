@@ -112,7 +112,7 @@ Every run writes `results/<timestamp>-<name>/`:
 | `results.json` | Raw results per test step |
 | `timeseries.csv` | Per-second metrics for your own analysis |
 | `summary.csv` | One row per run, for spreadsheets: verdict, capacity range, headline numbers |
-| `steps.csv` | One row per keep-up step: offered and achieved rate, latency, broker health, pass or fail with reasons |
+| `steps.csv` | One row per keep-up step: offered and achieved rate, latency, broker health, the replay reader's broker connections, pass or fail with reasons |
 | `hardware.csv` | Every host, broker and JVM fact, each marked detected or declared |
 | `tunings.csv` | Effective broker and topic configs with where each came from, plus Understudy's own client settings |
 

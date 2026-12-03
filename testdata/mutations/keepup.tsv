@@ -32,3 +32,7 @@ internal/report/markdown.go	if r.KeepUp != nil {\n\t\tkeepUpMarkdown(p, r)	if fa
 internal/report/markdown.go	if rp.SameCluster {	if false {	./internal/report/
 internal/report/report.go	return strings.Contains(r.Tool.Version, "+dirty")	return false	./internal/report/
 internal/report/markdown.go	if dirtyBuild(r) {	if false {	./internal/report/
+internal/report/report.go	num(s.Reconcile.DiffPct), i64(s.ReaderConnections),	num(s.Reconcile.DiffPct), i64(0),	./internal/report/
+internal/report/markdown.go	connects += s.ReaderConnections	connects = s.ReaderConnections	./internal/report/
+internal/run/replaymode.go	st.ReaderConnections = rp.ReaderConnects() - connects	st.ReaderConnections = 0 * connects	./internal/run/	integration	-run TestLiveKeepUp
+internal/run/replaymode.go	st.ReaderConnections = rp.ReaderConnects() - connects	st.ReaderConnections = rp.ReaderConnects() + 0*connects	./internal/run/	integration	-run TestLiveKeepUp

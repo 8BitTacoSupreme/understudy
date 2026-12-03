@@ -171,6 +171,16 @@ thresholds:
 			t.Errorf("%gx: observer and brokers disagree: %s", s.Multiple, s.Reconcile.Detail)
 		}
 	}
+	// One reader client per step: each step reports the connections its own reader opened.
+	brokers, err := adm.ListBrokers(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range ku.Steps {
+		if n, limit := s.ReaderConnections, int64(2*len(brokers)+1); n == 0 || n > limit {
+			t.Errorf("%gx: the replay reader opened %d broker connections; want 1 to %d (one client for the step)", s.Multiple, n, limit)
+		}
+	}
 	if r.Replay.Foreign != 0 || r.Replay.Impossible != 0 {
 		t.Errorf("replay matcher: %d foreign, %d impossible", r.Replay.Foreign, r.Replay.Impossible)
 	}

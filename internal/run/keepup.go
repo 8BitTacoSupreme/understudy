@@ -23,6 +23,10 @@ type Step struct {
 	Nodes       []EndpointNode   `json:"nodes"`
 	Reconcile   Reconciliation   `json:"reconciliation"`
 	Verdict     StepVerdict      `json:"verdict"`
+	// ReaderConnections is how many broker connections the replay reader opened on the
+	// source cluster for this step: replay overhead, load on the cluster under test when
+	// the source topics are on it.
+	ReaderConnections int64 `json:"reader_connections"`
 }
 
 // SendSummary is what Understudy's producer did in a step's window.

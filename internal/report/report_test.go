@@ -178,8 +178,8 @@ func keepUpSample() *run.Result {
 			{Index: 0, Multiple: 1, WindowStart: t0, WindowEnd: t0.Add(20 * time.Second),
 				Send:    run.SendSummary{Scheduled: 4000, Sent: 4000, Acked: 4000, BytesPerSec: 200000, P99DelayMs: 1.5, MaxDelayMs: 3, AckP99Ms: 4, AckMaxMs: 8},
 				E2E:     consume.Summary{Records: 4000, E2E: consume.Latency{OK: true, N: 4000, P50: 5, P99: 7.5, Max: 12}},
-				Brokers: healthy, Verdict: run.StepVerdict{Status: "pass"}},
-			{Index: 1, Multiple: 2, WindowStart: t0.Add(50 * time.Second), WindowEnd: t0.Add(70 * time.Second),
+				Brokers: healthy, Verdict: run.StepVerdict{Status: "pass"}, ReaderConnections: 2},
+			{Index: 1, Multiple: 2, WindowStart: t0.Add(50 * time.Second), WindowEnd: t0.Add(70 * time.Second), ReaderConnections: 3,
 				Send:    run.SendSummary{Scheduled: 8000, Sent: 6000, Acked: 5900, BytesPerSec: 300000, P99DelayMs: 1800, MaxDelayMs: 2500, AckP99Ms: 1500, AckMaxMs: 2400},
 				E2E:     consume.Summary{Records: 5900, E2E: consume.Latency{OK: true, N: 5900, P50: 300, P99: 900, Max: 1500}},
 				Brokers: busy, Verdict: run.StepVerdict{Status: "fail", Reasons: []string{"E2E p99 900.0 ms is over the 100 ms threshold", "request handlers 10% idle on broker 1 (below 20%)"}}},
@@ -198,6 +198,7 @@ func TestKeepUpOutputs(t *testing.T) {
 		"## Keep-up",
 		"**✅ Sustains 1x the recorded window's rate and fails at 2x. p99 7.5 ms at 1x.**",
 		"Replayed 2000 records from users (cluster g) into users.replay, in steps of 5 s warmup + 20 s window.",
+		"The replay reader opened 5 broker connections on cluster g (one client per step; steps.csv has each step's count).",
 		"The source topics are on the target cluster",
 		"| Step | Multiple | Result | Landed / sent / scheduled |",
 		"| 0 | 1x | pass | 4000 / 4000 / 4000 | 200000 | 1.5 / 3.0 ms | 4.0 / 8.0 ms | 5.00 / 7.50 / 12.00 ms | 95.0% | 0.400 ms |",
@@ -222,9 +223,14 @@ func TestKeepUpOutputs(t *testing.T) {
 		col[h] = i
 	}
 	for k, want := range map[string]string{"multiple": "2", "status": "fail", "scheduled": "8000", "sent": "6000",
-		"e2e_p99_ms": "900", "rh_idle_min": "0.1", "send_delay_p99_ms": "1800", "acked": "5900", "ack_p99_ms": "1500", "ack_max_ms": "2400",
+		"e2e_p99_ms": "900", "rh_idle_min": "0.1", "send_delay_p99_ms": "1800", "acked": "5900", "ack_p99_ms": "1500", "ack_max_ms": "2400", "reader_connections": "3",
 		"reasons": "E2E p99 900.0 ms is over the 100 ms threshold; request handlers 10% idle on broker 1 (below 20%)"} {
-		if got := rows[2][col[k]]; got != want {
+		i, ok := col[k]
+		if !ok {
+			t.Errorf("steps.csv has no %s column", k)
+			continue
+		}
+		if got := rows[2][i]; got != want {
 			t.Errorf("steps.csv step 1 %s = %q, want %q", k, got, want)
 		}
 	}

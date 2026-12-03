@@ -287,7 +287,7 @@ func steps(r *run.Result) [][]string {
 	rows := [][]string{{"step", "multiple", "refine", "status", "reasons", "window_start", "window_seconds",
 		"scheduled", "sent", "acked", "failed", "send_bytes_per_sec", "send_delay_p99_ms", "send_delay_max_ms", "ack_p99_ms", "ack_max_ms",
 		"e2e_n", "e2e_p50_ms", "e2e_p99_ms", "e2e_max_ms", "rh_idle_min", "produce_total_time_ms_max",
-		"under_replicated_max", "isr_shrinks", "node_cpu_busy_max", "node_cpu_steal_max", "reconciliation_diff_pct"}}
+		"under_replicated_max", "isr_shrinks", "node_cpu_busy_max", "node_cpu_steal_max", "reconciliation_diff_pct", "reader_connections"}}
 	if r.KeepUp == nil {
 		return rows
 	}
@@ -307,7 +307,7 @@ func steps(r *run.Result) [][]string {
 			num(worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.ISRShrinks }, false)),
 			num(worstNode(s.Nodes, func(n window.Node) window.Value { return n.CPUBusy })),
 			num(worstNode(s.Nodes, func(n window.Node) window.Value { return n.CPUSteal })),
-			num(s.Reconcile.DiffPct),
+			num(s.Reconcile.DiffPct), i64(s.ReaderConnections),
 		})
 	}
 	return rows

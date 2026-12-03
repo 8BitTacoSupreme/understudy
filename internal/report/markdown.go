@@ -230,6 +230,11 @@ func keepUpMarkdown(p func(string, ...any), r *run.Result) {
 		}
 		p("Replayed %d records from %s (cluster %s) into %s, in steps of %.0f s warmup + %.0f s window.",
 			rp.WindowRecords, strings.Join(src, ", "), rp.SourceCluster, strings.Join(dst, ", "), ku.WarmupSeconds, ku.StepSeconds)
+		var connects int64
+		for _, s := range ku.Steps {
+			connects += s.ReaderConnections
+		}
+		p("The replay reader opened %d broker connections on cluster %s (one client per step; steps.csv has each step's count).", connects, rp.SourceCluster)
 		if rp.SameCluster {
 			p("")
 			p("The source topics are on the target cluster, so reading them added outbound load equal to the replay rate (ADR-0004).")

@@ -14,9 +14,9 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 
-// readAhead is how many records each partition holds in memory ahead of its schedule.
-// Payloads never touch disk (ADR-0004), so this bounds memory: partitions × readAhead ×
-// record size.
+// readAhead is how many records each partition holds in memory ahead of its schedule, per
+// pass. Payloads never touch disk (ADR-0004), so this bounds memory: the next pass is read
+// while the current one is sent, so partitions × 2 × readAhead × record size.
 const readAhead = 4096
 
 // stuckAfter fails a pass whose reader makes no progress for this long: a window that
@@ -104,6 +104,9 @@ const fetchMaxWait = 100 * time.Millisecond
 type reader struct {
 	cl *kgo.Client
 	rs Ranges // each partition has records in the window
+	// idle is when the last pass had read every partition to the window's end, so every
+	// partition was paused.
+	idle time.Time
 }
 
 func newReader(brokers []string, rs Ranges, connects *atomic.Int64) (*reader, error) {
@@ -252,6 +255,11 @@ func (r *reader) pass(ctx context.Context, out map[string]map[int32]chan *kgo.Re
 			all[t] = append(all[t], p)
 		}
 	}
+	// A fetch sent before the last pass paused its partitions returns within fetchMaxWait.
+	// Seeking while it is in flight cancels it, and franz-go drops the connection of a
+	// cancelled request: one reconnect per pass, since each pass is read as soon as the one
+	// before it has been. Wait it out; once every partition is paused, nothing new is sent.
+	time.Sleep(time.Until(r.idle.Add(2 * fetchMaxWait)))
 	// Back to the window's start; the seek drops anything the client already buffered.
 	r.cl.SetOffsets(seek)
 	r.cl.ResumeFetchPartitions(all)
@@ -273,6 +281,7 @@ func (r *reader) pass(ctx context.Context, out map[string]map[int32]chan *kgo.Re
 			}
 		}
 		if finished == len(parts) {
+			r.idle = time.Now()
 			wg.Wait() // the forwarders send what is queued, then close
 			return nil
 		}

@@ -25,6 +25,9 @@ type Replayer struct {
 	Producer *Producer
 
 	readerConnects atomic.Int64
+	// passStarted, when set (tests only), runs as a partition's sender starts a pass, with
+	// how many of the pass's records were already read and waiting for it.
+	passStarted func(topic string, p int32, pass, ready int)
 }
 
 // ReaderConnects is how many broker connections the replay reader has opened so far: its
@@ -60,11 +63,20 @@ func (r *Replayer) Step(ctx context.Context, multiple float64, step time.Duratio
 	sctx, cancel := context.WithDeadline(ctx, end)
 	defer cancel()
 	clocks := map[string]map[int32]*PartitionClock{}
+	// Each pass is read as soon as the one before it has been read, while that one is still
+	// being sent, so its first records are waiting when they're due. Read after the previous
+	// pass was sent, they came one fetch late: a send-delay spike at every pass boundary. A
+	// partition's sender starts a pass once its sender for the previous pass is done, which
+	// keeps the partition's order.
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	var prev map[string]map[int32]chan struct{} // closed when that sender's pass is done
 	for pass := 0; pass < s.Passes(step) && sctx.Err() == nil; pass++ {
 		out := map[string]map[int32]chan *kgo.Record{}
-		var wg sync.WaitGroup
+		done := map[string]map[int32]chan struct{}{}
 		for _, rt := range r.Routes {
 			out[rt.Source] = map[int32]chan *kgo.Record{}
+			done[rt.Source] = map[int32]chan struct{}{}
 			if clocks[rt.Source] == nil {
 				clocks[rt.Source] = map[int32]*PartitionClock{}
 			}
@@ -74,9 +86,18 @@ func (r *Replayer) Step(ctx context.Context, multiple float64, step time.Duratio
 				}
 				ch := make(chan *kgo.Record, readAhead)
 				out[rt.Source][p] = ch
+				d := make(chan struct{})
+				done[rt.Source][p] = d
 				wg.Add(1)
-				go func(rt Route, clock *PartitionClock, ch <-chan *kgo.Record, pass int) {
+				go func(rt Route, p int32, clock *PartitionClock, ch <-chan *kgo.Record, pass int, after <-chan struct{}, d chan struct{}) {
 					defer wg.Done()
+					defer close(d)
+					if after != nil {
+						<-after
+					}
+					if r.passStarted != nil {
+						r.passStarted(rt.Source, p, pass, len(ch))
+					}
 					for rec := range ch {
 						due := start.Add(clock.Next(s.At(rec.Timestamp, pass)))
 						if !due.Before(end) || sctx.Err() != nil {
@@ -94,14 +115,13 @@ func (r *Replayer) Step(ctx context.Context, multiple float64, step time.Duratio
 						}
 						r.Producer.Send(ctx, rec, rt, due)
 					}
-				}(rt, clocks[rt.Source][p], ch, pass)
+				}(rt, p, clocks[rt.Source][p], ch, pass, prev[rt.Source][p], d)
 			}
 		}
-		err := rd.pass(sctx, out)
-		wg.Wait()
-		if err != nil {
+		if err := rd.pass(sctx, out); err != nil {
 			return err
 		}
+		prev = done
 	}
 	return nil
 }

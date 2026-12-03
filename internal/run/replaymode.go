@@ -217,7 +217,9 @@ func (e *engine) keepUp(ctx context.Context) {
 		st.WindowStart = st.Started.Add(tm.Warmup)
 		st.WindowEnd = st.WindowStart.Add(tm.Step)
 		e.logf("  step %d: %gx%s", i, m, map[bool]string{true: " (narrowing the range)"}[refine])
+		connects := rp.ReaderConnects()
 		serr := rp.Step(ctx, m, tm.Warmup+tm.Step)
+		st.ReaderConnections = rp.ReaderConnects() - connects
 		// Let the window's last scrape, acks and reads land.
 		select {
 		case <-ctx.Done():
