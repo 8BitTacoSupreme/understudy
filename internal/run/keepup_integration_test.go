@@ -45,17 +45,36 @@ func TestLiveKeepUpBracketsABrokerQuota(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer cl.Close()
+	// Cleanups run after the test function returns, last-in first-out: closing the client
+	// here, first, keeps it open for the cleanups below. A deferred Close ran before them,
+	// so they failed silently and every run left its topics and quota on the cluster.
+	t.Cleanup(cl.Close)
 	adm := kadm.NewClient(cl)
+	// cleanup runs undo with its own context: ctx is cancelled when the test function returns.
+	cleanup := func(what string, undo func(context.Context) error) {
+		t.Cleanup(func() {
+			cctx, ccancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer ccancel()
+			if err := undo(cctx); err != nil {
+				t.Errorf("cleanup: %s: %v", what, err)
+			}
+		})
+	}
 
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 36)
 	src, dst := "understudy-it-keepup-src-"+suffix, "understudy-it-keepup-dst-"+suffix
 	if res, err := adm.CreateTopics(ctx, 3, 1, nil, src, dst); err != nil || res.Error() != nil {
 		t.Fatalf("create topics: %v %v", err, res.Error())
 	}
-	t.Cleanup(func() { _, _ = adm.DeleteTopics(context.Background(), src, dst) })
+	cleanup("deleting topics "+src+", "+dst, func(ctx context.Context) error {
+		res, err := adm.DeleteTopics(ctx, src, dst)
+		if err != nil {
+			return err
+		}
+		return res.Error()
+	})
 	client := "understudy-replay"
-	quota := func(remove bool) error {
+	quota := func(ctx context.Context, remove bool) error {
 		res, err := adm.AlterClientQuotas(ctx, []kadm.AlterClientQuotaEntry{{
 			Entity: kadm.ClientQuotaEntity{{Type: "client-id", Name: &client}},
 			Ops:    []kadm.AlterClientQuotaOp{{Key: "producer_byte_rate", Value: quotaBytesPerSec, Remove: remove}},
@@ -70,10 +89,10 @@ func TestLiveKeepUpBracketsABrokerQuota(t *testing.T) {
 		}
 		return nil
 	}
-	if err := quota(false); err != nil {
+	if err := quota(ctx, false); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = quota(true) })
+	cleanup("removing the "+client+" quota", func(ctx context.Context) error { return quota(ctx, true) })
 
 	// Seed the window: seedRate records/s for seedWindow, an hour ago.
 	from := time.Now().Add(-time.Hour).Truncate(time.Second)

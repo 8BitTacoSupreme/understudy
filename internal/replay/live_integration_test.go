@@ -37,7 +37,9 @@ func liveBootstrap(t *testing.T) string {
 }
 
 // liveTopics creates a source and a target topic with partitions partitions each and
-// deletes them when the test ends.
+// deletes them when the test ends. Close adm's client with t.Cleanup registered before
+// this call, never with defer: a deferred Close runs before any cleanup, so the delete
+// fails (reported as an error) and the topics stay on the cluster.
 func liveTopics(t *testing.T, adm *kadm.Client, partitions int32) (src, dst string) {
 	t.Helper()
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 36)
@@ -54,7 +56,13 @@ func liveTopics(t *testing.T, adm *kadm.Client, partitions int32) (src, dst stri
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		_, _ = adm.DeleteTopics(ctx, src, dst)
+		res, err := adm.DeleteTopics(ctx, src, dst)
+		if err == nil {
+			err = res.Error()
+		}
+		if err != nil {
+			t.Errorf("cleanup: deleting topics %s, %s: %v", src, dst, err)
+		}
 	})
 	return src, dst
 }
@@ -143,7 +151,7 @@ func TestLiveShortStepSendsOnlyWhatFits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer cl.Close()
+	t.Cleanup(cl.Close)
 	adm := kadm.NewClient(cl)
 	src, dst := liveTopics(t, adm, 3)
 	from, to, _ := seedWindow(t, ctx, cl, src)
@@ -199,7 +207,7 @@ func TestLiveWindowIsAnOffsetRange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer cl.Close()
+	t.Cleanup(cl.Close)
 	adm := kadm.NewClient(cl)
 	src, dst := liveTopics(t, adm, 1)
 	from := time.Now().Add(-time.Hour).Truncate(time.Second)
@@ -264,7 +272,7 @@ func TestLivePartitionsDontWaitForEachOther(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer cl.Close()
+	t.Cleanup(cl.Close)
 	adm := kadm.NewClient(cl)
 	// Partition 3 stays empty: with nothing in the window and nothing after it, the reader
 	// must leave it out, or it never reaches the window's end and the second pass never starts.
@@ -355,7 +363,7 @@ func TestLiveReplayRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer cl.Close()
+	t.Cleanup(cl.Close)
 	adm := kadm.NewClient(cl)
 	src, dst := liveTopics(t, adm, 3)
 
