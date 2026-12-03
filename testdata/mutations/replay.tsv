@@ -1,7 +1,7 @@
 # Mutations for internal/replay. Columns (TAB-separated): file, old, new, package[, tags, go test args].
 # Run: UNDERSTUDY_IT_BOOTSTRAP=localhost:9092 bash scripts/mutate.sh testdata/mutations/replay.tsv
 # Rows tagged integration need the M1 lab (bash lab/aio/up.sh).
-internal/replay/guard.go	if !slices.Contains(cfg.Target.AllowClusterIDs, dst.ClusterID) {	if false {	./internal/replay/
+internal/replay/guard.go	if !slices.Contains(cfg.Target.AllowClusterIDs, dst.ClusterID) {	if false && !slices.Contains(cfg.Target.AllowClusterIDs, dst.ClusterID) {	./internal/replay/
 internal/replay/guard.go	slices.Contains(cfg.Target.AllowClusterIDs, dst.ClusterID)	slices.Contains(cfg.Target.AllowClusterIDs, src.ClusterID)	./internal/replay/
 internal/replay/guard.go	sameCluster := src.ClusterID == dst.ClusterID	sameCluster := false	./internal/replay/
 internal/replay/guard.go	if other.Name == tp.ReplayAs {	if false {	./internal/replay/
@@ -28,7 +28,7 @@ internal/replay/joiner.go	delete(j.sent, k)\n\t\tj.match(readAt, sentAt)	j.match
 internal/replay/joiner.go	j.sent[k] = sentAt	_ = sentAt	./internal/replay/
 internal/replay/joiner.go	j.read[k] = readAt	_ = readAt	./internal/replay/
 internal/replay/joiner.go	if d < 0 {	if false {	./internal/replay/
-internal/replay/joiner.go	if now.Sub(at) > maxAge {\n\t\t\tdelete(j.read, k)	if false {\n\t\t\tdelete(j.read, k)	./internal/replay/
+internal/replay/joiner.go	if now.Sub(at) > maxAge {\n\t\t\tdelete(j.read, k)	if false && now.Sub(at) > maxAge {\n\t\t\tdelete(j.read, k)	./internal/replay/
 internal/replay/joiner.go	if now.Sub(at) > maxAge {\n\t\t\tdelete(j.sent, k)	if now.Sub(at) >= 0 {\n\t\t\tdelete(j.sent, k)	./internal/replay/
 internal/replay/joiner.go	j.foreign += foreign	j.foreign += 0	./internal/replay/
 internal/replay/joiner.go	k := recordKey{topic, partition, offset}\n\tj.mu.Lock()\n\tdefer j.mu.Unlock()\n\tif sentAt	k := recordKey{topic, 0, offset}\n\tj.mu.Lock()\n\tdefer j.mu.Unlock()\n\tif sentAt	./internal/replay/
@@ -49,7 +49,7 @@ internal/replay/producer.go	kgo.RecordPartitioner(routePartitioner{keep: keep}),
 internal/replay/reader.go	r := Range{Start: s.Offset, End: max(e.Offset, s.Offset)}	r := Range{Start: s.Offset - 1, End: max(e.Offset, s.Offset)}	./internal/replay/	integration	-run TestLive
 internal/replay/reader.go	End: max(e.Offset, s.Offset)}	End: max(e.Offset, s.Offset) + 1}	./internal/replay/	integration	-run TestLive
 # The reader's per-partition logic, in unit tests (no broker).
-internal/replay/reader.go	kgo.NewOffset().At(rg.Start)	kgo.NewOffset().AtStart()	./internal/replay/
+internal/replay/reader.go	kgo.NewOffset().At(rg.Start)	kgo.NewOffset().AtStart(); _ = rg	./internal/replay/
 internal/replay/reader.go	if rec.Offset >= pt.rg.End-1 {	if false {	./internal/replay/
 internal/replay/reader.go	if rec.Offset >= pt.rg.End {	if false {	./internal/replay/
 internal/replay/reader.go	if rec.Offset < pt.next {	if false {	./internal/replay/

@@ -10,7 +10,9 @@
 # (tracked + untracked, minus ignored) is copied to a scratch dir, `old` is replaced by
 # `new` in the copy (it must occur exactly once), and `go test` runs on the package there.
 # A failing test means the mutant was KILLED (good). A passing test means it SURVIVED: the
-# test doesn't cover that behaviour, which is a defect.
+# test doesn't cover that behaviour, which is a defect. A mutant that doesn't build (a
+# compile or vet error, such as an unused variable left behind) is BROKEN: no test ran, so
+# nothing was caught. Rewrite its row so it builds.
 #
 # Before any mutant of a given (package, tags, args), the same command runs on an
 # unmutated copy. If that baseline fails, its mutants are BROKEN, never KILLED, because a
@@ -101,6 +103,13 @@ open(p, "w").write(s.replace(old, new))' "$d/$file" "$old" "$new"; then
   if [ "$T_RC" -eq 0 ]; then
     echo "SURVIVED #$n $file: [$old] -> [$new]"
     survived=$((survived + 1))
+  elif printf '%s' "$T_OUT" | grep -E '\[(build|setup) failed\]' >/dev/null; then
+    # go test prints "FAIL <pkg> [build failed]" for compile and vet errors: that FAIL line
+    # once counted as a kill although no test ran. Not grep -q: exiting at the first match
+    # can kill printf with SIGPIPE, and under pipefail the miss would fall through to KILLED.
+    why=$(printf '%s\n' "$T_OUT" | grep -m1 -E '\.go:[0-9]+:[0-9]+: ' || printf '%s\n' "$T_OUT" | grep -m1 -E 'failed\]')
+    echo "BROKEN   #$n $file: [$old] -> [$new] doesn't build, so no test ran: $why"
+    broken=$((broken + 1))
   elif printf '%s' "$T_OUT" | grep -qE '^(--- FAIL|FAIL)'; then
     first=$(printf '%s\n' "$T_OUT" | grep -m1 -E '^\s*--- FAIL' || true)
     echo "KILLED   #$n $file: [$old] -> [$new]  ${first# }"

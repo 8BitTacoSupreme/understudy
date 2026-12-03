@@ -55,7 +55,7 @@ internal/config/config.go	if *pr.Idempotent && pr.Acks != "all"	if false && pr.A
 internal/config/config.go	if *pr.BatchBytes < 1024 {	if *pr.BatchBytes < 512 {	./internal/config/
 internal/config/config.go	errs.oneOf("target.producer.acks", pr.Acks, Enums["target.producer.acks"])	_ = 0	./internal/config/
 internal/config/config.go	errs.oneOf("target.timestamps", t.Timestamps, Enums["target.timestamps"])	_ = 0	./internal/config/
-internal/config/config.go	if !increasing {	if false {	./internal/config/
+internal/config/config.go	if !increasing {	if false && !increasing {	./internal/config/
 internal/config/config.go	if m <= 0 {	if m < 0 {	./internal/config/
 internal/config/config.go	if !slices.Equal(k.Multiples, []float64{1}) {	if false {	./internal/config/
 internal/config/config.go	slices.Max(k.Multiples) > 1	slices.Max(k.Multiples) > 2	./internal/config/
