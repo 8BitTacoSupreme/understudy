@@ -4,6 +4,7 @@ import (
 	"context"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
@@ -22,7 +23,13 @@ type Replayer struct {
 	// Window has From, Length and Loop; Step sets the multiple.
 	Window   Schedule
 	Producer *Producer
+
+	readerConnects atomic.Int64
 }
+
+// ReaderConnects is how many broker connections the replay reader has opened so far: its
+// load on the source cluster, which may be the cluster under test.
+func (r *Replayer) ReaderConnects() int64 { return r.readerConnects.Load() }
 
 // Step replays the window at multiple for step, starting now. Each source partition has
 // its own sender, which keeps the partition's log order and sends each record when the
@@ -34,6 +41,20 @@ func (r *Replayer) Step(ctx context.Context, multiple float64, step time.Duratio
 	if err := s.Check(step); err != nil {
 		return err
 	}
+	read := Ranges{}
+	for _, rt := range r.Routes {
+		read[rt.Source] = map[int32]Range{}
+		for p, rg := range r.Ranges[rt.Source] {
+			if rg.End > rg.Start {
+				read[rt.Source][p] = rg
+			}
+		}
+	}
+	rd, err := newReader(r.SourceBrokers, read, &r.readerConnects)
+	if err != nil {
+		return err
+	}
+	defer rd.close()
 	start := time.Now()
 	end := start.Add(step)
 	sctx, cancel := context.WithDeadline(ctx, end)
@@ -47,10 +68,7 @@ func (r *Replayer) Step(ctx context.Context, multiple float64, step time.Duratio
 			if clocks[rt.Source] == nil {
 				clocks[rt.Source] = map[int32]*PartitionClock{}
 			}
-			for p, rg := range r.Ranges[rt.Source] {
-				if rg.End <= rg.Start {
-					continue
-				}
+			for p := range read[rt.Source] {
 				if clocks[rt.Source][p] == nil {
 					clocks[rt.Source][p] = &PartitionClock{}
 				}
@@ -79,7 +97,7 @@ func (r *Replayer) Step(ctx context.Context, multiple float64, step time.Duratio
 				}(rt, clocks[rt.Source][p], ch, pass)
 			}
 		}
-		err := readPass(sctx, r.SourceBrokers, r.Ranges, out)
+		err := rd.pass(sctx, out)
 		wg.Wait()
 		if err != nil {
 			return err

@@ -48,12 +48,29 @@ internal/replay/producer.go	c.AckP99Ms = float64(b.ack.ValueAtQuantile(99)) / 10
 internal/replay/producer.go	kgo.RecordPartitioner(routePartitioner{keep: keep}),	kgo.RecordPartitioner(kgo.StickyKeyPartitioner(nil)),	./internal/replay/	integration	-run TestLive
 internal/replay/reader.go	r := Range{Start: s.Offset, End: max(e.Offset, s.Offset)}	r := Range{Start: s.Offset - 1, End: max(e.Offset, s.Offset)}	./internal/replay/	integration	-run TestLive
 internal/replay/reader.go	End: max(e.Offset, s.Offset)}	End: max(e.Offset, s.Offset) + 1}	./internal/replay/	integration	-run TestLive
-# No row for reader.go's `if rec.Offset >= rg.End {` (fetched past the window): with
-# ordinary topics the `>= rg.End-1` check below always stops the reader first, so removing
-# it changes nothing a test can see. It only matters when the window's last offset is a
-# transaction marker or a compaction gap, which no test builds. Coverage given up there.
-internal/replay/reader.go	kgo.NewOffset().At(rg.Start)	kgo.NewOffset().AtStart()	./internal/replay/	integration	-run TestLive
-internal/replay/reader.go	if rec.Offset >= rg.End-1 {	if false {	./internal/replay/	integration	-run TestLive
+# The reader's per-partition logic, in unit tests (no broker).
+internal/replay/reader.go	kgo.NewOffset().At(rg.Start)	kgo.NewOffset().AtStart()	./internal/replay/
+internal/replay/reader.go	if rec.Offset >= pt.rg.End-1 {	if false {	./internal/replay/
+internal/replay/reader.go	if rec.Offset >= pt.rg.End {	if false {	./internal/replay/
+internal/replay/reader.go	if rec.Offset < pt.next {	if false {	./internal/replay/
+internal/replay/reader.go	(pt.finished || len(pt.queue) > cap(pt.ch)-len(pt.ch))	(pt.finished)	./internal/replay/
+internal/replay/reader.go	stop := !pt.paused && (pt.finished ||	stop := !pt.paused && (false ||	./internal/replay/
+internal/replay/reader.go	pt.paused = !pt.finished	pt.paused = false	./internal/replay/
+internal/replay/reader.go	if pt.paused && !pt.finished {	if pt.paused {	./internal/replay/
+internal/replay/reader.go	cl.ResumeFetchPartitions(map[string][]int32{pt.topic: {pt.p}})	_ = cl	./internal/replay/
+internal/replay/reader.go	case wake <- struct{}{}:	case <-make(chan struct{}):	./internal/replay/
+internal/replay/reader.go	case pt.ch <- rec:\n\t\tcase <-ctx.Done():	case pt.ch <- rec:\n\t\tcase <-make(chan struct{}):	./internal/replay/
+internal/replay/reader.go	defer close(pt.ch)	defer func() {}()	./internal/replay/
+# The reader on the lab: one client for the step, each pass from the window's start.
+internal/replay/reader.go	kgo.FetchMaxWait(fetchMaxWait),	kgo.FetchMaxWait(5 * time.Second),	./internal/replay/	integration	-run TestLive
+internal/replay/reader.go	r.cl.SetOffsets(seek)	_ = seek	./internal/replay/	integration	-run TestLive
+internal/replay/reader.go	r.cl.ResumeFetchPartitions(all)	_ = all	./internal/replay/	integration	-run TestLive
+internal/replay/reader.go	if finished == len(parts) {	if false {	./internal/replay/	integration	-run TestLive
+internal/replay/reader.go	c.n.Add(1)	c.n.Add(0)	./internal/replay/	integration	-run TestLive
+internal/replay/step.go	if rg.End > rg.Start {	if true {	./internal/replay/	integration	-run TestLive
+# No row for the reader's stuck check (`case ok && idle > stuckAfter:`): it needs a
+# partition that makes no progress for 30 s, which no test builds. The old reader's check
+# was untested too. Coverage given up there.
 internal/replay/step.go	due := start.Add(clock.Next(s.At(rec.Timestamp, pass)))	due := start	./internal/replay/	integration	-run TestLive
 internal/replay/step.go	if !due.Before(end) || sctx.Err() != nil {	if sctx.Err() != nil {	./internal/replay/	integration	-run TestLive
 internal/replay/step.go	if wait := time.Until(due); wait > sendEarly {	if wait := time.Until(due); wait > sendEarly && false {	./internal/replay/	integration	-run TestLive

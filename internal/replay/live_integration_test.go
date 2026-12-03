@@ -265,7 +265,9 @@ func TestLivePartitionsDontWaitForEachOther(t *testing.T) {
 	}
 	defer cl.Close()
 	adm := kadm.NewClient(cl)
-	src, dst := liveTopics(t, adm, 3)
+	// Partition 3 stays empty: with nothing in the window and nothing after it, the reader
+	// must leave it out, or it never reaches the window's end and the second pass never starts.
+	src, dst := liveTopics(t, adm, 4)
 	const perPartition = 6000 // > readAhead (4096)
 	from := time.Now().Add(-time.Hour).Truncate(time.Second)
 	to := from.Add(3 * time.Second)
@@ -312,6 +314,16 @@ func TestLivePartitionsDontWaitForEachOther(t *testing.T) {
 	}
 	if sent != 2*3*perPartition || maxDelay > 250 {
 		t.Errorf("sent %d of %d records in two passes, max send delay %.0f ms; want all of them, none more than 250 ms late", sent, 2*3*perPartition, maxDelay)
+	}
+	// One client reads the whole step. A consumer client connects at most twice to each
+	// broker (metadata and fetch) plus once to each seed, however many partitions and
+	// passes; a client per partition per pass churned connections on the source cluster.
+	brokers, err := adm.ListBrokers(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, limit := rp.ReaderConnects(), int64(2*len(brokers)+1); n == 0 || n > limit {
+		t.Errorf("the reader opened %d broker connections for 2 passes over 3 partitions; want 1 to %d (one client for the step)", n, limit)
 	}
 }
 
