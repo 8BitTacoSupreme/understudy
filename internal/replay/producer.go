@@ -8,11 +8,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/HdrHistogram/hdrhistogram-go"
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/8BitTacoSupreme/understudy/internal/config"
+	"github.com/8BitTacoSupreme/understudy/internal/hdr"
 )
 
 // maxBufferedRecords is franz-go's default, set explicitly so tunings.csv can state it.
@@ -157,15 +157,31 @@ type SendSecond struct {
 	// AckP99Ms and AckMaxMs: time from send to the broker's ack, for acks in this second.
 	AckP99Ms float64 `json:"ack_p99_ms"`
 	AckMaxMs float64 `json:"ack_max_ms"`
-	delay    *hdrhistogram.Histogram
-	ack      *hdrhistogram.Histogram
+	delay    hdr.Hist
+	ack      hdr.Hist
 }
 
 // Stats collects SendSeconds.
 type Stats struct {
 	mu      sync.Mutex
 	secs    map[int64]*SendSecond
+	newest  int64 // the newest second with a send or an ack
 	lastErr string
+}
+
+// wrote packs the histograms of the seconds hdr.PackAfter behind sec, when sec (a send or
+// an ack, never a schedule: records are scheduled well ahead) is the newest yet.
+func (s *Stats) wrote(sec int64) {
+	if sec <= s.newest {
+		return
+	}
+	s.newest = sec
+	for _, b := range s.secs {
+		if b.Unix <= sec-hdr.PackAfter {
+			b.delay.Pack()
+			b.ack.Pack()
+		}
+	}
 }
 
 // NewStats returns empty send statistics.
@@ -174,8 +190,7 @@ func NewStats() *Stats { return &Stats{secs: map[int64]*SendSecond{}} }
 func (s *Stats) bucket(sec int64) *SendSecond {
 	b := s.secs[sec]
 	if b == nil {
-		b = &SendSecond{Unix: sec, delay: hdrhistogram.New(1, int64(time.Hour/time.Microsecond), 3),
-			ack: hdrhistogram.New(1, int64(time.Hour/time.Microsecond), 3)}
+		b = &SendSecond{Unix: sec}
 		s.secs[sec] = b
 	}
 	return b
@@ -193,7 +208,8 @@ func (s *Stats) sent(at time.Time, delay time.Duration, bytes int) {
 	b := s.bucket(at.Unix())
 	b.Sent++
 	b.Bytes += int64(bytes)
-	_ = b.delay.RecordValue(max(delay.Microseconds(), 1)) // an hour behind is past the histogram: the step is long lost anyway
+	_ = b.delay.Record(max(delay.Microseconds(), 1)) // an hour behind is past the histogram: the step is long lost anyway
+	s.wrote(b.Unix)
 }
 
 func (s *Stats) acked(at time.Time, took time.Duration) {
@@ -201,7 +217,8 @@ func (s *Stats) acked(at time.Time, took time.Duration) {
 	defer s.mu.Unlock()
 	b := s.bucket(at.Unix())
 	b.Acked++
-	_ = b.ack.RecordValue(max(took.Microseconds(), 1)) // over an hour: off the histogram, and the step long failed
+	_ = b.ack.Record(max(took.Microseconds(), 1)) // over an hour: off the histogram, and the step long failed
+	s.wrote(b.Unix)
 }
 
 func (s *Stats) failed(at time.Time, err error) {
@@ -218,15 +235,15 @@ func (s *Stats) Seconds() []SendSecond {
 	out := make([]SendSecond, 0, len(s.secs))
 	for _, b := range s.secs {
 		c := *b
-		if b.delay.TotalCount() > 0 {
-			c.MaxDelayMs = float64(b.delay.Max()) / 1000
-			c.P99DelayMs = float64(b.delay.ValueAtQuantile(99)) / 1000
+		if d := b.delay.Read(); d != nil {
+			c.MaxDelayMs = float64(d.Max()) / 1000
+			c.P99DelayMs = float64(d.ValueAtQuantile(99)) / 1000
 		}
-		if b.ack.TotalCount() > 0 {
-			c.AckMaxMs = float64(b.ack.Max()) / 1000
-			c.AckP99Ms = float64(b.ack.ValueAtQuantile(99)) / 1000
+		if a := b.ack.Read(); a != nil {
+			c.AckMaxMs = float64(a.Max()) / 1000
+			c.AckP99Ms = float64(a.ValueAtQuantile(99)) / 1000
 		}
-		c.delay, c.ack = nil, nil
+		c.delay, c.ack = hdr.Hist{}, hdr.Hist{}
 		out = append(out, c)
 	}
 	sortSeconds(out)

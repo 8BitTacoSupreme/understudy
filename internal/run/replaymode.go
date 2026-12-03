@@ -13,7 +13,6 @@ import (
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
 	"github.com/8BitTacoSupreme/understudy/internal/kadmin"
 	"github.com/8BitTacoSupreme/understudy/internal/replay"
-	"github.com/8BitTacoSupreme/understudy/internal/scrape"
 	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
 
@@ -386,16 +385,7 @@ func (e *engine) startScraper(parent context.Context, start time.Time) *scraper 
 				return
 			case <-time.After(time.Until(at)):
 			}
-			snaps := make([]*scrape.Snapshot, len(endpoints))
-			var wg sync.WaitGroup
-			for i, ep := range endpoints {
-				wg.Add(1)
-				go func(i int, ep string) {
-					defer wg.Done()
-					snaps[i] = scrape.Fetch(ctx, e.http, ep, e.scrapeTimeout(), maxScrapeBytes)
-				}(i, ep)
-			}
-			wg.Wait()
+			snaps := e.scrapeAll(ctx, endpoints)
 			s.mu.Lock()
 			s.got = append(s.got, tick{At: at, Snaps: snaps})
 			s.mu.Unlock()

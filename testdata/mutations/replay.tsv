@@ -44,7 +44,7 @@ internal/replay/producer.go	if p.keepSource {	if true {	./internal/replay/	integ
 internal/replay/producer.go	p.joiner.Acked(r.Topic, r.Partition, r.Offset, sentAt)	_ = sentAt	./internal/replay/	integration	-run TestLive
 internal/replay/producer.go	p.stats.acked(ackedAt, ackedAt.Sub(sentAt))	_ = ackedAt	./internal/replay/	integration	-run TestLive
 internal/replay/producer.go	p.stats.acked(ackedAt, ackedAt.Sub(sentAt))	p.stats.acked(ackedAt, 0)	./internal/replay/	integration	-run TestLive
-internal/replay/producer.go	c.AckP99Ms = float64(b.ack.ValueAtQuantile(99)) / 1000	c.AckP99Ms = 0	./internal/replay/	integration	-run TestLive
+internal/replay/producer.go	c.AckP99Ms = float64(a.ValueAtQuantile(99)) / 1000	c.AckP99Ms = 0	./internal/replay/	integration	-run TestLive
 internal/replay/producer.go	kgo.RecordPartitioner(routePartitioner{keep: keep}),	kgo.RecordPartitioner(kgo.StickyKeyPartitioner(nil)),	./internal/replay/	integration	-run TestLive
 internal/replay/reader.go	r := Range{Start: s.Offset, End: max(e.Offset, s.Offset)}	r := Range{Start: s.Offset - 1, End: max(e.Offset, s.Offset)}	./internal/replay/	integration	-run TestLive
 internal/replay/reader.go	End: max(e.Offset, s.Offset)}	End: max(e.Offset, s.Offset) + 1}	./internal/replay/	integration	-run TestLive

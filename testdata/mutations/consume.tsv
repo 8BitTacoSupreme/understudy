@@ -9,7 +9,7 @@ internal/consume/observer.go	if b.Unix < from || b.Unix >= to {	if b.Unix < from
 internal/consume/observer.go	o.record(r.Timestamp, r.Attrs.TimestampType() == 1, now)	o.record(r.Timestamp, false, now)	./internal/consume/	integration	-run TestLiveE2E
 internal/consume/observer.go	kgo.ConsumeResetOffset(kgo.NewOffset().AtEnd()),	kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()),	./internal/consume/	integration	-run TestLiveE2E
 internal/consume/observer.go	o.batch(m, time.Now())	_ = m	./internal/consume/	integration	-run TestLiveE2E
-internal/consume/observer.go	c.hist = hdrhistogram.Import(b.hist.Export())	c.hist = b.hist	./internal/consume/		
+internal/consume/observer.go	c.hist = b.hist.Copy()	c.hist = b.hist	./internal/consume/		
 internal/consume/observer.go	if h == nil || h.TotalCount() == 0 {	if h == nil {	./internal/consume/		
 internal/consume/observer.go	o.keyed(r.Topic, r.Partition, r.Offset, now)	_ = now	./internal/consume/
 internal/consume/observer.go	if o.keyed != nil {	if false {	./internal/consume/

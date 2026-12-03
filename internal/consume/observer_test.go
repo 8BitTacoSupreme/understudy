@@ -5,7 +5,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/HdrHistogram/hdrhistogram-go"
 	"github.com/twmb/franz-go/pkg/kgo"
+
+	"github.com/8BitTacoSupreme/understudy/internal/hdr"
 )
 
 var base = time.Unix(1_795_985_000, 0)
@@ -123,5 +126,47 @@ func TestSecondsReturnsCopies(t *testing.T) {
 	o.record(base, false, base.Add(2*time.Millisecond))
 	if secs[0].Records != 1 || secs[0].Latency().N != 1 {
 		t.Errorf("a later record changed an earlier copy: %+v", secs[0])
+	}
+}
+
+// A run keeps every second until it ends, so finished seconds hold their E2E histogram
+// packed. Results must be exactly those of plain histograms, including a late value for a
+// second already packed (E2E is recorded when a read is matched to its ack, which can come
+// after the read).
+func TestObserverPacksFinishedSeconds(t *testing.T) {
+	o := NewKeyedObserver(func(string, int32, int64, time.Time) {})
+	want := hdrhistogram.New(1, maxE2EMicros, 3)
+	const n = 60
+	for sec := int64(0); sec < n; sec++ {
+		for i := int64(0); i < 200; i++ {
+			d := time.Duration(1000+sec*37+i*11) * time.Microsecond
+			o.RecordE2E(base.Add(time.Duration(sec)*time.Second), d)
+			_ = want.RecordValue(d.Microseconds())
+		}
+	}
+	// The last hdr.PackAfter seconds stay live: values for them may still come.
+	live := hdrhistogram.New(1, maxE2EMicros, 3).ByteSize()
+	for sec := int64(n - hdr.PackAfter); sec < n; sec++ {
+		if got := o.secs[base.Unix()+sec].hist.Size(); got != live {
+			t.Errorf("second %d of %d holds %d bytes, want it live (%d)", sec, n, got, live)
+		}
+	}
+	o.RecordE2E(base.Add(5*time.Second), 7*time.Second)
+	_ = want.RecordValue(7_000_000)
+
+	held := 0
+	for _, b := range o.secs {
+		held += b.hist.Size()
+	}
+	// Live: those seconds plus the unpacked late one, at 188 KB each.
+	if limit := (hdr.PackAfter+2)*live + n*8<<10; held > limit {
+		t.Errorf("%d seconds hold %d KB of histograms, want at most %d KB", n, held>>10, limit>>10)
+	}
+	got := Summarize(o.Seconds(), base.Unix(), base.Unix()+n)
+	if got.E2E != latency(want) {
+		t.Errorf("E2E over packed seconds = %+v, want %+v", got.E2E, latency(want))
+	}
+	if l := o.Seconds()[5].Latency(); l.N != 201 || l.Max != latency(want).Max {
+		t.Errorf("second 5 (packed, then a late value) = %+v, want 201 values up to %v ms", l, latency(want).Max)
 	}
 }

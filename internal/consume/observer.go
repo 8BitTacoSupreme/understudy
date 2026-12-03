@@ -11,6 +11,8 @@ import (
 
 	"github.com/HdrHistogram/hdrhistogram-go"
 	"github.com/twmb/franz-go/pkg/kgo"
+
+	"github.com/8BitTacoSupreme/understudy/internal/hdr"
 )
 
 // batchHeaderBytes is the size of a v2 record batch header (baseOffset 8, length 4,
@@ -37,14 +39,15 @@ type Second struct {
 	Batches   int64 `json:"batches"`
 	WireBytes int64 `json:"wire_bytes"`
 	// FetchErrors counts errors returned by polling.
-	FetchErrors int64                   `json:"fetch_errors"`
-	hist        *hdrhistogram.Histogram // E2E in µs
+	FetchErrors int64    `json:"fetch_errors"`
+	hist        hdr.Hist // E2E in µs
 }
 
 // Observer implements franz-go's fetch hooks and keeps per-second buckets.
 type Observer struct {
 	mu      sync.Mutex
 	secs    map[int64]*Second
+	newest  int64 // the newest second with an E2E value
 	lastErr string
 	// keyed, when set, receives every record instead of the CreateTime E2E (replay mode).
 	keyed func(topic string, partition int32, offset int64, at time.Time)
@@ -70,8 +73,7 @@ func (o *Observer) RecordE2E(at time.Time, d time.Duration) {
 func (o *Observer) bucket(sec int64) *Second {
 	b := o.secs[sec]
 	if b == nil {
-		// 3 significant figures: 0.1% resolution from 1 µs to an hour.
-		b = &Second{Unix: sec, hist: hdrhistogram.New(1, maxE2EMicros, 3)}
+		b = &Second{Unix: sec}
 		o.secs[sec] = b
 	}
 	return b
@@ -115,8 +117,16 @@ func (o *Observer) recordLatency(b *Second, d time.Duration) {
 	if us < 1 {
 		us = 1 // CreateTime has 1 ms resolution, so a sub-µs E2E only means "this millisecond"
 	}
-	if err := b.hist.RecordValue(us); err != nil {
+	if err := b.hist.Record(us); err != nil {
 		b.Overflow++
+	}
+	if b.Unix > o.newest { // pack the seconds now hdr.PackAfter behind
+		o.newest = b.Unix
+		for _, old := range o.secs {
+			if old.Unix <= b.Unix-hdr.PackAfter {
+				old.hist.Pack()
+			}
+		}
 	}
 }
 
@@ -147,7 +157,7 @@ func (o *Observer) Seconds() []Second {
 	out := make([]Second, 0, len(o.secs))
 	for _, b := range o.secs {
 		c := *b
-		c.hist = hdrhistogram.Import(b.hist.Export())
+		c.hist = b.hist.Copy()
 		out = append(out, c)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Unix < out[j].Unix })
@@ -202,8 +212,8 @@ func Summarize(secs []Second, from, to int64) Summary {
 		s.Batches += b.Batches
 		s.WireBytes += b.WireBytes
 		s.FetchErrors += b.FetchErrors
-		if b.hist != nil {
-			h.Merge(b.hist)
+		if r := b.hist.Read(); r != nil {
+			h.Merge(r)
 		}
 	}
 	s.E2E = latency(h)
@@ -211,7 +221,7 @@ func Summarize(secs []Second, from, to int64) Summary {
 }
 
 // SecondLatency is one second's E2E distribution.
-func (b Second) Latency() Latency { return latency(b.hist) }
+func (b Second) Latency() Latency { return latency(b.hist.Read()) }
 
 func latency(h *hdrhistogram.Histogram) Latency {
 	if h == nil || h.TotalCount() == 0 {

@@ -299,6 +299,24 @@ func (e *engine) preflight(ctx context.Context) error {
 
 func (e *engine) interval() time.Duration { return config.ScrapeInterval }
 
+// scrapeAll scrapes every endpoint once, in parallel, and keeps only the series the
+// analysis reads: a run holds every scrape until it ends, and a whole JMX scrape grows with
+// the cluster's topic count (942 topics: 3.1 MB a scrape, and a ladder ran out of memory).
+func (e *engine) scrapeAll(ctx context.Context, endpoints []string) []*scrape.Snapshot {
+	keep := window.Needed(e.topics)
+	snaps := make([]*scrape.Snapshot, len(endpoints))
+	var wg sync.WaitGroup
+	for i, ep := range endpoints {
+		wg.Add(1)
+		go func(i int, ep string) {
+			defer wg.Done()
+			snaps[i] = scrape.Fetch(ctx, e.http, ep, e.scrapeTimeout(), maxScrapeBytes).Keep(keep)
+		}(i, ep)
+	}
+	wg.Wait()
+	return snaps
+}
+
 // scrapeTimeout is shorter than the interval so a slow endpoint can't stack scrapes.
 func (e *engine) scrapeTimeout() time.Duration {
 	t := e.interval() * 8 / 10
@@ -349,17 +367,7 @@ func (e *engine) measure(ctx context.Context) {
 		if !at.Before(warmupEnd) {
 			phase = "window"
 		}
-		snaps := make([]*scrape.Snapshot, len(endpoints))
-		var sw sync.WaitGroup
-		for i, ep := range endpoints {
-			sw.Add(1)
-			go func(i int, ep string) {
-				defer sw.Done()
-				snaps[i] = scrape.Fetch(ctx, e.http, ep, e.scrapeTimeout(), maxScrapeBytes)
-			}(i, ep)
-		}
-		sw.Wait()
-		ticks = append(ticks, tick{At: at, Phase: phase, Snaps: snaps})
+		ticks = append(ticks, tick{At: at, Phase: phase, Snaps: e.scrapeAll(ctx, endpoints)})
 		if k%max(1, int(10*time.Second/interval)) == 0 {
 			e.progress(start, phase, ticks, obs)
 		}

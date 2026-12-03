@@ -6,9 +6,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/HdrHistogram/hdrhistogram-go"
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/8BitTacoSupreme/understudy/internal/config"
+	"github.com/8BitTacoSupreme/understudy/internal/hdr"
 )
 
 // target.producer must reach franz-go exactly: its own defaults differ from the schema's
@@ -73,4 +75,62 @@ target:
 	q := c.Target.Producer
 	q.Acks = "0"
 	check("acks 0", q, 20*time.Millisecond, 65536, kgo.NoAck(), kgo.Lz4Compression(), true)
+}
+
+// A run keeps every second until it ends, so finished seconds hold their send-delay and
+// ack histograms packed. Each second's percentiles must be exactly those of plain
+// histograms, including a late value for a packed second. Scheduling ahead (the reader
+// schedules up to a read-ahead in advance) must not pack seconds still being sent.
+func TestStatsPacksFinishedSeconds(t *testing.T) {
+	s := NewStats()
+	base := time.Unix(1_800_000_000, 0)
+	const n = 60
+	delays, acks := map[int64]*hdrhistogram.Histogram{}, map[int64]*hdrhistogram.Histogram{}
+	add := func(m map[int64]*hdrhistogram.Histogram, sec int64, us int64) {
+		if m[sec] == nil {
+			m[sec] = hdrhistogram.New(1, int64(time.Hour/time.Microsecond), 3)
+		}
+		_ = m[sec].RecordValue(us)
+	}
+	for sec := int64(0); sec < n; sec++ {
+		at := base.Add(time.Duration(sec) * time.Second)
+		s.scheduled(at.Add(75 * time.Second))
+		for i := int64(0); i < 200; i++ {
+			d, a := time.Duration(i*50+sec)*time.Microsecond, time.Duration(2000+i*13)*time.Microsecond
+			s.sent(at, d, 10)
+			s.acked(at, a)
+			add(delays, sec, max(d.Microseconds(), 1))
+			add(acks, sec, a.Microseconds())
+		}
+	}
+	// The last hdr.PackAfter seconds stay live, although records were scheduled 75 s ahead.
+	live := hdrhistogram.New(1, int64(time.Hour/time.Microsecond), 3).ByteSize()
+	for sec := int64(n - hdr.PackAfter); sec < n; sec++ {
+		if b := s.secs[base.Unix()+sec]; b.delay.Size() != live || b.ack.Size() != live {
+			t.Errorf("second %d of %d holds %d + %d bytes, want both live (%d)", sec, n, b.delay.Size(), b.ack.Size(), live)
+		}
+	}
+	s.sent(base.Add(5*time.Second), 3*time.Second, 10)
+	add(delays, 5, 3_000_000)
+
+	held := 0
+	for _, b := range s.secs {
+		held += b.delay.Size() + b.ack.Size()
+	}
+	if limit := 2*(hdr.PackAfter+2)*live + 2*n*8<<10; held > limit {
+		t.Errorf("%d seconds hold %d KB of histograms, want at most %d KB", n, held>>10, limit>>10)
+	}
+	got := map[int64]SendSecond{}
+	for _, c := range s.Seconds() {
+		got[c.Unix] = c
+	}
+	for sec := int64(0); sec < n; sec++ {
+		c, d, a := got[base.Unix()+sec], delays[sec], acks[sec]
+		if c.MaxDelayMs != float64(d.Max())/1000 || c.P99DelayMs != float64(d.ValueAtQuantile(99))/1000 ||
+			c.AckMaxMs != float64(a.Max())/1000 || c.AckP99Ms != float64(a.ValueAtQuantile(99))/1000 {
+			t.Errorf("second %d: delay max %v p99 %v, ack max %v p99 %v; want %v %v %v %v", sec,
+				c.MaxDelayMs, c.P99DelayMs, c.AckMaxMs, c.AckP99Ms,
+				float64(d.Max())/1000, float64(d.ValueAtQuantile(99))/1000, float64(a.Max())/1000, float64(a.ValueAtQuantile(99))/1000)
+		}
+	}
 }

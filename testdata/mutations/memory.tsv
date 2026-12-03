@@ -1,0 +1,29 @@
+# Mutations for bounded run memory: scrapes keep only what the analysis reads
+# (scrape.Keep, window.Needed, engine.scrapeAll), and finished seconds' histograms are
+# packed (internal/hdr, the observer, the send stats). Columns (TAB-separated): file,
+# old, new, package. In old/new, \n and \t stand for newline and tab.
+# No row for the sweep's `if b.Unix > o.newest {`: >= is equivalent (it packs the same
+# seconds, only more often), as is dropping one of the two s.wrote calls (sends and acks
+# land in the same seconds, and either packs both histograms).
+internal/scrape/scrape.go	if keep(smp) {	if true || keep(smp) {	./internal/scrape/
+internal/scrape/scrape.go	if s.Err != "" {\n\t\treturn s\n\t}\n\tvar kept []Sample	if false {\n\t\treturn s\n\t}\n\tvar kept []Sample	./internal/scrape/
+internal/window/needed.go	return t == "" || mine[t]	return t == "" || mine[t] || t != ""	./internal/window/
+internal/window/needed.go	if !names[s.Name] {	if false && !names[s.Name] {	./internal/window/
+internal/window/needed.go	names[e.name] = true	_ = e	./internal/window/
+internal/window/needed.go	"node_memory_MemTotal_bytes", 	"node_memory_MemTotal_bytez", 	./internal/window/
+internal/window/needed.go	names[n] = true	_ = n	./internal/window/
+internal/window/needed.go	mine[t] = true	_ = t	./internal/window/
+internal/hdr/hdr.go	h.packed, h.live = b, nil	h.packed = b	./internal/hdr/
+internal/hdr/hdr.go	h.live, h.packed = h.unpack(), nil	h.live, h.packed = hdrhistogram.New(1, maxMicros, 3), nil	./internal/hdr/
+internal/hdr/hdr.go	return Hist{live: hdrhistogram.Import(h.live.Export())}	return Hist{live: h.live}	./internal/hdr/
+internal/hdr/hdr.go	return Hist{packed: h.packed}	return Hist{}	./internal/hdr/
+internal/hdr/hdr.go	if h.packed != nil {\n\t\treturn h.unpack()\n\t}	if false {\n\t\treturn h.unpack()\n\t}	./internal/hdr/
+internal/hdr/hdr.go	if h.live == nil {\n\t\treturn\n\t}\n\tb, err := h.live.EncodeV2()	if false {\n\t\treturn\n\t}\n\tb, err := h.live.EncodeV2()	./internal/hdr/
+internal/consume/observer.go	old.hist.Pack()	_ = old	./internal/consume/
+internal/consume/observer.go	if old.Unix <= b.Unix-hdr.PackAfter {	if old.Unix <= b.Unix {	./internal/consume/
+internal/replay/producer.go	b.delay.Pack()\n\t\t\tb.ack.Pack()	_ = b	./internal/replay/
+internal/replay/producer.go	if sec <= s.newest {\n\t\treturn\n\t}	if true {\n\t\treturn\n\t}	./internal/replay/
+internal/replay/producer.go	if b.Unix <= sec-hdr.PackAfter {	if b.Unix <= sec {	./internal/replay/
+internal/replay/producer.go	s.bucket(due.Unix()).Scheduled++	s.bucket(due.Unix()).Scheduled++\n\ts.wrote(due.Unix())	./internal/replay/
+internal/run/engine.go	keep := window.Needed(e.topics)	keep := window.Needed(append(e.topics, "someone.else"))	./internal/run/
+internal/run/engine.go	maxScrapeBytes).Keep(keep)	maxScrapeBytes).Keep(func(scrape.Sample) bool { return keep != nil })	./internal/run/
