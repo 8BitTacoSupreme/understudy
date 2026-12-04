@@ -36,3 +36,5 @@ internal/report/report.go	num(s.Reconcile.DiffPct), i64(s.ReaderConnections),	nu
 internal/report/markdown.go	connects += s.ReaderConnections	connects = s.ReaderConnections	./internal/report/
 internal/run/replaymode.go	st.ReaderConnections = rp.ReaderConnects() - connects	st.ReaderConnections = 0 * connects	./internal/run/	integration	-run TestLiveKeepUp
 internal/run/replaymode.go	st.ReaderConnections = rp.ReaderConnects() - connects	st.ReaderConnections = rp.ReaderConnects() + 0*connects	./internal/run/	integration	-run TestLiveKeepUp
+internal/report/report.go	rows = append(rows, []string{"replay-reader", "understudy-replay-reader", k, r.Replay.Reader[k], "understudy", "", ""})	_ = k	./internal/report/
+internal/run/replaymode.go	Reader: replay.ReaderSettings()}	Reader: nil}	./internal/run/	integration	-run TestLiveKeepUp

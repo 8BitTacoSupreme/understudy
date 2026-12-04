@@ -53,10 +53,10 @@ internal/replay/reader.go	kgo.NewOffset().At(rg.Start)	kgo.NewOffset().AtStart()
 internal/replay/reader.go	if rec.Offset >= pt.rg.End-1 {	if false {	./internal/replay/
 internal/replay/reader.go	if rec.Offset >= pt.rg.End {	if false {	./internal/replay/
 internal/replay/reader.go	if rec.Offset < pt.next {	if false {	./internal/replay/
-internal/replay/reader.go	(pt.finished || len(pt.queue) > cap(pt.ch)-len(pt.ch))	(pt.finished)	./internal/replay/
+internal/replay/reader.go	(pt.finished || pt.queued >= pt.share)	(pt.finished)	./internal/replay/
 internal/replay/reader.go	stop := !pt.paused && (pt.finished ||	stop := !pt.paused && (false ||	./internal/replay/
 internal/replay/reader.go	pt.paused = !pt.finished	pt.paused = false	./internal/replay/
-internal/replay/reader.go	if pt.paused && !pt.finished {	if pt.paused {	./internal/replay/
+internal/replay/reader.go	if pt.paused && !pt.finished && pt.queued <= pt.share/2 {	if pt.paused && pt.queued <= pt.share/2 {	./internal/replay/
 internal/replay/reader.go	cl.ResumeFetchPartitions(map[string][]int32{pt.topic: {pt.p}})	_ = cl	./internal/replay/
 internal/replay/reader.go	case wake <- struct{}{}:	case <-make(chan struct{}):	./internal/replay/
 internal/replay/reader.go	case pt.ch <- rec:\n\t\tcase <-ctx.Done():	case pt.ch <- rec:\n\t\tcase <-make(chan struct{}):	./internal/replay/
@@ -76,8 +76,31 @@ internal/replay/step.go	if !due.Before(end) || sctx.Err() != nil {	if sctx.Err()
 internal/replay/step.go	if wait := time.Until(due); wait > sendEarly {	if wait := time.Until(due); wait > sendEarly && false {	./internal/replay/	integration	-run TestLive
 internal/replay/step.go	if err := s.Check(step); err != nil {	if err := s.Check(step); err != nil && false {	./internal/replay/	integration	-run TestLive
 internal/replay/step.go	<-after	_ = after	./internal/replay/	integration	-run TestLive
-internal/replay/step.go	prev = done	_ = done	./internal/replay/	integration	-run TestLive
+internal/replay/step.go	older, prev = prev, done	older, prev = prev, prev	./internal/replay/	integration	-run TestLive
 internal/replay/step.go	defer wg.Wait()	defer func() {}()	./internal/replay/	integration	-run TestLive
-internal/replay/reader.go	time.Sleep(time.Until(r.idle.Add(2 * fetchMaxWait)))	time.Sleep(0)	./internal/run/	integration	-run TestLiveKeepUp
+# No row for the wait before the seek (r.idle.Add(2 * fetchMaxWait)): with the two-pass
+# gating few passes are read right after the one before, and whether such a seek lands on
+# the held fetch is a race. Measured 2026-12-03: without the wait, 2 of 6 runs reconnected;
+# waiting half the hold, 2 of 3. The FetchMaxWait row (a 5 s hold, so every seek lands on
+# it) shows TestLiveAtMostTwoPassesAreHeld catches a reconnect at a pass boundary.
 # No row for `defer close(d)`: without it the next pass's sender waits forever and the
 # mutant hangs until go test's 10-minute timeout instead of failing.
+# The read-ahead in bytes (readAheadBytes, shares), at most two passes held, and the
+# producer's buffer.memory.
+internal/replay/reader.go	pt.queued += size(rec)	pt.queued += 0	./internal/replay/
+internal/replay/reader.go	pt.queued -= size(rec)	pt.queued -= 0	./internal/replay/
+internal/replay/reader.go	pt.queued <= pt.share/2 {	pt.queued < pt.share {	./internal/replay/
+internal/replay/reader.go	pt.queued >= pt.share)	pt.queued > pt.share)	./internal/replay/
+internal/replay/reader.go	n += int64(len(h.Key) + len(h.Value))	n += int64(len(h.Key))	./internal/replay/
+internal/replay/reader.go	int64(len(rec.Key)+len(rec.Value)) + recordOverhead	int64(len(rec.Key)) + recordOverhead	./internal/replay/
+internal/replay/reader.go	share = budget / int64(2*max(n, 1))	share = budget / int64(max(n, 1))	./internal/replay/
+internal/replay/reader.go	max(min(1<<20, share/32), 1)	max(min(1<<20, share), 1)	./internal/replay/
+internal/replay/reader.go	kgo.FetchMaxPartitionBytes(int32(fetch)),	kgo.FetchMaxPartitionBytes(int32(fetch|1<<20)),	./internal/replay/
+internal/replay/reader.go	strconv.Itoa(readAheadBytes) + 	strconv.Itoa(readAheadBytes/2) + 	./internal/replay/
+internal/replay/producer.go	kgo.MaxBufferedBytes(maxBufferedBytes),	kgo.MaxBufferedBytes(0),	./internal/replay/
+internal/replay/producer.go	strconv.Itoa(maxBufferedBytes) + 	strconv.Itoa(0) + 	./internal/replay/
+internal/replay/reader.go	kgo.ConnIdleTimeout(connIdleTimeout),	kgo.ConnIdleTimeout(30 * time.Second),	./internal/replay/
+internal/replay/reader.go	strconv.FormatInt(connIdleTimeout.Milliseconds(), 10) + 	strconv.FormatInt(30000, 10) + 	./internal/replay/
+internal/replay/reader.go	go func() { wg.Wait(); fcancel() }()	fcancel()	./internal/replay/	integration	-run TestLivePartitionsDontWaitForEachOther
+internal/replay/step.go	if !allDone(sctx, older) {	if !allDone(sctx, nil) && older != nil {	./internal/replay/	integration	-run TestLiveAtMostTwoPassesAreHeld
+internal/replay/step.go	ch := make(chan *kgo.Record) // the read-ahead	ch := make(chan *kgo.Record, 4096) // the read-ahead	./internal/replay/	integration	-run TestLivePartitionsDontWaitForEachOther

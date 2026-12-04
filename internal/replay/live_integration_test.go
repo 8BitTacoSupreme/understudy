@@ -196,6 +196,68 @@ func TestLiveShortStepSendsOnlyWhatFits(t *testing.T) {
 	}
 }
 
+// Passes smaller than a read-ahead share are read whole at once, so without a limit every
+// pass of a step would be read up front: memory would grow with the pass count. A pass is
+// read only once the senders two passes back are done, so at most two are held.
+func TestLiveAtMostTwoPassesAreHeld(t *testing.T) {
+	boot := liveBootstrap(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cl, err := kgo.NewClient(kgo.SeedBrokers(boot), kgo.RecordPartitioner(kgo.ManualPartitioner()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cl.Close)
+	adm := kadm.NewClient(cl)
+	src, dst := liveTopics(t, adm, 3)
+	from, to, _ := seedWindow(t, ctx, cl, src)
+	cfg := liveConfig(t, boot, src, dst, from, to)
+	desc, err := kadmin.Describe(ctx, adm, []string{src, dst})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := Guard(cfg, desc, desc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ranges, _, err := WindowOffsets(ctx, adm, []string{src}, from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prod, err := NewProducer(ctx, []string{boot}, a, cfg.Target, NewJoiner(func(time.Time, time.Duration) {}), NewStats())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer prod.Close(10 * time.Second)
+	rp := &Replayer{SourceBrokers: []string{boot}, Ranges: ranges, Routes: a.Routes(),
+		Window: Schedule{From: from, Length: to.Sub(from), Loop: true}, Producer: prod}
+	var mu sync.Mutex
+	var reads, most int
+	var opened int64 // the reader's connections once the first pass was read
+	rp.passRead = func(pass, sending int) {
+		mu.Lock()
+		reads++
+		most = max(most, sending)
+		if pass == 1 {
+			opened = rp.ReaderConnects()
+		}
+		mu.Unlock()
+	}
+	const passes = 5 // 1 s each: the 3 s window at 3x, about 32 KB a partition, far below a share
+	if err := rp.Step(ctx, 3, passes*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if reads != passes || most > 1 {
+		t.Errorf("read %d passes, with up to %d earlier passes still being sent; want %d passes, at most 1 (two held)", reads, most, passes)
+	}
+	// Later passes reuse the first pass's connections. A seek that cancels a fetch the
+	// broker still holds drops that connection (franz-go): with a 5 s FetchMaxWait, every
+	// pass here reconnected.
+	if n := rp.ReaderConnects(); opened == 0 || n != opened {
+		t.Errorf("the reader had %d connections after the first pass and %d after %d passes; want no new ones", opened, n, passes)
+	}
+}
+
 // The window is the offset range found when the replay starts. Records that arrive later
 // stay out, even when their timestamps fall inside the window: here the window ends at
 // the log end, and five such records are appended after the offsets are found.
@@ -261,14 +323,18 @@ func TestLiveWindowIsAnOffsetRange(t *testing.T) {
 	}
 }
 
-// More records per partition than the read-ahead holds: a partition whose buffer is full
+// More bytes per partition than its read-ahead share: a partition whose share is full
 // (its sender waiting for the schedule) must not hold up the others. Found by the first
 // lab run: one shared reader blocked on a full partition and the rest fell 80 s behind.
 func TestLivePartitionsDontWaitForEachOther(t *testing.T) {
 	boot := liveBootstrap(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	cl, err := kgo.NewClient(kgo.SeedBrokers(boot), kgo.RecordPartitioner(kgo.ManualPartitioner()))
+	// Small uncompressed batches: a fetch is limited on the wire and returns at least one
+	// whole batch, so a compressed or large batch would bring more than share/32 in memory
+	// (readAheadBytes explains the overshoot).
+	cl, err := kgo.NewClient(kgo.SeedBrokers(boot), kgo.RecordPartitioner(kgo.ManualPartitioner()),
+		kgo.ProducerBatchMaxBytes(16<<10), kgo.ProducerBatchCompression(kgo.NoCompression()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,11 +343,12 @@ func TestLivePartitionsDontWaitForEachOther(t *testing.T) {
 	// Partition 3 stays empty: with nothing in the window and nothing after it, the reader
 	// must leave it out, or it never reaches the window's end and the second pass never starts.
 	src, dst := liveTopics(t, adm, 4)
-	const perPartition = 6000 // > readAhead (4096)
+	const perPartition = 6000 // 500-byte values: about 4 MB a pass, against a 1 MiB share
+	value := make([]byte, 500)
 	from := time.Now().Add(-time.Hour).Truncate(time.Second)
 	to := from.Add(3 * time.Second)
 	for i := 0; i < 3*perPartition; i++ {
-		cl.Produce(ctx, &kgo.Record{Topic: src, Partition: int32(i % 3), Value: []byte("v"),
+		cl.Produce(ctx, &kgo.Record{Topic: src, Partition: int32(i % 3), Value: value,
 			Timestamp: from.Add(time.Duration(i) * 3 * time.Second / (3 * perPartition))}, nil)
 	}
 	if err := cl.Flush(ctx); err != nil {
@@ -307,12 +374,14 @@ func TestLivePartitionsDontWaitForEachOther(t *testing.T) {
 	}
 	// Three passes of a window that ends at the log end: each partition's reader must see
 	// that it reached the window's end, or the next pass never starts.
+	// A 6 MiB budget: 1 MiB for each of 3 partitions and 2 passes.
+	const share = 1 << 20
 	rp := &Replayer{SourceBrokers: []string{boot}, Ranges: ranges, Routes: a.Routes(),
-		Window: Schedule{From: from, Length: to.Sub(from), Loop: true}, Producer: prod}
+		Window: Schedule{From: from, Length: to.Sub(from), Loop: true}, Producer: prod, readAheadBytes: 6 * share}
 	const passes = 3
 	var mu sync.Mutex
-	ready := map[[2]int]int{} // {partition, pass}: records waiting when the pass started
-	rp.passStarted = func(_ string, p int32, pass, n int) {
+	ready := map[[2]int]int64{} // {partition, pass}: bytes read ahead when the pass started
+	rp.passStarted = func(_ string, p int32, pass int, n int64) {
 		mu.Lock()
 		ready[[2]int{int(p), pass}] = n
 		mu.Unlock()
@@ -326,10 +395,12 @@ func TestLivePartitionsDontWaitForEachOther(t *testing.T) {
 	// Each later pass is read while the one before it is still being sent, so its first
 	// records are waiting when they're due. Read only after the previous pass's senders
 	// finished, they came one fetch late: the send-delay spike at every pass boundary.
+	// The read-ahead fills the share and stops there, but for what arrives after the pause:
+	// at most two fetches of share/32 on the wire, plus each record's overhead in memory.
 	for p := 0; p < 3; p++ {
 		for pass := 1; pass < passes; pass++ {
-			if n := ready[[2]int{p, pass}]; n != readAhead {
-				t.Errorf("partition %d: %d records were read ahead when pass %d started; want a full read-ahead (%d)", p, n, pass, readAhead)
+			if n := ready[[2]int{p, pass}]; n < share || n > share*5/4 {
+				t.Errorf("partition %d: %d bytes were read ahead when pass %d started; want the share (%d) and at most a quarter more", p, n, pass, share)
 			}
 		}
 	}

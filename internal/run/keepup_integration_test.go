@@ -200,6 +200,9 @@ thresholds:
 			t.Errorf("%gx: the replay reader opened %d broker connections; want 1 to %d (one client for the step)", s.Multiple, n, limit)
 		}
 	}
+	if r.Replay.Reader["read.ahead.bytes"] == "" || r.Replay.Producer["buffer.memory"] == "" {
+		t.Errorf("run.json doesn't state the replay's byte caps: reader %v, producer buffer.memory %q", r.Replay.Reader, r.Replay.Producer["buffer.memory"])
+	}
 	if r.Replay.Foreign != 0 || r.Replay.Impossible != 0 {
 		t.Errorf("replay matcher: %d foreign, %d impossible", r.Replay.Foreign, r.Replay.Impossible)
 	}

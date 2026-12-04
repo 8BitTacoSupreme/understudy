@@ -41,6 +41,7 @@ type ReplayInfo struct {
 	WindowOffsets replay.Ranges     `json:"window_offsets"`
 	WindowRecords int64             `json:"window_records"`
 	Producer      map[string]string `json:"producer"`
+	Reader        map[string]string `json:"reader"`
 	// Records the matcher couldn't pair: reads with no send (someone else writes to a
 	// replayAs topic), sends never read, and reads timed before their send (a bug).
 	Foreign    int `json:"foreign"`
@@ -150,7 +151,7 @@ func (e *engine) preflightReplay(ctx context.Context, adm *kadm.Client, dst *kad
 	e.replay = &replayPlan{approved: a, ranges: ranges, srcBrokers: srcCluster.Brokers, window: sched}
 	e.r.Replay = &ReplayInfo{SourceCluster: srcKey, SourceClusterID: src.ClusterID, TargetClusterID: dst.ClusterID,
 		SameCluster: same, Routes: a.Routes(), WindowOffsets: ranges, WindowRecords: ranges.Offsets(),
-		Producer: replay.ProducerSettings(cfg.Target.Producer, cfg.Target.Timestamps)}
+		Producer: replay.ProducerSettings(cfg.Target.Producer, cfg.Target.Timestamps), Reader: replay.ReaderSettings()}
 	return nil
 }
 

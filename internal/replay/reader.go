@@ -6,18 +6,65 @@ import (
 	"fmt"
 	"net"
 	"sort"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unsafe"
 
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 
-// readAhead is how many records each partition holds in memory ahead of its schedule, per
-// pass. Payloads never touch disk (ADR-0004), so this bounds memory: the next pass is read
-// while the current one is sent, so partitions × 2 × readAhead × record size.
-const readAhead = 4096
+// readAheadBytes bounds the memory the reader holds ahead of the schedule, for the whole
+// step: payloads never touch disk (ADR-0004). The next pass is read while the current one
+// is sent, so each partition gets an even share for each of two passes, and the total
+// holds whatever the partition count or record size. A partition stops being fetched when
+// it holds its share and resumes once half of it has been sent.
+//
+// The bound is soft by what arrives after a pause: the fetch that crossed the share and
+// one in flight. Fetches are limited on the wire, to share/32 per partition (or one
+// record batch, if a batch is larger), but memory holds decompressed records plus
+// recordOverhead each: uncompressed 500-byte records overshoot by about a tenth of the
+// share, 8:1 compression by up to half, and tiny or very compressible records by more.
+const readAheadBytes = 256 << 20
+
+// connIdleTimeout keeps the reader's connections through the wait between passes. A pass
+// that fits the read-ahead is read in seconds, then the reader waits until the senders two
+// passes back are done: up to a pass. franz-go closes a connection idle for 30 s, so every
+// pass longer than that reconnected (lab, 3-minute window: 4 to 12 connections a step
+// instead of 3). 9 minutes is the Java client's connections.max.idle.ms default, under the
+// broker's 10.
+const connIdleTimeout = 9 * time.Minute
+
+// ReaderSettings are the replay reader's memory and connection settings, for tunings.csv.
+func ReaderSettings() map[string]string {
+	return map[string]string{
+		"read.ahead.bytes":          strconv.Itoa(readAheadBytes) + " (the whole step: an even share per partition for each of two passes)",
+		"fetch.max.partition.bytes": "a 32nd of the share, at most 1048576 (FetchMaxPartitionBytes)",
+		"connections.max.idle.ms":   strconv.FormatInt(connIdleTimeout.Milliseconds(), 10) + " (ConnIdleTimeout: kept through the wait between passes)",
+	}
+}
+
+// recordOverhead is what a queued record costs besides its key, value and headers: the
+// kgo.Record and its slot in the queue.
+const recordOverhead = int64(unsafe.Sizeof(kgo.Record{})) + 8
+
+// size is what rec holds in memory while it waits in a partition's queue.
+func size(rec *kgo.Record) int64 {
+	n := int64(len(rec.Key)+len(rec.Value)) + recordOverhead
+	for _, h := range rec.Headers {
+		n += int64(len(h.Key) + len(h.Value))
+	}
+	return n
+}
+
+// shares splits budget over n partitions and two passes, and sizes each partition's fetch
+// so what arrives after a pause stays small next to its share (franz-go's default is 1 MiB).
+func shares(budget int64, n int) (share, fetch int64) {
+	share = budget / int64(2*max(n, 1))
+	return share, max(min(1<<20, share/32), 1)
+}
 
 // stuckAfter fails a pass whose reader makes no progress for this long: a window that
 // ends on a transaction marker, or a source that became unreachable.
@@ -98,32 +145,40 @@ const fetchMaxWait = 100 * time.Millisecond
 // and passes there are.
 //
 // A single poll loop queues each partition's records for that partition's forwarder,
-// which feeds the partition's sender. A partition whose queue won't fit in its sender's
-// channel stops being fetched until the queue drains, so a partition whose sender waits
-// for the schedule never holds up another: one reader blocked like that starved the rest.
+// which feeds the partition's sender. A partition whose queue holds its share stops being
+// fetched until half of it is sent, so a partition whose sender waits for the schedule
+// never holds up another: one reader blocked like that starved the rest.
 type reader struct {
-	cl *kgo.Client
-	rs Ranges // each partition has records in the window
+	cl    *kgo.Client
+	rs    Ranges // each partition has records in the window
+	share int64  // bytes each partition may hold for each pass
 	// idle is when the last pass had read every partition to the window's end, so every
 	// partition was paused.
 	idle time.Time
+	// passStarted, when set (tests only), runs when a partition's sender takes its first
+	// record of a pass, with the bytes read ahead for it at that moment.
+	passStarted func(topic string, p int32, pass int, ready int64)
 }
 
-func newReader(brokers []string, rs Ranges, connects *atomic.Int64) (*reader, error) {
+func newReader(brokers []string, rs Ranges, budget int64, connects *atomic.Int64) (*reader, error) {
 	start := map[string]map[int32]kgo.Offset{}
+	n := 0
 	for t, ps := range rs {
 		start[t] = map[int32]kgo.Offset{}
 		for p, rg := range ps {
 			start[t][p] = kgo.NewOffset().At(rg.Start)
+			n++
 		}
 	}
+	share, fetch := shares(budget, n)
 	cl, err := kgo.NewClient(kgo.SeedBrokers(brokers...), kgo.ClientID("understudy-replay-reader"),
 		kgo.ConsumePartitions(start), kgo.FetchIsolationLevel(kgo.ReadUncommitted()),
-		kgo.FetchMaxWait(fetchMaxWait), kgo.WithHooks(countConnects{connects}))
+		kgo.FetchMaxWait(fetchMaxWait), kgo.FetchMaxPartitionBytes(int32(fetch)),
+		kgo.ConnIdleTimeout(connIdleTimeout), kgo.WithHooks(countConnects{connects}))
 	if err != nil {
 		return nil, err
 	}
-	return &reader{cl: cl, rs: rs}, nil
+	return &reader{cl: cl, rs: rs, share: share}, nil
 }
 
 func (r *reader) close() { r.cl.Close() }
@@ -133,19 +188,23 @@ type partition struct {
 	topic string
 	p     int32
 	rg    Range
-	ch    chan *kgo.Record
-	more  chan struct{} // wakes the forwarder
+	ch    chan *kgo.Record // unbuffered: the read-ahead is the queue, counted in bytes
+	more  chan struct{}    // wakes the forwarder
+	share int64            // bytes the queue may hold
+	// started, when set, runs once the sender has taken the pass's first record (tests).
+	started func(ready int64)
 
 	mu       sync.Mutex
 	queue    []*kgo.Record
+	queued   int64     // bytes in queue (size)
 	next     int64     // the next offset this pass needs
 	finished bool      // read to the window's end, and no longer fetched
-	paused   bool      // not fetched until the queue drains
+	paused   bool      // not fetched until half the share has been sent
 	progress time.Time // the last record, or when fetching resumed
 }
 
 // take queues the records this pass still needs and stops fetching the partition if it
-// reached the window's end, or if its queue won't fit in its sender's channel.
+// reached the window's end, or if its queue holds its share of the read-ahead.
 // Franz-go calls are made under the lock, so pauses and resumes keep their order.
 func (pt *partition) take(cl *kgo.Client, recs []*kgo.Record) {
 	pt.mu.Lock()
@@ -162,13 +221,14 @@ func (pt *partition) take(cl *kgo.Client, recs []*kgo.Record) {
 			break
 		}
 		pt.queue = append(pt.queue, rec)
+		pt.queued += size(rec)
 		pt.next = rec.Offset + 1
 		pt.progress = time.Now()
 		if rec.Offset >= pt.rg.End-1 {
 			pt.finished = true
 		}
 	}
-	stop := !pt.paused && (pt.finished || len(pt.queue) > cap(pt.ch)-len(pt.ch))
+	stop := !pt.paused && (pt.finished || pt.queued >= pt.share)
 	if stop {
 		pt.paused = !pt.finished
 		cl.PauseFetchPartitions(map[string][]int32{pt.topic: {pt.p}})
@@ -193,23 +253,22 @@ func (pt *partition) state() (finished, fetching bool, idle time.Duration) {
 }
 
 // forward sends the partition's queued records to its sender in log order, resumes
-// fetching once the queue is empty, and closes the channel when the pass is done.
+// fetching once half the share has been sent, and closes the channel when the pass is done.
 func (pt *partition) forward(ctx context.Context, cl *kgo.Client, wake chan<- struct{}) {
 	defer close(pt.ch)
 	for {
 		pt.mu.Lock()
-		if len(pt.queue) == 0 {
-			if pt.paused && !pt.finished {
-				// The sender's channel is still full: resuming now leaves it all of its
-				// read-ahead to cover the next fetch.
-				pt.paused = false
-				pt.progress = time.Now()
-				cl.ResumeFetchPartitions(map[string][]int32{pt.topic: {pt.p}})
-				select {
-				case wake <- struct{}{}:
-				default:
-				}
+		if pt.paused && !pt.finished && pt.queued <= pt.share/2 {
+			// Half the share is still read ahead to cover the next fetch.
+			pt.paused = false
+			pt.progress = time.Now()
+			cl.ResumeFetchPartitions(map[string][]int32{pt.topic: {pt.p}})
+			select {
+			case wake <- struct{}{}:
+			default:
 			}
+		}
+		if len(pt.queue) == 0 {
 			done := pt.finished
 			pt.mu.Unlock()
 			if done {
@@ -231,15 +290,35 @@ func (pt *partition) forward(ctx context.Context, cl *kgo.Client, wake chan<- st
 		case <-ctx.Done():
 			return
 		}
+		// Counted until the sender has it: until then the forwarder holds it.
+		pt.mu.Lock()
+		ready := pt.queued
+		pt.queued -= size(rec)
+		pt.mu.Unlock()
+		if pt.started != nil {
+			pt.started(ready)
+			pt.started = nil
+		}
 	}
 }
 
-// pass reads one pass of the window, from each partition's start, and sends each record
-// to its partition's channel in log order. It closes every channel before it returns.
-func (r *reader) pass(ctx context.Context, out map[string]map[int32]chan *kgo.Record) error {
-	ctx, cancel := context.WithCancel(ctx)
+// pass reads one pass of the window, from each partition's start, and returns once every
+// partition has been read to the window's end. Each record reaches its partition's channel
+// in log order, and each channel is closed once all of its records are sent, or the step
+// ends: that can be after pass returns.
+func (r *reader) pass(ctx context.Context, pass int, out map[string]map[int32]chan *kgo.Record) (err error) {
+	// The forwarders outlive the reading: they hand the rest of each queue to its sender
+	// while the next pass is read, and stop early on an error here or when the step ends.
+	fctx, fcancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
-	defer func() { cancel(); wg.Wait() }() // on an error, forwarders stop and close their channels
+	defer func() {
+		if err != nil {
+			fcancel()
+			wg.Wait() // forwarders stop and close their channels
+			return
+		}
+		go func() { wg.Wait(); fcancel() }()
+	}()
 	wake := make(chan struct{}, 1)
 	var parts []*partition
 	byTP := map[string]map[int32]*partition{}
@@ -248,7 +327,11 @@ func (r *reader) pass(ctx context.Context, out map[string]map[int32]chan *kgo.Re
 		byTP[t], seek[t] = map[int32]*partition{}, map[int32]kgo.EpochOffset{}
 		for p, ch := range ps {
 			rg := r.rs[t][p]
-			pt := &partition{topic: t, p: p, rg: rg, ch: ch, more: make(chan struct{}, 1), next: rg.Start, progress: time.Now()}
+			pt := &partition{topic: t, p: p, rg: rg, ch: ch, more: make(chan struct{}, 1), share: r.share,
+				next: rg.Start, progress: time.Now()}
+			if r.passStarted != nil {
+				pt.started = func(ready int64) { r.passStarted(t, p, pass, ready) }
+			}
 			parts = append(parts, pt)
 			byTP[t][p] = pt
 			seek[t][p] = kgo.EpochOffset{Epoch: -1, Offset: rg.Start}
@@ -265,7 +348,7 @@ func (r *reader) pass(ctx context.Context, out map[string]map[int32]chan *kgo.Re
 	r.cl.ResumeFetchPartitions(all)
 	for _, pt := range parts {
 		wg.Add(1)
-		go func() { defer wg.Done(); pt.forward(ctx, r.cl, wake) }()
+		go func() { defer wg.Done(); pt.forward(fctx, r.cl, wake) }()
 	}
 	for {
 		fetching, finished := 0, 0
@@ -282,7 +365,6 @@ func (r *reader) pass(ctx context.Context, out map[string]map[int32]chan *kgo.Re
 		}
 		if finished == len(parts) {
 			r.idle = time.Now()
-			wg.Wait() // the forwarders send what is queued, then close
 			return nil
 		}
 		if fetching == 0 { // every sender is behind: wait for a queue to drain

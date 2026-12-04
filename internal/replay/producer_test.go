@@ -38,6 +38,10 @@ func TestProducerOptionsFollowTheConfig(t *testing.T) {
 		if got := cl.OptValue(kgo.DisableIdempotentWrite); got != noIdempotence {
 			t.Errorf("%s: idempotence disabled = %v, want %v", name, got, noIdempotence)
 		}
+		// The buffer is capped in bytes too (franz-go's default is unlimited).
+		if got := cl.OptValue(kgo.MaxBufferedBytes); got != int64(32<<20) {
+			t.Errorf("%s: max buffered bytes = %v, want 32 MiB", name, got)
+		}
 	}
 	defaults := mirrorConfig(t).Target.Producer
 	check("schema defaults", defaults, 5*time.Millisecond, 131072, kgo.AllISRAcks(), kgo.ZstdCompression(), false)

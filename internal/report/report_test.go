@@ -187,7 +187,8 @@ func keepUpSample() *run.Result {
 	}
 	r.Replay = &run.ReplayInfo{SourceCluster: "g", SameCluster: true, WindowRecords: 2000,
 		Routes:   []replay.Route{{Source: "users", Target: "users.replay", SourcePartitions: 3, TargetPartitions: 3, KeepPartition: true}},
-		Producer: map[string]string{"linger.ms": "5 (ProducerLinger)", "acks": "all (RequiredAcks)"}}
+		Producer: map[string]string{"linger.ms": "5 (ProducerLinger)", "acks": "all (RequiredAcks)"},
+		Reader:   map[string]string{"read.ahead.bytes": "268435456 (the whole step)"}}
 	return r
 }
 
@@ -206,6 +207,7 @@ func TestKeepUpOutputs(t *testing.T) {
 		"| 1 (2x) | 1 | 4/5 |", // per-step broker row
 		"- 21:01:10Z step 1 http://b1/metrics: timeout",
 		"| producer | understudy-replay | linger.ms | 5 (ProducerLinger) |",
+		"| replay-reader | understudy-replay-reader | read.ahead.bytes | 268435456 (the whole step) |",
 	} {
 		if !strings.Contains(md, want) {
 			t.Errorf("report.md is missing %q", want)

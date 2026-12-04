@@ -3,6 +3,7 @@ package replay
 import (
 	"context"
 	"reflect"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -31,9 +32,16 @@ func records(offsets ...int64) []*kgo.Record {
 	return rs
 }
 
-func newPartition(rg Range, chCap int) *partition {
-	return &partition{topic: "t", p: 0, rg: rg, ch: make(chan *kgo.Record, chCap),
+// newPartition's queue may hold share bytes; records(...) are recordOverhead bytes each.
+func newPartition(rg Range, share int64) *partition {
+	return &partition{topic: "t", p: 0, rg: rg, ch: make(chan *kgo.Record), share: share,
 		more: make(chan struct{}, 1), next: rg.Start, progress: time.Now()}
+}
+
+func isPaused(pt *partition) bool {
+	pt.mu.Lock()
+	defer pt.mu.Unlock()
+	return pt.paused
 }
 
 func queued(pt *partition) []int64 {
@@ -52,7 +60,7 @@ func pausedInClient(cl *kgo.Client) map[string][]int32 { return cl.PauseFetchPar
 var pausedT0 = map[string][]int32{"t": {0}}
 
 func TestReaderStartsAtTheWindowStart(t *testing.T) {
-	rd, err := newReader([]string{"127.0.0.1:1"}, Ranges{"t": {0: {Start: 5, End: 9}}}, new(atomic.Int64))
+	rd, err := newReader([]string{"127.0.0.1:1"}, Ranges{"t": {0: {Start: 5, End: 9}}}, readAheadBytes, new(atomic.Int64))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +73,7 @@ func TestReaderStartsAtTheWindowStart(t *testing.T) {
 
 func TestPartitionStopsAtTheWindowsLastOffset(t *testing.T) {
 	cl := offlineClient(t)
-	pt := newPartition(Range{Start: 10, End: 13}, 10)
+	pt := newPartition(Range{Start: 10, End: 13}, 10*recordOverhead)
 	pt.take(cl, records(10, 11, 12))
 	if q := queued(pt); !reflect.DeepEqual(q, []int64{10, 11, 12}) || !pt.finished {
 		t.Errorf("queued %v, finished %v; want [10 11 12], finished", q, pt.finished)
@@ -79,7 +87,7 @@ func TestPartitionStopsAtTheWindowsLastOffset(t *testing.T) {
 // never returned: the first record past the window ends it.
 func TestPartitionStopsAtTheFirstRecordPastTheWindow(t *testing.T) {
 	cl := offlineClient(t)
-	pt := newPartition(Range{Start: 10, End: 13}, 10)
+	pt := newPartition(Range{Start: 10, End: 13}, 10*recordOverhead)
 	pt.take(cl, records(10, 11, 14, 15))
 	if q := queued(pt); !reflect.DeepEqual(q, []int64{10, 11}) || !pt.finished {
 		t.Errorf("queued %v, finished %v; want [10 11], finished", q, pt.finished)
@@ -88,7 +96,7 @@ func TestPartitionStopsAtTheFirstRecordPastTheWindow(t *testing.T) {
 
 func TestPartitionSkipsWhatThisPassAlreadyRead(t *testing.T) {
 	cl := offlineClient(t)
-	pt := newPartition(Range{Start: 10, End: 20}, 10)
+	pt := newPartition(Range{Start: 10, End: 20}, 10*recordOverhead)
 	pt.take(cl, records(8, 9, 10, 11))
 	pt.take(cl, records(11, 12))
 	if q := queued(pt); !reflect.DeepEqual(q, []int64{10, 11, 12}) {
@@ -100,10 +108,10 @@ func TestPartitionSkipsWhatThisPassAlreadyRead(t *testing.T) {
 // its partition stops being fetched, and resumes once its queue has drained.
 func TestPartitionPausesWhileItsSenderIsBehind(t *testing.T) {
 	cl := offlineClient(t)
-	pt := newPartition(Range{Start: 0, End: 100}, 2)
-	pt.take(cl, records(0, 1, 2)) // three records, room for two
+	pt := newPartition(Range{Start: 0, End: 100}, 3*recordOverhead)
+	pt.take(cl, records(0, 1, 2)) // three records fill the share
 	if p := pausedInClient(cl); !pt.paused || !reflect.DeepEqual(p, pausedT0) {
-		t.Fatalf("paused %v, client pauses %v; want paused: the queue won't fit the channel", pt.paused, p)
+		t.Fatalf("paused %v, client pauses %v; want paused: the queue holds its share", pt.paused, p)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -129,7 +137,7 @@ func TestPartitionPausesWhileItsSenderIsBehind(t *testing.T) {
 
 func TestPartitionClosesItsChannelWhenThePassIsDone(t *testing.T) {
 	cl := offlineClient(t)
-	pt := newPartition(Range{Start: 0, End: 2}, 10)
+	pt := newPartition(Range{Start: 0, End: 2}, 10*recordOverhead)
 	pt.take(cl, records(0, 1))
 	go pt.forward(context.Background(), cl, make(chan struct{}, 1))
 	var got []int64
@@ -154,7 +162,7 @@ func TestPartitionClosesItsChannelWhenThePassIsDone(t *testing.T) {
 // would fetch past the window until the next pass.
 func TestPartitionThatFinishesWhilePausedStaysPaused(t *testing.T) {
 	cl := offlineClient(t)
-	pt := newPartition(Range{Start: 0, End: 5}, 1)
+	pt := newPartition(Range{Start: 0, End: 5}, 2*recordOverhead)
 	pt.take(cl, records(0, 1, 2))
 	pt.take(cl, records(3, 4))
 	go pt.forward(context.Background(), cl, make(chan struct{}, 1))
@@ -173,7 +181,7 @@ func TestPartitionThatFinishesWhilePausedStaysPaused(t *testing.T) {
 
 func TestPartitionForwarderStopsWhenTheStepEnds(t *testing.T) {
 	cl := offlineClient(t)
-	pt := newPartition(Range{Start: 0, End: 100}, 0)
+	pt := newPartition(Range{Start: 0, End: 100}, 10*recordOverhead)
 	pt.take(cl, records(0, 1, 2)) // nobody receives: the forwarder blocks on its first send
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -186,5 +194,118 @@ func TestPartitionForwarderStopsWhenTheStepEnds(t *testing.T) {
 	}
 	if _, open := <-pt.ch; open {
 		t.Error("channel still open after the forwarder stopped")
+	}
+}
+
+// The read-ahead is counted in bytes: large records fill a partition's share with fewer
+// of them, so memory holds whatever the record size.
+func TestPartitionShareIsCountedInBytes(t *testing.T) {
+	one := recordOverhead + 4<<10 + 1 + 1<<10 // a 4 KiB value and a header "h" of 1 KiB
+	big := records(0, 1, 2)
+	for _, r := range big {
+		r.Value = make([]byte, 4<<10)
+		r.Headers = []kgo.RecordHeader{{Key: "h", Value: make([]byte, 1<<10)}}
+	}
+	share := 3 * one
+	cl := offlineClient(t)
+	small := newPartition(Range{Start: 0, End: 100}, share)
+	small.take(cl, records(0, 1, 2))
+	if small.paused {
+		t.Errorf("three bare records (%d bytes) paused a %d-byte share", small.queued, share)
+	}
+	large := newPartition(Range{Start: 0, End: 100}, share)
+	large.take(cl, big)
+	if !large.paused || large.queued != share {
+		t.Errorf("three 5 KiB records: queued %d bytes, paused %v; want %d bytes (key, value, headers and the record), paused", large.queued, large.paused, share)
+	}
+}
+
+// A paused partition resumes once half its share has been sent: the other half covers
+// the next fetch.
+func TestPartitionResumesAtHalfItsShare(t *testing.T) {
+	cl := offlineClient(t)
+	pt := newPartition(Range{Start: 0, End: 100}, 4*recordOverhead)
+	pt.take(cl, records(0, 1, 2, 3))
+	if !isPaused(pt) {
+		t.Fatal("four records didn't pause a four-record share")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	wake := make(chan struct{}, 1)
+	go pt.forward(ctx, cl, wake)
+	<-pt.ch // offset 0 sent: three of four left
+	// Once offset 1 has left the queue, the forwarder has decided with three left, and
+	// waits for the sender: still paused.
+	deadline := time.Now().Add(5 * time.Second)
+	for len(queued(pt)) != 2 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if q := queued(pt); len(q) != 2 || !isPaused(pt) {
+		t.Fatalf("with three records of four left: queue %v, paused %v; want [2 3], paused", q, isPaused(pt))
+	}
+	<-pt.ch // offset 1 sent: half left
+	select {
+	case <-wake:
+	case <-time.After(5 * time.Second):
+		t.Fatal("not resumed with half the share left")
+	}
+	pt.mu.Lock()
+	paused, left := pt.paused, pt.queued
+	pt.mu.Unlock()
+	if paused || left != 2*recordOverhead || len(pausedInClient(cl)) != 0 {
+		t.Errorf("paused %v with %d bytes left, client pauses %v; want fetching again with half the share (%d) still read ahead", paused, left, pausedInClient(cl), 2*recordOverhead)
+	}
+}
+
+// tunings.csv states both byte caps, so a report says how much the replay could hold.
+func TestSettingsStateTheByteCaps(t *testing.T) {
+	if got := ReaderSettings()["read.ahead.bytes"]; !strings.HasPrefix(got, "268435456 ") {
+		t.Errorf("read.ahead.bytes = %q, want 268435456 (256 MiB) first", got)
+	}
+	if got := ProducerSettings(mirrorConfig(t).Target.Producer, "send")["buffer.memory"]; !strings.HasPrefix(got, "33554432 ") {
+		t.Errorf("buffer.memory = %q, want 33554432 (32 MiB) first", got)
+	}
+}
+
+// A pass that fits the read-ahead is read in seconds, then the reader waits up to a pass
+// for the senders two passes back. With franz-go's 30 s idle timeout every later pass
+// reconnected on the lab (3-minute window): 4 to 12 connections a step instead of 3.
+func TestReaderKeepsItsConnectionsBetweenPasses(t *testing.T) {
+	rd, err := newReader([]string{"127.0.0.1:1"}, Ranges{"t": {0: {Start: 0, End: 9}}}, 8<<20, new(atomic.Int64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rd.close()
+	if got := rd.cl.OptValue(kgo.ConnIdleTimeout); got != 9*time.Minute {
+		t.Errorf("ConnIdleTimeout = %v; want 9m0s, the Java client's connections.max.idle.ms", got)
+	}
+	if got := ReaderSettings()["connections.max.idle.ms"]; !strings.HasPrefix(got, "540000 ") {
+		t.Errorf("connections.max.idle.ms = %q, want 540000 (9 minutes) first", got)
+	}
+}
+
+// The budget is split evenly over the partitions and the two passes in flight, and each
+// fetch is a 32nd of a share, at most franz-go's default 1 MiB.
+func TestSharesSplitTheBudget(t *testing.T) {
+	for _, c := range []struct {
+		budget       int64
+		n            int
+		share, fetch int64
+	}{
+		{256 << 20, 6, (256 << 20) / 12, (256 << 20) / 12 / 32},        // the lab: 21 MiB each, 683 KiB fetches
+		{256 << 20, 1000, (256 << 20) / 2000, (256 << 20) / 2000 / 32}, // 128 KiB each, 4 KiB fetches
+		{256 << 20, 0, 128 << 20, 1 << 20},
+	} {
+		if share, fetch := shares(c.budget, c.n); share != c.share || fetch != c.fetch {
+			t.Errorf("shares(%d, %d) = %d, %d; want %d, %d", c.budget, c.n, share, fetch, c.share, c.fetch)
+		}
+	}
+	rd, err := newReader([]string{"127.0.0.1:1"}, Ranges{"t": {0: {Start: 0, End: 9}, 1: {Start: 0, End: 9}}}, 8<<20, new(atomic.Int64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rd.close()
+	if got := rd.cl.OptValue(kgo.FetchMaxPartitionBytes); rd.share != 2<<20 || got != int32(64<<10) {
+		t.Errorf("8 MiB over 2 partitions: share %d, FetchMaxPartitionBytes %v; want 2 MiB and 64 KiB", rd.share, got)
 	}
 }

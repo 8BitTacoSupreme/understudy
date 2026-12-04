@@ -20,6 +20,11 @@ import (
 // send delay shows it.
 const maxBufferedRecords = 50000
 
+// maxBufferedBytes caps the same buffer in bytes, as the Java client's buffer.memory does
+// (and with its default): franz-go's is unlimited, so 50,000 records of 1 MB could hold
+// 50 GB. Produce blocks at whichever limit comes first.
+const maxBufferedBytes = 32 << 20
+
 // ProducerSettings is how target.producer maps onto franz-go, for tunings.csv. The two
 // clients' settings aren't one to one, so each value names the franz-go option it set.
 func ProducerSettings(p config.Producer, timestamps string) map[string]string {
@@ -30,6 +35,7 @@ func ProducerSettings(p config.Producer, timestamps string) map[string]string {
 		"linger.ms":            strconv.Itoa(*p.LingerMs) + " (ProducerLinger)",
 		"batch.size":           strconv.Itoa(*p.BatchBytes) + " (ProducerBatchMaxBytes: franz-go's per-batch maximum, the nearest match)",
 		"max.buffered.records": strconv.Itoa(maxBufferedRecords) + " (MaxBufferedRecords)",
+		"buffer.memory":        strconv.Itoa(maxBufferedBytes) + " (MaxBufferedBytes)",
 		"partitioner":          "source partition when the partition counts match (ManualPartitioner), else Kafka murmur2 on the key (StickyKeyPartitioner)",
 		"record.timestamp":     timestamps,
 		"client.id":            "understudy-replay",
@@ -49,6 +55,7 @@ func producerOpts(p config.Producer) []kgo.Opt {
 		kgo.ProducerLinger(time.Duration(*p.LingerMs) * time.Millisecond),
 		kgo.ProducerBatchMaxBytes(int32(*p.BatchBytes)),
 		kgo.MaxBufferedRecords(maxBufferedRecords),
+		kgo.MaxBufferedBytes(maxBufferedBytes),
 	}
 	if !*p.Idempotent {
 		opts = append(opts, kgo.DisableIdempotentWrite())

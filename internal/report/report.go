@@ -278,6 +278,9 @@ func tunings(r *run.Result) [][]string {
 		for _, k := range sortedKeys(r.Replay.Producer) {
 			rows = append(rows, []string{"producer", "understudy-replay", k, r.Replay.Producer[k], "understudy", "", ""})
 		}
+		for _, k := range sortedKeys(r.Replay.Reader) {
+			rows = append(rows, []string{"replay-reader", "understudy-replay-reader", k, r.Replay.Reader[k], "understudy", "", ""})
+		}
 	}
 	return rows
 }
