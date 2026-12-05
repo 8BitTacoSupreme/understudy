@@ -20,10 +20,22 @@ internal/run/keepup.go	if high == 0 || s.Multiple < high {	if high == 0 || s.Mul
 internal/run/keepup.go	case inconclusive != nil:	case false:	./internal/run/
 internal/run/keepup.go	return fmt.Sprintf("❌ Doesn't sustain %gx the recorded window's rate: %s.", hi, reason(at(hi)))	return ""	./internal/run/
 internal/run/keepup.go	case !landed && (sentOK || ackSlow):	case false && !landed && (sentOK || ackSlow):	./internal/run/
-internal/run/keepup.go	ackSlow := snd.AckP99Ms > p99Ms	ackSlow := false	./internal/run/
+internal/run/keepup.go	ackSlow := snd.Ack.P99 > p99Ms	ackSlow := false	./internal/run/
+internal/run/keepup.go	snd.Delay.P99 <= maxSendDelayMs	true	./internal/run/
 internal/run/keepup.go	if len(fails) > 0 || ackSlow {	if len(fails) > 0 {	./internal/run/
 internal/run/keepup.go	landed := float64(snd.Acked) >= keptSchedule*float64(snd.Scheduled)	landed := float64(snd.Sent) >= keptSchedule*float64(snd.Scheduled)	./internal/run/
-internal/report/report.go	f(s.Send.AckP99Ms), f(s.Send.AckMaxMs),	f(s.Send.AckMaxMs), f(s.Send.AckP99Ms),	./internal/report/
+internal/report/report.go	distributionRow(s.Send.Ack)...)	distributionRow(s.Send.Delay)...)	./internal/report/
+internal/report/report.go	{"p90", func(l consume.Latency) float64 { return l.P90 }},	{"p90", func(l consume.Latency) float64 { return l.P95 }},	./internal/report/
+internal/report/report.go	{"p999", func(l consume.Latency) float64 { return l.P999 }},	{"p999", func(l consume.Latency) float64 { return l.P99 }},	./internal/report/
+internal/report/markdown.go	prec, l.P50, prec, l.P90, prec, l.P99, prec, l.Max)	prec, l.P50, prec, l.P95, prec, l.P99, prec, l.Max)	./internal/report/
+internal/report/markdown.go	dist(s.Send.Delay, 1), dist(s.Send.Ack, 1)	dist(s.Send.Ack, 1), dist(s.Send.Delay, 1)	./internal/report/
+# A step's send figures are its window's (sendSummary, Stats.Window): the distributions
+# in their own places, bytes per second over the window, the last error only on a failure.
+internal/run/replaymode.go	Delay: w.Delay, Ack: w.Ack}	Delay: w.Ack, Ack: w.Delay}	./internal/run/
+internal/run/replaymode.go	s.BytesPerSec = float64(w.Bytes) / float64(seconds)	s.BytesPerSec = float64(w.Bytes)	./internal/run/
+internal/run/replaymode.go	if s.Failed > 0 {	if true {	./internal/run/
+internal/run/replaymode.go	st.Send = sendSummary(stats.Window(a, z), z-a, stats.LastError())	st.Send = sendSummary(stats.Window(a, a), z-a, stats.LastError())	./internal/run/	integration	-run TestLiveKeepUp
+internal/run/replaymode.go	obs.Seconds(), stats.Seconds(), stepPhase(steps)	obs.Seconds(), nil, stepPhase(steps)	./internal/run/	integration	-run TestLiveKeepUp
 internal/report/report.go	{"capacity_high", kuHigh},	{"capacity_high", kuLow + kuHigh[:0]},	./internal/report/
 internal/report/report.go	{"mode", r.Config.Source.Mode},	{"mode", "observe"},	./internal/report/
 internal/report/report.go	if r.KeepUp == nil {\n\t\treturn rows	if r.KeepUp != nil {\n\t\treturn rows	./internal/report/

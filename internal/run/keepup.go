@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
+	"github.com/8BitTacoSupreme/understudy/internal/hdr"
 )
 
 // Step is one keep-up step: the window replayed at Multiple times its recorded rate for a
@@ -38,14 +39,11 @@ type SendSummary struct {
 	Acked       int64   `json:"acked"`
 	Failed      int64   `json:"failed"`
 	BytesPerSec float64 `json:"bytes_per_sec"`
-	// P99DelayMs is the worst one-second p99 of send delay; MaxDelayMs the worst delay.
-	P99DelayMs float64 `json:"p99_delay_ms"`
-	MaxDelayMs float64 `json:"max_delay_ms"`
-	// AckP99Ms and AckMaxMs: time from send to the broker's ack, worst one-second p99 and
-	// worst value.
-	AckP99Ms  float64 `json:"ack_p99_ms"`
-	AckMaxMs  float64 `json:"ack_max_ms"`
-	LastError string  `json:"last_error,omitempty"`
+	// Delay is how far behind schedule the window's sends were, and Ack the time from send
+	// to the broker's ack for its acks: percentiles of all of them, from one histogram.
+	Delay     hdr.Latency `json:"delay"`
+	Ack       hdr.Latency `json:"ack"`
+	LastError string      `json:"last_error,omitempty"`
 }
 
 // StepVerdict is pass, fail or inconclusive, with every reason.
@@ -119,17 +117,17 @@ func judge(s Step, p99Ms float64) StepVerdict {
 		}
 	}
 	// What landed is what the broker acknowledged, not what reached Understudy's buffer.
-	sentOK := float64(snd.Sent) >= keptSchedule*float64(snd.Scheduled) && snd.P99DelayMs <= maxSendDelayMs
+	sentOK := float64(snd.Sent) >= keptSchedule*float64(snd.Scheduled) && snd.Delay.P99 <= maxSendDelayMs
 	landed := float64(snd.Acked) >= keptSchedule*float64(snd.Scheduled)
-	ackSlow := snd.AckP99Ms > p99Ms
+	ackSlow := snd.Ack.P99 > p99Ms
 	switch {
 	case snd.Scheduled == 0:
 		u("nothing was scheduled in the window")
 	case !landed && (sentOK || ackSlow):
 		// Understudy sent on time, or the broker was slow to ack: the cluster didn't keep up.
-		f("the cluster acknowledged %d of %d scheduled records (ack p99 %.0f ms)", snd.Acked, snd.Scheduled, snd.AckP99Ms)
+		f("the cluster acknowledged %d of %d scheduled records (ack p99 %.0f ms)", snd.Acked, snd.Scheduled, snd.Ack.P99)
 	case !sentOK:
-		msg := fmt.Sprintf("fell behind schedule: sent %d of %d scheduled records, p99 send delay %.0f ms", snd.Sent, snd.Scheduled, snd.P99DelayMs)
+		msg := fmt.Sprintf("fell behind schedule: sent %d of %d scheduled records, p99 send delay %.0f ms", snd.Sent, snd.Scheduled, snd.Delay.P99)
 		if len(fails) > 0 || ackSlow {
 			f("%s", msg)
 		} else {

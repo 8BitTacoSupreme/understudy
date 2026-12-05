@@ -8,6 +8,10 @@ internal/run/analyze.go	if s.Unix >= a && s.Unix < z {	if s.Unix >= a && s.Unix 
 internal/run/analyze.go	obs := float64(bytes) / float64(z-a)	obs := float64(bytes) / float64(z-a+1)	./internal/run/
 internal/run/analyze.go	if at < float64(windowStart.UnixNano())/1e9 {	if false {	./internal/run/
 internal/run/analyze.go	add(at, src, "bytes_in_per_sec", w.BytesInPerSec)	// dropped	./internal/run/
+internal/run/analyze.go	add(at, "replay", "scheduled", ok(float64(s.Scheduled)))	add(at, "replay", "scheduled", ok(float64(s.Sent)))	./internal/run/
+internal/run/analyze.go	add(at, "replay", "send_delay_p99_ms", ok(l.P99))	add(at, "replay", "send_delay_p99_ms", ok(l.P50))	./internal/run/
+internal/run/analyze.go	if l := s.Ack; l.OK {	if l := s.Delay; l.OK {	./internal/run/
+internal/run/analyze.go	if l := s.Delay; l.OK {	if l := s.Delay; true {	./internal/run/
 internal/report/report.go	if !v.OK {\n\t\treturn ""\n\t}	if !v.OK {\n\t\treturn "0"\n\t}	./internal/report/
 internal/report/report.go	func observerRate(r *run.Result) window.Value { return r.E2E.RecordsPerSec }	func observerRate(r *run.Result) window.Value { return window.Value{V: float64(r.E2E.Window.Records) / 40, OK: true} }	./internal/report/
 internal/report/markdown.go	if row[5] == "true" { // is_default	if false {	./internal/report/

@@ -80,6 +80,56 @@ func (h *Hist) Size() int {
 	return len(h.packed)
 }
 
+// Latency is a distribution of µs values, in ms, read from one histogram. Percentiles and
+// Max are the top of their HDR bucket (3 significant figures): at most 0.1% above the
+// recorded value. A window's percentiles come from one histogram of all its values
+// (MergedLatency): percentiles can't be combined, so the seconds' own p99s, averaged or
+// the worst of them, are not the window's p99.
+type Latency struct {
+	OK   bool    `json:"ok"`
+	N    int64   `json:"n"`
+	Min  float64 `json:"min_ms"`
+	P50  float64 `json:"p50_ms"`
+	P90  float64 `json:"p90_ms"`
+	P95  float64 `json:"p95_ms"`
+	P99  float64 `json:"p99_ms"`
+	P999 float64 `json:"p999_ms"`
+	Max  float64 `json:"max_ms"`
+}
+
+// LatencyOf reads h's distribution. A nil or empty h is not OK.
+func LatencyOf(h *hdrhistogram.Histogram) Latency {
+	if h == nil || h.TotalCount() == 0 {
+		return Latency{}
+	}
+	ms := func(us int64) float64 { return float64(us) / 1000 }
+	return Latency{
+		OK:   true,
+		N:    h.TotalCount(),
+		Min:  ms(h.Min()),
+		P50:  ms(h.ValueAtQuantile(50)),
+		P90:  ms(h.ValueAtQuantile(90)),
+		P95:  ms(h.ValueAtQuantile(95)),
+		P99:  ms(h.ValueAtQuantile(99)),
+		P999: ms(h.ValueAtQuantile(99.9)),
+		Max:  ms(h.Max()),
+	}
+}
+
+// MergedLatency is the distribution of every value in hs: one histogram of all of them.
+func MergedLatency(hs []*Hist) Latency {
+	var m *hdrhistogram.Histogram
+	for _, h := range hs {
+		if r := h.Read(); r != nil {
+			if m == nil {
+				m = hdrhistogram.New(1, maxMicros, 3)
+			}
+			m.Merge(r)
+		}
+	}
+	return LatencyOf(m)
+}
+
 func (h *Hist) unpack() *hdrhistogram.Histogram {
 	d, err := hdrhistogram.Decode(h.packed)
 	if err != nil {

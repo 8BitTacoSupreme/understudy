@@ -172,18 +172,8 @@ func (o *Observer) LastError() string {
 }
 
 // Latency is an E2E distribution in milliseconds. OK is false when no CreateTime record
-// was measured, so an idle topic never shows a latency. Percentiles and Max are the top
-// of their HDR bucket (3 significant figures): at most 0.1% above the recorded value.
-type Latency struct {
-	OK   bool    `json:"ok"`
-	N    int64   `json:"n"`
-	Min  float64 `json:"min_ms"`
-	P50  float64 `json:"p50_ms"`
-	P95  float64 `json:"p95_ms"`
-	P99  float64 `json:"p99_ms"`
-	P999 float64 `json:"p999_ms"`
-	Max  float64 `json:"max_ms"`
-}
+// was measured, so an idle topic never shows a latency.
+type Latency = hdr.Latency
 
 // Summary aggregates a run of seconds.
 type Summary struct {
@@ -216,29 +206,12 @@ func Summarize(secs []Second, from, to int64) Summary {
 			h.Merge(r)
 		}
 	}
-	s.E2E = latency(h)
+	s.E2E = hdr.LatencyOf(h)
 	return s
 }
 
 // SecondLatency is one second's E2E distribution.
-func (b Second) Latency() Latency { return latency(b.hist.Read()) }
-
-func latency(h *hdrhistogram.Histogram) Latency {
-	if h == nil || h.TotalCount() == 0 {
-		return Latency{}
-	}
-	ms := func(us int64) float64 { return float64(us) / 1000 }
-	return Latency{
-		OK:   true,
-		N:    h.TotalCount(),
-		Min:  ms(h.Min()),
-		P50:  ms(h.ValueAtQuantile(50)),
-		P95:  ms(h.ValueAtQuantile(95)),
-		P99:  ms(h.ValueAtQuantile(99)),
-		P999: ms(h.ValueAtQuantile(99.9)),
-		Max:  ms(h.Max()),
-	}
-}
+func (b Second) Latency() Latency { return hdr.LatencyOf(b.hist.Read()) }
 
 // Settings are the observer consumer settings, set explicitly so tunings.csv can state
 // them rather than rely on client defaults.

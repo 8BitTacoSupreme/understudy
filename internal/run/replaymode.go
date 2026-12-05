@@ -230,7 +230,7 @@ func (e *engine) keepUp(ctx context.Context) {
 			break
 		}
 		j.Sweep(time.Now(), time.Minute)
-		e.analyzeStep(&st, sc.ticks(), obs.Seconds(), stats.Seconds(), stats.LastError())
+		e.analyzeStep(&st, sc.ticks(), obs.Seconds(), stats)
 		if serr != nil {
 			st.Verdict = StepVerdict{Status: "inconclusive", Reasons: []string{"replay error: " + serr.Error()}}
 		} else {
@@ -238,7 +238,7 @@ func (e *engine) keepUp(ctx context.Context) {
 		}
 		r.KeepUp.Steps = append(r.KeepUp.Steps, st)
 		e.logf("  step %d: %gx %s, landed %d / sent %d / scheduled %d, ack p99 %.1f ms, E2E p99 %s%s", i, m, st.Verdict.Status,
-			st.Send.Acked, st.Send.Sent, st.Send.Scheduled, st.Send.AckP99Ms, p99String(st.E2E.E2E), reasonsString(st.Verdict.Reasons))
+			st.Send.Acked, st.Send.Sent, st.Send.Scheduled, st.Send.Ack.P99, p99String(st.E2E.E2E), reasonsString(st.Verdict.Reasons))
 	}
 	sc.stop()
 	if err := prod.Close(10 * time.Second); err != nil {
@@ -275,7 +275,7 @@ func (e *engine) keepUp(ctx context.Context) {
 	if oerr != nil {
 		r.Notes = append(r.Notes, "observer stopped with error: "+oerr.Error())
 	}
-	r.Series = series(sc.ticks(), e.jmx, e.node, r.Preflight.JMXBroker, obs.Seconds(), stepPhase(steps), e.topics)
+	r.Series = series(sc.ticks(), e.jmx, e.node, r.Preflight.JMXBroker, obs.Seconds(), stats.Seconds(), stepPhase(steps), e.topics)
 	r.Notes = append(r.Notes,
 		"Mirror mode: each step replays the window at a multiple of its recorded rate. E2E is send to read, matched by partition and offset on Understudy's own clock (ADR-0004), so it includes the producer's linger and batching.",
 		"A step passes when Understudy kept the schedule, E2E p99 stayed under the threshold, no produce failed, every broker's request handlers were at least 20% idle, and no partition was under-replicated or shrank its ISR. Host steal over 5%, a missing measurement, or Understudy itself falling behind make a step inconclusive.",
@@ -285,7 +285,7 @@ func (e *engine) keepUp(ctx context.Context) {
 }
 
 // analyzeStep fills a step's measurements from its window [WindowStart, WindowEnd].
-func (e *engine) analyzeStep(st *Step, ticks []tick, secs []consume.Second, sends []replay.SendSecond, lastErr string) {
+func (e *engine) analyzeStep(st *Step, ticks []tick, secs []consume.Second, stats *replay.Stats) {
 	in := func(t tick) bool { return !t.At.Before(st.WindowStart) && !t.At.After(st.WindowEnd) }
 	var first, last time.Time
 	n := 0
@@ -307,32 +307,25 @@ func (e *engine) analyzeStep(st *Step, ticks []tick, secs []consume.Second, send
 	}
 	a, z := fullSeconds(st.WindowStart, st.WindowEnd)
 	st.E2E = consume.Summarize(secs, a, z)
-	var bytes int64
-	for _, s := range sends {
-		if s.Unix < a || s.Unix >= z {
-			continue
-		}
-		st.Send.Scheduled += s.Scheduled
-		st.Send.Sent += s.Sent
-		st.Send.Acked += s.Acked
-		st.Send.Failed += s.Failed
-		bytes += s.Bytes
-		st.Send.P99DelayMs = max(st.Send.P99DelayMs, s.P99DelayMs)
-		st.Send.MaxDelayMs = max(st.Send.MaxDelayMs, s.MaxDelayMs)
-		st.Send.AckP99Ms = max(st.Send.AckP99Ms, s.AckP99Ms)
-		st.Send.AckMaxMs = max(st.Send.AckMaxMs, s.AckMaxMs)
-	}
-	if z > a {
-		st.Send.BytesPerSec = float64(bytes) / float64(z-a)
-	}
-	if st.Send.Failed > 0 {
-		st.Send.LastError = lastErr
-	}
+	st.Send = sendSummary(stats.Window(a, z), z-a, stats.LastError())
 	if n >= 2 {
 		st.Reconcile = reconcile(st.Brokers, e.topics, secs, first, last)
 	} else {
 		st.Reconcile = Reconciliation{Detail: "fewer than two scrapes in the window"}
 	}
+}
+
+// sendSummary is a step's SendSummary from what the producer did in its window, which
+// lasted seconds. lastErr is kept only if a send failed in it.
+func sendSummary(w replay.SendWindow, seconds int64, lastErr string) SendSummary {
+	s := SendSummary{Scheduled: w.Scheduled, Sent: w.Sent, Acked: w.Acked, Failed: w.Failed, Delay: w.Delay, Ack: w.Ack}
+	if seconds > 0 {
+		s.BytesPerSec = float64(w.Bytes) / float64(seconds)
+	}
+	if s.Failed > 0 {
+		s.LastError = lastErr
+	}
+	return s
 }
 
 // stepPhase labels a time by the step it falls in: "step 2 warmup", "step 2 window".

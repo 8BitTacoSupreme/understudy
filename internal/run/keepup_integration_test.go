@@ -206,4 +206,21 @@ thresholds:
 	if r.Replay.Foreign != 0 || r.Replay.Impossible != 0 {
 		t.Errorf("replay matcher: %d foreign, %d impossible", r.Replay.Foreign, r.Replay.Impossible)
 	}
+	// Send delay and time to ack are distributions of every send and ack in the step's
+	// window, and the timeseries has the replay's seconds, warmups too.
+	var stepSends, seriesSends float64
+	for _, s := range ku.Steps {
+		stepSends += float64(s.Send.Sent)
+		if !s.Send.Delay.OK || s.Send.Delay.N != s.Send.Sent || !s.Send.Ack.OK || s.Send.Ack.N != s.Send.Acked {
+			t.Errorf("%gx: send delay %+v over %d sends, time to ack %+v over %d acks; want one value for each", s.Multiple, s.Send.Delay, s.Send.Sent, s.Send.Ack, s.Send.Acked)
+		}
+	}
+	for _, p := range r.Series {
+		if p.Source == "replay" && p.Metric == "sent" {
+			seriesSends += p.Value
+		}
+	}
+	if seriesSends < stepSends {
+		t.Errorf("the timeseries has %.0f replay sends; want at least the steps' %.0f", seriesSends, stepSends)
+	}
 }

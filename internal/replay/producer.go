@@ -157,15 +157,21 @@ type SendSecond struct {
 	Acked     int64 `json:"acked"`
 	Failed    int64 `json:"failed"`
 	Bytes     int64 `json:"bytes"` // key + value bytes sent
-	// MaxDelayMs and P99DelayMs: how far behind schedule sends were. Sends up to sendEarly
-	// ahead of schedule count as 0.
-	MaxDelayMs float64 `json:"max_delay_ms"`
-	P99DelayMs float64 `json:"p99_delay_ms"`
-	// AckP99Ms and AckMaxMs: time from send to the broker's ack, for acks in this second.
-	AckP99Ms float64 `json:"ack_p99_ms"`
-	AckMaxMs float64 `json:"ack_max_ms"`
-	delay    hdr.Hist
-	ack      hdr.Hist
+	// Delay is how far behind schedule this second's sends were (sends up to sendEarly
+	// ahead of it count as 0), and Ack the time from send to the broker's ack for this
+	// second's acks.
+	Delay hdr.Latency `json:"delay"`
+	Ack   hdr.Latency `json:"ack"`
+	delay hdr.Hist
+	ack   hdr.Hist
+}
+
+// SendWindow is what the producer did in a window of whole seconds.
+type SendWindow struct {
+	Scheduled, Sent, Acked, Failed int64
+	Bytes                          int64 // key + value bytes sent
+	// Delay and Ack are the distributions of every send and every ack in the window.
+	Delay, Ack hdr.Latency
 }
 
 // Stats collects SendSeconds.
@@ -242,19 +248,35 @@ func (s *Stats) Seconds() []SendSecond {
 	out := make([]SendSecond, 0, len(s.secs))
 	for _, b := range s.secs {
 		c := *b
-		if d := b.delay.Read(); d != nil {
-			c.MaxDelayMs = float64(d.Max()) / 1000
-			c.P99DelayMs = float64(d.ValueAtQuantile(99)) / 1000
-		}
-		if a := b.ack.Read(); a != nil {
-			c.AckMaxMs = float64(a.Max()) / 1000
-			c.AckP99Ms = float64(a.ValueAtQuantile(99)) / 1000
-		}
+		c.Delay, c.Ack = hdr.LatencyOf(b.delay.Read()), hdr.LatencyOf(b.ack.Read())
 		c.delay, c.ack = hdr.Hist{}, hdr.Hist{}
 		out = append(out, c)
 	}
 	sortSeconds(out)
 	return out
+}
+
+// Window sums the seconds in [from, to) (unix seconds). Its send delay and time to ack
+// come from one histogram of all their sends and acks: a slow second counts for its share
+// of them, not for the window.
+func (s *Stats) Window(from, to int64) SendWindow {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var w SendWindow
+	var delays, acks []*hdr.Hist
+	for _, b := range s.secs {
+		if b.Unix < from || b.Unix >= to {
+			continue
+		}
+		w.Scheduled += b.Scheduled
+		w.Sent += b.Sent
+		w.Acked += b.Acked
+		w.Failed += b.Failed
+		w.Bytes += b.Bytes
+		delays, acks = append(delays, &b.delay), append(acks, &b.ack)
+	}
+	w.Delay, w.Ack = hdr.MergedLatency(delays), hdr.MergedLatency(acks)
+	return w
 }
 
 // LastError is the most recent produce error, if any.

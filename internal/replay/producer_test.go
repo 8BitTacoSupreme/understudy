@@ -1,6 +1,7 @@
 package replay
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -130,11 +131,45 @@ func TestStatsPacksFinishedSeconds(t *testing.T) {
 	}
 	for sec := int64(0); sec < n; sec++ {
 		c, d, a := got[base.Unix()+sec], delays[sec], acks[sec]
-		if c.MaxDelayMs != float64(d.Max())/1000 || c.P99DelayMs != float64(d.ValueAtQuantile(99))/1000 ||
-			c.AckMaxMs != float64(a.Max())/1000 || c.AckP99Ms != float64(a.ValueAtQuantile(99))/1000 {
-			t.Errorf("second %d: delay max %v p99 %v, ack max %v p99 %v; want %v %v %v %v", sec,
-				c.MaxDelayMs, c.P99DelayMs, c.AckMaxMs, c.AckP99Ms,
-				float64(d.Max())/1000, float64(d.ValueAtQuantile(99))/1000, float64(a.Max())/1000, float64(a.ValueAtQuantile(99))/1000)
+		if c.Delay != hdr.LatencyOf(d) || c.Ack != hdr.LatencyOf(a) {
+			t.Errorf("second %d: delay %+v, ack %+v; want %+v, %+v", sec, c.Delay, c.Ack, hdr.LatencyOf(d), hdr.LatencyOf(a))
 		}
+	}
+}
+
+// A window's percentiles are those of every send in it, not a combination of its seconds'
+// own: one slow second must not set the window's p99. Here 990 of 1,000 sends take 1 to
+// 990 ms, spread over 9 seconds, and the 10 slowest (991 to 1,000 ms) all fall in one
+// second, whose own p99 is 1,000 ms. Over the window, p50 is 500 ms, p90 900, p99 990.
+func TestStatsWindowPercentilesAreOfEverySend(t *testing.T) {
+	s := NewStats()
+	base := time.Unix(1_800_000_000, 0)
+	for ms := 1; ms <= 1000; ms++ {
+		sec := int64(1 + ms%9) // seconds 1 to 9
+		if ms > 990 {
+			sec = 5
+		}
+		at := base.Add(time.Duration(sec) * time.Second)
+		s.scheduled(at)
+		s.sent(at, time.Duration(ms)*time.Millisecond, 10)
+		s.acked(at, time.Duration(2*ms)*time.Millisecond)
+	}
+	s.failed(base.Add(3*time.Second), errors.New("boom"))
+	s.sent(base, time.Hour/2, 10) // second 0, outside the window
+	s.sent(base.Add(10*time.Second), time.Hour/2, 10)
+	w := s.Window(base.Unix()+1, base.Unix()+10)
+	near := func(got, want float64) bool { return got >= want && got <= want*1.001 } // HDR: the top of a 0.1% bucket
+	if w.Sent != 1000 || w.Delay.N != 1000 || !near(w.Delay.P50, 500) || !near(w.Delay.P90, 900) || !near(w.Delay.P95, 950) ||
+		!near(w.Delay.P99, 990) || !near(w.Delay.P999, 999) || !near(w.Delay.Max, 1000) || !near(w.Delay.Min, 1) {
+		t.Errorf("window send delay: %d sent, %+v; want 1000 sends, min 1, p50 500, p90 900, p95 950, p99 990, p99.9 999, max 1000 ms", w.Sent, w.Delay)
+	}
+	if w.Scheduled != 1000 || w.Failed != 1 || w.Bytes != 10000 {
+		t.Errorf("window: %d scheduled, %d failed, %d bytes; want 1000, 1, 10000", w.Scheduled, w.Failed, w.Bytes)
+	}
+	if w.Acked != 1000 || w.Ack.N != 1000 || !near(w.Ack.P50, 1000) || !near(w.Ack.P90, 1800) || !near(w.Ack.P99, 1980) || !near(w.Ack.Max, 2000) {
+		t.Errorf("window time to ack: %d acked, %+v; want 1000 acks, p50 1000, p90 1800, p99 1980, max 2000 ms", w.Acked, w.Ack)
+	}
+	if e := s.Window(base.Unix()+20, base.Unix()+30); e.Delay.OK || e.Ack.OK || e.Sent != 0 {
+		t.Errorf("an empty window: %+v; want nothing, and no latency", e)
 	}
 }

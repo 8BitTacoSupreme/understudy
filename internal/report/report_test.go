@@ -32,7 +32,7 @@ func sample() *run.Result {
 		Tool:        run.Tool{Version: "understudy dev (rev x, go1.26.0, linux/arm64)"},
 		WindowStart: t0, WindowEnd: t0.Add(40 * time.Second),
 		E2E: run.E2E{
-			Window:        consume.Summary{Records: 3900, E2E: consume.Latency{OK: true, N: 3900, Min: 0.2, P50: 1, P95: 1.5, P99: 2, P999: 3, Max: 9}},
+			Window:        consume.Summary{Records: 3900, E2E: consume.Latency{OK: true, N: 3900, Min: 0.2, P50: 1, P90: 1.2, P95: 1.5, P99: 2, P999: 3, Max: 9}},
 			Seconds:       39,
 			RecordsPerSec: ok(100),
 		},
@@ -57,7 +57,7 @@ func TestMarkdownNeverTurnsMissingIntoZero(t *testing.T) {
 		"n/a (fewer than 2 successful scrapes in the window (1))",
 		"- 21:00:05Z http://b2/metrics: connection refused", // the gap is listed
 		"| Observer throughput | 100.0 records/s",
-		"p50 1.00 · p95 1.50 · p99 2.00 · p99.9 3.00 · max 9.00 ms",
+		"p50 1.00 · p90 1.20 · p95 1.50 · p99 2.00 · p99.9 3.00 · max 9.00 ms",
 		"| Tool | understudy dev (rev x, go1.26.0, linux/arm64) |",
 		"| broker | 1 | min.insync.replicas | 2 | STATIC_BROKER_CONFIG |",
 		"| generator | gen.json | max.interval | 10 | archived generator config |",
@@ -176,12 +176,15 @@ func keepUpSample() *run.Result {
 		Verdict: "✅ Sustains 1x the recorded window's rate and fails at 2x. p99 7.5 ms at 1x.",
 		Steps: []run.Step{
 			{Index: 0, Multiple: 1, WindowStart: t0, WindowEnd: t0.Add(20 * time.Second),
-				Send:    run.SendSummary{Scheduled: 4000, Sent: 4000, Acked: 4000, BytesPerSec: 200000, P99DelayMs: 1.5, MaxDelayMs: 3, AckP99Ms: 4, AckMaxMs: 8},
-				E2E:     consume.Summary{Records: 4000, E2E: consume.Latency{OK: true, N: 4000, P50: 5, P99: 7.5, Max: 12}},
+				Send: run.SendSummary{Scheduled: 4000, Sent: 4000, Acked: 4000, BytesPerSec: 200000,
+					Delay: consume.Latency{OK: true, N: 4000, P50: 0.5, P90: 1, P99: 1.5, Max: 3}, Ack: consume.Latency{OK: true, N: 4000, P50: 2, P90: 3, P99: 4, Max: 8}},
+				E2E:     consume.Summary{Records: 4000, E2E: consume.Latency{OK: true, N: 4000, P50: 5, P90: 6, P99: 7.5, Max: 12}},
 				Brokers: healthy, Verdict: run.StepVerdict{Status: "pass"}, ReaderConnections: 2},
 			{Index: 1, Multiple: 2, WindowStart: t0.Add(50 * time.Second), WindowEnd: t0.Add(70 * time.Second), ReaderConnections: 3,
-				Send:    run.SendSummary{Scheduled: 8000, Sent: 6000, Acked: 5900, BytesPerSec: 300000, P99DelayMs: 1800, MaxDelayMs: 2500, AckP99Ms: 1500, AckMaxMs: 2400},
-				E2E:     consume.Summary{Records: 5900, E2E: consume.Latency{OK: true, N: 5900, P50: 300, P99: 900, Max: 1500}},
+				Send: run.SendSummary{Scheduled: 8000, Sent: 6000, Acked: 5900, BytesPerSec: 300000,
+					Delay: consume.Latency{OK: true, N: 6000, P50: 900, P90: 1500, P95: 1700, P99: 1800, P999: 2400, Max: 2500},
+					Ack:   consume.Latency{OK: true, N: 5900, P50: 700, P90: 1200, P95: 1400, P99: 1500, P999: 2300, Max: 2400}},
+				E2E:     consume.Summary{Records: 5900, E2E: consume.Latency{OK: true, N: 5900, P50: 300, P90: 600, P99: 900, Max: 1500}},
 				Brokers: busy, Verdict: run.StepVerdict{Status: "fail", Reasons: []string{"E2E p99 900.0 ms is over the 100 ms threshold", "request handlers 10% idle on broker 1 (below 20%)"}}},
 		},
 	}
@@ -202,8 +205,9 @@ func TestKeepUpOutputs(t *testing.T) {
 		"The replay reader opened 5 broker connections on cluster g (one client per step; steps.csv has each step's count).",
 		"The source topics are on the target cluster",
 		"| Step | Multiple | Result | Landed / sent / scheduled |",
-		"| 0 | 1x | pass | 4000 / 4000 / 4000 | 200000 | 1.5 / 3.0 ms | 4.0 / 8.0 ms | 5.00 / 7.50 / 12.00 ms | 95.0% | 0.400 ms |",
-		"| 1 | 2x | **fail** | 5900 / 6000 / 8000 | 300000 | 1800.0 / 2500.0 ms | 1500.0 / 2400.0 ms | 300.00 / 900.00 / 1500.00 ms | 10.0% | 9.000 ms | E2E p99 900.0 ms is over the 100 ms threshold; request handlers 10% idle on broker 1 (below 20%) |",
+		"| Send delay p50 / p90 / p99 / max | Time to ack p50 / p90 / p99 / max | E2E p50 / p90 / p99 / max |",
+		"| 0 | 1x | pass | 4000 / 4000 / 4000 | 200000 | 0.5 / 1.0 / 1.5 / 3.0 ms | 2.0 / 3.0 / 4.0 / 8.0 ms | 5.00 / 6.00 / 7.50 / 12.00 ms | 95.0% | 0.400 ms |",
+		"| 1 | 2x | **fail** | 5900 / 6000 / 8000 | 300000 | 900.0 / 1500.0 / 1800.0 / 2500.0 ms | 700.0 / 1200.0 / 1500.0 / 2400.0 ms | 300.00 / 600.00 / 900.00 / 1500.00 ms | 10.0% | 9.000 ms | E2E p99 900.0 ms is over the 100 ms threshold; request handlers 10% idle on broker 1 (below 20%) |",
 		"| 1 (2x) | 1 | 4/5 |", // per-step broker row
 		"- 21:01:10Z step 1 http://b1/metrics: timeout",
 		"| producer | understudy-replay | linger.ms | 5 (ProducerLinger) |",
@@ -225,7 +229,10 @@ func TestKeepUpOutputs(t *testing.T) {
 		col[h] = i
 	}
 	for k, want := range map[string]string{"multiple": "2", "status": "fail", "scheduled": "8000", "sent": "6000",
-		"e2e_p99_ms": "900", "rh_idle_min": "0.1", "send_delay_p99_ms": "1800", "acked": "5900", "ack_p99_ms": "1500", "ack_max_ms": "2400", "reader_connections": "3",
+		"e2e_p99_ms": "900", "rh_idle_min": "0.1", "acked": "5900", "reader_connections": "3",
+		"send_delay_p50_ms": "900", "send_delay_p90_ms": "1500", "send_delay_p95_ms": "1700", "send_delay_p99_ms": "1800", "send_delay_p999_ms": "2400", "send_delay_max_ms": "2500",
+		"ack_p50_ms": "700", "ack_p90_ms": "1200", "ack_p95_ms": "1400", "ack_p99_ms": "1500", "ack_p999_ms": "2300", "ack_max_ms": "2400",
+		"e2e_n": "5900", "e2e_p50_ms": "300", "e2e_p90_ms": "600", "e2e_max_ms": "1500",
 		"reasons": "E2E p99 900.0 ms is over the 100 ms threshold; request handlers 10% idle on broker 1 (below 20%)"} {
 		i, ok := col[k]
 		if !ok {

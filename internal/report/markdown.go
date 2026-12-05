@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/8BitTacoSupreme/understudy/internal/consume"
 	"github.com/8BitTacoSupreme/understudy/internal/run"
 	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
@@ -242,7 +243,8 @@ func keepUpMarkdown(p func(string, ...any), r *run.Result) {
 		p("")
 	}
 	// Landed is what the broker acknowledged; sent only means Understudy's producer took it.
-	p("| Step | Multiple | Result | Landed / sent / scheduled | Sent B/s | Send delay p99 / max | Time to ack p99 / max | E2E p50 / p99 / max | RH idle (worst) | Produce ms (worst) | Reasons |")
+	// Each distribution is of every value in the step's window (steps.csv has p95 and p99.9).
+	p("| Step | Multiple | Result | Landed / sent / scheduled | Sent B/s | Send delay p50 / p90 / p99 / max | Time to ack p50 / p90 / p99 / max | E2E p50 / p90 / p99 / max | RH idle (worst) | Produce ms (worst) | Reasons |")
 	p("|---|---|---|---|---|---|---|---|---|---|---|")
 	for _, s := range ku.Steps {
 		status := s.Verdict.Status
@@ -253,18 +255,22 @@ func keepUpMarkdown(p func(string, ...any), r *run.Result) {
 		if s.Refine {
 			mult += " (refine)"
 		}
-		e, e2e := s.E2E.E2E, "n/a"
-		if e.OK {
-			e2e = fmt.Sprintf("%.2f / %.2f / %.2f ms", e.P50, e.P99, e.Max)
-		}
-		p("| %d | %s | %s | %d / %d / %d | %.0f | %.1f / %.1f ms | %.1f / %.1f ms | %s | %s | %s | %s |", s.Index, mult, status,
+		p("| %d | %s | %s | %d / %d / %d | %.0f | %s | %s | %s | %s | %s | %s |", s.Index, mult, status,
 			s.Send.Acked, s.Send.Sent, s.Send.Scheduled,
-			s.Send.BytesPerSec, s.Send.P99DelayMs, s.Send.MaxDelayMs, s.Send.AckP99Ms, s.Send.AckMaxMs, e2e,
+			s.Send.BytesPerSec, dist(s.Send.Delay, 1), dist(s.Send.Ack, 1), dist(s.E2E.E2E, 2),
 			pct(worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.RequestHandlerIdle }, true)),
 			v(worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.ProduceTotalTimeMs }, false), " ms", 1, 3),
 			esc(strings.Join(s.Verdict.Reasons, "; ")))
 	}
 	p("")
+}
+
+// dist is a step's distribution in the keep-up table, with prec decimals.
+func dist(l consume.Latency, prec int) string {
+	if !l.OK {
+		return "n/a"
+	}
+	return fmt.Sprintf("%.*f / %.*f / %.*f / %.*f ms", prec, l.P50, prec, l.P90, prec, l.P99, prec, l.Max)
 }
 
 // headline is observe mode's one-window summary.
@@ -277,7 +283,7 @@ func headline(p func(string, ...any), r *run.Result) {
 	p("| Observer throughput | %s records/s, %s |", v(observerRate(r), "", 1, 1), v(r.Reconcile.ObserverBytesPerSec, " B/s", 1, 0))
 	if e.E2E.OK {
 		l := e.E2E
-		p("| E2E latency (n=%d) | p50 %.2f · p95 %.2f · p99 %.2f · p99.9 %.2f · max %.2f ms (min %.2f) |", l.N, l.P50, l.P95, l.P99, l.P999, l.Max, l.Min)
+		p("| E2E latency (n=%d) | p50 %.2f · p90 %.2f · p95 %.2f · p99 %.2f · p99.9 %.2f · max %.2f ms (min %.2f) |", l.N, l.P50, l.P90, l.P95, l.P99, l.P999, l.Max, l.Min)
 	} else {
 		p("| E2E latency | n/a: no CreateTime record was measured in the window |")
 	}

@@ -466,7 +466,7 @@ func (e *engine) finalize(ticks []tick, obs *consume.Observer, warmupEnd time.Ti
 	}
 
 	ids := r.Preflight.JMXBroker
-	r.Series = series(ticks, e.jmx, e.node, ids, secs, warmupThen(warmupEnd), e.topics)
+	r.Series = series(ticks, e.jmx, e.node, ids, secs, nil, warmupThen(warmupEnd), e.topics)
 	r.Notes = append(r.Notes,
 		"Broker TotalTimeMs is rounded to whole ms per request by Kafka (RequestChannel.scala), so sub-ms requests count as 0.",
 		"E2E is measured when franz-go has decoded a fetch response (OnFetchRecordBuffered); CreateTime has 1 ms resolution.",

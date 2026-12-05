@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
+	"github.com/8BitTacoSupreme/understudy/internal/hdr"
 	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
 
@@ -14,7 +15,7 @@ func val(x float64) window.Value { return window.Value{V: x, OK: true} }
 func healthy(m float64) Step {
 	return Step{
 		Multiple: m,
-		Send:     SendSummary{Scheduled: 10000, Sent: 10000, Acked: 10000, P99DelayMs: 2, MaxDelayMs: 4, AckP99Ms: 5, AckMaxMs: 9},
+		Send:     SendSummary{Scheduled: 10000, Sent: 10000, Acked: 10000, Delay: hdr.Latency{OK: true, P99: 2, Max: 4}, Ack: hdr.Latency{OK: true, P99: 5, Max: 9}},
 		E2E:      consume.Summary{E2E: consume.Latency{OK: true, N: 10000, P50: 5, P99: 20}},
 		Brokers: []EndpointBroker{{Window: window.Broker{ID: "1", RequestHandlerIdle: val(0.9),
 			UnderReplicatedMax: val(0), ISRShrinks: val(0)}}},
@@ -39,19 +40,19 @@ func TestJudgeStep(t *testing.T) {
 		{"behind and saturated", func(s *Step) { s.Send.Sent = 8000; s.Brokers[0].Window.RequestHandlerIdle = val(0.05) }, "fail",
 			"fell behind schedule: sent 8000 of 10000 scheduled records, p99 send delay 2 ms"},
 		// Behind schedule with a healthy cluster: Understudy may be the limit, so no verdict.
-		{"behind but healthy", func(s *Step) { s.Send.P99DelayMs = 2500 }, "inconclusive",
+		{"behind but healthy", func(s *Step) { s.Send.Delay.P99 = 2500 }, "inconclusive",
 			"fell behind schedule: sent 10000 of 10000 scheduled records, p99 send delay 2500 ms: the cluster showed no sign of saturation, so Understudy itself may be the limit"},
 		// What landed, not what was handed to the producer: Understudy sent on time, so
 		// records the cluster didn't acknowledge are the cluster's.
-		{"acks short, sends on time", func(s *Step) { s.Send.Acked = 9000; s.Send.AckP99Ms = 900 }, "fail",
+		{"acks short, sends on time", func(s *Step) { s.Send.Acked = 9000; s.Send.Ack.P99 = 900 }, "fail",
 			"the cluster acknowledged 9000 of 10000 scheduled records (ack p99 900 ms)"},
 		{"acks short even when fast", func(s *Step) { s.Send.Acked = 9000 }, "fail",
 			"the cluster acknowledged 9000 of 10000 scheduled records (ack p99 5 ms)"},
 		// Slow acks put the blame on the cluster even when Understudy also fell behind.
-		{"acks short and slow, sends behind", func(s *Step) { s.Send.Sent, s.Send.Acked, s.Send.AckP99Ms = 7000, 7000, 900 }, "fail",
+		{"acks short and slow, sends behind", func(s *Step) { s.Send.Sent, s.Send.Acked, s.Send.Ack.P99 = 7000, 7000, 900 }, "fail",
 			"the cluster acknowledged 7000 of 10000 scheduled records (ack p99 900 ms)"},
 		// Everything landed, but late, and acks were slow: the cluster held Understudy back.
-		{"behind with slow acks", func(s *Step) { s.Send.P99DelayMs, s.Send.AckP99Ms = 2500, 900 }, "fail",
+		{"behind with slow acks", func(s *Step) { s.Send.Delay.P99, s.Send.Ack.P99 = 2500, 900 }, "fail",
 			"fell behind schedule: sent 10000 of 10000 scheduled records, p99 send delay 2500 ms"},
 		// Fast acks and Understudy behind: Understudy is the limit, not the cluster.
 		{"acks short and fast, sends behind", func(s *Step) { s.Send.Sent, s.Send.Acked = 7000, 7000 }, "inconclusive",

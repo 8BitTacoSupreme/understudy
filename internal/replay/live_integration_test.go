@@ -404,12 +404,8 @@ func TestLivePartitionsDontWaitForEachOther(t *testing.T) {
 			}
 		}
 	}
-	var sent int64
-	var maxDelay float64
-	for _, s := range stats.Seconds() {
-		sent += s.Sent
-		maxDelay = max(maxDelay, s.MaxDelayMs)
-	}
+	all := stats.Window(0, 1<<62)
+	sent, maxDelay := all.Sent, all.Delay.Max
 	if sent != passes*3*perPartition || maxDelay > 250 {
 		t.Errorf("sent %d of %d records in %d passes, max send delay %.0f ms; want all of them, none more than 250 ms late", sent, passes*3*perPartition, passes, maxDelay)
 	}
@@ -505,19 +501,11 @@ func TestLiveReplayRoundTrip(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 
-	var total SendSecond
-	for _, s := range stats.Seconds() {
-		total.Sent += s.Sent
-		total.Acked += s.Acked
-		total.Failed += s.Failed
-		total.MaxDelayMs = max(total.MaxDelayMs, s.MaxDelayMs)
-		total.AckP99Ms = max(total.AckP99Ms, s.AckP99Ms)
-		total.AckMaxMs = max(total.AckMaxMs, s.AckMaxMs)
-	}
+	total := stats.Window(0, 1<<62)
 	// Time to ack is measured: at least a millisecond (the producer lingers 5 ms before a
 	// batch goes out), and no longer than the slowest E2E could allow.
-	if total.AckP99Ms < 1 || total.AckMaxMs < total.AckP99Ms || total.AckMaxMs > 5000 {
-		t.Errorf("time to ack: p99 %.2f ms, max %.2f ms", total.AckP99Ms, total.AckMaxMs)
+	if total.Ack.N != n || total.Ack.P99 < 1 || total.Ack.Max < total.Ack.P99 || total.Ack.Max > 5000 {
+		t.Errorf("time to ack: %d acks, p99 %.2f ms, max %.2f ms; want %d acks", total.Ack.N, total.Ack.P99, total.Ack.Max, n)
 	}
 	if total.Sent != n || total.Acked != n || total.Failed != 0 {
 		t.Errorf("producer: %d sent, %d acked, %d failed (%s); want %d, %d, 0", total.Sent, total.Acked, total.Failed, stats.LastError(), n, n)
@@ -529,7 +517,7 @@ func TestLiveReplayRoundTrip(t *testing.T) {
 	if j.Impossible() != 0 {
 		t.Errorf("%d reads were timed before their sends", j.Impossible())
 	}
-	t.Logf("replayed %d records in %v; send delay max %.2f ms; E2E p50 %.2f p99 %.2f ms", n, elapsed, total.MaxDelayMs, e2e.P50, e2e.P99)
+	t.Logf("replayed %d records in %v; send delay max %.2f ms; E2E p50 %.2f p99 %.2f ms", n, elapsed, total.Delay.Max, e2e.P50, e2e.P99)
 
 	// Read the target back: every record once, in its source partition, byte for byte,
 	// stamped with the send time, not the source's (an hour earlier).

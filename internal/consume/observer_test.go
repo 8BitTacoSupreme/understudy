@@ -163,10 +163,10 @@ func TestObserverPacksFinishedSeconds(t *testing.T) {
 		t.Errorf("%d seconds hold %d KB of histograms, want at most %d KB", n, held>>10, limit>>10)
 	}
 	got := Summarize(o.Seconds(), base.Unix(), base.Unix()+n)
-	if got.E2E != latency(want) {
-		t.Errorf("E2E over packed seconds = %+v, want %+v", got.E2E, latency(want))
+	if got.E2E != hdr.LatencyOf(want) {
+		t.Errorf("E2E over packed seconds = %+v, want %+v", got.E2E, hdr.LatencyOf(want))
 	}
-	if l := o.Seconds()[5].Latency(); l.N != 201 || l.Max != latency(want).Max {
-		t.Errorf("second 5 (packed, then a late value) = %+v, want 201 values up to %v ms", l, latency(want).Max)
+	if l := o.Seconds()[5].Latency(); l.N != 201 || l.Max != hdr.LatencyOf(want).Max {
+		t.Errorf("second 5 (packed, then a late value) = %+v, want 201 values up to %v ms", l, hdr.LatencyOf(want).Max)
 	}
 }

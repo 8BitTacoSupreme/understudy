@@ -13,8 +13,10 @@ import (
 )
 
 // ResultSchemaVersion is the version of run.json. 2: one understudy.yaml (config,
-// cluster) replaces M1's test and target files.
-const ResultSchemaVersion = 2
+// cluster) replaces M1's test and target files. 3: a step's send delay and time to ack
+// (send.delay, send.ack) are distributions of every send and ack in its window, with p90;
+// they were the worst one-second p99 and max. E2E has p90 too.
+const ResultSchemaVersion = 3
 
 // Result is everything a run produced. It is written as run.json, and every other output
 // file is derived from it.

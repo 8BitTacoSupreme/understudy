@@ -44,7 +44,21 @@ internal/replay/producer.go	if p.keepSource {	if true {	./internal/replay/	integ
 internal/replay/producer.go	p.joiner.Acked(r.Topic, r.Partition, r.Offset, sentAt)	_ = sentAt	./internal/replay/	integration	-run TestLive
 internal/replay/producer.go	p.stats.acked(ackedAt, ackedAt.Sub(sentAt))	_ = ackedAt	./internal/replay/	integration	-run TestLive
 internal/replay/producer.go	p.stats.acked(ackedAt, ackedAt.Sub(sentAt))	p.stats.acked(ackedAt, 0)	./internal/replay/	integration	-run TestLive
-internal/replay/producer.go	c.AckP99Ms = float64(a.ValueAtQuantile(99)) / 1000	c.AckP99Ms = 0	./internal/replay/	integration	-run TestLive
+internal/replay/producer.go	hdr.LatencyOf(b.delay.Read()), hdr.LatencyOf(b.ack.Read())	hdr.LatencyOf(b.delay.Read()), hdr.Latency{}	./internal/replay/
+# A window's send delay and time to ack are the distributions of every send and ack in
+# it (Stats.Window, hdr.MergedLatency, hdr.LatencyOf), never combined from its seconds'.
+internal/replay/producer.go	delays, acks = append(delays, &b.delay), append(acks, &b.ack)	delays, acks = []*hdr.Hist{&b.delay}, append(acks, &b.ack)	./internal/replay/
+internal/replay/producer.go	w.Delay, w.Ack = hdr.MergedLatency(delays), hdr.MergedLatency(acks)	w.Delay, w.Ack = hdr.MergedLatency(delays), hdr.MergedLatency(delays)	./internal/replay/
+internal/replay/producer.go	if b.Unix < from || b.Unix >= to {	if b.Unix < from || b.Unix > to {	./internal/replay/
+internal/replay/producer.go	w.Bytes += b.Bytes	w.Bytes += 0	./internal/replay/
+internal/hdr/hdr.go	m.Merge(r)	m = r	./internal/replay/
+internal/hdr/hdr.go	Min:  ms(h.Min()),	Min:  ms(h.Max()),	./internal/replay/
+internal/hdr/hdr.go	P50:  ms(h.ValueAtQuantile(50)),	P50:  ms(h.ValueAtQuantile(90)),	./internal/replay/
+internal/hdr/hdr.go	P90:  ms(h.ValueAtQuantile(90)),	P90:  ms(h.ValueAtQuantile(95)),	./internal/replay/
+internal/hdr/hdr.go	P95:  ms(h.ValueAtQuantile(95)),	P95:  ms(h.ValueAtQuantile(90)),	./internal/replay/
+internal/hdr/hdr.go	P99:  ms(h.ValueAtQuantile(99)),	P99:  ms(h.ValueAtQuantile(95)),	./internal/replay/
+internal/hdr/hdr.go	P999: ms(h.ValueAtQuantile(99.9)),	P999: ms(h.ValueAtQuantile(99)),	./internal/replay/
+internal/hdr/hdr.go	Max:  ms(h.Max()),	Max:  ms(h.Min()),	./internal/replay/
 internal/replay/producer.go	kgo.RecordPartitioner(routePartitioner{keep: keep}),	kgo.RecordPartitioner(kgo.StickyKeyPartitioner(nil)),	./internal/replay/	integration	-run TestLive
 internal/replay/reader.go	r := Range{Start: s.Offset, End: max(e.Offset, s.Offset)}	r := Range{Start: s.Offset - 1, End: max(e.Offset, s.Offset)}	./internal/replay/	integration	-run TestLive
 internal/replay/reader.go	End: max(e.Offset, s.Offset)}	End: max(e.Offset, s.Offset) + 1}	./internal/replay/	integration	-run TestLive
