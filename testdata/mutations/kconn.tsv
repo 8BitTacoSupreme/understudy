@@ -1,0 +1,26 @@
+# Mutations for internal/kconn and the SASL/TLS checks around it (M3). Columns (TAB-separated):
+# file, old, new, package[, tags, go test args].
+# Run: bash scripts/mutate.sh testdata/mutations/kconn.tsv
+# Rows tagged integration need the M1 lab (bash lab/aio/up.sh) and the env make it-aio sets:
+# UNDERSTUDY_IT_BOOTSTRAP, UNDERSTUDY_IT_SASL_BOOTSTRAP, UNDERSTUDY_IT_SASL_CA, UNDERSTUDY_IT_SASL_PASSWORD.
+internal/kconn/kconn.go	opts = append(opts, kgo.SASL(m))	_ = m	./internal/kconn/
+internal/kconn/kconn.go	opts = append(opts, kgo.DialTLSConfig(c))	_ = c	./internal/kconn/
+internal/kconn/kconn.go	return scram.Auth{User: s.Username, Pass: pass}.AsSha512Mechanism(), nil	return scram.Auth{User: s.Username, Pass: pass}.AsSha256Mechanism(), nil	./internal/kconn/
+internal/kconn/kconn.go	return scram.Auth{User: s.Username, Pass: pass}.AsSha256Mechanism(), nil	return scram.Auth{User: s.Username, Pass: pass}.AsSha512Mechanism(), nil	./internal/kconn/
+internal/kconn/kconn.go	return plain.Auth{User: s.Username, Pass: pass}.AsMechanism(), nil	return plain.Auth{User: s.Username}.AsMechanism(), nil	./internal/kconn/
+internal/kconn/kconn.go	if pass == "" {	if false {	./internal/kconn/
+internal/kconn/kconn.go	if !c.RootCAs.AppendCertsFromPEM(pem) {	if !x509.NewCertPool().AppendCertsFromPEM(pem) {	./internal/kconn/
+internal/kconn/kconn.go	c.Certificates = []tls.Certificate{kp}	_ = kp	./internal/kconn/
+internal/kconn/kconn.go	if sec.Protocol == "SSL" || sec.Protocol == "SASL_SSL" {	if sec.Protocol == "SSL" {	./internal/kconn/
+internal/config/config.go	return filepath.Join(cl.dir, p)	return p	./internal/kconn/
+internal/config/config.go	if (t.CertFile == "") != (t.KeyFile == "") {	if t.CertFile != "" && t.KeyFile == "" {	./internal/config/
+internal/config/config.go	case !usesSASL && s.SASL != nil:	case false:	./internal/config/
+internal/config/config.go	if !usesTLS {	if !usesTLS && false {	./internal/config/
+internal/config/config.go	if sa.Username == "" {	if false {	./internal/config/
+internal/config/config.go	(sa.Mechanism == "OAUTHBEARER" || sa.Mechanism == "GSSAPI")	sa.Mechanism == "OAUTHBEARER"	./internal/config/
+internal/report/report.go	rows = append(rows, []string{"client", key, "sasl.mechanism", sa.Mechanism, "declared", "", ""})	_ = sa // mechanism row dropped	./internal/report/
+internal/report/report.go	if r.Replay != nil && r.Replay.SourceCluster != r.Cluster {	if false {	./internal/report/
+# Known-bad for the secret sentinel: plant the password in the run's output, then in a
+# written file. TestLiveMirrorOverSASLSSL must fail on each.
+internal/run/engine.go	e.logf("  bootstrap %v, jmx %v, node %v", cl.Brokers, e.jmx, e.node)	e.logf("  bootstrap %v, jmx %v, node %v %s", cl.Brokers, e.jmx, e.node, os.Getenv("UNDERSTUDY_IT_SASL_PASSWORD"))	./internal/run/	integration	-run TestLiveMirrorOverSASLSSL
+internal/report/report.go	rows = append(rows, []string{"client", key, "sasl.mechanism", sa.Mechanism, "declared", "", ""})	rows = append(rows, []string{"client", key, "sasl.mechanism", sa.Mechanism, "declared", "", os.Getenv(sa.PasswordEnv)})	./internal/run/	integration	-run TestLiveMirrorOverSASLSSL

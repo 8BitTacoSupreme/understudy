@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Bring up the M1 all-in-one lab: cp-all-in-one v8.4.1 (vendored, upstream/) plus the
-# Understudy overlay, start the Datagen connector, and prove records are flowing.
+# Understudy overlay, start the Datagen connector, and prove records are flowing. The broker
+# also has SASL_SSL listeners (M3: broker:29095 and :9095), proven to log in before Datagen
+# starts.
 #
 #   bash lab/aio/up.sh                    # laptop: cluster + generator, advertises localhost
 #   bash lab/aio/up.sh down               # stop and remove (topics are lost)
@@ -57,6 +59,8 @@ if [ "$ROLE" != load ] && [ ! -f "$here/../agents/jmx_prometheus_javaagent.jar" 
   echo "FAIL: jmx_exporter jar missing. Run: bash lab/fetch-agents.sh" >&2
   exit 1
 fi
+# The SASL_SSL listeners' CA, certificate and password (lab/aio/secrets/, gitignored).
+[ "$ROLE" != load ] && bash "$here/certs.sh"
 
 # Always start clean. Upstream keeps the broker's log dir inside the container, so
 # recreating only the broker (e.g. after an overlay change) wipes Connect's internal
@@ -95,6 +99,15 @@ if [ "$ROLE" != load ]; then
   echo "+ kafka-topics --create --if-not-exists --topic understudy.m2.replay --partitions $PARTITIONS --replication-factor 1"
   kcli kafka-topics --bootstrap-server "$BOOTSTRAP" --create --if-not-exists \
     --topic understudy.m2.replay --partitions "$PARTITIONS" --replication-factor 1
+  # M3: user "understudy" logs in with PLAIN (broker_jaas.conf) or SCRAM-SHA-512, created
+  # here. Only SHA-512: a SCRAM-SHA-256 login must fail. The password isn't echoed.
+  echo "+ kafka-configs --alter --add-config 'SCRAM-SHA-512=[password=…]' --entity-type users --entity-name understudy"
+  kcli kafka-configs --bootstrap-server "$BOOTSTRAP" --alter \
+    --add-config "SCRAM-SHA-512=[password=$(cat "$here/secrets/sasl.password")]" \
+    --entity-type users --entity-name understudy >/dev/null
+  # Proof the SASL_SSL listener works: TLS against the lab CA, then a SCRAM-SHA-512 login.
+  wait_for 60 "SASL_SSL listener at broker:29095 (TLS + SCRAM-SHA-512)" \
+    kcli kafka-topics --bootstrap-server broker:29095 --command-config /etc/kafka/secrets/client.properties --list
 fi
 if [ "$ROLE" = cluster ]; then
   echo "ok: cluster up, advertising $UNDERSTUDY_ADVERTISED_HOST:9092; start the generator next to the observer (UNDERSTUDY_ROLE=load)"

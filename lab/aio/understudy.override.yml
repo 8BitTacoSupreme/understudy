@@ -15,9 +15,23 @@ services:
     environment:
       # Clients outside Docker (the observer) connect through PLAINTEXT_HOST. On a remote
       # host it must advertise an address the laptop can reach.
-      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://broker:29092,PLAINTEXT_HOST://${UNDERSTUDY_ADVERTISED_HOST:-localhost}:9092"
-      # The jmx_exporter javaagent serves /metrics on 9404.
-      KAFKA_OPTS: "-javaagent:/opt/understudy/agents/jmx_prometheus_javaagent.jar=9404:/opt/understudy/telemetry/kafka-broker-rules.yaml"
+      #
+      # M3 adds two SASL_SSL listeners with the same TLS and users: SASLDOCKER on
+      # broker:29095 for clients on the Docker network (scripts/observe.sh), and SASLHOST on
+      # 9095 for clients on the host (the live tests). The certificate, the CA and the
+      # password come from lab/aio/certs.sh (lab/aio/secrets/, gitignored). The names avoid
+      # "SSL://" and "SASL_": with either in a listener name the image's startup script
+      # demands a JKS keystore, and this lab uses a PEM one.
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT,SASLDOCKER:SASL_SSL,SASLHOST:SASL_SSL"
+      KAFKA_LISTENERS: "PLAINTEXT://broker:29092,CONTROLLER://broker:29093,PLAINTEXT_HOST://0.0.0.0:9092,SASLDOCKER://broker:29095,SASLHOST://0.0.0.0:9095"
+      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://broker:29092,PLAINTEXT_HOST://${UNDERSTUDY_ADVERTISED_HOST:-localhost}:9092,SASLDOCKER://broker:29095,SASLHOST://${UNDERSTUDY_ADVERTISED_HOST:-localhost}:9095"
+      KAFKA_SASL_ENABLED_MECHANISMS: "PLAIN,SCRAM-SHA-256,SCRAM-SHA-512"
+      # Kafka's PEM keystore: the unencrypted PKCS#8 key and the certificate chain in one file.
+      KAFKA_SSL_KEYSTORE_TYPE: "PEM"
+      KAFKA_SSL_KEYSTORE_LOCATION: "/etc/kafka/secrets/broker.pem"
+      # The jmx_exporter javaagent serves /metrics on 9404. The JAAS file holds the PLAIN
+      # user and enables SCRAM (its users are created by up.sh).
+      KAFKA_OPTS: "-javaagent:/opt/understudy/agents/jmx_prometheus_javaagent.jar=9404:/opt/understudy/telemetry/kafka-broker-rules.yaml -Djava.security.auth.login.config=/etc/kafka/secrets/broker_jaas.conf"
       # Upstream exports broker telemetry to a Prometheus service for Control Center. That
       # service isn't started here, and the exporter's work and retries would be broker
       # load that isn't the workload. The tunings report shows the effective values.
@@ -38,8 +52,10 @@ services:
       # original. jmx_exporter stats its rules file on every scrape (to reload it), and on
       # Docker Desktop that stat hung and wedged every scrape (seen 2026-11-29).
       - ../../telemetry:/opt/understudy/telemetry:ro
+      - ./secrets:/etc/kafka/secrets:ro
     ports:
       - "9404:9404"
+      - "9095:9095"
 
   connect:
     environment:

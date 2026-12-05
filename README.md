@@ -163,6 +163,7 @@ Early (0.x). The config format may change before 1.0.
 **Works today:** `observe` mode ([milestone 1](docs/milestone-1.md)) and, from M2, `mirror` mode with the `keep-up` test.
 - `mirror` replays a recorded window at 1×, 2×, 3× and 5× its rate (ADR-0004), judges each step, narrows the range between the last pass and the first fail, and prints a one-line verdict. Every step replays the same window, looped to fill the step, so set the window to just the peak. Try it on the lab with `lab/m2-keepup.yaml`.
 - `understudy run`, `understudy preflight` (lists the broker metrics found and missing) and `understudy validate`, reading `understudy.yaml`. `-c` names another file, and `--cluster` runs the same test against another of its clusters, with the same test hash.
+- Connects over PLAINTEXT, SSL, SASL_PLAINTEXT or SASL_SSL, with SASL PLAIN or SCRAM-SHA-256/512, your CA file or the system's, and a client certificate for mTLS. The password is read from the env var `passwordEnv` names, and nothing Understudy prints or writes contains it. Try it on the lab with `lab/m3-sasl.yaml`.
 - A passive, group-less consumer records end-to-end latency, measured on one clock ([ADR-0003](docs/adr/0003-single-clock-e2e.md)).
 - Broker and node metrics come from the Prometheus JMX exporter (with [these rules](telemetry/kafka-broker-rules.yaml)) and node_exporter.
 - Effective broker and topic configs come from the Admin API, with where each value came from.
@@ -178,7 +179,7 @@ that isn't built yet, and `run` refuses such a file.
 - `catch-up`, `broker-loss` and `no-loss`, and consumer-lag thresholds;
 - `init`, `rerun` and `report`;
 - the HTML report and the TUI;
-- Flink, Jolokia, and SASL/TLS (PLAINTEXT only so far);
+- Flink and Jolokia, and the OAUTHBEARER and GSSAPI (Kerberos) SASL mechanisms;
 - release binaries.
 
 Design records are in [`docs/adr/`](docs/adr/). The original brief is

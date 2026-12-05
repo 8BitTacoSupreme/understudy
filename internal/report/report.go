@@ -302,6 +302,19 @@ func tunings(r *run.Result) [][]string {
 	for _, k := range sortedKeys(r.Generator) {
 		rows = append(rows, []string{"generator", gen, k, r.Generator[k], "archived generator config", "", ""})
 	}
+	// How every client reached each cluster used (the password stays in its env var).
+	used := []string{r.Cluster}
+	if r.Replay != nil && r.Replay.SourceCluster != r.Cluster {
+		used = append(used, r.Replay.SourceCluster)
+	}
+	for _, key := range used {
+		if cl := r.Config.Clusters[key]; cl != nil {
+			rows = append(rows, []string{"client", key, "security.protocol", cl.Security.Protocol, "declared", "", ""})
+			if sa := cl.Security.SASL; sa != nil {
+				rows = append(rows, []string{"client", key, "sasl.mechanism", sa.Mechanism, "declared", "", ""})
+			}
+		}
+	}
 	for _, k := range sortedKeys(consume.Settings) {
 		rows = append(rows, []string{"observer", "consumer", k, consume.Settings[k], "understudy", "", ""})
 	}

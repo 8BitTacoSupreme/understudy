@@ -171,11 +171,11 @@ func TestLiveShortStepSendsOnlyWhatFits(t *testing.T) {
 		t.Fatal(err)
 	}
 	stats := NewStats()
-	prod, err := NewProducer(ctx, []string{boot}, a, cfg.Target, NewJoiner(func(time.Time, time.Duration) {}), stats)
+	prod, err := NewProducer(ctx, []kgo.Opt{kgo.SeedBrokers(boot)}, a, cfg.Target, NewJoiner(func(time.Time, time.Duration) {}), stats)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rp := &Replayer{SourceBrokers: []string{boot}, Ranges: ranges, Routes: a.Routes(),
+	rp := &Replayer{Source: []kgo.Opt{kgo.SeedBrokers(boot)}, Ranges: ranges, Routes: a.Routes(),
 		Window: Schedule{From: from, Length: to.Sub(from)}, Producer: prod}
 	if err := rp.Step(ctx, 3, 500*time.Millisecond); err != nil {
 		t.Fatal(err)
@@ -226,12 +226,12 @@ func TestLiveAtMostTwoPassesAreHeld(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	prod, err := NewProducer(ctx, []string{boot}, a, cfg.Target, NewJoiner(func(time.Time, time.Duration) {}), NewStats())
+	prod, err := NewProducer(ctx, []kgo.Opt{kgo.SeedBrokers(boot)}, a, cfg.Target, NewJoiner(func(time.Time, time.Duration) {}), NewStats())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer prod.Close(10 * time.Second)
-	rp := &Replayer{SourceBrokers: []string{boot}, Ranges: ranges, Routes: a.Routes(),
+	rp := &Replayer{Source: []kgo.Opt{kgo.SeedBrokers(boot)}, Ranges: ranges, Routes: a.Routes(),
 		Window: Schedule{From: from, Length: to.Sub(from), Loop: true}, Producer: prod}
 	var mu sync.Mutex
 	var reads, most int
@@ -304,11 +304,11 @@ func TestLiveWindowIsAnOffsetRange(t *testing.T) {
 		produce(fmt.Sprintf("late%d", i), from.Add(500*time.Millisecond))
 	}
 	stats := NewStats()
-	prod, err := NewProducer(ctx, []string{boot}, a, cfg.Target, NewJoiner(func(time.Time, time.Duration) {}), stats)
+	prod, err := NewProducer(ctx, []kgo.Opt{kgo.SeedBrokers(boot)}, a, cfg.Target, NewJoiner(func(time.Time, time.Duration) {}), stats)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rp := &Replayer{SourceBrokers: []string{boot}, Ranges: ranges, Routes: a.Routes(),
+	rp := &Replayer{Source: []kgo.Opt{kgo.SeedBrokers(boot)}, Ranges: ranges, Routes: a.Routes(),
 		Window: Schedule{From: from, Length: to.Sub(from)}, Producer: prod}
 	if err := rp.Step(ctx, 1, time.Second); err != nil {
 		t.Fatal(err)
@@ -370,7 +370,7 @@ func TestLivePartitionsDontWaitForEachOther(t *testing.T) {
 		t.Fatal(err)
 	}
 	stats := NewStats()
-	prod, err := NewProducer(ctx, []string{boot}, a, cfg.Target, NewJoiner(func(time.Time, time.Duration) {}), stats)
+	prod, err := NewProducer(ctx, []kgo.Opt{kgo.SeedBrokers(boot)}, a, cfg.Target, NewJoiner(func(time.Time, time.Duration) {}), stats)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -378,7 +378,7 @@ func TestLivePartitionsDontWaitForEachOther(t *testing.T) {
 	// that it reached the window's end, or the next pass never starts.
 	// A 6 MiB budget: 1 MiB for each of 3 partitions and 2 passes.
 	const share = 1 << 20
-	rp := &Replayer{SourceBrokers: []string{boot}, Ranges: ranges, Routes: a.Routes(),
+	rp := &Replayer{Source: []kgo.Opt{kgo.SeedBrokers(boot)}, Ranges: ranges, Routes: a.Routes(),
 		Window: Schedule{From: from, Length: to.Sub(from), Loop: true}, Producer: prod, readAheadBytes: 6 * share}
 	const passes = 3
 	var mu sync.Mutex
@@ -508,7 +508,7 @@ func TestLiveReadAheadCountsWhatItHolds(t *testing.T) {
 			// pass's seek drops what it fetched, so a heap read in between can hold a copy of
 			// the window that is gone by the end.
 			before := heapLive()
-			rd, err := newReader([]string{boot}, ranges, readAheadBytes, new(atomic.Int64))
+			rd, err := newReader([]kgo.Opt{kgo.SeedBrokers(boot)}, ranges, readAheadBytes, new(atomic.Int64))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -615,14 +615,14 @@ func TestLiveReplayRoundTrip(t *testing.T) {
 	j = NewJoiner(obs.RecordE2E)
 	octx, stopObserver := context.WithCancel(ctx)
 	defer stopObserver()
-	go func() { _ = consume.RunFrom(octx, []string{boot}, start, obs) }()
+	go func() { _ = consume.RunFrom(octx, []kgo.Opt{kgo.SeedBrokers(boot)}, start, obs) }()
 
 	stats := NewStats()
-	prod, err := NewProducer(ctx, []string{boot}, a, cfg.Target, j, stats)
+	prod, err := NewProducer(ctx, []kgo.Opt{kgo.SeedBrokers(boot)}, a, cfg.Target, j, stats)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rp := &Replayer{SourceBrokers: []string{boot}, Ranges: ranges, Routes: a.Routes(),
+	rp := &Replayer{Source: []kgo.Opt{kgo.SeedBrokers(boot)}, Ranges: ranges, Routes: a.Routes(),
 		Window: Schedule{From: from, Length: to.Sub(from)}, Producer: prod}
 	stepStart := time.Now()
 	// 3 s at 3x is a 1 s step.
@@ -711,11 +711,11 @@ func TestLiveProducerRefusesAnotherCluster(t *testing.T) {
 	boot := liveBootstrap(t)
 	cfg := liveConfig(t, boot, "a", "b", time.Now().Add(-time.Hour), time.Now())
 	a := &Approved{clusterID: "not-this-cluster"}
-	_, err := NewProducer(context.Background(), []string{boot}, a, cfg.Target, NewJoiner(func(time.Time, time.Duration) {}), NewStats())
+	_, err := NewProducer(context.Background(), []kgo.Opt{kgo.SeedBrokers(boot)}, a, cfg.Target, NewJoiner(func(time.Time, time.Duration) {}), NewStats())
 	if err == nil || !strings.Contains(err.Error(), `but Guard approved "not-this-cluster": nothing was sent`) {
 		t.Fatalf("NewProducer = %v", err)
 	}
-	if _, err := NewProducer(context.Background(), []string{boot}, nil, cfg.Target, nil, nil); err == nil ||
+	if _, err := NewProducer(context.Background(), []kgo.Opt{kgo.SeedBrokers(boot)}, nil, cfg.Target, nil, nil); err == nil ||
 		!strings.Contains(err.Error(), "Guard must pass") {
 		t.Fatalf("NewProducer without approval = %v", err)
 	}

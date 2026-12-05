@@ -5,6 +5,7 @@ package consume
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -227,9 +228,9 @@ var Settings = map[string]string{
 }
 
 // Run consumes topics from their current end until ctx ends. Records are dropped after the
-// hooks have measured them.
-func Run(ctx context.Context, seeds, topics []string, o *Observer, extra ...kgo.Opt) error {
-	return run(ctx, seeds, o, append([]kgo.Opt{
+// hooks have measured them. conn reaches the cluster (kconn.Opts).
+func Run(ctx context.Context, conn []kgo.Opt, topics []string, o *Observer, extra ...kgo.Opt) error {
+	return run(ctx, conn, o, append([]kgo.Opt{
 		// No ConsumerGroup: direct consumption of every partition, nothing committed.
 		kgo.ConsumeTopics(topics...),
 		kgo.ConsumeResetOffset(kgo.NewOffset().AtEnd()),
@@ -239,7 +240,7 @@ func Run(ctx context.Context, seeds, topics []string, o *Observer, extra ...kgo.
 // RunFrom consumes exactly the given partitions, each from its given offset, until ctx
 // ends. Replay mode starts it at the end offsets taken before the first send, so no
 // replayed record is missed while the client finds the end.
-func RunFrom(ctx context.Context, seeds []string, offsets map[string]map[int32]int64, o *Observer) error {
+func RunFrom(ctx context.Context, conn []kgo.Opt, offsets map[string]map[int32]int64, o *Observer) error {
 	at := map[string]map[int32]kgo.Offset{}
 	for t, ps := range offsets {
 		at[t] = map[int32]kgo.Offset{}
@@ -247,12 +248,11 @@ func RunFrom(ctx context.Context, seeds []string, offsets map[string]map[int32]i
 			at[t][p] = kgo.NewOffset().At(off)
 		}
 	}
-	return run(ctx, seeds, o, kgo.ConsumePartitions(at))
+	return run(ctx, conn, o, kgo.ConsumePartitions(at))
 }
 
-func run(ctx context.Context, seeds []string, o *Observer, consume ...kgo.Opt) error {
-	opts := append([]kgo.Opt{
-		kgo.SeedBrokers(seeds...),
+func run(ctx context.Context, conn []kgo.Opt, o *Observer, consume ...kgo.Opt) error {
+	opts := slices.Concat(conn, []kgo.Opt{
 		kgo.ClientID("understudy-observer"),
 		// fetch.min.bytes=1: the broker answers as soon as any record lands, so the
 		// long-poll wait never adds to E2E. 500 ms matches the Java client default.
@@ -260,7 +260,7 @@ func run(ctx context.Context, seeds []string, o *Observer, consume ...kgo.Opt) e
 		kgo.FetchMaxWait(500 * time.Millisecond),
 		kgo.FetchIsolationLevel(kgo.ReadUncommitted()),
 		kgo.WithHooks(o),
-	}, consume...)
+	}, consume)
 	cl, err := kgo.NewClient(opts...)
 	if err != nil {
 		return err

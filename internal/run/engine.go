@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -25,6 +26,7 @@ import (
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
 	"github.com/8BitTacoSupreme/understudy/internal/fingerprint"
 	"github.com/8BitTacoSupreme/understudy/internal/kadmin"
+	"github.com/8BitTacoSupreme/understudy/internal/kconn"
 	"github.com/8BitTacoSupreme/understudy/internal/scrape"
 	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
@@ -112,6 +114,7 @@ type engine struct {
 	cfg     *config.Config
 	cluster *config.Cluster
 	http    *http.Client
+	conn    []kgo.Opt   // reaches the target cluster (kconn.Opts); every client starts from it
 	replay  *replayPlan // mirror mode: what preflight approved
 	cl      *kgo.Client
 	topics  []string
@@ -147,7 +150,14 @@ func (e *engine) preflight(ctx context.Context) error {
 	pf.Observer = fingerprint.Self(e.o.Version)
 	e.check("observer", "pass", "%s %s/%s, %d CPUs, container=%v", pf.Observer.Hostname, pf.Observer.GOOS, pf.Observer.GOARCH, pf.Observer.NumCPU, pf.Observer.InContainer)
 
-	kc, err := kgo.NewClient(kgo.SeedBrokers(cl.Brokers...), kgo.ClientID("understudy-preflight"))
+	conn, err := kconn.Opts(cl, os.Getenv)
+	if err != nil {
+		err = fmt.Errorf("clusters.%s.%w", e.r.Cluster, err)
+		e.check("kafka", "fail", "%v", err)
+		return err
+	}
+	e.conn = conn
+	kc, err := kgo.NewClient(slices.Concat(e.conn, []kgo.Opt{kgo.ClientID("understudy-preflight")})...)
 	if err != nil {
 		e.check("kafka", "fail", "%v", err)
 		return err
@@ -335,7 +345,7 @@ func (e *engine) measure(ctx context.Context) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		cerr = consume.Run(cctx, e.cluster.Brokers, e.topics, obs)
+		cerr = consume.Run(cctx, e.conn, e.topics, obs)
 	}()
 
 	interval := e.interval()
