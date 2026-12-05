@@ -200,7 +200,7 @@ func TestPartitionForwarderStopsWhenTheStepEnds(t *testing.T) {
 // The read-ahead is counted in bytes: large records fill a partition's share with fewer
 // of them, so memory holds whatever the record size.
 func TestPartitionShareIsCountedInBytes(t *testing.T) {
-	one := recordOverhead + 4<<10 + 1 + 1<<10 // a 4 KiB value and a header "h" of 1 KiB
+	one := recordOverhead + 4<<10 + headerOverhead + 2*1 + 1<<10 // a 4 KiB value and a header "h" of 1 KiB (its key counted twice)
 	big := records(0, 1, 2)
 	for _, r := range big {
 		r.Value = make([]byte, 4<<10)

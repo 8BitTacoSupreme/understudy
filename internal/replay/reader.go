@@ -47,14 +47,29 @@ func ReaderSettings() map[string]string {
 }
 
 // recordOverhead is what a queued record costs besides its key, value and headers: the
-// kgo.Record and its slot in the queue.
-const recordOverhead = int64(unsafe.Sizeof(kgo.Record{})) + 8
+// kgo.Record, its slot in the queue, and its framing, which stays in memory with its key
+// and value (franz-go decodes them in place, in the fetch buffer or the decompressed batch).
+const recordOverhead = int64(unsafe.Sizeof(kgo.Record{})) + 8 + batchFraming
 
-// size is what rec holds in memory while it waits in a partition's queue.
+// batchFraming is a record batch's 61-byte header plus about 10 bytes of the record's own
+// lengths and deltas: each record is counted as if it came in a batch of its own. A
+// producer with linger.ms 0 writes a slow topic that way (the lab's Datagen: 2,988 of 3,000
+// batches held one record), and counted without it, those records held twice what the
+// reader counted. Records many to a batch are counted up to 61 bytes high, so the reader
+// holds less than its budget rather than more.
+const batchFraming = 61 + 10
+
+// headerOverhead is what a header costs besides its key and value: its kgo.RecordHeader
+// and its two lengths. franz-go copies the key into a string, and the original stays in the
+// buffer, so size counts the key twice.
+const headerOverhead = int64(unsafe.Sizeof(kgo.RecordHeader{})) + 2
+
+// size is what rec holds in memory while it waits in a partition's queue, as franz-go
+// decodes it. TestLiveReadAheadCountsWhatItHolds checks it against the heap.
 func size(rec *kgo.Record) int64 {
 	n := int64(len(rec.Key)+len(rec.Value)) + recordOverhead
 	for _, h := range rec.Headers {
-		n += int64(len(h.Key) + len(h.Value))
+		n += headerOverhead + int64(2*len(h.Key)+len(h.Value))
 	}
 	return n
 }

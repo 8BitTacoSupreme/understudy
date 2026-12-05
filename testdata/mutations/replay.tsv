@@ -105,8 +105,14 @@ internal/replay/reader.go	pt.queued += size(rec)	pt.queued += 0	./internal/repla
 internal/replay/reader.go	pt.queued -= size(rec)	pt.queued -= 0	./internal/replay/
 internal/replay/reader.go	pt.queued <= pt.share/2 {	pt.queued < pt.share {	./internal/replay/
 internal/replay/reader.go	pt.queued >= pt.share)	pt.queued > pt.share)	./internal/replay/
-internal/replay/reader.go	n += int64(len(h.Key) + len(h.Value))	n += int64(len(h.Key))	./internal/replay/
+internal/replay/reader.go	2*len(h.Key)+len(h.Value))	2*len(h.Key))	./internal/replay/
 internal/replay/reader.go	int64(len(rec.Key)+len(rec.Value)) + recordOverhead	int64(len(rec.Key)) + recordOverhead	./internal/replay/
+# What a record costs, against the heap (TestLiveReadAheadCountsWhatItHolds). The key
+# counted once is caught only by the unit test: 4% of a Datagen-like record, under the live
+# test's 15% tolerance.
+internal/replay/reader.go	2*len(h.Key)+len(h.Value))	len(h.Key)+len(h.Value))	./internal/replay/
+internal/replay/reader.go	n += headerOverhead + int64(	n += int64(	./internal/replay/	integration	-run TestLiveReadAheadCountsWhatItHolds
+internal/replay/reader.go	+ 8 + batchFraming	+ 8	./internal/replay/	integration	-run TestLiveReadAheadCountsWhatItHolds
 internal/replay/reader.go	share = budget / int64(2*max(n, 1))	share = budget / int64(max(n, 1))	./internal/replay/
 internal/replay/reader.go	max(min(1<<20, share/32), 1)	max(min(1<<20, share), 1)	./internal/replay/
 internal/replay/reader.go	kgo.FetchMaxPartitionBytes(int32(fetch)),	kgo.FetchMaxPartitionBytes(int32(fetch|1<<20)),	./internal/replay/

@@ -13,9 +13,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -420,6 +422,153 @@ func TestLivePartitionsDontWaitForEachOther(t *testing.T) {
 	if n, limit := rp.ReaderConnects(), int64(2*len(brokers)+1); n == 0 || n > limit {
 		t.Errorf("the reader opened %d broker connections for %d passes over 3 partitions; want 1 to %d (one client for the step)", n, passes, limit)
 	}
+}
+
+// The reader's count of what it holds (size) is checked against the heap: for records as a
+// slow producer with linger.ms 0 writes them (one per batch, with headers, like the lab's
+// Datagen, where it once counted under half of what was held) and as a busy one does (many
+// to a batch, plain and compressed). Each case reads a window that fits its share, with no
+// sender taking records, so the reader holds all of it.
+func TestLiveReadAheadCountsWhatItHolds(t *testing.T) {
+	boot := liveBootstrap(t)
+	datagen := []kgo.RecordHeader{{Key: "task.generation", Value: []byte("0")}, {Key: "task.id", Value: []byte("2")},
+		{Key: "current.iteration", Value: []byte("123456")}}
+	cases := []struct {
+		name     string
+		n, value int
+		headers  []kgo.RecordHeader
+		oneByOne bool // each record produced once the one before it was acked: one per batch
+		codec    kgo.CompressionCodec
+	}{
+		{name: "one record per batch, three headers", n: 20000, value: 33, headers: datagen, oneByOne: true, codec: kgo.NoCompression()},
+		{name: "40-byte values, many to a batch", n: 100000, value: 40, codec: kgo.NoCompression()},
+		{name: "500-byte values, many to a batch, lz4", n: 40000, value: 500, codec: kgo.Lz4Compression()},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			var batches, produced atomic.Int64
+			cl, err := kgo.NewClient(kgo.SeedBrokers(boot), kgo.RecordPartitioner(kgo.ManualPartitioner()),
+				kgo.ProducerBatchCompression(c.codec), kgo.WithHooks(countBatches{&batches, &produced}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(cl.Close)
+			adm := kadm.NewClient(cl)
+			src, _ := liveTopics(t, adm, 4)
+			from := time.Now().Add(-time.Hour).Truncate(time.Second)
+			to := from.Add(3 * time.Second)
+			rec := func(i int) *kgo.Record {
+				v := make([]byte, c.value)
+				copy(v, fmt.Sprintf("value-%d-", i)) // compresses like text, not like zeros
+				return &kgo.Record{Topic: src, Partition: int32(i % 4), Key: []byte(fmt.Sprintf("User_%d", i%10)), Value: v,
+					Headers: c.headers, Timestamp: from.Add(time.Duration(i) * 3 * time.Second / time.Duration(c.n))}
+			}
+			errs := make(chan error, c.n)
+			if c.oneByOne {
+				var wg sync.WaitGroup
+				for p := range 4 {
+					wg.Add(1)
+					go func() {
+						defer wg.Done()
+						for i := p; i < c.n; i += 4 {
+							if err := cl.ProduceSync(ctx, rec(i)).FirstErr(); err != nil {
+								errs <- err
+								return
+							}
+						}
+					}()
+				}
+				wg.Wait()
+			} else {
+				for i := range c.n {
+					cl.Produce(ctx, rec(i), func(_ *kgo.Record, err error) {
+						if err != nil {
+							errs <- err
+						}
+					})
+				}
+				if err := cl.Flush(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			close(errs)
+			if err := <-errs; err != nil {
+				t.Fatal(err)
+			}
+			if b, n := batches.Load(), produced.Load(); n != int64(c.n) || c.oneByOne && b != n || !c.oneByOne && b*10 > n {
+				t.Fatalf("setup: produced %d of %d records in %d batches; want one record per batch: %v, else at least 10", n, c.n, b, c.oneByOne)
+			}
+			ranges, _, err := WindowOffsets(ctx, adm, []string{src}, from, to)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Before the reader exists: its client starts fetching when it is made, and the
+			// pass's seek drops what it fetched, so a heap read in between can hold a copy of
+			// the window that is gone by the end.
+			before := heapLive()
+			rd, err := newReader([]string{boot}, ranges, readAheadBytes, new(atomic.Int64))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer rd.close()
+			out := map[string]map[int32]chan *kgo.Record{src: {}}
+			for p := range ranges[src] {
+				out[src][p] = make(chan *kgo.Record) // no sender: the reader holds the whole window
+			}
+			pctx, pcancel := context.WithCancel(ctx)
+			defer pcancel()
+			if err := rd.pass(pctx, 0, out); err != nil {
+				t.Fatal(err)
+			}
+			held := heapLive() - before
+			var counted int64
+			n := 0
+			for _, ch := range out[src] {
+				for r := range ch {
+					counted += size(r)
+					n++
+				}
+			}
+			if n != c.n {
+				t.Fatalf("the reader held %d records; want the whole window, %d", n, c.n)
+			}
+			ratio := float64(held) / float64(counted)
+			t.Logf("%d records: counted %d bytes (%.0f each), the heap grew %d (%.0f each): %.2f times the count",
+				n, counted, float64(counted)/float64(n), held, float64(held)/float64(n), ratio)
+			if ratio < 0.5 || ratio > 1.15 {
+				t.Errorf("the heap held %.2f times what the reader counted; want 0.5 to 1.15", ratio)
+			}
+		})
+	}
+}
+
+// heapLive is the heap in use once collections have freed what nothing references. One
+// collection doesn't: sync.Pool contents (franz-go's lz4 decoders and decompression buffers,
+// reused across batches, not held by records) survive the first in a victim cache, and
+// franz-go's pooled zstd encoders and decoders, which earlier tests' producers leave behind,
+// carry finalizers, so the collection that finds them unreachable only queues the finalizer
+// and a later one frees them. Two collections counted 6 MB of zstd encoders as held before
+// a read and freed them during it, so the heap seemed to grow by less than nothing.
+func heapLive() int64 {
+	for i := range 5 {
+		if i > 0 {
+			time.Sleep(10 * time.Millisecond) // the finalizers the last collection queued run
+		}
+		runtime.GC()
+	}
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	return int64(m.HeapAlloc)
+}
+
+// countBatches counts the batches and records a producer wrote.
+type countBatches struct{ batches, records *atomic.Int64 }
+
+func (c countBatches) OnProduceBatchWritten(_ kgo.BrokerMetadata, _ string, _ int32, m kgo.ProduceBatchMetrics) {
+	c.batches.Add(1)
+	c.records.Add(int64(m.NumRecords))
 }
 
 func TestLiveReplayRoundTrip(t *testing.T) {
