@@ -82,6 +82,30 @@
             }
           }
         },
+        "generator": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "description": "Observe mode: the external load. Its config file is archived with the run, and the file's content is part of the test identity.",
+          "properties": {
+            "kind": {
+              "enum": [
+                "shadowtraffic",
+                "datagen",
+                "cluster_linking",
+                "mirrormaker2",
+                "live",
+                "other"
+              ]
+            },
+            "config": {
+              "type": "string",
+              "description": "Path to the generator's config file, relative to this file."
+            }
+          }
+        },
         "quotaPercent": {
           "type": "number",
           "minimum": 1,
@@ -102,8 +126,8 @@
             },
             "loop": {
               "type": "boolean",
-              "default": false,
-              "description": "Mirror only: repeat the window until the test step ends."
+              "default": true,
+              "description": "Mirror only: repeat the window until the test step ends, so every keep-up step replays the same traffic. Make the window just the peak. Shadow mode must set false."
             },
             "events": {
               "type": "array",
@@ -183,6 +207,11 @@
                   ]
                 }
               }
+            },
+            "not": {
+              "required": [
+                "generator"
+              ]
             }
           }
         },
@@ -241,7 +270,10 @@
     "clusters": {
       "type": "object",
       "minProperties": 1,
-      "description": "Named cluster connections, referenced from `source.cluster` and `target.cluster`.",
+      "description": "Named cluster connections, referenced from `source.cluster` and `target.cluster`. Keys appear in results folder names.",
+      "propertyNames": {
+        "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+      },
       "additionalProperties": {
         "$ref": "#/$defs/cluster"
       }
@@ -304,6 +336,14 @@
               "default": 131072
             }
           }
+        },
+        "timestamps": {
+          "enum": [
+            "send",
+            "source"
+          ],
+          "default": "send",
+          "description": "Replay modes: the timestamp on each replayed record. send: when Understudy sends it, so time-based retention and event-time jobs see the replay as happening now. source: the original timestamp; preflight then checks that the target topics' retention covers the replay window."
         }
       }
     },
@@ -349,6 +389,7 @@
             },
             "multiples": {
               "type": "array",
+              "description": "Multiples of the source rate, one step each, in increasing order. In observe and shadow mode Understudy can't raise the rate, so the default there is [1].",
               "items": {
                 "type": "number",
                 "exclusiveMinimum": 0
@@ -369,6 +410,12 @@
               "type": "integer",
               "minimum": 0,
               "default": 3
+            },
+            "refineSteps": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 2,
+              "description": "Extra steps that halve the gap between the last multiple that passed and the first that failed. Each costs warmupMinutes + stepMinutes."
             }
           }
         },
@@ -550,8 +597,51 @@
                 "type": "string",
                 "format": "uri"
               }
+            },
+            "node": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uri"
+              },
+              "description": "node_exporter endpoints on the broker hosts: CPU, steal, disk and memory."
             }
           }
+        },
+        "environmentTag": {
+          "type": "string",
+          "description": "Label for the platform, such as linode-x86 or ibm-z17-s390x. Recorded with every run."
+        },
+        "placement": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Where Understudy and the generator run relative to this cluster's brokers. Declared here, checked where the run can (ADR-0002, ADR-0003).",
+          "properties": {
+            "observer": {
+              "enum": [
+                "same-host",
+                "isolated",
+                "unknown"
+              ],
+              "default": "unknown",
+              "description": "same-host: shares compute with a broker (host, LPAR, VM or hypervisor), so results show headroom only."
+            },
+            "generator": {
+              "enum": [
+                "observer-host",
+                "broker-host",
+                "elsewhere",
+                "unknown"
+              ],
+              "default": "unknown",
+              "description": "Observe mode. observer-host: the generator runs where Understudy does, so end-to-end latency is measured on one clock."
+            }
+          }
+        },
+        "ntpServer": {
+          "type": "string",
+          "default": "time.cloudflare.com",
+          "description": "NTP server used to measure Understudy's clock offset."
         }
       }
     }
@@ -578,6 +668,36 @@
                   "multiples": {
                     "items": {
                       "maximum": 1
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "source": {
+            "properties": {
+              "mode": {
+                "const": "observe"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "tests": {
+            "properties": {
+              "keepUp": {
+                "properties": {
+                  "multiples": {
+                    "items": {
+                      "const": 1
                     }
                   }
                 }

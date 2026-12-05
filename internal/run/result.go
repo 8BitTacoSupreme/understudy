@@ -12,8 +12,11 @@ import (
 	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
 
-// ResultSchemaVersion is the version of run.json.
-const ResultSchemaVersion = 1
+// ResultSchemaVersion is the version of run.json. 2: one understudy.yaml (config,
+// cluster) replaces M1's test and target files. 3: a step's send delay and time to ack
+// (send.delay, send.ack) are distributions of every send and ack in its window, with p90;
+// they were the worst one-second p99 and max. E2E has p90 too.
+const ResultSchemaVersion = 3
 
 // Result is everything a run produced. It is written as run.json, and every other output
 // file is derived from it.
@@ -25,12 +28,15 @@ type Result struct {
 	Reason string `json:"reason,omitempty"`
 
 	Tool       Tool           `json:"tool"`
-	Test       *config.Test   `json:"test"`
-	TestHash   string         `json:"test_hash"`
-	TestPath   string         `json:"test_path"`
-	Target     *config.Target `json:"target"`
-	TargetHash string         `json:"target_hash"`
-	TargetPath string         `json:"target_path"`
+	Config     *config.Config `json:"config"`
+	ConfigPath string         `json:"config_path"`
+	// TestHash is the test identity (config.Config.Hash): equal hashes mean the same test,
+	// whatever cluster it ran against.
+	TestHash string `json:"test_hash"`
+	// Cluster is the key of the cluster the run used; ClusterHash identifies its resolved
+	// connection settings.
+	Cluster     string `json:"cluster"`
+	ClusterHash string `json:"cluster_hash"`
 
 	Started     time.Time `json:"started"`
 	WindowStart time.Time `json:"window_start"`
@@ -46,6 +52,11 @@ type Result struct {
 	Series    []Point           `json:"timeseries"`
 	Notes     []string          `json:"notes"`
 	Generator map[string]string `json:"generator_config,omitempty"`
+	// Mirror mode: the keep-up ladder and what the replay read and wrote. In mirror mode the
+	// run-level window fields above (E2E window, Brokers, Nodes, Reconcile) stay empty; each
+	// step has its own.
+	KeepUp *KeepUp     `json:"keep_up,omitempty"`
+	Replay *ReplayInfo `json:"replay,omitempty"`
 }
 
 // Tool identifies the binary.

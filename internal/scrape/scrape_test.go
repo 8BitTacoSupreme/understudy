@@ -146,6 +146,42 @@ func TestParseRejectsMalformed(t *testing.T) {
 	}
 }
 
+func TestKeepStoresOnlyAcceptedSamples(t *testing.T) {
+	all := load(t, "aio-broker-arm64-a.prom")
+	s := NewSnapshot("u", time.Unix(1, 0), time.Unix(2, 0), all)
+	const gauge = "kafka_server_replicamanager_value"
+	k := s.Keep(func(smp Sample) bool { return smp.Name == gauge })
+	if len(k.Samples) == 0 || len(k.Samples) >= len(all) {
+		t.Fatalf("kept %d of %d samples, want only the %s series", len(k.Samples), len(all), gauge)
+	}
+	for _, smp := range k.Samples {
+		if smp.Name != gauge {
+			t.Errorf("kept %s", Key(smp.Name, smp.Labels))
+		}
+	}
+	// The index is rebuilt: a kept series is found, a dropped one (present before) isn't.
+	if v, ok := k.Get(gauge, "name", "AtMinIsrPartitionCount"); !ok || v != 90 {
+		t.Errorf("kept AtMinIsrPartitionCount = %v, %v; want 90 (from the fixture)", v, ok)
+	}
+	bytesIn := []string{"name", "BytesInPerSec", "topic", "_schemas"}
+	if _, ok := s.Get("kafka_server_brokertopicmetrics_count", bytesIn...); !ok {
+		t.Fatal("fixture lacks the series this test drops")
+	}
+	if _, ok := k.Get("kafka_server_brokertopicmetrics_count", bytesIn...); ok {
+		t.Error("a dropped series is still found")
+	}
+	if k.URL != s.URL || !k.Start.Equal(s.Start) || !k.End.Equal(s.End) {
+		t.Errorf("Keep changed the scrape's URL or times: %q %v %v", k.URL, k.Start, k.End)
+	}
+	if len(s.Samples) != len(all) {
+		t.Errorf("Keep changed the original: %d samples, want %d", len(s.Samples), len(all))
+	}
+	failed := &Snapshot{URL: "u", Err: "HTTP 500"}
+	if got := failed.Keep(func(Sample) bool { return true }); got.Err != "HTTP 500" {
+		t.Errorf("a failed scrape became %+v", got)
+	}
+}
+
 func TestMidIsHalfwayThroughTheScrape(t *testing.T) {
 	start := time.Unix(1000, 0)
 	s := NewSnapshot("u", start, start.Add(300*time.Millisecond), nil)

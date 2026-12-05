@@ -19,7 +19,7 @@ import (
 )
 
 // Files are the outputs Write produces, in the order it writes them.
-var Files = []string{"run.json", "summary.csv", "timeseries.csv", "hardware.csv", "tunings.csv", "report.md"}
+var Files = []string{"run.json", "summary.csv", "steps.csv", "timeseries.csv", "hardware.csv", "tunings.csv", "report.md"}
 
 // Write creates dir and writes every output file into it.
 func Write(dir string, r *run.Result) error {
@@ -35,6 +35,7 @@ func Write(dir string, r *run.Result) error {
 	}
 	for name, rows := range map[string][][]string{
 		"summary.csv":    summary(r),
+		"steps.csv":      steps(r),
 		"timeseries.csv": timeseries(r),
 		"hardware.csv":   hardware(r),
 		"tunings.csv":    tunings(r),
@@ -76,6 +77,36 @@ func lat(l consume.Latency, pick func(consume.Latency) float64) string {
 	return f(pick(l))
 }
 
+// distribution is a latency's columns in steps.csv, the same for send delay, time to ack
+// and E2E: percentiles of every value in the step's window.
+var distribution = []struct {
+	name string
+	pick func(consume.Latency) float64
+}{
+	{"p50", func(l consume.Latency) float64 { return l.P50 }},
+	{"p90", func(l consume.Latency) float64 { return l.P90 }},
+	{"p95", func(l consume.Latency) float64 { return l.P95 }},
+	{"p99", func(l consume.Latency) float64 { return l.P99 }},
+	{"p999", func(l consume.Latency) float64 { return l.P999 }},
+	{"max", func(l consume.Latency) float64 { return l.Max }},
+}
+
+func distributionHead(prefix string) []string {
+	var h []string
+	for _, d := range distribution {
+		h = append(h, prefix+"_"+d.name+"_ms")
+	}
+	return h
+}
+
+func distributionRow(l consume.Latency) []string {
+	var r []string
+	for _, d := range distribution {
+		r = append(r, lat(l, d.pick))
+	}
+	return r
+}
+
 // worstOf picks the smallest (or largest) value. If any entity has no value the worst is
 // unknown, because the missing one may be the worst: the result is then not OK, and its
 // reason names the missing entity and the worst of the known ones.
@@ -103,9 +134,13 @@ func worstOf(names []string, vals []window.Value, smallest bool) window.Value {
 }
 
 func worst(r *run.Result, get func(window.Broker) window.Value, smallest bool) window.Value {
+	return worstBroker(r.Brokers, get, smallest)
+}
+
+func worstBroker(bs []run.EndpointBroker, get func(window.Broker) window.Value, smallest bool) window.Value {
 	var names []string
 	var vals []window.Value
-	for _, b := range r.Brokers {
+	for _, b := range bs {
 		names = append(names, "broker "+b.Window.ID)
 		vals = append(vals, get(b.Window))
 	}
@@ -113,9 +148,13 @@ func worst(r *run.Result, get func(window.Broker) window.Value, smallest bool) w
 }
 
 func nodeWorst(r *run.Result, get func(window.Node) window.Value) window.Value {
+	return worstNode(r.Nodes, get)
+}
+
+func worstNode(ns []run.EndpointNode, get func(window.Node) window.Value) window.Value {
 	var names []string
 	var vals []window.Value
-	for _, n := range r.Nodes {
+	for _, n := range ns {
 		names = append(names, "node "+n.Window.Nodename)
 		vals = append(vals, get(n.Window))
 	}
@@ -129,15 +168,20 @@ func observerRate(r *run.Result) window.Value { return r.E2E.RecordsPerSec }
 
 func summary(r *run.Result) [][]string {
 	e := r.E2E.Window
+	kuVerdict, kuLow, kuHigh := keepUpCells(r)
 	cols := []struct{ k, v string }{
 		{"run_id", r.RunID},
 		{"status", r.Status},
-		{"test", r.Test.Name},
+		{"test", r.Config.Name},
 		{"test_hash", r.TestHash},
-		{"target", r.Target.Name},
-		{"target_hash", r.TargetHash},
-		{"environment_tag", r.Target.EnvironmentTag},
-		{"traffic_kind", r.Test.TrafficSource.Kind},
+		{"cluster", r.Cluster},
+		{"cluster_hash", r.ClusterHash},
+		{"environment_tag", environmentTag(r)},
+		{"traffic_kind", trafficKind(r)},
+		{"mode", r.Config.Source.Mode},
+		{"keep_up_verdict", kuVerdict},
+		{"capacity_low", kuLow},
+		{"capacity_high", kuHigh},
 		{"isolation", r.Preflight.Isolation.Tag},
 		{"e2e_clock", r.E2E.Clock.Status},
 		{"e2e_gateable", strconv.FormatBool(r.E2E.Clock.Gateable)},
@@ -152,6 +196,7 @@ func summary(r *run.Result) [][]string {
 		{"e2e_n", strconv.FormatInt(e.E2E.N, 10)},
 		{"e2e_min_ms", lat(e.E2E, func(l consume.Latency) float64 { return l.Min })},
 		{"e2e_p50_ms", lat(e.E2E, func(l consume.Latency) float64 { return l.P50 })},
+		{"e2e_p90_ms", lat(e.E2E, func(l consume.Latency) float64 { return l.P90 })},
 		{"e2e_p95_ms", lat(e.E2E, func(l consume.Latency) float64 { return l.P95 })},
 		{"e2e_p99_ms", lat(e.E2E, func(l consume.Latency) float64 { return l.P99 })},
 		{"e2e_p999_ms", lat(e.E2E, func(l consume.Latency) float64 { return l.P999 })},
@@ -170,6 +215,7 @@ func summary(r *run.Result) [][]string {
 		{"node_cpu_steal_max", num(nodeWorst(r, func(n window.Node) window.Value { return n.CPUSteal }))},
 		{"node_cpu_iowait_max", num(nodeWorst(r, func(n window.Node) window.Value { return n.CPUIOWait }))},
 		{"tool_version", r.Tool.Version},
+		{"dirty_build", strconv.FormatBool(dirtyBuild(r))},
 	}
 	head, vals := make([]string, len(cols)), make([]string, len(cols))
 	for i, c := range cols {
@@ -210,10 +256,12 @@ func hardware(r *run.Result) [][]string {
 	for _, k := range keys {
 		add("observer", "sysinfo."+k, o.Sysinfo[k], "detected (/proc/sysinfo)")
 	}
-	add("target", "environment_tag", r.Target.EnvironmentTag, "declared")
-	add("target", "placement.observer", r.Target.Placement.Observer, "declared")
-	add("target", "placement.generator", r.Target.Placement.Generator, "declared")
-	add("target", "isolation", r.Preflight.Isolation.Tag+": "+r.Preflight.Isolation.Detail, "assessed (ADR-0002)")
+	if cl := r.Config.Clusters[r.Cluster]; cl != nil {
+		add("cluster", "environment_tag", cl.EnvironmentTag, "declared")
+		add("cluster", "placement.observer", cl.Placement.Observer, "declared")
+		add("cluster", "placement.generator", cl.Placement.Generator, "declared")
+	}
+	add("cluster", "isolation", r.Preflight.Isolation.Tag+": "+r.Preflight.Isolation.Detail, "assessed (ADR-0002)")
 	if c := r.Preflight.Cluster; c != nil {
 		add("cluster", "cluster_id", c.ClusterID, "detected (metadata)")
 		add("cluster", "brokers", strconv.Itoa(len(c.Brokers)), "detected (metadata)")
@@ -247,14 +295,93 @@ func tunings(r *run.Result) [][]string {
 	for _, t := range r.Tunings {
 		rows = append(rows, []string{t.Scope, t.Resource, t.Key, t.Value, t.Source, strconv.FormatBool(t.IsDefault), t.Synonyms})
 	}
-	gen := filepath.Base(r.Test.TrafficSource.GeneratorConfig)
+	gen := ""
+	if g := r.Config.Source.Generator; g != nil {
+		gen = filepath.Base(g.Config)
+	}
 	for _, k := range sortedKeys(r.Generator) {
 		rows = append(rows, []string{"generator", gen, k, r.Generator[k], "archived generator config", "", ""})
 	}
 	for _, k := range sortedKeys(consume.Settings) {
 		rows = append(rows, []string{"observer", "consumer", k, consume.Settings[k], "understudy", "", ""})
 	}
+	if r.Replay != nil {
+		for _, k := range sortedKeys(r.Replay.Producer) {
+			rows = append(rows, []string{"producer", "understudy-replay", k, r.Replay.Producer[k], "understudy", "", ""})
+		}
+		for _, k := range sortedKeys(r.Replay.Reader) {
+			rows = append(rows, []string{"replay-reader", "understudy-replay-reader", k, r.Replay.Reader[k], "understudy", "", ""})
+		}
+	}
 	return rows
+}
+
+// steps is steps.csv: one row per keep-up step (header only in observe mode).
+func steps(r *run.Result) [][]string {
+	head := []string{"step", "multiple", "refine", "status", "reasons", "window_start", "window_seconds",
+		"scheduled", "sent", "acked", "failed", "send_bytes_per_sec"}
+	head = append(append(append(append(head, distributionHead("send_delay")...), distributionHead("ack")...), "e2e_n"), distributionHead("e2e")...)
+	head = append(head, "rh_idle_min", "produce_total_time_ms_max",
+		"under_replicated_max", "isr_shrinks", "node_cpu_busy_max", "node_cpu_steal_max", "reconciliation_diff_pct", "reader_connections")
+	rows := [][]string{head}
+	if r.KeepUp == nil {
+		return rows
+	}
+	i64 := func(n int64) string { return strconv.FormatInt(n, 10) }
+	for _, s := range r.KeepUp.Steps {
+		e := s.E2E.E2E
+		row := []string{
+			strconv.Itoa(s.Index), f(s.Multiple), strconv.FormatBool(s.Refine), s.Verdict.Status, strings.Join(s.Verdict.Reasons, "; "),
+			s.WindowStart.Format(time.RFC3339), f(s.WindowEnd.Sub(s.WindowStart).Seconds()),
+			i64(s.Send.Scheduled), i64(s.Send.Sent), i64(s.Send.Acked), i64(s.Send.Failed), f(s.Send.BytesPerSec)}
+		row = append(append(append(append(row, distributionRow(s.Send.Delay)...), distributionRow(s.Send.Ack)...), i64(e.N)), distributionRow(e)...)
+		rows = append(rows, append(row,
+			num(worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.RequestHandlerIdle }, true)),
+			num(worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.ProduceTotalTimeMs }, false)),
+			num(worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.UnderReplicatedMax }, false)),
+			num(worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.ISRShrinks }, false)),
+			num(worstNode(s.Nodes, func(n window.Node) window.Value { return n.CPUBusy })),
+			num(worstNode(s.Nodes, func(n window.Node) window.Value { return n.CPUSteal })),
+			num(s.Reconcile.DiffPct), i64(s.ReaderConnections),
+		))
+	}
+	return rows
+}
+
+// dirtyBuild: the binary was built from a working tree with uncommitted changes (Go's
+// vcs.modified, which versionString renders as "+dirty").
+func dirtyBuild(r *run.Result) bool { return strings.Contains(r.Tool.Version, "+dirty") }
+
+// keepUpCells are summary.csv's keep-up verdict and capacity range; empty without a ladder.
+func keepUpCells(r *run.Result) (verdict, low, high string) {
+	ku := r.KeepUp
+	if ku == nil {
+		return "", "", ""
+	}
+	if ku.CapacityLow > 0 {
+		low = f(ku.CapacityLow)
+	}
+	if ku.CapacityHigh > 0 {
+		high = f(ku.CapacityHigh)
+	}
+	return ku.Verdict, low, high
+}
+
+// environmentTag is the run cluster's declared platform label.
+func environmentTag(r *run.Result) string {
+	if cl := r.Config.Clusters[r.Cluster]; cl != nil {
+		return cl.EnvironmentTag
+	}
+	return ""
+}
+
+// trafficKind says where the load came from: the generator's kind in observe mode, the
+// replay mode otherwise.
+func trafficKind(r *run.Result) string {
+	if g := r.Config.Source.Generator; g != nil {
+		return g.Kind
+	}
+	return r.Config.Source.Mode
 }
 
 func sortedKeys(m map[string]string) []string {

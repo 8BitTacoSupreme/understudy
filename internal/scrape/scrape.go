@@ -54,6 +54,21 @@ func NewSnapshot(url string, start, end time.Time, samples []Sample) *Snapshot {
 	return s
 }
 
+// Keep returns s with only the samples keep accepts. A run keeps every scrape until it
+// ends, so it stores only what its analysis reads.
+func (s *Snapshot) Keep(keep func(Sample) bool) *Snapshot {
+	if s.Err != "" {
+		return s
+	}
+	var kept []Sample
+	for _, smp := range s.Samples {
+		if keep(smp) {
+			kept = append(kept, smp)
+		}
+	}
+	return NewSnapshot(s.URL, s.Start, s.End, kept)
+}
+
 // Mid is the best estimate of when the exporter read its values: somewhere between the
 // request and the end of the response, so the midpoint, with error at most half the
 // scrape duration.

@@ -1,0 +1,243 @@
+package run
+
+import (
+	"fmt"
+	"math"
+	"time"
+
+	"github.com/8BitTacoSupreme/understudy/internal/consume"
+	"github.com/8BitTacoSupreme/understudy/internal/hdr"
+)
+
+// Step is one keep-up step: the window replayed at Multiple times its recorded rate for a
+// warmup and then a measured window.
+type Step struct {
+	Index       int              `json:"index"`
+	Multiple    float64          `json:"multiple"`
+	Refine      bool             `json:"refine"` // added to narrow the capacity range
+	Started     time.Time        `json:"started"`
+	WindowStart time.Time        `json:"window_start"`
+	WindowEnd   time.Time        `json:"window_end"`
+	Send        SendSummary      `json:"send"`
+	E2E         consume.Summary  `json:"e2e"`
+	Brokers     []EndpointBroker `json:"brokers"`
+	Nodes       []EndpointNode   `json:"nodes"`
+	Reconcile   Reconciliation   `json:"reconciliation"`
+	Verdict     StepVerdict      `json:"verdict"`
+	// ReaderConnections is how many broker connections the replay reader opened on the
+	// source cluster for this step: replay overhead, load on the cluster under test when
+	// the source topics are on it.
+	ReaderConnections int64 `json:"reader_connections"`
+}
+
+// SendSummary is what Understudy's producer did in a step's window.
+type SendSummary struct {
+	// Scheduled counts records due in the window; Sent, Acked and Failed count by when
+	// they happened.
+	Scheduled   int64   `json:"scheduled"`
+	Sent        int64   `json:"sent"`
+	Acked       int64   `json:"acked"`
+	Failed      int64   `json:"failed"`
+	BytesPerSec float64 `json:"bytes_per_sec"`
+	// Delay is how far behind schedule the window's sends were, and Ack the time from send
+	// to the broker's ack for its acks: percentiles of all of them, from one histogram.
+	Delay     hdr.Latency `json:"delay"`
+	Ack       hdr.Latency `json:"ack"`
+	LastError string      `json:"last_error,omitempty"`
+}
+
+// StepVerdict is pass, fail or inconclusive, with every reason.
+type StepVerdict struct {
+	Status  string   `json:"status"`
+	Reasons []string `json:"reasons,omitempty"`
+}
+
+// Keep-up checks. They are fixed, so every run is judged the same way.
+const (
+	minRequestHandlerIdle = 0.20 // below this the handler pool is saturated
+	maxSteal              = 0.05 // above this the host was contended: no verdict either way
+	keptSchedule          = 0.99 // share of the window's scheduled records that must be sent in it
+	maxSendDelayMs        = 1000 // a p99 send delay above this is falling behind
+	minMatched            = 0.99 // share of acked records the observer must match
+	minRefineGap          = 0.05 // a narrower capacity range isn't worth another step
+)
+
+// judge decides one step. A failure is the cluster not keeping up; inconclusive means the
+// step can't say, because a measurement is missing or something other than the cluster
+// (the host, the observer, Understudy itself) may be the limit. Every reason is kept.
+func judge(s Step, p99Ms float64) StepVerdict {
+	var fails, unknown []string
+	f := func(format string, a ...any) { fails = append(fails, fmt.Sprintf(format, a...)) }
+	u := func(format string, a ...any) { unknown = append(unknown, fmt.Sprintf(format, a...)) }
+	snd := s.Send
+	if snd.Failed > 0 {
+		f("%d produce errors (last: %s)", snd.Failed, snd.LastError)
+	}
+	if e := s.E2E.E2E; !e.OK {
+		u("no E2E was measured")
+	} else {
+		if e.P99 > p99Ms {
+			f("E2E p99 %.1f ms is over the %g ms threshold", e.P99, p99Ms)
+		}
+		if snd.Acked > 0 && float64(e.N) < minMatched*float64(snd.Acked) {
+			u("the observer matched %d of %d acked records", e.N, snd.Acked)
+		}
+	}
+	for _, b := range s.Brokers {
+		w := b.Window
+		switch v := w.RequestHandlerIdle; {
+		case !v.OK:
+			u("request-handler idle unknown on broker %s (%s)", w.ID, v.Why)
+		case v.V < minRequestHandlerIdle:
+			f("request handlers %.0f%% idle on broker %s (below %.0f%%)", v.V*100, w.ID, minRequestHandlerIdle*100)
+		}
+		switch v := w.UnderReplicatedMax; {
+		case !v.OK:
+			u("under-replicated partitions unknown on broker %s (%s)", w.ID, v.Why)
+		case v.V > 0:
+			f("%.0f under-replicated partitions on broker %s", v.V, w.ID)
+		}
+		switch v := w.ISRShrinks; {
+		case !v.OK:
+			u("ISR shrinks unknown on broker %s (%s)", w.ID, v.Why)
+		case v.V > 0:
+			f("%.0f ISR shrinks on broker %s", v.V, w.ID)
+		}
+	}
+	for _, n := range s.Nodes {
+		name := n.Window.Nodename
+		if name == "" {
+			name = n.Endpoint
+		}
+		switch v := n.Window.CPUSteal; {
+		case !v.OK:
+			u("host steal unknown on %s (%s)", name, v.Why)
+		case v.V > maxSteal:
+			u("host steal %.1f%% on %s: the host was contended, so this step says nothing about the platform", v.V*100, name)
+		}
+	}
+	// What landed is what the broker acknowledged, not what reached Understudy's buffer.
+	sentOK := float64(snd.Sent) >= keptSchedule*float64(snd.Scheduled) && snd.Delay.P99 <= maxSendDelayMs
+	landed := float64(snd.Acked) >= keptSchedule*float64(snd.Scheduled)
+	ackSlow := snd.Ack.P99 > p99Ms
+	switch {
+	case snd.Scheduled == 0:
+		u("nothing was scheduled in the window")
+	case !landed && (sentOK || ackSlow):
+		// Understudy sent on time, or the broker was slow to ack: the cluster didn't keep up.
+		f("the cluster acknowledged %d of %d scheduled records (ack p99 %.0f ms)", snd.Acked, snd.Scheduled, snd.Ack.P99)
+	case !sentOK:
+		msg := fmt.Sprintf("fell behind schedule: sent %d of %d scheduled records, p99 send delay %.0f ms", snd.Sent, snd.Scheduled, snd.Delay.P99)
+		if len(fails) > 0 || ackSlow {
+			f("%s", msg)
+		} else {
+			u("%s: the cluster showed no sign of saturation, so Understudy itself may be the limit", msg)
+		}
+	}
+	v := StepVerdict{Status: "pass"}
+	switch {
+	case len(fails) > 0:
+		v.Status = "fail"
+	case len(unknown) > 0:
+		v.Status = "inconclusive"
+	}
+	v.Reasons = append(fails, unknown...)
+	return v
+}
+
+// nextMultiple picks the next step: the configured multiples in order while they pass,
+// then up to refine steps that halve the gap between the highest pass and the lowest
+// fail. ok is false when the ladder is done. Nothing above a step that didn't pass is
+// tried, and an inconclusive step can't be bisected.
+func nextMultiple(multiples []float64, refine int, steps []Step) (m float64, isRefine, ok bool) {
+	status := func(m float64) (string, bool) {
+		for _, s := range steps {
+			if s.Multiple == m && !s.Refine {
+				return s.Verdict.Status, true
+			}
+		}
+		return "", false
+	}
+	for _, m := range multiples {
+		st, ran := status(m)
+		if !ran {
+			return m, false, true
+		}
+		if st != "pass" {
+			break
+		}
+	}
+	n := 0
+	for _, s := range steps {
+		if s.Refine {
+			n++
+			if s.Verdict.Status == "inconclusive" {
+				return 0, false, false
+			}
+		}
+	}
+	lo, hi := capacity(steps)
+	if lo == 0 || hi == 0 || n >= refine || hi-lo < minRefineGap+1e-9 {
+		return 0, false, false
+	}
+	return math.Round((lo+hi)/2*100) / 100, true, true
+}
+
+// capacity is the highest multiple that passed and the lowest that failed (0 for none).
+func capacity(steps []Step) (low, high float64) {
+	for _, s := range steps {
+		switch s.Verdict.Status {
+		case "pass":
+			low = max(low, s.Multiple)
+		case "fail":
+			if high == 0 || s.Multiple < high {
+				high = s.Multiple
+			}
+		}
+	}
+	return low, high
+}
+
+// verdictLine is the keep-up result in one sentence.
+func verdictLine(steps []Step) string {
+	if len(steps) == 0 {
+		return "⚠️ No keep-up step ran."
+	}
+	lo, hi := capacity(steps)
+	at := func(m float64) Step {
+		for _, s := range steps {
+			if s.Multiple == m {
+				return s
+			}
+		}
+		return Step{}
+	}
+	reason := func(s Step) string {
+		if len(s.Verdict.Reasons) == 0 {
+			return "no reason recorded"
+		}
+		return s.Verdict.Reasons[0]
+	}
+	p99 := ""
+	if l := at(lo).E2E.E2E; lo > 0 && l.OK {
+		p99 = fmt.Sprintf(" p99 %.1f ms at %gx.", l.P99, lo)
+	}
+	var inconclusive *Step
+	for i := range steps {
+		if steps[i].Verdict.Status == "inconclusive" {
+			inconclusive = &steps[i]
+			break
+		}
+	}
+	switch {
+	case lo == 0 && hi > 0:
+		return fmt.Sprintf("❌ Doesn't sustain %gx the recorded window's rate: %s.", hi, reason(at(hi)))
+	case lo == 0:
+		return fmt.Sprintf("⚠️ Inconclusive at %gx: %s.", steps[0].Multiple, reason(steps[0]))
+	case hi > 0:
+		return fmt.Sprintf("✅ Sustains %gx the recorded window's rate and fails at %gx.%s", lo, hi, p99)
+	case inconclusive != nil:
+		return fmt.Sprintf("✅ Sustains %gx the recorded window's rate; %gx was inconclusive (%s).%s", lo, inconclusive.Multiple, reason(*inconclusive), p99)
+	}
+	return fmt.Sprintf("✅ Sustains at least %gx the recorded window's rate: every step passed.%s", lo, p99)
+}

@@ -6,8 +6,11 @@ internal/consume/observer.go	if d < 0 {	if false {	./internal/consume/
 internal/consume/observer.go	us := d.Microseconds()	us := d.Milliseconds()	./internal/consume/		
 internal/consume/observer.go	b.WireBytes += int64(m.CompressedBytes) + batchHeaderBytes	b.WireBytes += int64(m.CompressedBytes)	./internal/consume/		
 internal/consume/observer.go	if b.Unix < from || b.Unix >= to {	if b.Unix < from || b.Unix > to {	./internal/consume/		
-internal/consume/observer.go	o.record(r.Timestamp, r.Attrs.TimestampType() == 1, time.Now())	o.record(r.Timestamp, false, time.Now())	./internal/consume/	integration	-run TestLiveE2E
+internal/consume/observer.go	o.record(r.Timestamp, r.Attrs.TimestampType() == 1, now)	o.record(r.Timestamp, false, now)	./internal/consume/	integration	-run TestLiveE2E
 internal/consume/observer.go	kgo.ConsumeResetOffset(kgo.NewOffset().AtEnd()),	kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()),	./internal/consume/	integration	-run TestLiveE2E
 internal/consume/observer.go	o.batch(m, time.Now())	_ = m	./internal/consume/	integration	-run TestLiveE2E
-internal/consume/observer.go	c.hist = hdrhistogram.Import(b.hist.Export())	c.hist = b.hist	./internal/consume/		
-internal/consume/observer.go	if h == nil || h.TotalCount() == 0 {	if h == nil {	./internal/consume/		
+internal/consume/observer.go	c.hist = b.hist.Copy()	c.hist = b.hist	./internal/consume/		
+internal/hdr/hdr.go	if h == nil || h.TotalCount() == 0 {	if h == nil {	./internal/consume/		
+internal/consume/observer.go	o.keyed(r.Topic, r.Partition, r.Offset, now)	_ = now	./internal/consume/
+internal/consume/observer.go	if o.keyed != nil {	if false {	./internal/consume/
+internal/consume/observer.go	o.recordLatency(o.bucket(at.Unix()), d)	_ = d	./internal/consume/

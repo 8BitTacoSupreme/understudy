@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/8BitTacoSupreme/understudy/internal/consume"
 	"github.com/8BitTacoSupreme/understudy/internal/run"
 	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
@@ -60,50 +61,31 @@ func Markdown(r *run.Result) string {
 	p("")
 	p("| | |")
 	p("|---|---|")
-	p("| Test | %s (`%s`, test hash `%s`) |", r.Test.Name, r.TestPath, short(r.TestHash))
-	p("| Target | %s (`%s`, target hash `%s`, tag `%s`) |", r.Target.Name, r.TargetPath, short(r.TargetHash), r.Target.EnvironmentTag)
-	p("| Traffic | %s, generator config sha256 `%s` |", r.Test.TrafficSource.Kind, short(r.Test.TrafficSource.GeneratorConfigSHA256))
-	p("| Window | %s → %s (warmup %d s) |", r.WindowStart.Format("2006-01-02 15:04:05Z"), r.WindowEnd.Format("15:04:05Z"), r.Test.WarmupSeconds)
-	p("| Tool | %s |", r.Tool.Version)
+	genSHA, warmup := "", 0
+	if g := r.Config.Source.Generator; g != nil {
+		genSHA = g.ConfigSHA256
+	}
+	if w := r.Config.Tests.KeepUp.WarmupMinutes; w != nil {
+		warmup = *w
+	}
+	p("| Test | %s (`%s`, test hash `%s`) |", r.Config.Name, r.ConfigPath, short(r.TestHash))
+	p("| Cluster | %s (cluster hash `%s`, tag `%s`) |", r.Cluster, short(r.ClusterHash), environmentTag(r))
+	p("| Traffic | %s, generator config sha256 `%s` |", trafficKind(r), short(genSHA))
+	p("| Window | %s → %s (warmup %d min) |", r.WindowStart.Format("2006-01-02 15:04:05Z"), r.WindowEnd.Format("15:04:05Z"), warmup)
+	dirty := ""
+	if dirtyBuild(r) {
+		dirty = " · **built from uncommitted code: no commit reproduces this result**"
+	}
+	p("| Tool | %s%s |", r.Tool.Version, dirty)
 	p("")
-	p("Reproduce: `understudy run --test %s --target %s`. Two runs ran the same test when their test hashes match.", r.TestPath, r.TargetPath)
+	p("Reproduce: `understudy run -c %s --cluster %s`. Two runs ran the same test when their test hashes match.", r.ConfigPath, r.Cluster)
 	p("")
 
-	e := r.E2E.Window
-	p("## Headline")
-	p("")
-	p("| Measure | Value |")
-	p("|---|---|")
-	p("| Observer throughput | %s records/s, %s |", v(observerRate(r), "", 1, 1), v(r.Reconcile.ObserverBytesPerSec, " B/s", 1, 0))
-	if e.E2E.OK {
-		l := e.E2E
-		p("| E2E latency (n=%d) | p50 %.2f · p95 %.2f · p99 %.2f · p99.9 %.2f · max %.2f ms (min %.2f) |", l.N, l.P50, l.P95, l.P99, l.P999, l.Max, l.Min)
+	if r.KeepUp != nil {
+		keepUpMarkdown(p, r)
 	} else {
-		p("| E2E latency | n/a: no CreateTime record was measured in the window |")
+		headline(p, r)
 	}
-	gate := "may gate"
-	if !r.E2E.Clock.Gateable {
-		gate = "reported only, never gates"
-	}
-	p("| E2E clock | **%s** (%s): %s |", r.E2E.Clock.Status, gate, esc(r.E2E.Clock.Detail))
-	p("| Broker bytes in, target topics | %s |", v(r.Reconcile.BrokerBytesPerSec, " B/s", 1, 0))
-	p("| Cross-check: observer vs broker bytes | %s |", esc(r.Reconcile.Detail))
-	rhw := worst(r, func(b window.Broker) window.Value { return b.RequestHandlerIdle }, true)
-	rhb := ""
-	if rhw.OK {
-		rhb = rhBound(r)
-	}
-	p("| Request handler idle (worst broker) | %s%s |", pct(rhw), rhb)
-	p("| Network processor idle (worst broker) | %s |", pct(worst(r, func(b window.Broker) window.Value { return b.NetworkProcessorIdle }, true)))
-	p("| Produce / FetchConsumer TotalTimeMs (window mean, worst) | %s / %s |",
-		v(worst(r, func(b window.Broker) window.Value { return b.ProduceTotalTimeMs }, false), " ms", 1, 3),
-		v(worst(r, func(b window.Broker) window.Value { return b.FetchConsumerTotalTimeMs }, false), " ms", 1, 1))
-	p("| Node CPU busy / steal / iowait (worst node) | %s / %s / %s |",
-		pct(nodeWorst(r, func(n window.Node) window.Value { return n.CPUBusy })),
-		pct(nodeWorst(r, func(n window.Node) window.Value { return n.CPUSteal })),
-		pct(nodeWorst(r, func(n window.Node) window.Value { return n.CPUIOWait })))
-	p("| RTT floor (min over brokers) | %.3f ms |", r.E2E.MinRTTFloorMs)
-	p("")
 
 	p("## Preflight")
 	p("")
@@ -114,16 +96,37 @@ func Markdown(r *run.Result) string {
 	}
 	p("")
 
+	brokers, nodes := []labelled[run.EndpointBroker]{{"", r.Brokers}}, []labelled[run.EndpointNode]{{"", r.Nodes}}
+	if r.KeepUp != nil {
+		brokers, nodes = nil, nil
+		for _, s := range r.KeepUp.Steps {
+			l := fmt.Sprintf("%d (%gx)", s.Index, s.Multiple)
+			brokers = append(brokers, labelled[run.EndpointBroker]{l, s.Brokers})
+			nodes = append(nodes, labelled[run.EndpointNode]{l, s.Nodes})
+		}
+	}
+	stepCol, stepSep := "", ""
+	if r.KeepUp != nil {
+		stepCol, stepSep = "Step | ", "---|"
+	}
+	cell := func(l string) string {
+		if r.KeepUp == nil {
+			return ""
+		}
+		return l + " | "
+	}
 	p("## Brokers")
 	p("")
-	p("| Broker | Scrapes ok | Bytes in/s | Msgs in/s | RH idle | NP idle | Produce ms | FetchConsumer ms | URP max | ISR shrinks | Leader Δ | GC s/s | JVM |")
-	p("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
-	for _, br := range r.Brokers {
-		w := br.Window
-		p("| %s | %d/%d | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |", w.ID, br.Coverage.OK, br.Coverage.Attempted,
-			v(w.BytesInPerSec, "", 1, 0), v(w.MessagesInPerSec, "", 1, 1), pct(w.RequestHandlerIdle)+bound(w.RequestHandlerIdle, w.RequestHandlerIdleBound), pct(w.NetworkProcessorIdle),
-			v(w.ProduceTotalTimeMs, "", 1, 3), v(w.FetchConsumerTotalTimeMs, "", 1, 1), v(w.UnderReplicatedMax, "", 1, 0),
-			v(w.ISRShrinks, "", 1, 0), v(w.LeaderCountChange, "", 1, 0), v(w.GCSecondsPerSec, "", 1, 4), esc(strings.TrimSpace(w.JVM)))
+	p("| %sBroker | Scrapes ok | Bytes in/s | Msgs in/s | RH idle | NP idle | Produce ms | FetchConsumer ms | URP max | ISR shrinks | Leader Δ | GC s/s | JVM |", stepCol)
+	p("|%s---|---|---|---|---|---|---|---|---|---|---|---|---|", stepSep)
+	for _, lb := range brokers {
+		for _, br := range lb.items {
+			w := br.Window
+			p("| %s%s | %d/%d | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |", cell(lb.label), w.ID, br.Coverage.OK, br.Coverage.Attempted,
+				v(w.BytesInPerSec, "", 1, 0), v(w.MessagesInPerSec, "", 1, 1), pct(w.RequestHandlerIdle)+bound(w.RequestHandlerIdle, w.RequestHandlerIdleBound), pct(w.NetworkProcessorIdle),
+				v(w.ProduceTotalTimeMs, "", 1, 3), v(w.FetchConsumerTotalTimeMs, "", 1, 1), v(w.UnderReplicatedMax, "", 1, 0),
+				v(w.ISRShrinks, "", 1, 0), v(w.LeaderCountChange, "", 1, 0), v(w.GCSecondsPerSec, "", 1, 4), esc(strings.TrimSpace(w.JVM)))
+		}
 	}
 	p("")
 	p("Request-handler pool used: %s.", poolNames(r))
@@ -131,12 +134,14 @@ func Markdown(r *run.Result) string {
 
 	p("## Nodes")
 	p("")
-	p("| Node | Scrapes ok | Machine | CPUs | Memory | CPU busy | Steal | iowait | Kernel | OS |")
-	p("|---|---|---|---|---|---|---|---|---|---|")
-	for _, n := range r.Nodes {
-		w := n.Window
-		p("| %s | %d/%d | %s | %d | %s | %s | %s | %s | %s | %s |", w.Nodename, n.Coverage.OK, n.Coverage.Attempted, w.Machine, w.CPUs,
-			v(w.MemTotalBytes, " GiB", 1.0/(1<<30), 1), pct(w.CPUBusy), pct(w.CPUSteal), pct(w.CPUIOWait), w.Release, esc(w.OS))
+	p("| %sNode | Scrapes ok | Machine | CPUs | Memory | CPU busy | Steal | iowait | Kernel | OS |", stepCol)
+	p("|%s---|---|---|---|---|---|---|---|---|---|", stepSep)
+	for _, ln := range nodes {
+		for _, n := range ln.items {
+			w := n.Window
+			p("| %s%s | %d/%d | %s | %d | %s | %s | %s | %s | %s | %s |", cell(ln.label), w.Nodename, n.Coverage.OK, n.Coverage.Attempted, w.Machine, w.CPUs,
+				v(w.MemTotalBytes, " GiB", 1.0/(1<<30), 1), pct(w.CPUBusy), pct(w.CPUSteal), pct(w.CPUIOWait), w.Release, esc(w.OS))
+		}
 	}
 	p("")
 
@@ -164,14 +169,24 @@ func Markdown(r *run.Result) string {
 	p("")
 
 	var gaps []string
-	for _, br := range r.Brokers {
-		for _, g := range br.Coverage.Gaps {
-			gaps = append(gaps, fmt.Sprintf("- %s %s: %s", g.At.UTC().Format("15:04:05Z"), br.Endpoint, g.Err))
+	stepOf := func(l string) string {
+		if l == "" {
+			return ""
+		}
+		return "step " + strings.Fields(l)[0] + " "
+	}
+	for _, lb := range brokers {
+		for _, br := range lb.items {
+			for _, g := range br.Coverage.Gaps {
+				gaps = append(gaps, fmt.Sprintf("- %s %s%s: %s", g.At.UTC().Format("15:04:05Z"), stepOf(lb.label), br.Endpoint, g.Err))
+			}
 		}
 	}
-	for _, n := range r.Nodes {
-		for _, g := range n.Coverage.Gaps {
-			gaps = append(gaps, fmt.Sprintf("- %s %s: %s", g.At.UTC().Format("15:04:05Z"), n.Endpoint, g.Err))
+	for _, ln := range nodes {
+		for _, n := range ln.items {
+			for _, g := range n.Coverage.Gaps {
+				gaps = append(gaps, fmt.Sprintf("- %s %s%s: %s", g.At.UTC().Format("15:04:05Z"), stepOf(ln.label), n.Endpoint, g.Err))
+			}
 		}
 	}
 	p("## Gaps")
@@ -194,6 +209,107 @@ func Markdown(r *run.Result) string {
 	p("")
 	p("Files: %s.", strings.Join(Files, ", "))
 	return b.String()
+}
+
+// labelled is a list of per-endpoint windows with the step they belong to ("" in observe mode).
+type labelled[T any] struct {
+	label string
+	items []T
+}
+
+// keepUpMarkdown is the keep-up section: the verdict, what was replayed, and one row per step.
+func keepUpMarkdown(p func(string, ...any), r *run.Result) {
+	ku, rp := r.KeepUp, r.Replay
+	p("## Keep-up")
+	p("")
+	p("**%s**", ku.Verdict)
+	p("")
+	if rp != nil {
+		var src, dst []string
+		for _, rt := range rp.Routes {
+			src, dst = append(src, rt.Source), append(dst, rt.Target)
+		}
+		p("Replayed %d records from %s (cluster %s) into %s, in steps of %.0f s warmup + %.0f s window.",
+			rp.WindowRecords, strings.Join(src, ", "), rp.SourceCluster, strings.Join(dst, ", "), ku.WarmupSeconds, ku.StepSeconds)
+		var connects int64
+		for _, s := range ku.Steps {
+			connects += s.ReaderConnections
+		}
+		p("The replay reader opened %d broker connections on cluster %s (one client per step; steps.csv has each step's count).", connects, rp.SourceCluster)
+		if rp.SameCluster {
+			p("")
+			p("The source topics are on the target cluster, so reading them added outbound load equal to the replay rate (ADR-0004).")
+		}
+		p("")
+	}
+	// Landed is what the broker acknowledged; sent only means Understudy's producer took it.
+	// Each distribution is of every value in the step's window (steps.csv has p95 and p99.9).
+	p("| Step | Multiple | Result | Landed / sent / scheduled | Sent B/s | Send delay p50 / p90 / p99 / max | Time to ack p50 / p90 / p99 / max | E2E p50 / p90 / p99 / max | RH idle (worst) | Produce ms (worst) | Reasons |")
+	p("|---|---|---|---|---|---|---|---|---|---|---|")
+	for _, s := range ku.Steps {
+		status := s.Verdict.Status
+		if status != "pass" {
+			status = "**" + status + "**"
+		}
+		mult := fmt.Sprintf("%gx", s.Multiple)
+		if s.Refine {
+			mult += " (refine)"
+		}
+		p("| %d | %s | %s | %d / %d / %d | %.0f | %s | %s | %s | %s | %s | %s |", s.Index, mult, status,
+			s.Send.Acked, s.Send.Sent, s.Send.Scheduled,
+			s.Send.BytesPerSec, dist(s.Send.Delay, 1), dist(s.Send.Ack, 1), dist(s.E2E.E2E, 2),
+			pct(worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.RequestHandlerIdle }, true)),
+			v(worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.ProduceTotalTimeMs }, false), " ms", 1, 3),
+			esc(strings.Join(s.Verdict.Reasons, "; ")))
+	}
+	p("")
+}
+
+// dist is a step's distribution in the keep-up table, with prec decimals.
+func dist(l consume.Latency, prec int) string {
+	if !l.OK {
+		return "n/a"
+	}
+	return fmt.Sprintf("%.*f / %.*f / %.*f / %.*f ms", prec, l.P50, prec, l.P90, prec, l.P99, prec, l.Max)
+}
+
+// headline is observe mode's one-window summary.
+func headline(p func(string, ...any), r *run.Result) {
+	e := r.E2E.Window
+	p("## Headline")
+	p("")
+	p("| Measure | Value |")
+	p("|---|---|")
+	p("| Observer throughput | %s records/s, %s |", v(observerRate(r), "", 1, 1), v(r.Reconcile.ObserverBytesPerSec, " B/s", 1, 0))
+	if e.E2E.OK {
+		l := e.E2E
+		p("| E2E latency (n=%d) | p50 %.2f · p90 %.2f · p95 %.2f · p99 %.2f · p99.9 %.2f · max %.2f ms (min %.2f) |", l.N, l.P50, l.P90, l.P95, l.P99, l.P999, l.Max, l.Min)
+	} else {
+		p("| E2E latency | n/a: no CreateTime record was measured in the window |")
+	}
+	gate := "may gate"
+	if !r.E2E.Clock.Gateable {
+		gate = "reported only, never gates"
+	}
+	p("| E2E clock | **%s** (%s): %s |", r.E2E.Clock.Status, gate, esc(r.E2E.Clock.Detail))
+	p("| Broker bytes in, target topics | %s |", v(r.Reconcile.BrokerBytesPerSec, " B/s", 1, 0))
+	p("| Cross-check: observer vs broker bytes | %s |", esc(r.Reconcile.Detail))
+	rhw := worst(r, func(b window.Broker) window.Value { return b.RequestHandlerIdle }, true)
+	rhb := ""
+	if rhw.OK {
+		rhb = rhBound(r)
+	}
+	p("| Request handler idle (worst broker) | %s%s |", pct(rhw), rhb)
+	p("| Network processor idle (worst broker) | %s |", pct(worst(r, func(b window.Broker) window.Value { return b.NetworkProcessorIdle }, true)))
+	p("| Produce / FetchConsumer TotalTimeMs (window mean, worst) | %s / %s |",
+		v(worst(r, func(b window.Broker) window.Value { return b.ProduceTotalTimeMs }, false), " ms", 1, 3),
+		v(worst(r, func(b window.Broker) window.Value { return b.FetchConsumerTotalTimeMs }, false), " ms", 1, 1))
+	p("| Node CPU busy / steal / iowait (worst node) | %s / %s / %s |",
+		pct(nodeWorst(r, func(n window.Node) window.Value { return n.CPUBusy })),
+		pct(nodeWorst(r, func(n window.Node) window.Value { return n.CPUSteal })),
+		pct(nodeWorst(r, func(n window.Node) window.Value { return n.CPUIOWait })))
+	p("| RTT floor (min over brokers) | %.3f ms |", r.E2E.MinRTTFloorMs)
+	p("")
 }
 
 func poolNames(r *run.Result) string {

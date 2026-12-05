@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -17,251 +18,488 @@ func write(t *testing.T, dir, name, content string) string {
 	return p
 }
 
-const validTest = `
-schema_version: 1
-name: m1-datagen-observe
-mode: observe
-duration_seconds: 300
-warmup_seconds: 60
-traffic_source:
-  kind: datagen
-  generator_config: gen.json
-  target_topics:
-    - name: understudy.m1.datagen
-      sla_p99_latency_ms: 500
-test_modules:
-  passive_e2e_latency:
-    enabled: true
-    check_ntp_skew: true
-  jmx_broker_telemetry:
-    enabled: true
-output:
-  directory: results
-`
-
-func TestLoadTestAppliesDefaults(t *testing.T) {
-	dir := t.TempDir()
-	write(t, dir, "gen.json", `{"max.interval": "10"}`)
-	tc, err := LoadTest(write(t, dir, "t.yaml", validTest))
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Defaults the file leaves out.
-	if got := tc.TestModules.JMXBrokerTelemetry.ScrapeIntervalMs; got != 5000 {
-		t.Errorf("scrape_interval_ms default = %d, want 5000", got)
-	}
-	if got := tc.TestModules.PassiveE2ELatency.MaxNTPSkewMs; got != 2.0 {
-		t.Errorf("max_ntp_skew_ms default = %v, want 2.0", got)
-	}
-	// generator_config resolves against the test file's directory, not the cwd.
-	if want := filepath.Join(dir, "gen.json"); tc.TrafficSource.GeneratorConfigPath != want {
-		t.Errorf("generator config path = %q, want %q", tc.TrafficSource.GeneratorConfigPath, want)
-	}
-	if tc.TrafficSource.GeneratorConfigSHA256 == "" {
-		t.Error("generator config was not hashed")
-	}
-	noOutput := strings.Replace(validTest, "output:\n  directory: results\n", "", 1)
-	tc, err = LoadTest(write(t, dir, "t2.yaml", noOutput))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if tc.Output.Directory != "results" {
-		t.Errorf("output.directory default = %q, want results", tc.Output.Directory)
-	}
-}
-
-func TestLoadTargetAppliesDefaults(t *testing.T) {
-	body := strings.Replace(strings.Replace(validTarget,
-		"  security_protocol: PLAINTEXT\n", "", 1),
-		"clock:\n  ntp_server: \"${UNDERSTUDY_NTP:-time.cloudflare.com}\"\n", "", 1)
-	if body == validTarget {
-		t.Fatal("fixture edit did not apply")
-	}
-	tg, err := LoadTarget(write(t, t.TempDir(), "target.yaml", body), env(map[string]string{"UNDERSTUDY_HOST": "h"}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if tg.Clock.NTPServer != "time.cloudflare.com" {
-		t.Errorf("ntp_server default = %q", tg.Clock.NTPServer)
-	}
-	if tg.ClusterEndpoints.SecurityProtocol != "PLAINTEXT" {
-		t.Errorf("security_protocol default = %q", tg.ClusterEndpoints.SecurityProtocol)
-	}
-}
-
-func TestLoadTestRejects(t *testing.T) {
-	cases := []struct {
-		name, edit, want string
-	}{
-		// Strict parsing: a typo must not be silently ignored.
-		{"unknown field", "  kind: datagen\n  kindd: x\n", "field kindd not found"},
-		{"unknown kind", "  kind: kafka-magic\n", `traffic_source.kind: "kafka-magic" is not one of`},
-		{"no topics", "", "traffic_source.target_topics: at least one topic"},
-		{"ladder not built yet", "", "mode: \"ladder\" is not implemented yet"},
-		{"short window", "", "duration_seconds: 5 is below the minimum of 10"},
-		{"scrape slower than window", "", "scrape_interval_ms: 400000 must be shorter than duration_seconds"},
-		{"wrong schema version", "", "schema_version: 2 is not supported"},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			dir := t.TempDir()
-			write(t, dir, "gen.json", "{}")
-			body := validTest
-			switch c.name {
-			case "ladder not built yet":
-				body = strings.Replace(body, "mode: observe", "mode: ladder", 1)
-			case "short window":
-				body = strings.Replace(body, "duration_seconds: 300", "duration_seconds: 5", 1)
-			case "scrape slower than window":
-				body = strings.Replace(body, "  jmx_broker_telemetry:\n    enabled: true\n",
-					"  jmx_broker_telemetry:\n    enabled: true\n    scrape_interval_ms: 400000\n", 1)
-			case "no topics":
-				body = strings.Replace(body,
-					"  target_topics:\n    - name: understudy.m1.datagen\n      sla_p99_latency_ms: 500\n",
-					"  target_topics: []\n", 1)
-			case "wrong schema version":
-				body = strings.Replace(body, "schema_version: 1", "schema_version: 2", 1)
-			default:
-				body = strings.Replace(body, "  kind: datagen\n", c.edit, 1)
-			}
-			_, err := LoadTest(write(t, dir, "t.yaml", body))
-			if err == nil || !strings.Contains(err.Error(), c.want) {
-				t.Fatalf("error = %v, want it to contain %q", err, c.want)
-			}
-		})
-	}
-}
-
-func TestLoadTestKeepsAbsoluteGeneratorPath(t *testing.T) {
-	genDir, testDir := t.TempDir(), t.TempDir()
-	gen := write(t, genDir, "gen.json", "{}")
-	body := strings.Replace(validTest, "generator_config: gen.json", "generator_config: "+gen, 1)
-	tc, err := LoadTest(write(t, testDir, "t.yaml", body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if tc.TrafficSource.GeneratorConfigPath != gen {
-		t.Errorf("absolute path became %q", tc.TrafficSource.GeneratorConfigPath)
-	}
-}
-
-func TestLoadTestMissingGeneratorConfigFails(t *testing.T) {
-	dir := t.TempDir() // gen.json deliberately absent
-	_, err := LoadTest(write(t, dir, "t.yaml", validTest))
-	if err == nil || !strings.Contains(err.Error(), "traffic_source.generator_config") {
-		t.Fatalf("error = %v, want a traffic_source.generator_config error", err)
-	}
-}
-
-// The test hash is what makes "the same exact test" checkable across targets.
-func TestTestHashIsSemantic(t *testing.T) {
-	load := func(body, gen, genName string) string {
-		t.Helper()
-		dir := t.TempDir()
-		write(t, dir, genName, gen)
-		body = strings.Replace(body, "generator_config: gen.json", "generator_config: "+genName, 1)
-		tc, err := LoadTest(write(t, dir, "t.yaml", body))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return tc.Hash()
-	}
-	base := load(validTest, `{"max.interval": "10"}`, "gen.json")
-
-	// Same values, written differently: a comment, two keys swapped, a value quoted.
-	reformatted := "# a comment that changes nothing\n" + strings.Replace(
-		strings.Replace(validTest, "duration_seconds: 300\nwarmup_seconds: 60", "warmup_seconds: 60 # warm\nduration_seconds: 300", 1),
-		"name: m1-datagen-observe", `name: "m1-datagen-observe"`, 1)
-	if reformatted == "# a comment that changes nothing\n"+validTest {
-		t.Fatal("reformatting changed nothing; the equality check below would be vacuous")
-	}
-	if got := load(reformatted, `{"max.interval": "10"}`, "gen.json"); got != base {
-		t.Errorf("comments and indentation changed the hash: %s vs %s", got, base)
-	}
-	if got := load(validTest, `{"max.interval": "10"}`, "renamed.json"); got != base {
-		t.Errorf("renaming the generator file (same content) changed the hash")
-	}
-	if got := load(strings.Replace(validTest, "duration_seconds: 300", "duration_seconds: 301", 1),
-		`{"max.interval": "10"}`, "gen.json"); got == base {
-		t.Errorf("a different duration kept the same hash")
-	}
-	if got := load(validTest, `{"max.interval": "20"}`, "gen.json"); got == base {
-		t.Errorf("a different generator config kept the same hash")
-	}
-}
-
-const validTarget = `
-schema_version: 1
-name: linode
-environment_tag: linode-dedicated-x86
-cluster_endpoints:
-  bootstrap_servers: ["${UNDERSTUDY_HOST}:9092"]
-  security_protocol: PLAINTEXT
-  jmx_endpoints: ["${UNDERSTUDY_HOST}:9404"]
-  node_exporter_endpoints: ["http://${UNDERSTUDY_HOST}:9100/metrics"]
-placement:
-  observer: isolated
-  generator: observer-host
-clock:
-  ntp_server: "${UNDERSTUDY_NTP:-time.cloudflare.com}"
-`
-
 func env(m map[string]string) func(string) (string, bool) {
 	return func(k string) (string, bool) { v, ok := m[k]; return v, ok }
 }
 
-func TestLoadTargetInterpolatesAndNormalizes(t *testing.T) {
+var benchEnv = env(map[string]string{"BENCH_HOST": "203.0.113.7"})
+
+// edit replaces old with new exactly once, and fails the test if old isn't there, so a
+// stale fixture edit can't turn a rejection test into a test of the unedited fixture.
+func edit(t *testing.T, body, old, new string) string {
+	t.Helper()
+	if strings.Count(body, old) != 1 {
+		t.Fatalf("fixture edit: %q occurs %d times, need exactly 1", old, strings.Count(body, old))
+	}
+	return strings.Replace(body, old, new, 1)
+}
+
+// A mirror-mode config that uses every cluster field.
+const validMirror = `version: 1
+name: payments-month-end
+source:
+  mode: mirror
+  topics:
+    - name: payments.cdc.v1
+      replayAs: bench.payments.cdc.v1
+  window:
+    from: "2026-10-31T21:00:00Z"
+    to: "2026-11-01T01:00:00Z"
+clusters:
+  bench:
+    bootstrap: ${BENCH_HOST}:9092, ${BENCH_HOST}:9093
+    security:
+      protocol: PLAINTEXT
+    metrics:
+      prometheus: ["${BENCH_HOST}:9404"]
+      node: ["http://${BENCH_HOST}:9100/metrics"]
+    environmentTag: lab-x86
+    placement:
+      observer: isolated
+    ntpServer: "${NTP:-time.cloudflare.com}"
+  other:
+    bootstrap: other:9092
+    security:
+      protocol: PLAINTEXT
+target:
+  cluster: bench
+  allowClusterIds: ["MkU3OEVBNTcwNTJENDM2Qk"]
+`
+
+// M1's observe test, in understudy.yaml form.
+const validObserve = `version: 1
+name: m1-datagen-observe
+source:
+  mode: observe
+  topics:
+    - name: understudy.m1.datagen
+  generator:
+    kind: datagen
+    config: gen.json
+clusters:
+  laptop-docker:
+    bootstrap: broker:29092
+    security:
+      protocol: PLAINTEXT
+    metrics:
+      prometheus: ["broker:9404"]
+      node: ["node-exporter:9100"]
+    placement:
+      observer: same-host
+      generator: observer-host
+target:
+  cluster: laptop-docker
+  allowClusterIds: ["MkU3OEVBNTcwNTJENDM2Qk"]
+tests:
+  keepUp:
+    stepMinutes: 5
+    warmupMinutes: 1
+  catchUp:
+    enabled: false
+  noLoss:
+    enabled: false
+thresholds:
+  p99Ms: 500
+`
+
+// load writes body (and gen.json) to a fresh dir and loads it.
+func load(t *testing.T, body string, lookup func(string) (string, bool)) (*Config, error) {
+	t.Helper()
 	dir := t.TempDir()
-	tg, err := LoadTarget(write(t, dir, "target.yaml", validTarget), env(map[string]string{"UNDERSTUDY_HOST": "203.0.113.7"}))
+	write(t, dir, "gen.json", `{"max.interval": "10"}`)
+	return Load(write(t, dir, "understudy.yaml", body), lookup)
+}
+
+func mustLoad(t *testing.T, body string, lookup func(string) (string, bool)) *Config {
+	t.Helper()
+	c, err := load(t, body, lookup)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ce := tg.ClusterEndpoints
-	if ce.BootstrapServers[0] != "203.0.113.7:9092" {
-		t.Errorf("bootstrap = %q", ce.BootstrapServers[0])
+	return c
+}
+
+func TestLoadAppliesSchemaDefaults(t *testing.T) {
+	// Security left out entirely: the schema's default protocol is SASL_SSL.
+	body := edit(t, validMirror, "  other:\n    bootstrap: other:9092\n    security:\n      protocol: PLAINTEXT\n",
+		"  other:\n    bootstrap: other:9092\n")
+	c := mustLoad(t, body, benchEnv)
+	ku := c.Tests.KeepUp
+	if !*ku.Enabled || !slices.Equal(ku.Multiples, []float64{1, 2, 3, 5}) || *ku.StepMinutes != 20 || *ku.WarmupMinutes != 3 || *ku.RefineSteps != 2 {
+		t.Errorf("keepUp defaults = enabled %v, multiples %v, step %d, warmup %d, refine %d", *ku.Enabled, ku.Multiples, *ku.StepMinutes, *ku.WarmupMinutes, *ku.RefineSteps)
 	}
-	// host:port becomes a full /metrics URL; a full URL is kept as written.
-	if ce.JMXEndpoints[0] != "http://203.0.113.7:9404/metrics" {
-		t.Errorf("jmx endpoint = %q", ce.JMXEndpoints[0])
+	if !*c.Tests.CatchUp.Enabled || *c.Tests.CatchUp.BacklogMinutes != 60 {
+		t.Errorf("catchUp defaults = %v, %d", *c.Tests.CatchUp.Enabled, *c.Tests.CatchUp.BacklogMinutes)
 	}
-	if ce.NodeExporterEndpoints[0] != "http://203.0.113.7:9100/metrics" {
-		t.Errorf("node endpoint = %q", ce.NodeExporterEndpoints[0])
+	if *c.Tests.BrokerLoss.Enabled || !*c.Tests.NoLoss.Enabled {
+		t.Errorf("brokerLoss.enabled = %v (want false), noLoss.enabled = %v (want true)", *c.Tests.BrokerLoss.Enabled, *c.Tests.NoLoss.Enabled)
 	}
-	if tg.Clock.NTPServer != "time.cloudflare.com" {
-		t.Errorf("ntp default not applied: %q", tg.Clock.NTPServer)
+	th := c.Thresholds
+	if *th.P99Ms != 100 || *th.MaxLagGrowthPerMin != 0 || *th.RecoverySeconds != 120 {
+		t.Errorf("threshold defaults = %v, %v, %v", *th.P99Ms, *th.MaxLagGrowthPerMin, *th.RecoverySeconds)
+	}
+	p := c.Target.Producer
+	if p.Acks != "all" || !*p.Idempotent || p.Compression != "zstd" || *p.LingerMs != 5 || *p.BatchBytes != 131072 {
+		t.Errorf("producer defaults = %+v", p)
+	}
+	if c.Target.Timestamps != "send" {
+		t.Errorf("timestamps default = %q, want send", c.Target.Timestamps)
+	}
+	if c.Output.Dir != "results" {
+		t.Errorf("output.dir default = %q", c.Output.Dir)
+	}
+	if got := c.Clusters["other"]; got.Security.Protocol != "SASL_SSL" || got.NTPServer != DefaultNTPServer ||
+		got.Placement.Observer != "unknown" || got.Placement.Generator != "unknown" {
+		t.Errorf("cluster defaults = protocol %q, ntp %q, placement %+v", got.Security.Protocol, got.NTPServer, got.Placement)
+	}
+	if *c.Source.QuotaPercent != 20 {
+		t.Errorf("quotaPercent default = %v", *c.Source.QuotaPercent)
 	}
 }
 
-func TestLoadTargetRejects(t *testing.T) {
-	cases := []struct {
-		name, from, to, want string
-		env                  map[string]string
-	}{
-		{"unset variable", "", "", "cluster_endpoints.bootstrap_servers[0]: ${UNDERSTUDY_HOST} is not set", map[string]string{}},
-		{"sasl not built yet", "security_protocol: PLAINTEXT", "security_protocol: SASL_SSL",
-			`cluster_endpoints.security_protocol: "SASL_SSL" is not implemented yet`, nil},
-		{"placement required", "  observer: isolated\n", "", "placement.observer: required", nil},
-		{"placement enum", "observer: isolated", "observer: nearby", `placement.observer: "nearby" is not one of`, nil},
-		{"no jmx endpoints", `jmx_endpoints: ["${UNDERSTUDY_HOST}:9404"]`, "jmx_endpoints: []",
-			"cluster_endpoints.jmx_endpoints: at least one endpoint", nil},
-		{"bad endpoint", `jmx_endpoints: ["${UNDERSTUDY_HOST}:9404"]`, `jmx_endpoints: ["ftp://x/metrics"]`,
-			`cluster_endpoints.jmx_endpoints[0]: "ftp://x/metrics" must be host:port or an http(s) URL`, nil},
-		{"unknown field", "  ntp_server:", "  ntp_serv:", "field ntp_serv not found", nil},
+// In observe and shadow mode Understudy can't raise the rate, so the only multiple is 1.
+func TestObserveDefaultsToOneMultiple(t *testing.T) {
+	c := mustLoad(t, validObserve, nil)
+	if !slices.Equal(c.Tests.KeepUp.Multiples, []float64{1}) {
+		t.Errorf("observe multiples default = %v, want [1]", c.Tests.KeepUp.Multiples)
+	}
+}
+
+func TestLoadResolvesClusters(t *testing.T) {
+	c := mustLoad(t, validMirror, benchEnv)
+	b := c.Clusters["bench"]
+	if !slices.Equal(b.Brokers, []string{"203.0.113.7:9092", "203.0.113.7:9093"}) {
+		t.Errorf("brokers = %q", b.Brokers)
+	}
+	// host:port becomes a /metrics URL; a full URL is kept as written.
+	if b.Metrics.Prometheus[0] != "http://203.0.113.7:9404/metrics" || b.Metrics.Node[0] != "http://203.0.113.7:9100/metrics" {
+		t.Errorf("metrics = %+v", b.Metrics)
+	}
+	if b.NTPServer != "time.cloudflare.com" {
+		t.Errorf("ntpServer = %q (the ${NTP:-...} default was not applied)", b.NTPServer)
+	}
+	if got := c.TargetCluster(); got != b {
+		t.Errorf("TargetCluster() = %p, want bench %p", got, b)
+	}
+	// Mirror mode with no source.cluster reads from the target cluster.
+	if c.SourceCluster() != "bench" {
+		t.Errorf("SourceCluster() = %q, want bench", c.SourceCluster())
+	}
+}
+
+// The window can come from variables (a lab replays "the last few minutes"). It is part of
+// the test, so an unset one is always an error, and the expanded value is what's hashed.
+func TestWindowFromVariables(t *testing.T) {
+	body := edit(t, edit(t, validMirror, `from: "2026-10-31T21:00:00Z"`, `from: "${W_FROM}"`), `to: "2026-11-01T01:00:00Z"`, `to: "${W_TO}"`)
+	c := mustLoad(t, body, env(map[string]string{"BENCH_HOST": "h", "W_FROM": "2026-10-31T22:00:00+01:00", "W_TO": "2026-11-01T01:00:00Z"}))
+	if c.Source.Window.From != "2026-10-31T21:00:00Z" {
+		t.Errorf("window.from = %q, want the expanded, normalized time", c.Source.Window.From)
+	}
+	if c.Hash() != mustLoad(t, validMirror, benchEnv).Hash() {
+		t.Error("the same window written as variables must hash the same")
+	}
+	_, err := load(t, body, env(map[string]string{"BENCH_HOST": "h", "W_TO": "2026-11-01T01:00:00Z"}))
+	if err == nil || !strings.Contains(err.Error(), "source.window.from: ${W_FROM} is not set") {
+		t.Errorf("unset window variable: %v", err)
+	}
+}
+
+func TestGeneratorConfigIsHashedAndResolvedAgainstTheFile(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "gen.json", `{"max.interval": "10"}`)
+	sub := filepath.Join(dir, "sub")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(write(t, sub, "understudy.yaml", edit(t, validObserve, "config: gen.json", "config: ../gen.json")), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := c.Source.Generator
+	if want := filepath.Join(sub, "..", "gen.json"); g.ConfigPath != want {
+		t.Errorf("generator path = %q, want %q (relative to the config file, not the cwd)", g.ConfigPath, want)
+	}
+	if len(g.ConfigSHA256) != 64 {
+		t.Errorf("generator config sha256 = %q", g.ConfigSHA256)
+	}
+	abs := write(t, t.TempDir(), "abs.json", "{}")
+	c, err = Load(write(t, sub, "abs.yaml", edit(t, validObserve, "config: gen.json", "config: "+abs)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Source.Generator.ConfigPath != abs {
+		t.Errorf("absolute generator path became %q", c.Source.Generator.ConfigPath)
+	}
+}
+
+func TestLoadRejects(t *testing.T) {
+	type tc struct {
+		name, base, old, new, want string
+	}
+	m, o := validMirror, validObserve
+	// Shadow mode: tails a live topic on another cluster, so no window.
+	s := edit(t, edit(t, m, "  mode: mirror\n", "  mode: shadow\n  cluster: other\n"),
+		"  window:\n    from: \"2026-10-31T21:00:00Z\"\n    to: \"2026-11-01T01:00:00Z\"\n", "")
+	if _, err := load(t, s, benchEnv); err != nil {
+		t.Fatalf("the shadow base must be valid: %v", err)
+	}
+	cases := []tc{
+		// Strict parsing: a typo must never be silently ignored.
+		{"unknown field", m, "    environmentTag: lab-x86\n", "    environmentTagg: lab-x86\n", "field environmentTagg not found"},
+		{"version", m, "version: 1", "version: 2", "version: 2 is not supported"},
+		{"name pattern", m, "name: payments-month-end", "name: Payments_Month", `name: "Payments_Month" must match`},
+		{"mode", m, "mode: mirror", "mode: replay", `source.mode: "replay" is not one of`},
+		{"no topics", m, "  topics:\n    - name: payments.cdc.v1\n      replayAs: bench.payments.cdc.v1\n", "  topics: []\n", "source.topics: at least one topic"},
+		{"topic name", m, "    - name: payments.cdc.v1\n", "    - name: \"\"\n", "source.topics[0].name: required"},
+		{"duplicate topic", m, "      replayAs: bench.payments.cdc.v1\n",
+			"      replayAs: bench.payments.cdc.v1\n    - name: payments.cdc.v1\n      replayAs: bench.payments.cdc.v2\n", `source.topics[1].name: "payments.cdc.v1" is listed twice`},
+		{"replayAs required", m, "      replayAs: bench.payments.cdc.v1\n", "", "source.topics[0].replayAs: required in mirror mode"},
+		{"replay into the source", m, "replayAs: bench.payments.cdc.v1", "replayAs: payments.cdc.v1",
+			`source.topics[0].replayAs: "payments.cdc.v1" is a source topic on the same cluster`},
+		{"mirror needs a window", m, "  window:\n    from: \"2026-10-31T21:00:00Z\"\n    to: \"2026-11-01T01:00:00Z\"\n", "", "source.window: required in mirror mode"},
+		{"window timestamp", m, `from: "2026-10-31T21:00:00Z"`, `from: "Oct 31"`, `source.window.from: "Oct 31" is not an RFC 3339 date-time`},
+		{"window order", m, `to: "2026-11-01T01:00:00Z"`, `to: "2026-10-31T20:00:00Z"`, "source.window: from must be before to"},
+		{"window outside mirror", o, "  generator:\n", "  window:\n    from: \"2026-10-31T21:00:00Z\"\n    to: \"2026-11-01T01:00:00Z\"\n  generator:\n", "source.window: only mirror mode replays a window"},
+		{"generator in mirror", m, "  window:\n", "  generator:\n    kind: datagen\n  window:\n", "source.generator: only observe mode has an external generator"},
+		{"generator kind", o, "kind: datagen", "kind: jmeter", `source.generator.kind: "jmeter" is not one of`},
+		{"generator kind required", o, "    kind: datagen\n", "", "source.generator.kind: required, one of"},
+		{"replayAs in observe", o, "    - name: understudy.m1.datagen\n", "    - name: understudy.m1.datagen\n      replayAs: copy\n",
+			"source.topics[0].replayAs: only mirror and shadow modes write to another topic"},
+		{"generator file missing", o, "config: gen.json", "config: missing.json", "source.generator.config: open"},
+		{"conditions in observe", o, "  generator:\n", "  conditions:\n    jitterMs: 5\n  generator:\n", "source.conditions: replay modes only"},
+		{"loop in shadow", s, "  cluster: other\n", "  cluster: other\n  conditions:\n    loop: true\n", "source.conditions.loop: mirror mode only"},
+		{"event at", m, "  window:\n", "  conditions:\n    events:\n      - at: soon\n        pause: 3m\n  window:\n", `source.conditions.events[0].at: "soon" must look like 90s, 10m or 1h`},
+		{"event burst and pause", m, "  window:\n", "  conditions:\n    events:\n      - at: 10m\n        pause: 3m\n        burst: { compress: 60s, into: 5s }\n  window:\n",
+			"source.conditions.events[0]: exactly one of burst and pause"},
+		{"burst duration", m, "  window:\n", "  conditions:\n    events:\n      - at: 10m\n        burst: { compress: 60s, into: 5 }\n  window:\n",
+			`source.conditions.events[0].burst.into: "5" must look like`},
+		{"quotaPercent", s, "  cluster: other\n", "  cluster: other\n  quotaPercent: 0\n", "source.quotaPercent: 0 is outside 1..100"},
+		{"shadow needs source.cluster", s, "  cluster: other\n", "", "source.cluster: required in shadow mode"},
+		{"unknown source cluster", m, "  mode: mirror\n", "  mode: mirror\n  cluster: nope\n", `source.cluster: "nope" is not a key in clusters`},
+		{"unknown target cluster", m, "  cluster: bench\n  allowClusterIds", "  cluster: nope\n  allowClusterIds", `target.cluster: "nope" is not a key in clusters`},
+		{"cluster key", m, "  other:\n", "  Other_Cluster:\n", `clusters: key "Other_Cluster" must match`},
+		{"no clusters", o, "clusters:\n  laptop-docker:\n    bootstrap: broker:29092\n    security:\n      protocol: PLAINTEXT\n    metrics:\n      prometheus: [\"broker:9404\"]\n      node: [\"node-exporter:9100\"]\n    placement:\n      observer: same-host\n      generator: observer-host\n",
+			"clusters: {}\n", "clusters: at least one cluster"},
+		{"bootstrap", m, "    bootstrap: other:9092\n", "    bootstrap: \" , \"\n", "clusters.other.bootstrap: at least one host:port"},
+		{"unset variable", m, "${BENCH_HOST}:9092, ", "${NOPE}:9092, ", "clusters.bench.bootstrap: ${NOPE} is not set"},
+		{"metrics URL", m, `node: ["http://${BENCH_HOST}:9100/metrics"]`, `node: ["ftp://x/metrics"]`, `clusters.bench.metrics.node[0]: "ftp://x/metrics" must be host:port or an http(s) URL`},
+		{"protocol", m, "      protocol: PLAINTEXT\n    metrics:", "      protocol: TLS\n    metrics:", `clusters.bench.security.protocol: "TLS" is not one of`},
+		{"sasl mechanism", m, "      protocol: PLAINTEXT\n    metrics:", "      protocol: SASL_SSL\n      sasl:\n        mechanism: MD5\n    metrics:", `clusters.bench.security.sasl.mechanism: "MD5" is not one of`},
+		{"placement", m, "observer: isolated", "observer: nearby", `clusters.bench.placement.observer: "nearby" is not one of`},
+		{"allowClusterIds", m, `  allowClusterIds: ["MkU3OEVBNTcwNTJENDM2Qk"]`, "  allowClusterIds: []", "target.allowClusterIds: at least one cluster ID"},
+		{"acks", m, "  allowClusterIds", "  producer:\n    acks: \"2\"\n  allowClusterIds", `target.producer.acks: "2" is not one of`},
+		{"compression", m, "  allowClusterIds", "  producer:\n    compression: brotli\n  allowClusterIds", `target.producer.compression: "brotli" is not one of`},
+		{"acks without idempotence", m, "  allowClusterIds", "  producer:\n    acks: \"1\"\n  allowClusterIds", "target.producer.idempotent: needs acks: all"},
+		{"lingerMs", m, "  allowClusterIds", "  producer:\n    lingerMs: -1\n  allowClusterIds", "target.producer.lingerMs: -1 is below the minimum of 0"},
+		{"batchBytes", m, "  allowClusterIds", "  producer:\n    batchBytes: 512\n  allowClusterIds", "target.producer.batchBytes: 512 is below the minimum of 1024"},
+		{"timestamps", m, "  allowClusterIds", "  timestamps: broker\n  allowClusterIds", `target.timestamps: "broker" is not one of`},
+		{"flink jobs", m, "target:\n", "flink:\n  rest: http://flink:8081\n  jobs: []\ntarget:\n", "flink.jobs: at least one job"},
+		{"flink rest", m, "target:\n", "flink:\n  jobs: [a]\ntarget:\n", "flink.rest: required"},
+		{"multiples empty", m, "target:\n", "tests:\n  keepUp:\n    multiples: []\ntarget:\n", "tests.keepUp.multiples: at least one multiple"},
+		{"multiples order", m, "target:\n", "tests:\n  keepUp:\n    multiples: [1, 3, 2]\ntarget:\n", "tests.keepUp.multiples: must increase"},
+		{"multiples positive", m, "target:\n", "tests:\n  keepUp:\n    multiples: [0, 1]\ntarget:\n", "tests.keepUp.multiples[0]: 0 must be greater than 0"},
+		{"observe multiples", o, "    stepMinutes: 5\n", "    stepMinutes: 5\n    multiples: [1, 2]\n", "tests.keepUp.multiples: observe mode can only measure the arriving load ([1])"},
+		{"shadow multiples", s, "target:\n", "tests:\n  keepUp:\n    multiples: [1, 2]\ntarget:\n", "tests.keepUp.multiples: shadow mode can't exceed 1"},
+		{"stepMinutes", o, "stepMinutes: 5", "stepMinutes: 4", "tests.keepUp.stepMinutes: 4 is below the minimum of 5"},
+		{"warmupMinutes", o, "warmupMinutes: 1", "warmupMinutes: -1", "tests.keepUp.warmupMinutes: -1 is below the minimum of 0"},
+		{"refineSteps", o, "warmupMinutes: 1", "warmupMinutes: 1\n    refineSteps: -1", "tests.keepUp.refineSteps: -1 is below the minimum of 0"},
+		{"backlogMinutes", o, "    enabled: false\n  noLoss", "    enabled: false\n    backlogMinutes: 0\n  noLoss", "tests.catchUp.backlogMinutes: 0 is below the minimum of 1"},
+		{"broker id", o, "  noLoss:\n", "  brokerLoss:\n    broker: -1\n  noLoss:\n", "tests.brokerLoss.broker: -1 is below the minimum of 0"},
+		{"p99Ms", o, "p99Ms: 500", "p99Ms: 0", "thresholds.p99Ms: 0 must be greater than 0"},
+		{"maxLagGrowth", o, "  p99Ms: 500\n", "  p99Ms: 500\n  maxLagGrowthPerMin: -1\n", "thresholds.maxLagGrowthPerMin: -1 is below the minimum of 0"},
+		{"recoverySeconds", o, "  p99Ms: 500\n", "  p99Ms: 500\n  recoverySeconds: 0\n", "thresholds.recoverySeconds: 0 is below the minimum of 1"},
+		{"output format", o, "thresholds:\n", "output:\n  formats: [pdf]\nthresholds:\n", `output.formats[0]: "pdf" is not one of`},
+		{"output format twice", o, "thresholds:\n", "output:\n  formats: [md, md]\nthresholds:\n", `output.formats[1]: "md" is listed twice`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			e := c.env
-			if e == nil {
-				e = map[string]string{"UNDERSTUDY_HOST": "h"}
-			}
-			body := validTarget
-			if c.from != "" {
-				body = strings.Replace(body, c.from, c.to, 1)
-			}
-			_, err := LoadTarget(write(t, t.TempDir(), "target.yaml", body), env(e))
+			_, err := load(t, edit(t, c.base, c.old, c.new), benchEnv)
 			if err == nil || !strings.Contains(err.Error(), c.want) {
-				t.Fatalf("error = %v, want it to contain %q", err, c.want)
+				t.Fatalf("error = %v\nwant it to contain %q", err, c.want)
 			}
 		})
+	}
+}
+
+// Replaying a topic under its own name is fine when the copy lands on another cluster.
+func TestReplayKeepsTheNameAcrossClusters(t *testing.T) {
+	body := edit(t, edit(t, validMirror, "  mode: mirror\n", "  mode: mirror\n  cluster: other\n"),
+		"replayAs: bench.payments.cdc.v1", "replayAs: payments.cdc.v1")
+	c := mustLoad(t, body, benchEnv)
+	if c.SourceCluster() != "other" || c.Target.Cluster != "bench" {
+		t.Errorf("source %q, target %q", c.SourceCluster(), c.Target.Cluster)
+	}
+	// Pointing the target at the source cluster turns it into a replay into itself.
+	if err := c.WithCluster("other"); err == nil || !strings.Contains(err.Error(), `"payments.cdc.v1" is a source topic on the same cluster`) {
+		t.Errorf("WithCluster onto the source cluster: %v", err)
+	}
+}
+
+// Hash is the test identity: "where" never changes it, "what" always does.
+func TestHashIsTheTestIdentity(t *testing.T) {
+	base := mustLoad(t, validMirror, benchEnv).Hash()
+	same := map[string]string{
+		"comment and quoting": "# a comment\n" + edit(t, validMirror, "name: payments-month-end", `name: "payments-month-end"`),
+		"defaults written out": edit(t, validMirror, "target:\n",
+			"tests:\n  keepUp:\n    multiples: [1, 2, 3, 5]\n    stepMinutes: 20\nthresholds:\n  p99Ms: 100\ntarget:\n  timestamps: send\n"),
+		"window in another offset": edit(t, validMirror, `from: "2026-10-31T21:00:00Z"`, `from: "2026-10-31T22:00:00+01:00"`),
+		"other endpoints":          edit(t, validMirror, "${BENCH_HOST}:9092, ${BENCH_HOST}:9093", "elsewhere:9092"),
+		"other target cluster":     edit(t, edit(t, validMirror, "  cluster: bench\n  allowClusterIds", "  cluster: other\n  allowClusterIds"), "  mode: mirror\n", "  mode: mirror\n  cluster: other\n"),
+		"other cluster IDs":        edit(t, validMirror, `["MkU3OEVBNTcwNTJENDM2Qk"]`, `["abc", "def"]`),
+		"output":                   edit(t, validMirror, "target:\n", "output:\n  dir: elsewhere\n  formats: [md]\ntarget:\n"),
+	}
+	for name, body := range same {
+		if got := mustLoad(t, body, benchEnv).Hash(); got != base {
+			t.Errorf("%s changed the hash", name)
+		}
+	}
+	withFlink := func(rest, token string) string {
+		return edit(t, validMirror, "target:\n", "flink:\n  rest: "+rest+"\n  jobs: [enrich]\n  tokenEnv: "+token+"\ntarget:\n")
+	}
+	if a, b := mustLoad(t, withFlink("http://a:8081", "A"), benchEnv).Hash(), mustLoad(t, withFlink("http://b:8081", "B"), benchEnv).Hash(); a != b {
+		t.Errorf("flink.rest or flink.tokenEnv changed the hash")
+	}
+	differ := map[string]string{
+		"multiples":  edit(t, validMirror, "target:\n", "tests:\n  keepUp:\n    multiples: [1, 2]\ntarget:\n"),
+		"lingerMs":   edit(t, validMirror, "  allowClusterIds", "  producer:\n    lingerMs: 20\n  allowClusterIds"),
+		"timestamps": edit(t, validMirror, "  allowClusterIds", "  timestamps: source\n  allowClusterIds"),
+		"window":     edit(t, validMirror, `to: "2026-11-01T01:00:00Z"`, `to: "2026-11-01T02:00:00Z"`),
+		"topic":      edit(t, validMirror, "replayAs: bench.payments.cdc.v1", "replayAs: bench.payments.cdc.v2"),
+		"threshold":  edit(t, validMirror, "target:\n", "thresholds:\n  p99Ms: 50\ntarget:\n"),
+		"name":       edit(t, validMirror, "name: payments-month-end", "name: payments-month-end-2"),
+		"flink job":  withFlink("http://a:8081", "A"),
+	}
+	for name, body := range differ {
+		if got := mustLoad(t, body, benchEnv).Hash(); got == base {
+			t.Errorf("a different %s kept the same hash", name)
+		}
+	}
+}
+
+func TestHashFollowsTheGeneratorFileContentNotItsName(t *testing.T) {
+	hash := func(name, content string) string {
+		dir := t.TempDir()
+		write(t, dir, name, content)
+		c, err := Load(write(t, dir, "u.yaml", edit(t, validObserve, "config: gen.json", "config: "+name)), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.Hash()
+	}
+	base := hash("gen.json", `{"max.interval": "10"}`)
+	if hash("renamed.json", `{"max.interval": "10"}`) != base {
+		t.Error("renaming the generator file (same content) changed the hash")
+	}
+	if hash("gen.json", `{"max.interval": "20"}`) == base {
+		t.Error("a different generator config kept the same hash")
+	}
+}
+
+func TestWithCluster(t *testing.T) {
+	c := mustLoad(t, validMirror, benchEnv)
+	if err := c.WithCluster("nope"); err == nil || !strings.Contains(err.Error(), `"nope" is not a key in clusters [bench other]`) {
+		t.Fatalf("WithCluster(nope) = %v", err)
+	}
+	before := c.Hash()
+	if err := c.WithCluster("other"); err != nil {
+		t.Fatal(err)
+	}
+	if c.Target.Cluster != "other" || c.TargetCluster() != c.Clusters["other"] {
+		t.Errorf("target cluster = %q", c.Target.Cluster)
+	}
+	// source.cluster was left out, so the source follows the target.
+	if c.SourceCluster() != "other" {
+		t.Errorf("SourceCluster() = %q, want other", c.SourceCluster())
+	}
+	if c.Hash() != before {
+		t.Error("switching clusters changed the test identity")
+	}
+	// One file can name a cluster whose host comes from a variable that isn't set: that
+	// only matters when a run uses it.
+	unset := edit(t, validMirror, "    bootstrap: other:9092\n", "    bootstrap: ${OTHER_HOST}:9092\n")
+	c = mustLoad(t, unset, benchEnv)
+	if err := c.WithCluster("other"); err == nil || !strings.Contains(err.Error(), "clusters.other.bootstrap: ${OTHER_HOST} is not set") {
+		t.Errorf("switching to a cluster with an unset variable: %v", err)
+	}
+	if _, err := load(t, edit(t, unset, "  cluster: bench\n  allowClusterIds", "  cluster: other\n  allowClusterIds"), benchEnv); err == nil ||
+		!strings.Contains(err.Error(), "${OTHER_HOST} is not set") {
+		t.Errorf("an unset variable in the target cluster must fail Load: %v", err)
+	}
+	// An explicit source.cluster stays where it was.
+	c = mustLoad(t, edit(t, validMirror, "  mode: mirror\n", "  mode: mirror\n  cluster: bench\n"), benchEnv)
+	if err := c.WithCluster("other"); err != nil {
+		t.Fatal(err)
+	}
+	if c.SourceCluster() != "bench" {
+		t.Errorf("explicit source.cluster moved to %q", c.SourceCluster())
+	}
+}
+
+// Unsupported lists what a schema-valid config asks for that this build can't run.
+func TestUnsupported(t *testing.T) {
+	if u := mustLoad(t, validObserve, nil).Unsupported(); len(u) != 0 {
+		t.Errorf("the M1 observe config should be runnable, got %q", u)
+	}
+	ex, err := Load("../../examples/understudy.yaml", env(map[string]string{}))
+	if err != nil {
+		t.Fatalf("the schema's own example must load: %v", err)
+	}
+	got := strings.Join(ex.Unsupported(), "\n")
+	if strings.Contains(got, "source.mode") {
+		t.Errorf("mirror mode is built; got %q", got)
+	}
+	for _, want := range []string{
+		"source.conditions: only loop is built (jitterMs and events are not)",
+		"flink: not built yet",
+		"tests.catchUp: not built yet",
+		"tests.brokerLoss: not built yet",
+		"tests.noLoss: not built yet",
+		`clusters.bench.security.protocol: "SASL_SSL" is not built yet (PLAINTEXT only)`,
+		"output.formats: html is not built yet",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Unsupported() is missing %q; got:\n%s", want, got)
+		}
+	}
+	noProm := edit(t, validObserve, "      prometheus: [\"broker:9404\"]\n", "")
+	if got := strings.Join(mustLoad(t, noProm, nil).Unsupported(), "\n"); !strings.Contains(got,
+		"clusters.laptop-docker.metrics.prometheus: running without broker metrics is not built yet") {
+		t.Errorf("a cluster without broker metrics should be unsupported; got %q", got)
+	}
+	// Mirror with only loop set is runnable; shadow isn't built.
+	loop := edit(t, edit(t, validMirror, "  window:\n", "  conditions:\n    loop: true\n  window:\n"), "target:\n",
+		"tests:\n  catchUp:\n    enabled: false\n  noLoss:\n    enabled: false\ntarget:\n")
+	if u := mustLoad(t, loop, benchEnv).Unsupported(); len(u) != 0 {
+		t.Errorf("mirror with loop should be runnable, got %q", u)
+	}
+	// Keep-up replays the same window at every step; replaying a longer stretch instead
+	// (loop: false) isn't built.
+	stretch := edit(t, loop, "    loop: true\n", "    loop: false\n")
+	if got := strings.Join(mustLoad(t, stretch, benchEnv).Unsupported(), "\n"); !strings.Contains(got, "source.conditions.loop: false is not built") {
+		t.Errorf("loop: false should be unsupported; got %q", got)
+	}
+	if c := mustLoad(t, edit(t, loop, "  conditions:\n    loop: true\n", "  conditions: {}\n"), benchEnv); !*c.Source.Conditions.Loop {
+		t.Error("loop defaults to true in mirror mode")
+	}
+	events := edit(t, loop, "    loop: true\n", "    loop: true\n    events:\n      - at: 1m\n        pause: 10s\n")
+	if got := strings.Join(mustLoad(t, events, benchEnv).Unsupported(), "\n"); !strings.Contains(got, "source.conditions: only loop is built") {
+		t.Errorf("events without jitter should be unsupported; got %q", got)
+	}
+	shadow := edit(t, edit(t, validMirror, "  mode: mirror\n", "  mode: shadow\n  cluster: other\n"),
+		"  window:\n    from: \"2026-10-31T21:00:00Z\"\n    to: \"2026-11-01T01:00:00Z\"\n", "")
+	if got := strings.Join(mustLoad(t, shadow, benchEnv).Unsupported(), "\n"); !strings.Contains(got, "source.mode: shadow is not built yet (observe and mirror are)") {
+		t.Errorf("shadow should be unsupported; got %q", got)
+	}
+	off := edit(t, validObserve, "    stepMinutes: 5\n", "    stepMinutes: 5\n    enabled: false\n")
+	if got := strings.Join(mustLoad(t, off, nil).Unsupported(), "\n"); !strings.Contains(got, "tests.keepUp: disabled") {
+		t.Errorf("disabling the only built test should be unsupported; got %q", got)
+	}
+	src := edit(t, validObserve, "  allowClusterIds", "  timestamps: source\n  allowClusterIds")
+	if got := strings.Join(mustLoad(t, src, nil).Unsupported(), "\n"); !strings.Contains(got, "target.timestamps: source is not built yet") {
+		t.Errorf("source timestamps should be unsupported; got %q", got)
+	}
+	jolokia := edit(t, validObserve, "      node:", "      jolokia: [\"http://broker:8778/jolokia\"]\n      node:")
+	if got := strings.Join(mustLoad(t, jolokia, nil).Unsupported(), "\n"); !strings.Contains(got, "clusters.laptop-docker.metrics.jolokia: not built yet") {
+		t.Errorf("jolokia should be unsupported; got %q", got)
 	}
 }

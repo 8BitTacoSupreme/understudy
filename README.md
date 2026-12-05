@@ -3,8 +3,9 @@
 **Will your Kafka and Flink platform hold real peak? Find out with your own traffic, in an afternoon, with no performance engineer needed.**
 
 > **Status: early.** This README describes where Understudy is going. Today the binary
-> runs `observe` mode against one cluster ([milestone 1](docs/milestone-1.md)). Replay,
-> the four tests and the verdict aren't built yet. See [Status](#status).
+> runs `observe` mode ([milestone 1](docs/milestone-1.md)) and, from milestone 2 (in
+> progress), `mirror` replay with the `keep-up` test and its one-line verdict. `shadow`,
+> the other three tests and the HTML report aren't built yet. See [Status](#status).
 
 Understudy is a single binary that replays or observes your real production traffic against a Confluent Platform cluster, runs four plain-English tests, and gives you a verdict you can take to a change board.
 
@@ -44,6 +45,8 @@ Understudy never makes up data. Pick one:
 - **`shadow`** — tail a live production topic read-only and replay it to your test cluster as it happens.
 - **`observe`** — produce nothing; measure traffic from your own apps or any generator: ShadowTraffic, the Datagen connector, JMeter, or OpenMessaging Benchmark.
 
+In observe mode, Understudy produces nothing, so the verdict rests on broker metrics and consumer lag. End-to-end latency is always reported. It counts toward the verdict only when the generator runs on the same host as Understudy, so both timestamps come from one clock. In mirror and shadow mode, Understudy is the producer, so end-to-end latency always counts.
+
 Records pass through as opaque bytes. **Payloads are never written to disk, logs or reports.**
 
 ## Traffic conditions
@@ -71,6 +74,7 @@ Every results bundle records the exact source offsets and the conditions as they
 
 ```bash
 # 1. Download the binary for your platform
+#    Other builds: understudy-linux-amd64, understudy-linux-arm64, understudy-darwin-arm64 (Apple silicon), understudy-darwin-amd64 (Intel Mac)
 curl -LO https://github.com/8BitTacoSupreme/understudy/releases/latest/download/understudy-linux-s390x
 chmod +x understudy-linux-s390x && mv understudy-linux-s390x /usr/local/bin/understudy
 
@@ -107,6 +111,10 @@ Every run writes `results/<timestamp>-<name>/`:
 | `run.yaml` | Resolved config, source offsets, realized schedule and cluster fingerprint; `understudy rerun` repeats the exact run |
 | `results.json` | Raw results per test step |
 | `timeseries.csv` | Per-second metrics for your own analysis |
+| `summary.csv` | One row per run, for spreadsheets: verdict, capacity range, headline numbers |
+| `steps.csv` | One row per keep-up step: offered and achieved rate, latency, broker health, the replay reader's broker connections, pass or fail with reasons |
+| `hardware.csv` | Every host, broker and JVM fact, each marked detected or declared |
+| `tunings.csv` | Effective broker and topic configs with where each came from, plus Understudy's own client settings |
 
 ## Metrics
 
@@ -152,24 +160,25 @@ Understudy shares no code with these projects, but its design owes them a lot:
 
 Early (0.x). The config format may change before 1.0.
 
-**Works today ([milestone 1](docs/milestone-1.md)):** `observe` mode against one cluster.
-- `understudy run --test tests/<name>.yaml --target targets/<name>.yaml`, `understudy preflight` (the same flags; lists the broker metrics found and missing) and `understudy validate`.
+**Works today:** `observe` mode ([milestone 1](docs/milestone-1.md)) and, from M2, `mirror` mode with the `keep-up` test.
+- `mirror` replays a recorded window at 1×, 2×, 3× and 5× its rate (ADR-0004), judges each step, narrows the range between the last pass and the first fail, and prints a one-line verdict. Every step replays the same window, looped to fill the step, so set the window to just the peak. Try it on the lab with `lab/m2-keepup.yaml`.
+- `understudy run`, `understudy preflight` (lists the broker metrics found and missing) and `understudy validate`, reading `understudy.yaml`. `-c` names another file, and `--cluster` runs the same test against another of its clusters, with the same test hash.
 - A passive, group-less consumer records end-to-end latency, measured on one clock ([ADR-0003](docs/adr/0003-single-clock-e2e.md)).
 - Broker and node metrics come from the Prometheus JMX exporter (with [these rules](telemetry/kafka-broker-rules.yaml)) and node_exporter.
 - Effective broker and topic configs come from the Admin API, with where each value came from.
-- Output is `report.md`, `run.json` and CSVs for the summary, time series, hardware and tunings.
-- Linux (amd64, arm64, s390x) and macOS builds, with unit tests run under s390x emulation.
+- Output is `report.md`, `run.json` and CSVs for the summary, keep-up steps, time series, hardware and tunings.
+- Linux (amd64, arm64, s390x) and macOS (Apple silicon and Intel) builds, with unit tests also run under s390x emulation and, for Intel Macs, under Rosetta.
 - A local lab (cp-all-in-one 8.4.1 plus Datagen) and scripts for a Linode cluster.
 
-M1 reads its own two-file config (test and target). `understudy.yaml` replaces it as the
-replay modes land.
+This build runs `observe` and `mirror` mode. `understudy validate` lists anything else a file asks for
+that isn't built yet, and `run` refuses such a file.
 
 **Not built yet:**
-- `mirror` and `shadow` replay, and traffic conditions;
-- the four tests, thresholds and the verdict;
-- `init`, `preflight` as its own command, `rerun` and `report`;
+- `shadow` replay, and traffic conditions other than `loop`;
+- `catch-up`, `broker-loss` and `no-loss`, and consumer-lag thresholds;
+- `init`, `rerun` and `report`;
 - the HTML report and the TUI;
-- Flink, Jolokia, and SASL/TLS (M1 is PLAINTEXT only);
+- Flink, Jolokia, and SASL/TLS (PLAINTEXT only so far);
 - release binaries.
 
 Design records are in [`docs/adr/`](docs/adr/). The original brief is

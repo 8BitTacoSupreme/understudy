@@ -1,24 +1,96 @@
-# Mutations for internal/config. Columns (TAB-separated): file, old, new, package.
+# Mutations for internal/config. Columns (TAB-separated): file, old, new, package[, tags, go test args].
 # Run: bash scripts/mutate.sh testdata/mutations/config.tsv
+# Rows with "unit" in the tags column aim at one test with -run; "unit" is a harmless
+# placeholder, because bash read collapses an empty column.
 internal/config/config.go	dec.KnownFields(true)	dec.KnownFields(false)	./internal/config/
-internal/config/config.go	JMXBrokerTelemetry.ScrapeIntervalMs = 5000	JMXBrokerTelemetry.ScrapeIntervalMs = 4000	./internal/config/
-internal/config/config.go	PassiveE2ELatency.MaxNTPSkewMs = 2.0	PassiveE2ELatency.MaxNTPSkewMs = 3.0	./internal/config/
-internal/config/config.go	t.Output.Directory = "results"	t.Output.Directory = "out"	./internal/config/
-internal/config/config.go	ts.GeneratorConfigPath = filepath.Join(filepath.Dir(path), ts.GeneratorConfig)	ts.GeneratorConfigPath = ts.GeneratorConfig	./internal/config/
-internal/config/config.go	GeneratorConfig       string `yaml:"generator_config" json:"-"`	GeneratorConfig       string `yaml:"generator_config" json:"generator_config"`	./internal/config/
-internal/config/config.go	json:"generator_config_sha256,omitempty"`	json:"-"`	./internal/config/
-internal/config/config.go	errs.add("mode", "%q is not implemented yet (M1 supports observe)", t.Mode)	_ = 0	./internal/config/
-internal/config/config.go	if t.DurationSeconds < 10 {	if t.DurationSeconds < 5 {	./internal/config/
-internal/config/config.go	} else if jt.ScrapeIntervalMs >= t.DurationSeconds*1000 {	} else if false {	./internal/config/
-internal/config/config.go	if t.SchemaVersion != SchemaVersion {	if false {	./internal/config/
-internal/config/config.go	if len(ts.TargetTopics) == 0 {	if false {	./internal/config/
-internal/config/config.go	errs.add("traffic_source.generator_config", "%v", err)	_ = err	./internal/config/
+internal/config/config.go	orDefault(&k.StepMinutes, 20)	orDefault(&k.StepMinutes, 19)	./internal/config/
+internal/config/config.go	k.Multiples = []float64{1}	k.Multiples = []float64{1, 2}	./internal/config/
+internal/config/config.go	cl.Security.Protocol = "SASL_SSL"	cl.Security.Protocol = "PLAINTEXT"	./internal/config/
+internal/config/config.go	cl.NTPServer = DefaultNTPServer	cl.NTPServer = "pool.ntp.org"	./internal/config/
+internal/config/config.go	c.Target.Timestamps = "send"	c.Target.Timestamps = "source"	./internal/config/
+internal/config/config.go	orDefault(&p.Idempotent, true)	orDefault(&p.Idempotent, false)	./internal/config/
+internal/config/config.go	orDefault(&th.RecoverySeconds, 120)	orDefault(&th.RecoverySeconds, 119)	./internal/config/
+internal/config/config.go	if *p == nil {	if false {	./internal/config/
+internal/config/config.go	id.Clusters = nil	// id.Clusters = nil	./internal/config/
+internal/config/config.go	id.Source.Cluster = ""	// id.Source.Cluster = ""	./internal/config/
+internal/config/config.go	id.Target.Cluster = ""	// id.Target.Cluster = ""	./internal/config/
+internal/config/config.go	id.Target.AllowClusterIDs = nil	// id.Target.AllowClusterIDs = nil	./internal/config/
+internal/config/config.go	f.REST, f.TokenEnv = "", ""	f.TokenEnv = ""	./internal/config/
+internal/config/config.go	f.REST, f.TokenEnv = "", ""	f.REST = ""	./internal/config/
+internal/config/config.go	id.Output = Output{}	// id.Output = Output{}	./internal/config/
+internal/config/config.go	s.Window.From, s.Window.To = from.UTC().Format(time.RFC3339Nano), to.UTC().Format(time.RFC3339Nano)	// not normalized	./internal/config/
+internal/config/config.go	g.ConfigSHA256 = hex.EncodeToString(sum[:])	_ = sum	./internal/config/
+internal/config/config.go	g.ConfigPath = filepath.Join(filepath.Dir(path), g.Config)	g.ConfigPath = g.Config	./internal/config/
+internal/config/config.go	if !filepath.IsAbs(g.Config) {	if true {	./internal/config/
+internal/config/config.go	if tp.ReplayAs != "" && sources[tp.ReplayAs] {	if false {	./internal/config/
+internal/config/config.go	if !c.replays() || c.SourceCluster() != c.Target.Cluster {	if !c.replays() {	./internal/config/
+internal/config/config.go	errs.add("source.window", "required in mirror mode")	_ = 0	./internal/config/
+internal/config/config.go	case s.Mode != "mirror" && s.Window != nil:	case false:	./internal/config/
+internal/config/config.go	if !from.Before(to) {	if false {	./internal/config/
+internal/config/config.go	if q := *s.QuotaPercent; q < 1 || q > 100 {	if q := *s.QuotaPercent; q < 0 || q > 100 {	./internal/config/
+internal/config/config.go	if s.Mode == "shadow" && s.Cluster == "" {	if false {	./internal/config/
+internal/config/config.go	errs.add("source.conditions", "replay modes only: in observe mode the generator shapes the traffic")	_ = 0	./internal/config/
+internal/config/config.go	if *cd.Loop && s.Mode != "mirror" {	if false {	./internal/config/
+internal/config/config.go	orDefault(&cd.Loop, c.Source.Mode == "mirror")	orDefault(&cd.Loop, false)	./internal/config/
+internal/config/config.go	c.Source.Mode == "mirror" && cd != nil && !*cd.Loop	false && cd != nil && !*cd.Loop	./internal/config/
+internal/config/config.go	if (ev.Burst == nil) == (ev.Pause == "") {	if false {	./internal/config/
+internal/config/config.go	checkDuration(errs, p+".burst.into", ev.Burst.Into)	_ = 0	./internal/config/
+internal/config/config.go	errs.add("source.generator", "only observe mode has an external generator; in %s mode Understudy produces", s.Mode)	_ = 0	./internal/config/
+internal/config/config.go	case seen[tp.Name]:	case false:	./internal/config/
+internal/config/config.go	if c.replays() && tp.ReplayAs == "" {	if false {	./internal/config/
+internal/config/config.go	if !c.replays() && tp.ReplayAs != "" {	if false {	./internal/config/
+internal/config/config.go	if !namePattern.MatchString(name) {	if false {	./internal/config/
+internal/config/config.go	if len(cl.Brokers) == 0 {	if false {	./internal/config/
+internal/config/config.go	cl.unresolved = append(cl.unresolved, field+": "+err.Error())	_ = field	./internal/config/
+internal/config/config.go	*errs = append(*errs, cl.unresolved...)	_ = cl	./internal/config/
+internal/config/config.go	errs = append(errs, cl.unresolved...)	_ = cl	./internal/config/
+internal/config/config.go	if v, err = metricsURL(v); err != nil {	if false {	./internal/config/
+internal/config/config.go	endpoints(p+".metrics.node", cl.Metrics.Node, true)	endpoints(p+".metrics.node", cl.Metrics.Node, false)	./internal/config/
+internal/config/config.go	errs.oneOf(p+".security.protocol", cl.Security.Protocol, Enums["clusters.*.security.protocol"])	_ = 0	./internal/config/
+internal/config/config.go	errs.oneOf(p+".security.sasl.mechanism", sa.Mechanism, Enums["clusters.*.security.sasl.mechanism"])	_ = sa	./internal/config/
+internal/config/config.go	errs.oneOf(p+".placement.observer", cl.Placement.Observer, Enums["clusters.*.placement.observer"])	_ = 0	./internal/config/
+internal/config/config.go	errs.add("target.cluster", "%q is not a key in clusters", t.Cluster)	_ = t	./internal/config/
+internal/config/config.go	if len(t.AllowClusterIDs) == 0 {	if false {	./internal/config/
+internal/config/config.go	if *pr.Idempotent && pr.Acks != "all"	if false && pr.Acks != "all"	./internal/config/
+internal/config/config.go	if *pr.BatchBytes < 1024 {	if *pr.BatchBytes < 512 {	./internal/config/
+internal/config/config.go	errs.oneOf("target.producer.acks", pr.Acks, Enums["target.producer.acks"])	_ = 0	./internal/config/
+internal/config/config.go	errs.oneOf("target.timestamps", t.Timestamps, Enums["target.timestamps"])	_ = 0	./internal/config/
+internal/config/config.go	if !increasing {	if false && !increasing {	./internal/config/
+internal/config/config.go	if m <= 0 {	if m < 0 {	./internal/config/
+internal/config/config.go	if !slices.Equal(k.Multiples, []float64{1}) {	if false {	./internal/config/
+internal/config/config.go	slices.Max(k.Multiples) > 1	slices.Max(k.Multiples) > 2	./internal/config/
+internal/config/config.go	if *k.StepMinutes < 5 {	if *k.StepMinutes < 4 {	./internal/config/
+internal/config/config.go	errs.add("flink.rest", "required")	_ = 0	./internal/config/
+internal/config/config.go	if *th.P99Ms <= 0 {	if *th.P99Ms < 0 {	./internal/config/
+internal/config/config.go	if seen[f] {	if false {	./internal/config/
+internal/config/config.go	if c.Version != Version {	if false {	./internal/config/
+internal/config/config.go	if !namePattern.MatchString(c.Name) {	if false {	./internal/config/
+internal/config/config.go	add("flink: not built yet")	_ = 0	./internal/config/
+internal/config/config.go	if cl.Security.Protocol != "PLAINTEXT" {	if false {	./internal/config/
+internal/config/config.go	if len(cl.Metrics.Prometheus) == 0 {	if false {	./internal/config/
+internal/config/config.go	if slices.Contains(c.Output.Formats, "html") {	if false {	./internal/config/
+internal/config/config.go	if *c.Tests.CatchUp.Enabled {	if false {	./internal/config/
+internal/config/config.go	add("source.mode: shadow is not built yet (observe and mirror are)")	_ = 0	./internal/config/
+internal/config/config.go	cd != nil && (cd.JitterMs != 0 || len(cd.Events) > 0)	cd != nil	./internal/config/
+internal/config/config.go	cd != nil && (cd.JitterMs != 0 || len(cd.Events) > 0)	cd != nil && cd.JitterMs != 0	./internal/config/
+internal/config/config.go	orDefault(&k.RefineSteps, 2)	orDefault(&k.RefineSteps, 3)	./internal/config/
+internal/config/config.go	if *k.RefineSteps < 0 {	if false {	./internal/config/
+internal/config/config.go	x, err := expand(*v, lookup)	x, err := *v, error(nil)	./internal/config/
+internal/config/config.go	if !*c.Tests.KeepUp.Enabled {	if false {	./internal/config/
+internal/config/config.go	if c.Target.Timestamps == "source" {	if false {	./internal/config/
+internal/config/config.go	add("%s.metrics.jolokia: not built yet", p)	_ = p	./internal/config/
+internal/config/config.go	return fmt.Errorf("--cluster: %q is not a key in clusters %v", name, c.clusterNames())	return nil	./internal/config/
+internal/config/config.go	c.Target.Cluster = name	_ = name	./internal/config/
+internal/config/config.go	if c.Source.Cluster != "" {\n\t\treturn c.Source.Cluster	if false {\n\t\treturn c.Source.Cluster	./internal/config/
+internal/config/config.go	func (c *Config) TargetCluster() *Cluster { return c.Clusters[c.Target.Cluster] }	func (c *Config) TargetCluster() *Cluster { return nil }	./internal/config/
 internal/config/config.go	missing = append(missing, "${"+g[1]+"}")	_ = missing	./internal/config/
 internal/config/config.go	return "http://" + s + "/metrics", nil	return s, nil	./internal/config/
 internal/config/config.go	e.add(field, "%q is not one of %v", v, allowed)	_ = allowed	./internal/config/
 internal/config/config.go	e.add(field, "required, one of %v", allowed)	_ = allowed	./internal/config/
-internal/config/config.go	case "SSL", "SASL_SSL", "SASL_PLAINTEXT":	case "PLAINTEXT_X":	./internal/config/
-internal/config/config.go	if len(ce.JMXEndpoints) == 0 {	if false {	./internal/config/
-internal/config/config.go	tg.Clock.NTPServer = "time.cloudflare.com"	tg.Clock.NTPServer = "pool.ntp.org"	./internal/config/
-internal/config/config.go	ce.SecurityProtocol = "PLAINTEXT"	ce.SecurityProtocol = "SSL"	./internal/config/
-internal/config/config.go	if !filepath.IsAbs(ts.GeneratorConfig) {	if true {	./internal/config/
+# Schema drift: each check must fail when either side changes.
+internal/config/config.go	yaml:"ntpServer"	yaml:"ntp_server"	./internal/config/	unit	-run TestSchemaAndStructHaveTheSameFields
+internal/config/config.go	{"send", "source"},	{"send"},	./internal/config/	unit	-run TestSchemaAndStructHaveTheSameEnums
+internal/config/config.go	orDefault(&c.Tests.CatchUp.BacklogMinutes, 60)	orDefault(&c.Tests.CatchUp.BacklogMinutes, 59)	./internal/config/	unit	-run TestSchemaDefaultsAreTheLoadDefaults
+schema/understudy.schema.json	"ntpServer": {	"ntpServerX": {	./internal/config/	unit	-run TestSchemaAndStructHaveTheSameFields
+schema/understudy.schema.json	"observer-host",	"observer-hosts",	./internal/config/	unit	-run TestSchemaAndStructHaveTheSameEnums
+schema/understudy.schema.json	"default": "time.cloudflare.com",	"default": "pool.ntp.org",	./internal/config/	unit	-run TestSchemaDefaultsAreTheLoadDefaults

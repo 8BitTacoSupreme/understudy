@@ -4,7 +4,7 @@ internal/window/window.go	if b < a {\n\t\treturn missingf("counter reset between
 internal/window/window.go	return val(b - a)\n}\n\n// Rate	return val(b)\n}\n\n// Rate	./internal/window/
 internal/window/window.go	return val(d.V / s)	return val(d.V)	./internal/window/
 internal/window/window.go	if s <= 0 {	if false {	./internal/window/
-internal/window/window.go	return val((mb*cb - ma*ca) / n.V)	return val(mb)	./internal/window/
+internal/window/window.go	return val((mb*cb - ma*ca) / n.V)	return val(mb + 0*ma*ca*cb)	./internal/window/
 internal/window/window.go	if n.V == 0 {	if false {	./internal/window/
 internal/window/window.go	return val(sum / float64(n))	return val(sum)	./internal/window/
 internal/window/window.go	if v, ok := s.Get(name, labels...); ok && v > best {	if v, ok := s.Get(name, labels...); ok && v < best {	./internal/window/
@@ -18,13 +18,13 @@ internal/window/kafka.go	w.ProduceTotalTimeMs = p.HistMean(reqMean, reqCount, "n
 internal/window/kafka.go	last.Each(appInfo, func(s scrape.Sample) { w.ID = s.Label("id") })	// no id	./internal/window/
 internal/window/kafka.go	w.GCSecondsPerSec = p.perSecond(p.sumDelta(gcSeconds))	w.GCSecondsPerSec = val(1)	./internal/window/
 internal/window/node.go	busy := val(total.V - idle.V - iowait.V)	busy := val(total.V - idle.V)	./internal/window/
-internal/window/node.go	w.CPUSteal = frac(steal)	w.CPUSteal = frac(iowait)	./internal/window/
+internal/window/node.go	w.CPUSteal = frac(steal)	w.CPUSteal = frac(iowait); _ = steal	./internal/window/
 internal/window/node.go	return val(v.V / total.V)	return val(v.V / total.V / 2)	./internal/window/
 internal/window/node.go	w.Nodename, w.Machine, w.Release = s.Label("nodename"), s.Label("machine"), s.Label("release")	w.Nodename, w.Machine, w.Release = s.Label("domainname"), s.Label("machine"), s.Label("release")	./internal/window/
 internal/window/node.go	w.CPUs = len(cpus)	w.CPUs = len(cpus) + 1	./internal/window/
 internal/window/kafka.go	w.RequestHandlerIdleBound = rhPollSeconds / secs	w.RequestHandlerIdleBound = 0	./internal/window/
-internal/window/coverage.go	if has(e) {	if true {	./internal/window/
-internal/window/coverage.go	if _, ok := s.Get(e.name, labels...); ok {	if false {	./internal/window/
+internal/window/coverage.go	if has(e) {	if true || has(e) {	./internal/window/
+internal/window/coverage.go	if _, ok := s.Get(e.name, labels...); ok {	if _, ok := s.Get(e.name, labels...); false && ok {	./internal/window/
 internal/window/coverage.go	return n > 0	return true	./internal/window/
 internal/window/coverage.go	{"name", "BrokerRequestHandlerAvgIdlePercent"}, {"name", "RequestHandlerAvgIdlePercent"}	{"name", "BrokerRequestHandlerAvgIdlePercent"}	./internal/window/
 internal/window/coverage.go	want = append(want, expected{	_ = append(want, expected{	./internal/window/

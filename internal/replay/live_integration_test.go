@@ -1,0 +1,722 @@
+//go:build integration
+
+package replay
+
+// Against the M1 lab (bash lab/aio/up.sh):  make it-aio
+//
+// The test creates its own source and target topics (test setup only: Understudy itself
+// never creates topics), seeds a 3-second window, replays it at 3x and checks what arrived.
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/twmb/franz-go/pkg/kadm"
+	"github.com/twmb/franz-go/pkg/kgo"
+
+	"github.com/8BitTacoSupreme/understudy/internal/config"
+	"github.com/8BitTacoSupreme/understudy/internal/consume"
+	"github.com/8BitTacoSupreme/understudy/internal/kadmin"
+)
+
+func liveBootstrap(t *testing.T) string {
+	t.Helper()
+	b := os.Getenv("UNDERSTUDY_IT_BOOTSTRAP")
+	if b == "" {
+		t.Fatal("UNDERSTUDY_IT_BOOTSTRAP is not set (integration tests never skip)")
+	}
+	return b
+}
+
+// liveTopics creates a source and a target topic with partitions partitions each and
+// deletes them when the test ends. Close adm's client with t.Cleanup registered before
+// this call, never with defer: a deferred Close runs before any cleanup, so the delete
+// fails (reported as an error) and the topics stay on the cluster.
+func liveTopics(t *testing.T, adm *kadm.Client, partitions int32) (src, dst string) {
+	t.Helper()
+	suffix := strconv.FormatInt(time.Now().UnixNano(), 36)
+	src, dst = "understudy-it-replay-src-"+suffix, "understudy-it-replay-dst-"+suffix
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	res, err := adm.CreateTopics(ctx, partitions, 1, nil, src, dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := res.Error(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		res, err := adm.DeleteTopics(ctx, src, dst)
+		if err == nil {
+			err = res.Error()
+		}
+		if err != nil {
+			t.Errorf("cleanup: deleting topics %s, %s: %v", src, dst, err)
+		}
+	})
+	return src, dst
+}
+
+func liveConfig(t *testing.T, boot, src, dst string, from, to time.Time) *config.Config {
+	t.Helper()
+	body := fmt.Sprintf(`version: 1
+name: it-replay
+source:
+  mode: mirror
+  topics:
+    - name: %s
+      replayAs: %s
+  window:
+    from: "%s"
+    to: "%s"
+clusters:
+  lab:
+    bootstrap: %s
+    security:
+      protocol: PLAINTEXT
+target:
+  cluster: lab
+  allowClusterIds: ["%s"]
+`, src, dst, from.Format(time.RFC3339Nano), to.Format(time.RFC3339Nano), boot, labID)
+	p := filepath.Join(t.TempDir(), "understudy.yaml")
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c, err := config.Load(p, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// liveN records are in the seeded window.
+const liveN = 300
+
+// seedWindow writes liveN records to src, one every 10 ms over 3 s an hour ago,
+// round-robin over 3 partitions, each with a key, a value and a header. Around them, per
+// partition: one record before the window (produced first, so at a lower offset), one
+// after it, and one late record after that. None of those may be replayed.
+func seedWindow(t *testing.T, ctx context.Context, cl *kgo.Client, src string) (from, to time.Time, sent map[string]*kgo.Record) {
+	t.Helper()
+	from = time.Now().Add(-time.Hour).Truncate(time.Second)
+	to = from.Add(3 * time.Second)
+	produce := func(r *kgo.Record) {
+		if err := cl.ProduceSync(ctx, r).FirstErr(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	outside := func(i int, ts time.Time) {
+		produce(&kgo.Record{Topic: src, Partition: int32(i % 3), Key: []byte(fmt.Sprintf("outside%d", i)), Timestamp: ts})
+	}
+	for i := 0; i < 3; i++ {
+		outside(i, from.Add(-time.Duration(3-i)*time.Second))
+	}
+	sent = map[string]*kgo.Record{}
+	for i := 0; i < liveN; i++ {
+		r := &kgo.Record{Topic: src, Partition: int32(i % 3),
+			Key: []byte(fmt.Sprintf("k%03d", i)), Value: []byte(strings.Repeat("v", i)),
+			Headers:   []kgo.RecordHeader{{Key: "seq", Value: []byte(strconv.Itoa(i))}},
+			Timestamp: from.Add(time.Duration(i) * 10 * time.Millisecond)}
+		sent[string(r.Key)] = r
+		produce(r)
+	}
+	for i := 3; i < 6; i++ {
+		outside(i, to.Add(time.Duration(i)*time.Millisecond))
+	}
+	// Late records: stored after the window's end offset but stamped inside it (a producer
+	// whose clock lags). The window is an offset range, so these are outside it too.
+	for i := 6; i < 9; i++ {
+		outside(i, from.Add(1500*time.Millisecond))
+	}
+	return from, to, sent
+}
+
+// A step shorter than the window sends exactly the records due inside it: at 3x, record i
+// is due at i × 10 ms / 3, so the first 500 ms hold records 0 to 149.
+func TestLiveShortStepSendsOnlyWhatFits(t *testing.T) {
+	boot := liveBootstrap(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cl, err := kgo.NewClient(kgo.SeedBrokers(boot), kgo.RecordPartitioner(kgo.ManualPartitioner()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cl.Close)
+	adm := kadm.NewClient(cl)
+	src, dst := liveTopics(t, adm, 3)
+	from, to, _ := seedWindow(t, ctx, cl, src)
+	cfg := liveConfig(t, boot, src, dst, from, to)
+	desc, err := kadmin.Describe(ctx, adm, []string{src, dst})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := Guard(cfg, desc, desc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ranges, _, err := WindowOffsets(ctx, adm, []string{src}, from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stats := NewStats()
+	prod, err := NewProducer(ctx, []string{boot}, a, cfg.Target, NewJoiner(func(time.Time, time.Duration) {}), stats)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rp := &Replayer{SourceBrokers: []string{boot}, Ranges: ranges, Routes: a.Routes(),
+		Window: Schedule{From: from, Length: to.Sub(from)}, Producer: prod}
+	if err := rp.Step(ctx, 3, 500*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if err := prod.Close(10 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	var scheduled, sentN, acked int64
+	for _, s := range stats.Seconds() {
+		scheduled += s.Scheduled
+		sentN += s.Sent
+		acked += s.Acked
+	}
+	if scheduled != 150 || sentN != 150 || acked != 150 {
+		t.Errorf("a 500 ms step at 3x scheduled %d, sent %d and acked %d records; want 150 of each", scheduled, sentN, acked)
+	}
+	// And a step longer than the window is refused, since it doesn't loop.
+	if err := rp.Step(ctx, 3, 2*time.Second); err == nil || !strings.Contains(err.Error(), "lengthen source.window or set source.conditions.loop") {
+		t.Errorf("a 2 s step over a 1 s pass: %v", err)
+	}
+}
+
+// Passes smaller than a read-ahead share are read whole at once, so without a limit every
+// pass of a step would be read up front: memory would grow with the pass count. A pass is
+// read only once the senders two passes back are done, so at most two are held.
+func TestLiveAtMostTwoPassesAreHeld(t *testing.T) {
+	boot := liveBootstrap(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cl, err := kgo.NewClient(kgo.SeedBrokers(boot), kgo.RecordPartitioner(kgo.ManualPartitioner()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cl.Close)
+	adm := kadm.NewClient(cl)
+	src, dst := liveTopics(t, adm, 3)
+	from, to, _ := seedWindow(t, ctx, cl, src)
+	cfg := liveConfig(t, boot, src, dst, from, to)
+	desc, err := kadmin.Describe(ctx, adm, []string{src, dst})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := Guard(cfg, desc, desc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ranges, _, err := WindowOffsets(ctx, adm, []string{src}, from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prod, err := NewProducer(ctx, []string{boot}, a, cfg.Target, NewJoiner(func(time.Time, time.Duration) {}), NewStats())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer prod.Close(10 * time.Second)
+	rp := &Replayer{SourceBrokers: []string{boot}, Ranges: ranges, Routes: a.Routes(),
+		Window: Schedule{From: from, Length: to.Sub(from), Loop: true}, Producer: prod}
+	var mu sync.Mutex
+	var reads, most int
+	var opened int64 // the reader's connections once the first pass was read
+	rp.passRead = func(pass, sending int) {
+		mu.Lock()
+		reads++
+		most = max(most, sending)
+		if pass == 1 {
+			opened = rp.ReaderConnects()
+		}
+		mu.Unlock()
+	}
+	const passes = 5 // 1 s each: the 3 s window at 3x, about 32 KB a partition, far below a share
+	if err := rp.Step(ctx, 3, passes*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if reads != passes || most > 1 {
+		t.Errorf("read %d passes, with up to %d earlier passes still being sent; want %d passes, at most 1 (two held)", reads, most, passes)
+	}
+	// Later passes reuse the first pass's connections. A seek that cancels a fetch the
+	// broker still holds drops that connection (franz-go): with a 5 s FetchMaxWait, every
+	// pass here reconnected.
+	if n := rp.ReaderConnects(); opened == 0 || n != opened {
+		t.Errorf("the reader had %d connections after the first pass and %d after %d passes; want no new ones", opened, n, passes)
+	}
+}
+
+// The window is the offset range found when the replay starts. Records that arrive later
+// stay out, even when their timestamps fall inside the window: here the window ends at
+// the log end, and five such records are appended after the offsets are found.
+func TestLiveWindowIsAnOffsetRange(t *testing.T) {
+	boot := liveBootstrap(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cl, err := kgo.NewClient(kgo.SeedBrokers(boot), kgo.RecordPartitioner(kgo.ManualPartitioner()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cl.Close)
+	adm := kadm.NewClient(cl)
+	src, dst := liveTopics(t, adm, 1)
+	from := time.Now().Add(-time.Hour).Truncate(time.Second)
+	to := from.Add(time.Second)
+	produce := func(key string, ts time.Time) {
+		if err := cl.ProduceSync(ctx, &kgo.Record{Topic: src, Key: []byte(key), Timestamp: ts}).FirstErr(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; i < 10; i++ {
+		produce(fmt.Sprintf("in%d", i), from.Add(time.Duration(i)*100*time.Millisecond))
+	}
+	cfg := liveConfig(t, boot, src, dst, from, to)
+	desc, err := kadmin.Describe(ctx, adm, []string{src, dst})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := Guard(cfg, desc, desc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ranges, _, err := WindowOffsets(ctx, adm, []string{src}, from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := ranges[src][0]; r.Start != 0 || r.End != 10 {
+		t.Fatalf("window = %+v, want [0, 10)", r)
+	}
+	for i := 0; i < 5; i++ {
+		produce(fmt.Sprintf("late%d", i), from.Add(500*time.Millisecond))
+	}
+	stats := NewStats()
+	prod, err := NewProducer(ctx, []string{boot}, a, cfg.Target, NewJoiner(func(time.Time, time.Duration) {}), stats)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rp := &Replayer{SourceBrokers: []string{boot}, Ranges: ranges, Routes: a.Routes(),
+		Window: Schedule{From: from, Length: to.Sub(from)}, Producer: prod}
+	if err := rp.Step(ctx, 1, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := prod.Close(10 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	var sent int64
+	for _, s := range stats.Seconds() {
+		sent += s.Sent
+	}
+	if sent != 10 {
+		t.Errorf("sent %d records; want the 10 in the window, none of the 5 late ones", sent)
+	}
+}
+
+// More bytes per partition than its read-ahead share: a partition whose share is full
+// (its sender waiting for the schedule) must not hold up the others. Found by the first
+// lab run: one shared reader blocked on a full partition and the rest fell 80 s behind.
+func TestLivePartitionsDontWaitForEachOther(t *testing.T) {
+	boot := liveBootstrap(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	// Small uncompressed batches: a fetch is limited on the wire and returns at least one
+	// whole batch, so a compressed or large batch would bring more than share/32 in memory
+	// (readAheadBytes explains the overshoot).
+	cl, err := kgo.NewClient(kgo.SeedBrokers(boot), kgo.RecordPartitioner(kgo.ManualPartitioner()),
+		kgo.ProducerBatchMaxBytes(16<<10), kgo.ProducerBatchCompression(kgo.NoCompression()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cl.Close)
+	adm := kadm.NewClient(cl)
+	// Partition 3 stays empty: with nothing in the window and nothing after it, the reader
+	// must leave it out, or it never reaches the window's end and the second pass never starts.
+	src, dst := liveTopics(t, adm, 4)
+	const perPartition = 6000 // 500-byte values: about 4 MB a pass, against a 1 MiB share
+	value := make([]byte, 500)
+	from := time.Now().Add(-time.Hour).Truncate(time.Second)
+	to := from.Add(3 * time.Second)
+	for i := 0; i < 3*perPartition; i++ {
+		cl.Produce(ctx, &kgo.Record{Topic: src, Partition: int32(i % 3), Value: value,
+			Timestamp: from.Add(time.Duration(i) * 3 * time.Second / (3 * perPartition))}, nil)
+	}
+	if err := cl.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	cfg := liveConfig(t, boot, src, dst, from, to)
+	desc, err := kadmin.Describe(ctx, adm, []string{src, dst})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := Guard(cfg, desc, desc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ranges, _, err := WindowOffsets(ctx, adm, []string{src}, from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stats := NewStats()
+	prod, err := NewProducer(ctx, []string{boot}, a, cfg.Target, NewJoiner(func(time.Time, time.Duration) {}), stats)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Three passes of a window that ends at the log end: each partition's reader must see
+	// that it reached the window's end, or the next pass never starts.
+	// A 6 MiB budget: 1 MiB for each of 3 partitions and 2 passes.
+	const share = 1 << 20
+	rp := &Replayer{SourceBrokers: []string{boot}, Ranges: ranges, Routes: a.Routes(),
+		Window: Schedule{From: from, Length: to.Sub(from), Loop: true}, Producer: prod, readAheadBytes: 6 * share}
+	const passes = 3
+	var mu sync.Mutex
+	ready := map[[2]int]int64{} // {partition, pass}: bytes read ahead when the pass started
+	rp.passStarted = func(_ string, p int32, pass int, n int64) {
+		mu.Lock()
+		ready[[2]int{int(p), pass}] = n
+		mu.Unlock()
+	}
+	if err := rp.Step(ctx, 1, passes*3*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := prod.Close(10 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	// Each later pass is read while the one before it is still being sent, so its first
+	// records are waiting when they're due. Read only after the previous pass's senders
+	// finished, they came one fetch late: the send-delay spike at every pass boundary.
+	// The read-ahead fills the share and stops there, but for what arrives after the pause:
+	// at most two fetches of share/32 on the wire, plus each record's overhead in memory.
+	for p := 0; p < 3; p++ {
+		for pass := 1; pass < passes; pass++ {
+			if n := ready[[2]int{p, pass}]; n < share || n > share*5/4 {
+				t.Errorf("partition %d: %d bytes were read ahead when pass %d started; want the share (%d) and at most a quarter more", p, n, pass, share)
+			}
+		}
+	}
+	all := stats.Window(0, 1<<62)
+	sent, maxDelay := all.Sent, all.Delay.Max
+	if sent != passes*3*perPartition || maxDelay > 250 {
+		t.Errorf("sent %d of %d records in %d passes, max send delay %.0f ms; want all of them, none more than 250 ms late", sent, passes*3*perPartition, passes, maxDelay)
+	}
+	// One client reads the whole step. A consumer client connects at most twice to each
+	// broker (metadata and fetch) plus once to each seed, however many partitions and
+	// passes; a client per partition per pass churned connections on the source cluster,
+	// and so would a seek that cancels a long-polling fetch at every pass.
+	brokers, err := adm.ListBrokers(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, limit := rp.ReaderConnects(), int64(2*len(brokers)+1); n == 0 || n > limit {
+		t.Errorf("the reader opened %d broker connections for %d passes over 3 partitions; want 1 to %d (one client for the step)", n, passes, limit)
+	}
+}
+
+// The reader's count of what it holds (size) is checked against the heap: for records as a
+// slow producer with linger.ms 0 writes them (one per batch, with headers, like the lab's
+// Datagen, where it once counted under half of what was held) and as a busy one does (many
+// to a batch, plain and compressed). Each case reads a window that fits its share, with no
+// sender taking records, so the reader holds all of it.
+func TestLiveReadAheadCountsWhatItHolds(t *testing.T) {
+	boot := liveBootstrap(t)
+	datagen := []kgo.RecordHeader{{Key: "task.generation", Value: []byte("0")}, {Key: "task.id", Value: []byte("2")},
+		{Key: "current.iteration", Value: []byte("123456")}}
+	cases := []struct {
+		name     string
+		n, value int
+		headers  []kgo.RecordHeader
+		oneByOne bool // each record produced once the one before it was acked: one per batch
+		codec    kgo.CompressionCodec
+	}{
+		{name: "one record per batch, three headers", n: 20000, value: 33, headers: datagen, oneByOne: true, codec: kgo.NoCompression()},
+		{name: "40-byte values, many to a batch", n: 100000, value: 40, codec: kgo.NoCompression()},
+		{name: "500-byte values, many to a batch, lz4", n: 40000, value: 500, codec: kgo.Lz4Compression()},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			var batches, produced atomic.Int64
+			cl, err := kgo.NewClient(kgo.SeedBrokers(boot), kgo.RecordPartitioner(kgo.ManualPartitioner()),
+				kgo.ProducerBatchCompression(c.codec), kgo.WithHooks(countBatches{&batches, &produced}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(cl.Close)
+			adm := kadm.NewClient(cl)
+			src, _ := liveTopics(t, adm, 4)
+			from := time.Now().Add(-time.Hour).Truncate(time.Second)
+			to := from.Add(3 * time.Second)
+			rec := func(i int) *kgo.Record {
+				v := make([]byte, c.value)
+				copy(v, fmt.Sprintf("value-%d-", i)) // compresses like text, not like zeros
+				return &kgo.Record{Topic: src, Partition: int32(i % 4), Key: []byte(fmt.Sprintf("User_%d", i%10)), Value: v,
+					Headers: c.headers, Timestamp: from.Add(time.Duration(i) * 3 * time.Second / time.Duration(c.n))}
+			}
+			errs := make(chan error, c.n)
+			if c.oneByOne {
+				var wg sync.WaitGroup
+				for p := range 4 {
+					wg.Add(1)
+					go func() {
+						defer wg.Done()
+						for i := p; i < c.n; i += 4 {
+							if err := cl.ProduceSync(ctx, rec(i)).FirstErr(); err != nil {
+								errs <- err
+								return
+							}
+						}
+					}()
+				}
+				wg.Wait()
+			} else {
+				for i := range c.n {
+					cl.Produce(ctx, rec(i), func(_ *kgo.Record, err error) {
+						if err != nil {
+							errs <- err
+						}
+					})
+				}
+				if err := cl.Flush(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			close(errs)
+			if err := <-errs; err != nil {
+				t.Fatal(err)
+			}
+			if b, n := batches.Load(), produced.Load(); n != int64(c.n) || c.oneByOne && b != n || !c.oneByOne && b*10 > n {
+				t.Fatalf("setup: produced %d of %d records in %d batches; want one record per batch: %v, else at least 10", n, c.n, b, c.oneByOne)
+			}
+			ranges, _, err := WindowOffsets(ctx, adm, []string{src}, from, to)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Before the reader exists: its client starts fetching when it is made, and the
+			// pass's seek drops what it fetched, so a heap read in between can hold a copy of
+			// the window that is gone by the end.
+			before := heapLive()
+			rd, err := newReader([]string{boot}, ranges, readAheadBytes, new(atomic.Int64))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer rd.close()
+			out := map[string]map[int32]chan *kgo.Record{src: {}}
+			for p := range ranges[src] {
+				out[src][p] = make(chan *kgo.Record) // no sender: the reader holds the whole window
+			}
+			pctx, pcancel := context.WithCancel(ctx)
+			defer pcancel()
+			if err := rd.pass(pctx, 0, out); err != nil {
+				t.Fatal(err)
+			}
+			held := heapLive() - before
+			var counted int64
+			n := 0
+			for _, ch := range out[src] {
+				for r := range ch {
+					counted += size(r)
+					n++
+				}
+			}
+			if n != c.n {
+				t.Fatalf("the reader held %d records; want the whole window, %d", n, c.n)
+			}
+			ratio := float64(held) / float64(counted)
+			t.Logf("%d records: counted %d bytes (%.0f each), the heap grew %d (%.0f each): %.2f times the count",
+				n, counted, float64(counted)/float64(n), held, float64(held)/float64(n), ratio)
+			if ratio < 0.5 || ratio > 1.15 {
+				t.Errorf("the heap held %.2f times what the reader counted; want 0.5 to 1.15", ratio)
+			}
+		})
+	}
+}
+
+// heapLive is the heap in use once collections have freed what nothing references. One
+// collection doesn't: sync.Pool contents (franz-go's lz4 decoders and decompression buffers,
+// reused across batches, not held by records) survive the first in a victim cache, and
+// franz-go's pooled zstd encoders and decoders, which earlier tests' producers leave behind,
+// carry finalizers, so the collection that finds them unreachable only queues the finalizer
+// and a later one frees them. Two collections counted 6 MB of zstd encoders as held before
+// a read and freed them during it, so the heap seemed to grow by less than nothing.
+func heapLive() int64 {
+	for i := range 5 {
+		if i > 0 {
+			time.Sleep(10 * time.Millisecond) // the finalizers the last collection queued run
+		}
+		runtime.GC()
+	}
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	return int64(m.HeapAlloc)
+}
+
+// countBatches counts the batches and records a producer wrote.
+type countBatches struct{ batches, records *atomic.Int64 }
+
+func (c countBatches) OnProduceBatchWritten(_ kgo.BrokerMetadata, _ string, _ int32, m kgo.ProduceBatchMetrics) {
+	c.batches.Add(1)
+	c.records.Add(int64(m.NumRecords))
+}
+
+func TestLiveReplayRoundTrip(t *testing.T) {
+	boot := liveBootstrap(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cl, err := kgo.NewClient(kgo.SeedBrokers(boot), kgo.RecordPartitioner(kgo.ManualPartitioner()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cl.Close)
+	adm := kadm.NewClient(cl)
+	src, dst := liveTopics(t, adm, 3)
+
+	const n = liveN
+	from, to, sent := seedWindow(t, ctx, cl, src)
+
+	cfg := liveConfig(t, boot, src, dst, from, to)
+	desc, err := kadmin.Describe(ctx, adm, []string{src, dst})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := Guard(cfg, desc, desc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ranges, notes, err := WindowOffsets(ctx, adm, []string{src}, from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ranges.Offsets() != n || len(notes) != 0 {
+		t.Fatalf("window = %v (%d offsets), notes %q; want %d offsets", ranges, ranges.Offsets(), notes, n)
+	}
+
+	// The observer starts at the target's end offsets, taken before the first send.
+	ends, err := adm.ListEndOffsets(ctx, dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := map[string]map[int32]int64{dst: {}}
+	ends.Each(func(o kadm.ListedOffset) { start[dst][o.Partition] = o.Offset })
+	var j *Joiner
+	obs := consume.NewKeyedObserver(func(tp string, p int32, off int64, at time.Time) { j.Read(tp, p, off, at) })
+	j = NewJoiner(obs.RecordE2E)
+	octx, stopObserver := context.WithCancel(ctx)
+	defer stopObserver()
+	go func() { _ = consume.RunFrom(octx, []string{boot}, start, obs) }()
+
+	stats := NewStats()
+	prod, err := NewProducer(ctx, []string{boot}, a, cfg.Target, j, stats)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rp := &Replayer{SourceBrokers: []string{boot}, Ranges: ranges, Routes: a.Routes(),
+		Window: Schedule{From: from, Length: to.Sub(from)}, Producer: prod}
+	stepStart := time.Now()
+	// 3 s at 3x is a 1 s step.
+	if err := rp.Step(ctx, 3, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	elapsed := time.Since(stepStart)
+	if err := prod.Close(10 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if elapsed < 900*time.Millisecond || elapsed > 2500*time.Millisecond {
+		t.Errorf("a 3 s window at 3x took %v; want about 1 s", elapsed)
+	}
+
+	// Wait for the observer to read everything the producer had acked.
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		s, r := j.Pending()
+		if s == 0 && r == 0 && consume.Summarize(obs.Seconds(), 0, 1<<62).E2E.N == n {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("after 20 s: %d acked and unread, %d read and unacked, %d E2E", s, r, consume.Summarize(obs.Seconds(), 0, 1<<62).E2E.N)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+
+	total := stats.Window(0, 1<<62)
+	// Time to ack is measured: at least a millisecond (the producer lingers 5 ms before a
+	// batch goes out), and no longer than the slowest E2E could allow.
+	if total.Ack.N != n || total.Ack.P99 < 1 || total.Ack.Max < total.Ack.P99 || total.Ack.Max > 5000 {
+		t.Errorf("time to ack: %d acks, p99 %.2f ms, max %.2f ms; want %d acks", total.Ack.N, total.Ack.P99, total.Ack.Max, n)
+	}
+	if total.Sent != n || total.Acked != n || total.Failed != 0 {
+		t.Errorf("producer: %d sent, %d acked, %d failed (%s); want %d, %d, 0", total.Sent, total.Acked, total.Failed, stats.LastError(), n, n)
+	}
+	e2e := consume.Summarize(obs.Seconds(), 0, 1<<62).E2E
+	if !e2e.OK || e2e.Min <= 0 || e2e.Max > 5000 {
+		t.Errorf("E2E = %+v", e2e)
+	}
+	if j.Impossible() != 0 {
+		t.Errorf("%d reads were timed before their sends", j.Impossible())
+	}
+	t.Logf("replayed %d records in %v; send delay max %.2f ms; E2E p50 %.2f p99 %.2f ms", n, elapsed, total.Delay.Max, e2e.P50, e2e.P99)
+
+	// Read the target back: every record once, in its source partition, byte for byte,
+	// stamped with the send time, not the source's (an hour earlier).
+	rd, err := kgo.NewClient(kgo.SeedBrokers(boot), kgo.ConsumePartitions(map[string]map[int32]kgo.Offset{dst: {
+		0: kgo.NewOffset().At(start[dst][0]), 1: kgo.NewOffset().At(start[dst][1]), 2: kgo.NewOffset().At(start[dst][2]),
+	}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rd.Close()
+	got := map[string]bool{}
+	for len(got) < n {
+		fctx, fcancel := context.WithTimeout(ctx, 10*time.Second)
+		fs := rd.PollFetches(fctx)
+		timedOut := fctx.Err() != nil
+		fcancel()
+		if timedOut {
+			t.Fatalf("read back %d of %d records", len(got), n)
+		}
+		fs.EachRecord(func(r *kgo.Record) {
+			want, ok := sent[string(r.Key)]
+			switch {
+			case !ok:
+				t.Errorf("unexpected record key %q", r.Key)
+			case got[string(r.Key)]:
+				t.Errorf("record %q arrived twice", r.Key)
+			case r.Partition != want.Partition:
+				t.Errorf("record %q in partition %d, source partition %d", r.Key, r.Partition, want.Partition)
+			case !bytes.Equal(r.Value, want.Value) || len(r.Headers) != 1 || string(r.Headers[0].Value) != string(want.Headers[0].Value):
+				t.Errorf("record %q changed in transit", r.Key)
+			case r.Timestamp.Before(stepStart.Add(-time.Second)) || r.Timestamp.After(time.Now()):
+				t.Errorf("record %q timestamp %v is not its send time (step started %v)", r.Key, r.Timestamp, stepStart)
+			}
+			got[string(r.Key)] = true
+		})
+	}
+}
+
+// The producer checks the cluster it actually reached against the approved ID, so a
+// bootstrap that resolves elsewhere sends nothing.
+func TestLiveProducerRefusesAnotherCluster(t *testing.T) {
+	boot := liveBootstrap(t)
+	cfg := liveConfig(t, boot, "a", "b", time.Now().Add(-time.Hour), time.Now())
+	a := &Approved{clusterID: "not-this-cluster"}
+	_, err := NewProducer(context.Background(), []string{boot}, a, cfg.Target, NewJoiner(func(time.Time, time.Duration) {}), NewStats())
+	if err == nil || !strings.Contains(err.Error(), `but Guard approved "not-this-cluster": nothing was sent`) {
+		t.Fatalf("NewProducer = %v", err)
+	}
+	if _, err := NewProducer(context.Background(), []string{boot}, nil, cfg.Target, nil, nil); err == nil ||
+		!strings.Contains(err.Error(), "Guard must pass") {
+		t.Fatalf("NewProducer without approval = %v", err)
+	}
+}

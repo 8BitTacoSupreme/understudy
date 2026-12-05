@@ -24,40 +24,76 @@ func TestVersionNamesTargetPlatform(t *testing.T) {
 	}
 }
 
-func TestRunAndValidateNeedBothFiles(t *testing.T) {
-	for _, args := range [][]string{{"run"}, {"run", "--test", "x.yaml"}, {"validate", "--target", "y.yaml"}, {"run", "--bogus"}, {"preflight"}} {
+func TestUsageErrors(t *testing.T) {
+	for _, args := range [][]string{{"run", "--bogus"}, {"run", "keep-up"}, {"validate", "-c"}, {"preflight", "--test", "x.yaml"}} {
 		var out, errOut bytes.Buffer
 		if code := run(args, &out, &errOut); code != 2 {
-			t.Errorf("run(%q) exit = %d, want 2 (usage)", args, code)
+			t.Errorf("run(%q) exit = %d, want 2 (usage); stderr %q", args, code, errOut.String())
 		}
 	}
 }
 
-func TestPreflightIsACommand(t *testing.T) {
-	// Both an unknown command and a command missing its flags exit 2, so check that
-	// `preflight` reached its own flag parsing.
-	var out, errOut bytes.Buffer
-	if code := run([]string{"preflight"}, &out, &errOut); code != 2 || !strings.Contains(errOut.String(), "understudy preflight: --test and --target are both required") {
-		t.Errorf("preflight without flags: exit %d, stderr %q", code, errOut.String())
+// Each command reads understudy.yaml from the working directory when -c is left out. A
+// missing file is a config error (1), which also shows the command exists: an unknown
+// command is a usage error (2).
+func TestCommandsDefaultToUnderstudyYAML(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, cmd := range []string{"run", "preflight", "validate"} {
+		var out, errOut bytes.Buffer
+		if code := run([]string{cmd}, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "open understudy.yaml") {
+			t.Errorf("%s without -c: exit %d, stderr %q", cmd, code, errOut.String())
+		}
 	}
 }
 
-func TestValidatePrintsHashesOfTheRepoFiles(t *testing.T) {
+// validate prints one line for the test and one for the cluster, each with its hash.
+func validateLines(t *testing.T, args ...string) (test, cluster string) {
+	t.Helper()
 	var out, errOut bytes.Buffer
-	code := run([]string{"validate", "--test", "../../tests/m1-datagen.yaml", "--target", "../../targets/local.yaml"}, &out, &errOut)
-	if code != 0 {
-		t.Fatalf("validate exit = %d, stderr %q", code, errOut.String())
+	if code := run(append([]string{"validate"}, args...), &out, &errOut); code != 0 {
+		t.Fatalf("validate %q: exit %d, stderr %q", args, code, errOut.String())
 	}
-	if !strings.HasPrefix(out.String(), "test   ") || !strings.Contains(out.String(), "target ") {
-		t.Errorf("validate output = %q", out.String())
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 2 || !strings.HasPrefix(lines[0], "test     ") || !strings.HasPrefix(lines[1], "cluster  ") {
+		t.Fatalf("validate output = %q", out.String())
 	}
-	// The Linode target without its host variable is a config error (1), not a crash.
+	return strings.Fields(lines[0])[1], strings.Fields(lines[1])[1]
+}
+
+// The lab file runs on the laptop or the Linode with the same test hash: that is how
+// "same test, different platform" is proven. Only the cluster hash differs.
+func TestSameTestOnBothLabClusters(t *testing.T) {
+	t.Setenv("UNDERSTUDY_LINODE_HOST", "203.0.113.7")
+	laptopTest, laptopCluster := validateLines(t, "-c", "../../lab/m1-datagen.yaml")
+	linodeTest, linodeCluster := validateLines(t, "-c", "../../lab/m1-datagen.yaml", "--cluster", "linode")
+	if len(laptopTest) != 64 || laptopTest != linodeTest {
+		t.Errorf("test hash laptop %q, linode %q: must be equal", laptopTest, linodeTest)
+	}
+	if laptopCluster == linodeCluster {
+		t.Errorf("both clusters hash to %q", laptopCluster)
+	}
+	if fiveX, _ := validateLines(t, "-c", "../../lab/m1-datagen-5x.yaml"); fiveX == laptopTest {
+		t.Error("the 5x test has the same hash as the 1x test")
+	}
+}
+
+func TestValidateRefusesWhatThisBuildCantRun(t *testing.T) {
+	// The Linode cluster without its host variable is a config error, not a crash.
 	t.Setenv("UNDERSTUDY_LINODE_HOST", "")
-	out.Reset()
-	errOut.Reset()
-	code = run([]string{"validate", "--test", "../../tests/m1-datagen.yaml", "--target", "../../targets/linode.yaml"}, &out, &errOut)
+	var out, errOut bytes.Buffer
+	code := run([]string{"validate", "-c", "../../lab/m1-datagen.yaml", "--cluster", "linode"}, &out, &errOut)
 	if code != 1 || !strings.Contains(errOut.String(), "${UNDERSTUDY_LINODE_HOST} is not set") {
 		t.Errorf("validate linode without host: exit %d, stderr %q", code, errOut.String())
+	}
+	// The schema's example is valid, but asks for things not built yet.
+	out.Reset()
+	errOut.Reset()
+	code = run([]string{"validate", "-c", "../../examples/understudy.yaml"}, &out, &errOut)
+	if code != 1 || !strings.Contains(errOut.String(), "is valid, but this build can't run it") || !strings.Contains(errOut.String(), "flink: not built yet") {
+		t.Errorf("validate example: exit %d, stderr %q", code, errOut.String())
+	}
+	if !strings.HasPrefix(out.String(), "test     ") {
+		t.Errorf("validate still prints the hashes of a valid file: %q", out.String())
 	}
 }
 

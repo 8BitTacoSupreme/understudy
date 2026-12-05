@@ -1,6 +1,7 @@
-// Package config loads the two files a run needs: a test (what is measured) and a target
-// (where). They are separate so the same test runs unchanged against any cluster, and the
-// test's hash proves it did.
+// Package config loads understudy.yaml (schema/understudy.schema.json), the one file a
+// run needs. It says what to test (source, tests, thresholds) and where (clusters and
+// target). Hash covers only the what, so the same test pointed at another cluster keeps
+// its hash: that is how "same test, different platform" is proven.
 package config
 
 import (
@@ -14,265 +15,772 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 )
 
-// SchemaVersion is the only config schema this build reads.
-const SchemaVersion = 1
+// Version is the only config format version this build reads.
+const Version = 1
 
-// Test is what is measured. Nothing in it depends on where the cluster is, so its Hash
-// is the same for every target.
-type Test struct {
-	SchemaVersion   int           `yaml:"schema_version" json:"schema_version"`
-	Name            string        `yaml:"name" json:"name"`
-	Mode            string        `yaml:"mode" json:"mode"`
-	DurationSeconds int           `yaml:"duration_seconds" json:"duration_seconds"`
-	WarmupSeconds   int           `yaml:"warmup_seconds" json:"warmup_seconds"`
-	TrafficSource   TrafficSource `yaml:"traffic_source" json:"traffic_source"`
-	TestModules     TestModules   `yaml:"test_modules" json:"test_modules"`
-	Output          Output        `yaml:"output" json:"output"`
+// Measurement settings that M1's test file carried but never varied. The schema has no
+// place for them, so they are fixed and recorded with every run.
+const (
+	ScrapeInterval   = 5 * time.Second
+	MaxNTPSkewMs     = 2.0
+	DefaultNTPServer = "time.cloudflare.com"
+)
+
+// Config is understudy.yaml. Field names follow the schema; every optional field that has
+// a schema default holds that default after Load, so writing a default out explicitly and
+// leaving it out give the same Hash.
+type Config struct {
+	Version    int                 `yaml:"version" json:"version"`
+	Name       string              `yaml:"name" json:"name"`
+	Source     Source              `yaml:"source" json:"source"`
+	Clusters   map[string]*Cluster `yaml:"clusters" json:"clusters,omitempty"`
+	Target     Target              `yaml:"target" json:"target"`
+	Flink      *Flink              `yaml:"flink" json:"flink,omitempty"`
+	Tests      Tests               `yaml:"tests" json:"tests"`
+	Thresholds Thresholds          `yaml:"thresholds" json:"thresholds"`
+	Output     Output              `yaml:"output" json:"output"`
 }
 
-// TrafficSource describes the external load. In observe mode Understudy never produces it; Kind is a label
-// and the generator config is archived and hashed with the run.
-type TrafficSource struct {
-	Kind         string        `yaml:"kind" json:"kind"`
-	TargetTopics []TargetTopic `yaml:"target_topics" json:"target_topics"`
-	// GeneratorConfig is a path relative to the test file. Only its content's hash is part
-	// of the test identity, so moving or renaming the file doesn't change the test.
-	GeneratorConfig       string `yaml:"generator_config" json:"-"`
-	GeneratorConfigPath   string `yaml:"-" json:"-"`
-	GeneratorConfigSHA256 string `yaml:"-" json:"generator_config_sha256,omitempty"`
+// Source is where the records come from.
+type Source struct {
+	Mode string `yaml:"mode" json:"mode"`
+	// Cluster as written; empty means target.cluster (mirror and observe). Use
+	// Config.SourceCluster for the resolved key.
+	Cluster      string      `yaml:"cluster" json:"cluster,omitempty"`
+	Topics       []Topic     `yaml:"topics" json:"topics"`
+	Window       *Window     `yaml:"window" json:"window,omitempty"`
+	QuotaPercent *float64    `yaml:"quotaPercent" json:"quotaPercent,omitempty"`
+	Conditions   *Conditions `yaml:"conditions" json:"conditions,omitempty"`
+	Generator    *Generator  `yaml:"generator" json:"generator,omitempty"`
 }
 
-// TargetTopic is a topic the observer reads, with its E2E latency SLA.
-type TargetTopic struct {
-	Name            string  `yaml:"name" json:"name"`
-	SLAP99LatencyMs float64 `yaml:"sla_p99_latency_ms" json:"sla_p99_latency_ms"`
+// Topic is a source topic and, in replay modes, the topic its records are replayed to.
+type Topic struct {
+	Name     string `yaml:"name" json:"name"`
+	ReplayAs string `yaml:"replayAs" json:"replayAs,omitempty"`
 }
 
-// TestModules toggles the measurements.
-type TestModules struct {
-	PassiveE2ELatency  PassiveE2E   `yaml:"passive_e2e_latency" json:"passive_e2e_latency"`
-	JMXBrokerTelemetry JMXTelemetry `yaml:"jmx_broker_telemetry" json:"jmx_broker_telemetry"`
+// Window is the slice of history replayed in mirror mode. After Load, From and To are
+// RFC 3339 in UTC, so equivalent spellings hash the same.
+type Window struct {
+	From string `yaml:"from" json:"from"`
+	To   string `yaml:"to" json:"to"`
 }
 
-// PassiveE2E configures the passive consumer.
-type PassiveE2E struct {
-	Enabled      bool    `yaml:"enabled" json:"enabled"`
-	CheckNTPSkew bool    `yaml:"check_ntp_skew" json:"check_ntp_skew"`
-	MaxNTPSkewMs float64 `yaml:"max_ntp_skew_ms" json:"max_ntp_skew_ms"`
+// Conditions shape replay timing, never content.
+type Conditions struct {
+	JitterMs int     `yaml:"jitterMs" json:"jitterMs"`
+	Loop     *bool   `yaml:"loop" json:"loop"`
+	Events   []Event `yaml:"events" json:"events,omitempty"`
 }
 
-// JMXTelemetry configures the broker and node scrapers.
-type JMXTelemetry struct {
-	Enabled          bool `yaml:"enabled" json:"enabled"`
-	ScrapeIntervalMs int  `yaml:"scrape_interval_ms" json:"scrape_interval_ms"`
+// Event is one timed change to the replay: a burst or a pause.
+type Event struct {
+	At    string `yaml:"at" json:"at"`
+	Burst *Burst `yaml:"burst" json:"burst,omitempty"`
+	Pause string `yaml:"pause" json:"pause,omitempty"`
 }
 
-// Output says where results go.
-type Output struct {
-	Directory string `yaml:"directory" json:"directory"`
+// Burst replays Compress worth of traffic within Into.
+type Burst struct {
+	Compress string `yaml:"compress" json:"compress"`
+	Into     string `yaml:"into" json:"into"`
 }
 
-// Target is where the test runs: endpoints, placement and clock reference.
-type Target struct {
-	SchemaVersion    int              `yaml:"schema_version" json:"schema_version"`
-	Name             string           `yaml:"name" json:"name"`
-	EnvironmentTag   string           `yaml:"environment_tag" json:"environment_tag"`
-	ClusterEndpoints ClusterEndpoints `yaml:"cluster_endpoints" json:"cluster_endpoints"`
-	Placement        Placement        `yaml:"placement" json:"placement"`
-	Clock            Clock            `yaml:"clock" json:"clock"`
+// Generator is the external load in observe mode. Only the config file's content is
+// part of the test identity, so moving or renaming the file doesn't change the test.
+type Generator struct {
+	Kind   string `yaml:"kind" json:"kind"`
+	Config string `yaml:"config" json:"-"`
+	// ConfigPath is Config resolved against the config file's directory.
+	ConfigPath   string `yaml:"-" json:"-"`
+	ConfigSHA256 string `yaml:"-" json:"configSha256,omitempty"`
 }
 
-// ClusterEndpoints are the addresses the observer connects to.
-type ClusterEndpoints struct {
-	BootstrapServers      []string `yaml:"bootstrap_servers" json:"bootstrap_servers"`
-	SecurityProtocol      string   `yaml:"security_protocol" json:"security_protocol"`
-	JMXEndpoints          []string `yaml:"jmx_endpoints" json:"jmx_endpoints"`
-	NodeExporterEndpoints []string `yaml:"node_exporter_endpoints" json:"node_exporter_endpoints"`
+// Cluster is one named connection. It is never part of the test identity.
+type Cluster struct {
+	Bootstrap      string    `yaml:"bootstrap" json:"bootstrap"`
+	Security       Security  `yaml:"security" json:"security"`
+	Metrics        Metrics   `yaml:"metrics" json:"metrics"`
+	EnvironmentTag string    `yaml:"environmentTag" json:"environmentTag,omitempty"`
+	Placement      Placement `yaml:"placement" json:"placement"`
+	NTPServer      string    `yaml:"ntpServer" json:"ntpServer"`
+	// Brokers is Bootstrap split on commas, after ${VAR} expansion.
+	Brokers []string `yaml:"-" json:"-"`
+	// unresolved holds unset-variable errors. They only fail a run that uses this
+	// cluster, so one file can describe a cluster that isn't reachable today.
+	unresolved []string
+}
+
+// Security is the client security config. Secrets come from env vars, never the file.
+type Security struct {
+	Protocol string `yaml:"protocol" json:"protocol"`
+	SASL     *SASL  `yaml:"sasl" json:"sasl,omitempty"`
+	TLS      *TLS   `yaml:"tls" json:"tls,omitempty"`
+}
+
+// SASL names the mechanism and where the password is.
+type SASL struct {
+	Mechanism   string `yaml:"mechanism" json:"mechanism"`
+	Username    string `yaml:"username" json:"username,omitempty"`
+	PasswordEnv string `yaml:"passwordEnv" json:"passwordEnv,omitempty"`
+}
+
+// TLS holds certificate file paths.
+type TLS struct {
+	CAFile   string `yaml:"caFile" json:"caFile,omitempty"`
+	CertFile string `yaml:"certFile" json:"certFile,omitempty"`
+	KeyFile  string `yaml:"keyFile" json:"keyFile,omitempty"`
+}
+
+// Metrics are the scrape endpoints. Host:port is accepted and becomes
+// http://host:port/metrics after Load.
+type Metrics struct {
+	Prometheus []string `yaml:"prometheus" json:"prometheus,omitempty"`
+	Jolokia    []string `yaml:"jolokia" json:"jolokia,omitempty"`
+	Node       []string `yaml:"node" json:"node,omitempty"`
 }
 
 // Placement is declared, then checked where the run can (ADR-0002, ADR-0003).
 type Placement struct {
-	// Observer relative to the brokers: same-host (shares compute: same host, LPAR, VM or
-	// hypervisor), isolated, or unknown.
-	Observer string `yaml:"observer" json:"observer"`
-	// Generator relative to the observer and brokers: observer-host (one clock for E2E),
-	// broker-host, elsewhere, or unknown.
+	Observer  string `yaml:"observer" json:"observer"`
 	Generator string `yaml:"generator" json:"generator"`
 }
 
-// Clock is the time reference used to measure the observer's offset.
-type Clock struct {
-	NTPServer string `yaml:"ntp_server" json:"ntp_server"`
+// Target is the cluster that receives load, and how Understudy produces to it.
+type Target struct {
+	Cluster         string   `yaml:"cluster" json:"cluster,omitempty"`
+	AllowClusterIDs []string `yaml:"allowClusterIds" json:"allowClusterIds,omitempty"`
+	Producer        Producer `yaml:"producer" json:"producer"`
+	Timestamps      string   `yaml:"timestamps" json:"timestamps"`
+}
+
+// Producer mirrors the applications' Java producer settings.
+type Producer struct {
+	Acks        string `yaml:"acks" json:"acks"`
+	Idempotent  *bool  `yaml:"idempotent" json:"idempotent"`
+	Compression string `yaml:"compression" json:"compression"`
+	LingerMs    *int   `yaml:"lingerMs" json:"lingerMs"`
+	BatchBytes  *int   `yaml:"batchBytes" json:"batchBytes"`
+}
+
+// Flink is the job set observed during the tests.
+type Flink struct {
+	REST     string   `yaml:"rest" json:"rest,omitempty"`
+	Jobs     []string `yaml:"jobs" json:"jobs"`
+	TokenEnv string   `yaml:"tokenEnv" json:"tokenEnv,omitempty"`
+}
+
+// Tests configures the four tests.
+type Tests struct {
+	KeepUp     KeepUp     `yaml:"keepUp" json:"keepUp"`
+	CatchUp    CatchUp    `yaml:"catchUp" json:"catchUp"`
+	BrokerLoss BrokerLoss `yaml:"brokerLoss" json:"brokerLoss"`
+	NoLoss     NoLoss     `yaml:"noLoss" json:"noLoss"`
+}
+
+// KeepUp steps through multiples of the source rate.
+type KeepUp struct {
+	Enabled       *bool     `yaml:"enabled" json:"enabled"`
+	Multiples     []float64 `yaml:"multiples" json:"multiples"`
+	StepMinutes   *int      `yaml:"stepMinutes" json:"stepMinutes"`
+	WarmupMinutes *int      `yaml:"warmupMinutes" json:"warmupMinutes"`
+	RefineSteps   *int      `yaml:"refineSteps" json:"refineSteps"`
+}
+
+// CatchUp measures how fast a backlog clears.
+type CatchUp struct {
+	Enabled        *bool `yaml:"enabled" json:"enabled"`
+	BacklogMinutes *int  `yaml:"backlogMinutes" json:"backlogMinutes"`
+}
+
+// BrokerLoss restarts one broker, confirmed by the operator at each step.
+type BrokerLoss struct {
+	Enabled *bool `yaml:"enabled" json:"enabled"`
+	Broker  *int  `yaml:"broker" json:"broker,omitempty"`
+}
+
+// NoLoss checks every record arrived once, in order.
+type NoLoss struct {
+	Enabled *bool `yaml:"enabled" json:"enabled"`
+}
+
+// Thresholds are the pass/fail limits for the verdict.
+type Thresholds struct {
+	P99Ms              *float64 `yaml:"p99Ms" json:"p99Ms"`
+	MaxLagGrowthPerMin *float64 `yaml:"maxLagGrowthPerMin" json:"maxLagGrowthPerMin"`
+	RecoverySeconds    *int     `yaml:"recoverySeconds" json:"recoverySeconds"`
+}
+
+// Output says where results go and in which formats.
+type Output struct {
+	Dir     string   `yaml:"dir" json:"dir,omitempty"`
+	Formats []string `yaml:"formats" json:"formats,omitempty"`
+}
+
+// Enums are the allowed values of every enumerated field, keyed by schema path.
+// TestSchemaAndStructHaveTheSameEnums keeps them equal to the schema's.
+var Enums = map[string][]string{
+	"source.mode":                        {"mirror", "shadow", "observe"},
+	"source.generator.kind":              {"shadowtraffic", "datagen", "cluster_linking", "mirrormaker2", "live", "other"},
+	"clusters.*.security.protocol":       {"PLAINTEXT", "SSL", "SASL_PLAINTEXT", "SASL_SSL"},
+	"clusters.*.security.sasl.mechanism": {"PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512", "OAUTHBEARER", "GSSAPI"},
+	"clusters.*.placement.observer":      {"same-host", "isolated", "unknown"},
+	"clusters.*.placement.generator":     {"observer-host", "broker-host", "elsewhere", "unknown"},
+	"target.producer.acks":               {"all", "1", "0"},
+	"target.producer.compression":        {"none", "gzip", "snappy", "lz4", "zstd"},
+	"target.timestamps":                  {"send", "source"},
+	"output.formats[]":                   {"html", "md", "json", "csv"},
 }
 
 var (
-	trafficKinds       = []string{"shadowtraffic", "datagen", "cluster_linking", "mirrormaker2", "live", "other"}
-	observerPlacements = []string{"same-host", "isolated", "unknown"}
-	generatorPlaces    = []string{"observer-host", "broker-host", "elsewhere", "unknown"}
+	// namePattern is the schema's pattern for name; cluster keys follow it too, because
+	// both end up in the results folder's name.
+	namePattern     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+	durationPattern = regexp.MustCompile(`^[0-9]+(ms|s|m|h)$`)
 )
 
-// LoadTest reads and validates a test file.
-func LoadTest(path string) (*Test, error) {
-	t := &Test{}
-	if err := decodeStrict(path, t); err != nil {
+// Load reads and validates understudy.yaml. ${VAR} and ${VAR:-default} in cluster
+// endpoint fields are expanded with lookup (os.LookupEnv in production). Load accepts
+// anything the schema allows; Unsupported says what this build can't run yet.
+func Load(path string, lookup func(string) (string, bool)) (*Config, error) {
+	if lookup == nil {
+		lookup = func(string) (string, bool) { return "", false }
+	}
+	c := &Config{}
+	if err := decodeStrict(path, c); err != nil {
 		return nil, err
 	}
-	// Defaults for fields the file may leave out.
-	if t.TestModules.JMXBrokerTelemetry.ScrapeIntervalMs == 0 {
-		t.TestModules.JMXBrokerTelemetry.ScrapeIntervalMs = 5000
-	}
-	if t.TestModules.PassiveE2ELatency.MaxNTPSkewMs == 0 {
-		t.TestModules.PassiveE2ELatency.MaxNTPSkewMs = 2.0
-	}
-	if t.Output.Directory == "" {
-		t.Output.Directory = "results"
-	}
+	c.applyDefaults()
 	var errs fieldErrors
-	if t.SchemaVersion != SchemaVersion {
-		errs.add("schema_version", "%d is not supported (this build reads %d)", t.SchemaVersion, SchemaVersion)
+	if c.Version != Version {
+		errs.add("version", "%d is not supported (this build reads %d)", c.Version, Version)
 	}
-	if t.Name == "" {
-		errs.add("name", "required")
+	if !namePattern.MatchString(c.Name) {
+		errs.add("name", "%q must match %s", c.Name, namePattern)
 	}
-	switch t.Mode {
-	case "observe":
-	case "ladder":
-		errs.add("mode", "%q is not implemented yet (M1 supports observe)", t.Mode)
-	default:
-		errs.add("mode", "%q is not one of [observe]", t.Mode)
+	c.checkSource(&errs, path, lookup)
+	c.checkClusters(&errs, lookup)
+	c.checkTarget(&errs)
+	c.checkTests(&errs)
+	if f := c.Flink; f != nil {
+		if f.REST == "" {
+			errs.add("flink.rest", "required")
+		}
+		if len(f.Jobs) == 0 {
+			errs.add("flink.jobs", "at least one job is required")
+		}
 	}
-	if t.DurationSeconds < 10 {
-		errs.add("duration_seconds", "%d is below the minimum of 10", t.DurationSeconds)
+	th := c.Thresholds
+	if *th.P99Ms <= 0 {
+		errs.add("thresholds.p99Ms", "%v must be greater than 0", *th.P99Ms)
 	}
-	if t.WarmupSeconds < 0 {
-		errs.add("warmup_seconds", "%d is negative", t.WarmupSeconds)
+	if *th.MaxLagGrowthPerMin < 0 {
+		errs.add("thresholds.maxLagGrowthPerMin", "%v is below the minimum of 0", *th.MaxLagGrowthPerMin)
 	}
-	ts := &t.TrafficSource
-	errs.oneOf("traffic_source.kind", ts.Kind, trafficKinds)
-	if len(ts.TargetTopics) == 0 {
-		errs.add("traffic_source.target_topics", "at least one topic is required")
+	if *th.RecoverySeconds < 1 {
+		errs.add("thresholds.recoverySeconds", "%d is below the minimum of 1", *th.RecoverySeconds)
 	}
-	for i, tt := range ts.TargetTopics {
-		p := fmt.Sprintf("traffic_source.target_topics[%d]", i)
-		if tt.Name == "" {
+	seen := map[string]bool{}
+	for i, f := range c.Output.Formats {
+		p := fmt.Sprintf("output.formats[%d]", i)
+		errs.oneOf(p, f, Enums["output.formats[]"])
+		if seen[f] {
+			errs.add(p, "%q is listed twice", f)
+		}
+		seen[f] = true
+	}
+	if err := errs.err(path); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func ptr[T any](v T) *T { return &v }
+
+// orDefault sets *p to v when the file left the field out.
+func orDefault[T any](p **T, v T) {
+	if *p == nil {
+		*p = ptr(v)
+	}
+}
+
+// applyDefaults fills in every schema default (TestSchemaDefaultsAreTheLoadDefaults).
+func (c *Config) applyDefaults() {
+	orDefault(&c.Source.QuotaPercent, 20.0)
+	if cd := c.Source.Conditions; cd != nil {
+		// Mirror: every keep-up step replays the same window, looping it. A live tail
+		// (shadow) can't loop.
+		orDefault(&cd.Loop, c.Source.Mode == "mirror")
+	}
+	p := &c.Target.Producer
+	if p.Acks == "" {
+		p.Acks = "all"
+	}
+	orDefault(&p.Idempotent, true)
+	if p.Compression == "" {
+		p.Compression = "zstd"
+	}
+	orDefault(&p.LingerMs, 5)
+	orDefault(&p.BatchBytes, 131072)
+	if c.Target.Timestamps == "" {
+		c.Target.Timestamps = "send"
+	}
+	k := &c.Tests.KeepUp
+	orDefault(&k.Enabled, true)
+	if k.Multiples == nil {
+		k.Multiples = []float64{1, 2, 3, 5}
+		// Without Understudy producing, the arriving load is the only load.
+		if c.Source.Mode == "observe" || c.Source.Mode == "shadow" {
+			k.Multiples = []float64{1}
+		}
+	}
+	orDefault(&k.StepMinutes, 20)
+	orDefault(&k.WarmupMinutes, 3)
+	orDefault(&k.RefineSteps, 2)
+	orDefault(&c.Tests.CatchUp.Enabled, true)
+	orDefault(&c.Tests.CatchUp.BacklogMinutes, 60)
+	orDefault(&c.Tests.BrokerLoss.Enabled, false)
+	orDefault(&c.Tests.NoLoss.Enabled, true)
+	th := &c.Thresholds
+	orDefault(&th.P99Ms, 100.0)
+	orDefault(&th.MaxLagGrowthPerMin, 0.0)
+	orDefault(&th.RecoverySeconds, 120)
+	if c.Output.Dir == "" {
+		c.Output.Dir = "results"
+	}
+	for _, cl := range c.Clusters {
+		if cl == nil {
+			continue // reported by checkClusters
+		}
+		if cl.Security.Protocol == "" {
+			cl.Security.Protocol = "SASL_SSL"
+		}
+		if cl.Placement.Observer == "" {
+			cl.Placement.Observer = "unknown"
+		}
+		if cl.Placement.Generator == "" {
+			cl.Placement.Generator = "unknown"
+		}
+		if cl.NTPServer == "" {
+			cl.NTPServer = DefaultNTPServer
+		}
+	}
+}
+
+func (c *Config) replays() bool { return c.Source.Mode == "mirror" || c.Source.Mode == "shadow" }
+
+func (c *Config) checkSource(errs *fieldErrors, path string, lookup func(string) (string, bool)) {
+	s := &c.Source
+	errs.oneOf("source.mode", s.Mode, Enums["source.mode"])
+	if len(s.Topics) == 0 {
+		errs.add("source.topics", "at least one topic is required")
+	}
+	seen := map[string]bool{}
+	for i, tp := range s.Topics {
+		p := fmt.Sprintf("source.topics[%d]", i)
+		switch {
+		case tp.Name == "":
 			errs.add(p+".name", "required")
+		case seen[tp.Name]:
+			errs.add(p+".name", "%q is listed twice", tp.Name)
 		}
-		if tt.SLAP99LatencyMs <= 0 {
-			errs.add(p+".sla_p99_latency_ms", "must be positive")
+		seen[tp.Name] = true
+		if c.replays() && tp.ReplayAs == "" {
+			errs.add(p+".replayAs", "required in %s mode", s.Mode)
+		}
+		if !c.replays() && tp.ReplayAs != "" {
+			errs.add(p+".replayAs", "only mirror and shadow modes write to another topic")
 		}
 	}
-	if ts.GeneratorConfig != "" {
-		ts.GeneratorConfigPath = ts.GeneratorConfig
-		if !filepath.IsAbs(ts.GeneratorConfig) {
-			ts.GeneratorConfigPath = filepath.Join(filepath.Dir(path), ts.GeneratorConfig)
+	c.checkReplayIntoSource(errs)
+
+	switch {
+	case s.Mode == "mirror" && s.Window == nil:
+		errs.add("source.window", "required in mirror mode")
+	case s.Mode != "mirror" && s.Window != nil:
+		errs.add("source.window", "only mirror mode replays a window")
+	case s.Window != nil:
+		// The window may come from variables. It is part of the test, so an unset one is
+		// always an error, whichever cluster runs it.
+		for field, v := range map[string]*string{"source.window.from": &s.Window.From, "source.window.to": &s.Window.To} {
+			x, err := expand(*v, lookup)
+			if err != nil {
+				errs.add(field, "%v", err)
+			}
+			*v = x
 		}
-		b, err := os.ReadFile(ts.GeneratorConfigPath)
-		if err != nil {
-			errs.add("traffic_source.generator_config", "%v", err)
+		from, ferr := time.Parse(time.RFC3339Nano, s.Window.From)
+		if ferr != nil {
+			errs.add("source.window.from", "%q is not an RFC 3339 date-time", s.Window.From)
+		}
+		to, terr := time.Parse(time.RFC3339Nano, s.Window.To)
+		if terr != nil {
+			errs.add("source.window.to", "%q is not an RFC 3339 date-time", s.Window.To)
+		}
+		if ferr == nil && terr == nil {
+			if !from.Before(to) {
+				errs.add("source.window", "from must be before to")
+			}
+			// One spelling per instant, so equivalent windows hash the same.
+			s.Window.From, s.Window.To = from.UTC().Format(time.RFC3339Nano), to.UTC().Format(time.RFC3339Nano)
+		}
+	}
+
+	if q := *s.QuotaPercent; q < 1 || q > 100 {
+		errs.add("source.quotaPercent", "%v is outside 1..100", q)
+	}
+	if s.Mode == "shadow" && s.Cluster == "" {
+		errs.add("source.cluster", "required in shadow mode (the live cluster to tail)")
+	}
+	if s.Cluster != "" {
+		if _, ok := c.Clusters[s.Cluster]; !ok {
+			errs.add("source.cluster", "%q is not a key in clusters", s.Cluster)
+		}
+	}
+
+	if cd := s.Conditions; cd != nil {
+		if !c.replays() {
+			errs.add("source.conditions", "replay modes only: in observe mode the generator shapes the traffic")
+		}
+		if cd.JitterMs < 0 {
+			errs.add("source.conditions.jitterMs", "%d is below the minimum of 0", cd.JitterMs)
+		}
+		if *cd.Loop && s.Mode != "mirror" {
+			errs.add("source.conditions.loop", "mirror mode only: a live tail can't be looped")
+		}
+		for i, ev := range cd.Events {
+			p := fmt.Sprintf("source.conditions.events[%d]", i)
+			checkDuration(errs, p+".at", ev.At)
+			if (ev.Burst == nil) == (ev.Pause == "") {
+				errs.add(p, "exactly one of burst and pause is required")
+			}
+			if ev.Burst != nil {
+				checkDuration(errs, p+".burst.compress", ev.Burst.Compress)
+				checkDuration(errs, p+".burst.into", ev.Burst.Into)
+			}
+			if ev.Pause != "" {
+				checkDuration(errs, p+".pause", ev.Pause)
+			}
+		}
+	}
+
+	if g := s.Generator; g != nil {
+		if s.Mode != "observe" {
+			errs.add("source.generator", "only observe mode has an external generator; in %s mode Understudy produces", s.Mode)
+		}
+		errs.oneOf("source.generator.kind", g.Kind, Enums["source.generator.kind"])
+		if g.Config != "" {
+			g.ConfigPath = g.Config
+			if !filepath.IsAbs(g.Config) {
+				g.ConfigPath = filepath.Join(filepath.Dir(path), g.Config)
+			}
+			b, err := os.ReadFile(g.ConfigPath)
+			if err != nil {
+				errs.add("source.generator.config", "%v", err)
+			} else {
+				sum := sha256.Sum256(b)
+				g.ConfigSHA256 = hex.EncodeToString(sum[:])
+			}
+		}
+	}
+}
+
+// checkReplayIntoSource refuses a replay whose output topic is one of its own source
+// topics on the same cluster: the replay would read back what it writes.
+func (c *Config) checkReplayIntoSource(errs *fieldErrors) {
+	if !c.replays() || c.SourceCluster() != c.Target.Cluster {
+		return
+	}
+	sources := map[string]bool{}
+	for _, tp := range c.Source.Topics {
+		sources[tp.Name] = true
+	}
+	for i, tp := range c.Source.Topics {
+		if tp.ReplayAs != "" && sources[tp.ReplayAs] {
+			errs.add(fmt.Sprintf("source.topics[%d].replayAs", i), "%q is a source topic on the same cluster", tp.ReplayAs)
+		}
+	}
+}
+
+func checkDuration(errs *fieldErrors, field, v string) {
+	if !durationPattern.MatchString(v) {
+		errs.add(field, "%q must look like 90s, 10m or 1h", v)
+	}
+}
+
+func (c *Config) checkClusters(errs *fieldErrors, lookup func(string) (string, bool)) {
+	if len(c.Clusters) == 0 {
+		errs.add("clusters", "at least one cluster is required")
+	}
+	for _, name := range c.clusterNames() {
+		p := "clusters." + name
+		if !namePattern.MatchString(name) {
+			errs.add("clusters", "key %q must match %s", name, namePattern)
+		}
+		cl := c.Clusters[name]
+		if cl == nil {
+			errs.add(p, "empty: bootstrap is required")
+			continue
+		}
+		unset := func(field string, err error) { cl.unresolved = append(cl.unresolved, field+": "+err.Error()) }
+		if b, err := expand(cl.Bootstrap, lookup); err != nil {
+			unset(p+".bootstrap", err)
 		} else {
-			sum := sha256.Sum256(b)
-			ts.GeneratorConfigSHA256 = hex.EncodeToString(sum[:])
+			cl.Bootstrap, cl.Brokers = b, nil
+			for _, h := range strings.Split(b, ",") {
+				if h = strings.TrimSpace(h); h != "" {
+					cl.Brokers = append(cl.Brokers, h)
+				}
+			}
+			if len(cl.Brokers) == 0 {
+				errs.add(p+".bootstrap", "at least one host:port is required")
+			}
+		}
+		errs.oneOf(p+".security.protocol", cl.Security.Protocol, Enums["clusters.*.security.protocol"])
+		if sa := cl.Security.SASL; sa != nil {
+			errs.oneOf(p+".security.sasl.mechanism", sa.Mechanism, Enums["clusters.*.security.sasl.mechanism"])
+		}
+		endpoints := func(field string, vals []string, normalize bool) {
+			for i := range vals {
+				f := fmt.Sprintf("%s[%d]", field, i)
+				v, err := expand(vals[i], lookup)
+				if err != nil {
+					unset(f, err)
+					continue
+				}
+				if normalize {
+					if v, err = metricsURL(v); err != nil {
+						errs.add(f, "%v", err)
+						continue
+					}
+				}
+				vals[i] = v
+			}
+		}
+		endpoints(p+".metrics.prometheus", cl.Metrics.Prometheus, true)
+		endpoints(p+".metrics.node", cl.Metrics.Node, true)
+		endpoints(p+".metrics.jolokia", cl.Metrics.Jolokia, false)
+		errs.oneOf(p+".placement.observer", cl.Placement.Observer, Enums["clusters.*.placement.observer"])
+		errs.oneOf(p+".placement.generator", cl.Placement.Generator, Enums["clusters.*.placement.generator"])
+		if v, err := expand(cl.NTPServer, lookup); err != nil {
+			unset(p+".ntpServer", err)
+		} else {
+			cl.NTPServer = v
 		}
 	}
-	jt := t.TestModules.JMXBrokerTelemetry
-	if jt.ScrapeIntervalMs < 1000 {
-		errs.add("test_modules.jmx_broker_telemetry.scrape_interval_ms", "%d is below the minimum of 1000", jt.ScrapeIntervalMs)
-	} else if jt.ScrapeIntervalMs >= t.DurationSeconds*1000 {
-		errs.add("test_modules.jmx_broker_telemetry.scrape_interval_ms",
-			"%d must be shorter than duration_seconds (%d s)", jt.ScrapeIntervalMs, t.DurationSeconds)
+	for _, name := range c.clustersInUse() {
+		if cl := c.Clusters[name]; cl != nil {
+			*errs = append(*errs, cl.unresolved...)
+		}
 	}
-	if !t.TestModules.PassiveE2ELatency.Enabled && !jt.Enabled {
-		errs.add("test_modules", "every module is disabled, so the run would measure nothing")
-	}
-	if err := errs.err(path); err != nil {
-		return nil, err
-	}
-	return t, nil
 }
 
-// Hash is the SHA-256 of the test's canonical JSON. Comments, formatting and the
-// generator file's name don't affect it; any value that changes the measurement does.
-func (t *Test) Hash() string { return canonicalHash(t) }
-
-// LoadTarget reads and validates a target file. ${VAR} and ${VAR:-default} in endpoint
-// and clock fields are expanded with lookup (os.LookupEnv in production).
-func LoadTarget(path string, lookup func(string) (string, bool)) (*Target, error) {
-	tg := &Target{}
-	if err := decodeStrict(path, tg); err != nil {
-		return nil, err
+// clustersInUse are the target cluster and, when it differs, the source cluster.
+func (c *Config) clustersInUse() []string {
+	names := []string{c.Target.Cluster}
+	if s := c.SourceCluster(); s != c.Target.Cluster {
+		names = append(names, s)
 	}
+	return names
+}
+
+func (c *Config) checkTarget(errs *fieldErrors) {
+	t := &c.Target
+	if t.Cluster == "" {
+		errs.add("target.cluster", "required")
+	} else if _, ok := c.Clusters[t.Cluster]; !ok {
+		errs.add("target.cluster", "%q is not a key in clusters", t.Cluster)
+	}
+	if len(t.AllowClusterIDs) == 0 {
+		errs.add("target.allowClusterIds", "at least one cluster ID is required (the production guard)")
+	}
+	for i, id := range t.AllowClusterIDs {
+		if strings.TrimSpace(id) == "" {
+			errs.add(fmt.Sprintf("target.allowClusterIds[%d]", i), "empty")
+		}
+	}
+	pr := t.Producer
+	errs.oneOf("target.producer.acks", pr.Acks, Enums["target.producer.acks"])
+	errs.oneOf("target.producer.compression", pr.Compression, Enums["target.producer.compression"])
+	if *pr.Idempotent && pr.Acks != "all" && slices.Contains(Enums["target.producer.acks"], pr.Acks) {
+		errs.add("target.producer.idempotent", "needs acks: all (Kafka refuses idempotence otherwise); set idempotent: false to use acks %s", pr.Acks)
+	}
+	if *pr.LingerMs < 0 {
+		errs.add("target.producer.lingerMs", "%d is below the minimum of 0", *pr.LingerMs)
+	}
+	if *pr.BatchBytes < 1024 {
+		errs.add("target.producer.batchBytes", "%d is below the minimum of 1024", *pr.BatchBytes)
+	}
+	errs.oneOf("target.timestamps", t.Timestamps, Enums["target.timestamps"])
+}
+
+func (c *Config) checkTests(errs *fieldErrors) {
+	k := c.Tests.KeepUp
+	if len(k.Multiples) == 0 {
+		errs.add("tests.keepUp.multiples", "at least one multiple is required")
+	}
+	increasing := true
+	for i, m := range k.Multiples {
+		if m <= 0 {
+			errs.add(fmt.Sprintf("tests.keepUp.multiples[%d]", i), "%v must be greater than 0", m)
+		}
+		if i > 0 && m <= k.Multiples[i-1] {
+			increasing = false
+		}
+	}
+	if !increasing {
+		errs.add("tests.keepUp.multiples", "must increase from step to step, got %v", k.Multiples)
+	}
+	switch c.Source.Mode {
+	case "observe":
+		if !slices.Equal(k.Multiples, []float64{1}) {
+			errs.add("tests.keepUp.multiples", "observe mode can only measure the arriving load ([1]), got %v", k.Multiples)
+		}
+	case "shadow":
+		if len(k.Multiples) > 0 && slices.Max(k.Multiples) > 1 {
+			errs.add("tests.keepUp.multiples", "shadow mode can't exceed 1: a live tail arrives at its own rate, got %v", k.Multiples)
+		}
+	}
+	if *k.StepMinutes < 5 {
+		errs.add("tests.keepUp.stepMinutes", "%d is below the minimum of 5", *k.StepMinutes)
+	}
+	if *k.WarmupMinutes < 0 {
+		errs.add("tests.keepUp.warmupMinutes", "%d is below the minimum of 0", *k.WarmupMinutes)
+	}
+	if *k.RefineSteps < 0 {
+		errs.add("tests.keepUp.refineSteps", "%d is below the minimum of 0", *k.RefineSteps)
+	}
+	if b := *c.Tests.CatchUp.BacklogMinutes; b < 1 {
+		errs.add("tests.catchUp.backlogMinutes", "%d is below the minimum of 1", b)
+	}
+	if b := c.Tests.BrokerLoss.Broker; b != nil && *b < 0 {
+		errs.add("tests.brokerLoss.broker", "%d is below the minimum of 0", *b)
+	}
+}
+
+func (c *Config) clusterNames() []string {
+	names := make([]string, 0, len(c.Clusters))
+	for k := range c.Clusters {
+		names = append(names, k)
+	}
+	slices.Sort(names)
+	return names
+}
+
+// TargetCluster is the cluster that receives load (or, in observe mode, is measured).
+func (c *Config) TargetCluster() *Cluster { return c.Clusters[c.Target.Cluster] }
+
+// SourceCluster is the key of the cluster the source topics are read from: source.cluster,
+// or target.cluster when that is left out.
+func (c *Config) SourceCluster() string {
+	if c.Source.Cluster != "" {
+		return c.Source.Cluster
+	}
+	return c.Target.Cluster
+}
+
+// WithCluster points the test at another cluster in clusters (understudy run --cluster).
+// The test identity doesn't change. A source left to default follows the target.
+func (c *Config) WithCluster(name string) error {
+	if _, ok := c.Clusters[name]; !ok {
+		return fmt.Errorf("--cluster: %q is not a key in clusters %v", name, c.clusterNames())
+	}
+	c.Target.Cluster = name
 	var errs fieldErrors
-	ce := &tg.ClusterEndpoints
-	expandAll := func(field string, vals []string) {
-		for i := range vals {
-			v, err := expand(vals[i], lookup)
-			if err != nil {
-				errs.add(fmt.Sprintf("%s[%d]", field, i), "%v", err)
-			}
-			vals[i] = v
+	for _, n := range c.clustersInUse() {
+		if cl := c.Clusters[n]; cl != nil {
+			errs = append(errs, cl.unresolved...)
 		}
 	}
-	expandAll("cluster_endpoints.bootstrap_servers", ce.BootstrapServers)
-	expandAll("cluster_endpoints.jmx_endpoints", ce.JMXEndpoints)
-	expandAll("cluster_endpoints.node_exporter_endpoints", ce.NodeExporterEndpoints)
-	if v, err := expand(tg.Clock.NTPServer, lookup); err != nil {
-		errs.add("clock.ntp_server", "%v", err)
-	} else {
-		tg.Clock.NTPServer = v
+	c.checkReplayIntoSource(&errs)
+	if len(errs) > 0 {
+		return fmt.Errorf("--cluster %s: %s", name, strings.Join(errs, "; "))
 	}
-	if tg.Clock.NTPServer == "" {
-		tg.Clock.NTPServer = "time.cloudflare.com"
-	}
-	if ce.SecurityProtocol == "" {
-		ce.SecurityProtocol = "PLAINTEXT"
-	}
-
-	if tg.SchemaVersion != SchemaVersion {
-		errs.add("schema_version", "%d is not supported (this build reads %d)", tg.SchemaVersion, SchemaVersion)
-	}
-	if tg.Name == "" {
-		errs.add("name", "required")
-	}
-	if len(ce.BootstrapServers) == 0 {
-		errs.add("cluster_endpoints.bootstrap_servers", "at least one broker is required")
-	}
-	switch ce.SecurityProtocol {
-	case "PLAINTEXT":
-	case "SSL", "SASL_SSL", "SASL_PLAINTEXT":
-		errs.add("cluster_endpoints.security_protocol", "%q is not implemented yet (M1 supports PLAINTEXT)", ce.SecurityProtocol)
-	default:
-		errs.add("cluster_endpoints.security_protocol", "%q is not one of [PLAINTEXT SSL SASL_SSL SASL_PLAINTEXT]", ce.SecurityProtocol)
-	}
-	if len(ce.JMXEndpoints) == 0 {
-		errs.add("cluster_endpoints.jmx_endpoints", "at least one endpoint is required (broker metrics are how capacity is judged)")
-	}
-	normalizeAll := func(field string, vals []string) {
-		for i, v := range vals {
-			u, err := metricsURL(v)
-			if err != nil {
-				errs.add(fmt.Sprintf("%s[%d]", field, i), "%v", err)
-				continue
-			}
-			vals[i] = u
-		}
-	}
-	normalizeAll("cluster_endpoints.jmx_endpoints", ce.JMXEndpoints)
-	normalizeAll("cluster_endpoints.node_exporter_endpoints", ce.NodeExporterEndpoints)
-	errs.oneOf("placement.observer", tg.Placement.Observer, observerPlacements)
-	errs.oneOf("placement.generator", tg.Placement.Generator, generatorPlaces)
-	if err := errs.err(path); err != nil {
-		return nil, err
-	}
-	return tg, nil
+	return nil
 }
 
-// Hash is the SHA-256 of the resolved target's canonical JSON.
-func (tg *Target) Hash() string { return canonicalHash(tg) }
+// Unsupported lists what the config asks for that this build can't run yet. Load accepts
+// anything the schema allows, so the schema's own example loads; run and preflight refuse
+// a config with anything listed here.
+func (c *Config) Unsupported() []string {
+	var u []string
+	add := func(format string, a ...any) { u = append(u, fmt.Sprintf(format, a...)) }
+	if c.Source.Mode == "shadow" {
+		add("source.mode: shadow is not built yet (observe and mirror are)")
+	}
+	if cd := c.Source.Conditions; cd != nil && (cd.JitterMs != 0 || len(cd.Events) > 0) {
+		add("source.conditions: only loop is built (jitterMs and events are not)")
+	}
+	if cd := c.Source.Conditions; c.Source.Mode == "mirror" && cd != nil && !*cd.Loop {
+		add("source.conditions.loop: false is not built: keep-up replays the same window at every step, looping it")
+	}
+	if c.Flink != nil {
+		add("flink: not built yet")
+	}
+	if !*c.Tests.KeepUp.Enabled {
+		add("tests.keepUp: disabled, and it is the only test built, so there is nothing to run")
+	}
+	if *c.Tests.CatchUp.Enabled {
+		add("tests.catchUp: not built yet (set enabled: false)")
+	}
+	if *c.Tests.BrokerLoss.Enabled {
+		add("tests.brokerLoss: not built yet (set enabled: false)")
+	}
+	if *c.Tests.NoLoss.Enabled {
+		add("tests.noLoss: not built yet (set enabled: false)")
+	}
+	if c.Target.Timestamps == "source" {
+		add("target.timestamps: source is not built yet")
+	}
+	for _, name := range c.clustersInUse() {
+		cl, p := c.Clusters[name], "clusters."+name
+		if cl == nil {
+			continue
+		}
+		if cl.Security.Protocol != "PLAINTEXT" {
+			add("%s.security.protocol: %q is not built yet (PLAINTEXT only)", p, cl.Security.Protocol)
+		}
+		if len(cl.Metrics.Prometheus) == 0 {
+			add("%s.metrics.prometheus: running without broker metrics is not built yet (capacity is judged from them)", p)
+		}
+		if len(cl.Metrics.Jolokia) > 0 {
+			add("%s.metrics.jolokia: not built yet", p)
+		}
+	}
+	if slices.Contains(c.Output.Formats, "html") {
+		add("output.formats: html is not built yet (md, json and csv are)")
+	}
+	return u
+}
+
+// Hash is the test identity: the SHA-256 of the canonical JSON of everything except
+// where the test runs. Left out: clusters, source.cluster, target.cluster,
+// target.allowClusterIds, flink.rest, flink.tokenEnv and output.
+func (c *Config) Hash() string {
+	id := *c
+	id.Clusters = nil
+	id.Source.Cluster = ""
+	id.Target.Cluster = ""
+	id.Target.AllowClusterIDs = nil
+	if c.Flink != nil {
+		f := *c.Flink
+		f.REST, f.TokenEnv = "", ""
+		id.Flink = &f
+	}
+	id.Output = Output{}
+	return canonicalHash(&id)
+}
+
+// Hash identifies the resolved connection settings (after ${VAR} expansion).
+func (cl *Cluster) Hash() string { return canonicalHash(cl) }
 
 // decodeStrict decodes one YAML document into v, rejecting unknown fields.
 func decodeStrict(path string, v any) error {
@@ -289,7 +797,7 @@ func decodeStrict(path string, v any) error {
 }
 
 func canonicalHash(v any) string {
-	b, err := json.Marshal(v) // struct field order is fixed, so this is deterministic
+	b, err := json.Marshal(v) // struct field order is fixed and map keys are sorted
 	if err != nil {
 		panic(err) // only plain data types; cannot fail
 	}

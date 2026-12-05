@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
+	"github.com/8BitTacoSupreme/understudy/internal/hdr"
+	"github.com/8BitTacoSupreme/understudy/internal/replay"
 	"github.com/8BitTacoSupreme/understudy/internal/scrape"
 	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
@@ -105,7 +107,7 @@ func TestSeriesLabelsPhasesAndSources(t *testing.T) {
 		{At: t0.Add(15 * time.Second), Phase: "window", Snaps: []*scrape.Snapshot{b(1500, 15*time.Second)}},
 	}
 	secs := []consume.Second{{Unix: t0.Unix(), Records: 7}, {Unix: t0.Unix() + 6, Records: 9}}
-	pts := series(ticks, jmx, nil, ids, secs, t0.Add(5*time.Second), nil)
+	pts := series(ticks, jmx, nil, ids, secs, nil, warmupThen(t0.Add(5*time.Second)), nil)
 	phases := map[float64]string{}
 	for _, p := range pts {
 		if p.Source == "observer" && p.Metric == "records" {
@@ -127,5 +129,56 @@ func TestSeriesLabelsPhasesAndSources(t *testing.T) {
 	}
 	if got[0].Phase != "window" || got[1].Phase != "window" {
 		t.Errorf("phases = %s, %s", got[0].Phase, got[1].Phase)
+	}
+}
+
+// A step's send figures are its window's: counts, bytes per second over the window, and
+// send delay and time to ack as the window's distributions, each in its own place.
+func TestSendSummaryIsTheWindows(t *testing.T) {
+	w := replay.SendWindow{Scheduled: 1000, Sent: 990, Acked: 980, Failed: 2, Bytes: 50000,
+		Delay: hdr.Latency{OK: true, N: 990, P50: 0.4, P90: 1.1, P99: 3, Max: 9},
+		Ack:   hdr.Latency{OK: true, N: 980, P50: 5, P90: 8, P99: 12, Max: 40}}
+	s := sendSummary(w, 20, "boom")
+	want := SendSummary{Scheduled: 1000, Sent: 990, Acked: 980, Failed: 2, BytesPerSec: 2500, Delay: w.Delay, Ack: w.Ack, LastError: "boom"}
+	if s != want {
+		t.Errorf("summary = %+v\nwant %+v", s, want)
+	}
+	w.Failed = 0
+	if s := sendSummary(w, 0, "an old error"); s.LastError != "" || s.BytesPerSec != 0 {
+		t.Errorf("no failure and no whole second: last error %q, %v B/s; want none, 0", s.LastError, s.BytesPerSec)
+	}
+}
+
+// Mirror mode: the replay's own seconds are in the series too, so a run that fell behind
+// shows when. A second with no sends or acks has counts but no latency points.
+func TestSeriesHasTheReplaysSeconds(t *testing.T) {
+	sends := []replay.SendSecond{
+		{Unix: t0.Unix(), Scheduled: 100, Sent: 98, Acked: 95, Failed: 1, Bytes: 4900,
+			Delay: hdr.Latency{OK: true, P50: 0.2, P99: 3.5, Max: 7},
+			Ack:   hdr.Latency{OK: true, P50: 4, P99: 9, Max: 12}},
+		{Unix: t0.Unix() + 1, Scheduled: 5},
+	}
+	pts := series(nil, nil, nil, nil, nil, sends, warmupThen(t0), nil)
+	got := map[string]float64{}
+	for _, p := range pts {
+		if p.Source != "replay" || p.Phase != "window" {
+			t.Errorf("point %+v: want source replay, phase window", p)
+		}
+		got[strconv.FormatInt(int64(p.Unix), 10)+" "+p.Metric] = p.Value
+	}
+	s0, s1 := strconv.FormatInt(t0.Unix(), 10)+" ", strconv.FormatInt(t0.Unix()+1, 10)+" "
+	want := map[string]float64{
+		s0 + "scheduled": 100, s0 + "sent": 98, s0 + "acked": 95, s0 + "failed": 1, s0 + "send_bytes": 4900,
+		s0 + "send_delay_p50_ms": 0.2, s0 + "send_delay_p99_ms": 3.5, s0 + "send_delay_max_ms": 7,
+		s0 + "ack_p50_ms": 4, s0 + "ack_p99_ms": 9, s0 + "ack_max_ms": 12,
+		s1 + "scheduled": 5, s1 + "sent": 0, s1 + "acked": 0, s1 + "failed": 0, s1 + "send_bytes": 0,
+	}
+	for k, v := range want {
+		if g, ok := got[k]; !ok || g != v {
+			t.Errorf("%s = %v (present %v), want %v", k, g, ok, v)
+		}
+	}
+	if len(got) != len(want) {
+		t.Errorf("%d points, want %d: %v", len(got), len(want), got)
 	}
 }

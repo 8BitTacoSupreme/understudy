@@ -31,11 +31,15 @@ import (
 
 // Options configure one run.
 type Options struct {
-	TestPath, TargetPath string
-	Version              string
-	Out                  io.Writer // progress lines
-	LookupEnv            func(string) (string, bool)
-	NTPQuery             clock.Query
+	// Config is a loaded understudy.yaml, already pointed at its cluster (WithCluster).
+	Config     *config.Config
+	ConfigPath string
+	Version    string
+	Out        io.Writer // progress lines
+	NTPQuery   clock.Query
+	// Timing replaces the config's warmup and step lengths when set. Tests use seconds,
+	// where the schema's minimum is 5 minutes; the result records what was used.
+	Timing Timing
 	// PreflightOnly stops after the checks: nothing is consumed or measured.
 	PreflightOnly bool
 }
@@ -46,39 +50,34 @@ const maxScrapeBytes = 32 << 20
 // ErrPreflight marks a run that stopped before measuring.
 var ErrPreflight = errors.New("preflight failed")
 
-// Execute runs the test against the target. It always returns a Result when the configs
-// load, including for failed and aborted runs, so a report can say what happened.
+// Execute runs the config's test against its target cluster. It always returns a Result
+// for a runnable config, including for failed and aborted runs, so a report can say what
+// happened.
 func Execute(ctx context.Context, o Options) (*Result, error) {
 	if o.Out == nil {
 		o.Out = io.Discard
 	}
-	if o.LookupEnv == nil {
-		o.LookupEnv = os.LookupEnv
-	}
 	if o.NTPQuery == nil {
 		o.NTPQuery = clock.DefaultQuery
 	}
-	test, err := config.LoadTest(o.TestPath)
-	if err != nil {
-		return nil, err
+	cfg := o.Config
+	if u := cfg.Unsupported(); len(u) > 0 {
+		return nil, fmt.Errorf("%s: this build can't run it:\n  %s", o.ConfigPath, strings.Join(u, "\n  "))
 	}
-	target, err := config.LoadTarget(o.TargetPath, o.LookupEnv)
-	if err != nil {
-		return nil, err
-	}
+	cluster := cfg.TargetCluster()
 	now := time.Now().UTC()
 	r := &Result{
 		SchemaVersion: ResultSchemaVersion,
-		RunID:         now.Format("20060102T150405Z") + "-" + test.Name + "-" + target.Name,
+		RunID:         now.Format("20060102T150405Z") + "-" + cfg.Name + "-" + cfg.Target.Cluster,
 		Tool:          Tool{Version: o.Version, Go: runtime.Version(), GOOS: runtime.GOOS, GOARCH: runtime.GOARCH},
-		Test:          test, TestHash: test.Hash(), TestPath: o.TestPath,
-		Target: target, TargetHash: target.Hash(), TargetPath: o.TargetPath,
+		Config:        cfg, ConfigPath: o.ConfigPath, TestHash: cfg.Hash(),
+		Cluster: cfg.Target.Cluster, ClusterHash: cluster.Hash(),
 		Started: now,
 	}
-	if p := test.TrafficSource.GeneratorConfigPath; p != "" {
-		r.Generator = generatorKeys(p)
+	if g := cfg.Source.Generator; g != nil && g.ConfigPath != "" {
+		r.Generator = generatorKeys(g.ConfigPath)
 	}
-	e := &engine{o: o, r: r, test: test, target: target, http: &http.Client{}}
+	e := &engine{o: o, r: r, cfg: cfg, cluster: cluster, http: &http.Client{}}
 	if err := e.preflight(ctx); err != nil {
 		r.Status, r.Reason, r.Finished = "failed", err.Error(), time.Now().UTC()
 		return r, fmt.Errorf("%w: %v", ErrPreflight, err)
@@ -87,20 +86,37 @@ func Execute(ctx context.Context, o Options) (*Result, error) {
 		r.Status, r.Finished = "preflight-passed", time.Now().UTC()
 		return r, nil
 	}
-	e.measure(ctx)
+	if cfg.Source.Mode == "mirror" {
+		e.keepUp(ctx)
+	} else {
+		e.measure(ctx)
+	}
 	return r, nil
 }
 
+// Timing is a warmup and a step length.
+type Timing struct{ Warmup, Step time.Duration }
+
+// timing is Options.Timing when set, else the config's minutes.
+func (e *engine) timing() Timing {
+	if t := e.o.Timing; t.Step > 0 {
+		return t
+	}
+	ku := e.cfg.Tests.KeepUp
+	return Timing{Warmup: time.Duration(*ku.WarmupMinutes) * time.Minute, Step: time.Duration(*ku.StepMinutes) * time.Minute}
+}
+
 type engine struct {
-	o      Options
-	r      *Result
-	test   *config.Test
-	target *config.Target
-	http   *http.Client
-	cl     *kgo.Client
-	topics []string
-	jmx    []string
-	node   []string
+	o       Options
+	r       *Result
+	cfg     *config.Config
+	cluster *config.Cluster
+	http    *http.Client
+	replay  *replayPlan // mirror mode: what preflight approved
+	cl      *kgo.Client
+	topics  []string
+	jmx     []string
+	node    []string
 }
 
 func (e *engine) logf(format string, a ...any) { fmt.Fprintf(e.o.Out, format+"\n", a...) }
@@ -113,30 +129,43 @@ func (e *engine) check(name, status, format string, a ...any) {
 
 func (e *engine) preflight(ctx context.Context) error {
 	pf := &e.r.Preflight
-	ce := e.target.ClusterEndpoints
-	for _, t := range e.test.TrafficSource.TargetTopics {
-		e.topics = append(e.topics, t.Name)
+	cl := e.cluster
+	mirror := e.cfg.Source.Mode == "mirror"
+	// The observer reads, and the broker metrics are for, the topics records land on: the
+	// source topics in observe mode, the replayAs topics in mirror mode.
+	for _, t := range e.cfg.Source.Topics {
+		if mirror {
+			e.topics = append(e.topics, t.ReplayAs)
+		} else {
+			e.topics = append(e.topics, t.Name)
+		}
 	}
-	e.jmx, e.node = ce.JMXEndpoints, ce.NodeExporterEndpoints
-	e.logf("preflight: test %s (%s…) against target %s (%s…)", e.test.Name, e.r.TestHash[:12], e.target.Name, e.r.TargetHash[:12])
-	e.logf("  bootstrap %v, jmx %v, node %v", ce.BootstrapServers, e.jmx, e.node)
+	e.jmx, e.node = cl.Metrics.Prometheus, cl.Metrics.Node
+	e.logf("preflight: test %s (%s…) against cluster %s (%s…)", e.cfg.Name, e.r.TestHash[:12], e.r.Cluster, e.r.ClusterHash[:12])
+	e.logf("  bootstrap %v, jmx %v, node %v", cl.Brokers, e.jmx, e.node)
 
 	pf.Observer = fingerprint.Self(e.o.Version)
 	e.check("observer", "pass", "%s %s/%s, %d CPUs, container=%v", pf.Observer.Hostname, pf.Observer.GOOS, pf.Observer.GOARCH, pf.Observer.NumCPU, pf.Observer.InContainer)
 
-	cl, err := kgo.NewClient(kgo.SeedBrokers(ce.BootstrapServers...), kgo.ClientID("understudy-preflight"))
+	kc, err := kgo.NewClient(kgo.SeedBrokers(cl.Brokers...), kgo.ClientID("understudy-preflight"))
 	if err != nil {
 		e.check("kafka", "fail", "%v", err)
 		return err
 	}
-	e.cl = cl
+	e.cl = kc
 	defer func() { e.cl.Close() }()
-	adm := kadm.NewClient(cl)
+	adm := kadm.NewClient(kc)
 	mctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	if mirror {
+		if missing := missingTopics(mctx, adm, e.topics); len(missing) > 0 {
+			e.check("replayAs topics", "fail", "%v don't exist on the target cluster: create them first (Understudy never changes a cluster)", missing)
+			return fmt.Errorf("replayAs topics %v don't exist", missing)
+		}
+	}
 	cluster, err := kadmin.Describe(mctx, adm, e.topics)
 	if err != nil {
-		e.check("kafka", "fail", "cannot describe %v via %v: %v", e.topics, ce.BootstrapServers, err)
+		e.check("kafka", "fail", "cannot describe %v via %v: %v", e.topics, cl.Brokers, err)
 		return fmt.Errorf("kafka: %v", err)
 	}
 	pf.Cluster = cluster
@@ -177,7 +206,7 @@ func (e *engine) preflight(ctx context.Context) error {
 
 	pf.RTTFloorMs = map[int32]float64{}
 	for _, id := range ids {
-		d, err := kadmin.RTTFloor(mctx, cl, id, 20)
+		d, err := kadmin.RTTFloor(mctx, kc, id, 20)
 		if err != nil {
 			e.check(fmt.Sprintf("rtt broker %d", id), "fail", "%v", err)
 			return err
@@ -238,31 +267,54 @@ func (e *engine) preflight(ctx context.Context) error {
 		return fmt.Errorf("endpoints not answering: %v", failed)
 	}
 
-	pf.NTP = clock.MeasureNTP(e.target.Clock.NTPServer, 5, e.o.NTPQuery)
+	pf.NTP = clock.MeasureNTP(cl.NTPServer, 5, e.o.NTPQuery)
 	if pf.NTP.Err != "" {
 		e.check("ntp", "warn", "%s", pf.NTP.Err)
 	} else {
 		e.check("ntp", "pass", "observer offset %+.3f ± %.3f ms vs %s (stratum %d)", pf.NTP.OffsetMs, pf.NTP.ErrorBoundMs, pf.NTP.Server, pf.NTP.Stratum)
 	}
-	pm := e.test.TestModules.PassiveE2ELatency
-	pf.Clock = clock.Assess(e.target.Placement.Generator, pf.NTP, pm.MaxNTPSkewMs)
+	if mirror {
+		pf.Clock = clock.E2E{Status: "single-clock", Gateable: true,
+			Detail: "replay: each record's send and read are matched by partition and offset on Understudy's own monotonic clock (ADR-0004)"}
+	} else {
+		pf.Clock = clock.Assess(cl.Placement.Generator, pf.NTP, config.MaxNTPSkewMs)
+	}
 	status := "pass"
 	if !pf.Clock.Gateable {
 		status = "warn"
 	}
 	e.check("e2e clock", status, "%s: %s", pf.Clock.Status, pf.Clock.Detail)
 
-	pf.Isolation = fingerprint.AssessIsolation(e.target.Placement.Observer, pf.Observer, nodes)
+	pf.Isolation = fingerprint.AssessIsolation(cl.Placement.Observer, pf.Observer, nodes)
 	status = "pass"
 	if pf.Isolation.Tag != "isolated" {
 		status = "warn"
 	}
 	e.check("isolation", status, "%s: %s", pf.Isolation.Tag, pf.Isolation.Detail)
+	if mirror {
+		return e.preflightReplay(ctx, adm, cluster)
+	}
 	return nil
 }
 
-func (e *engine) interval() time.Duration {
-	return time.Duration(e.test.TestModules.JMXBrokerTelemetry.ScrapeIntervalMs) * time.Millisecond
+func (e *engine) interval() time.Duration { return config.ScrapeInterval }
+
+// scrapeAll scrapes every endpoint once, in parallel, and keeps only the series the
+// analysis reads: a run holds every scrape until it ends, and a whole JMX scrape grows with
+// the cluster's topic count (942 topics: 3.1 MB a scrape, and a ladder ran out of memory).
+func (e *engine) scrapeAll(ctx context.Context, endpoints []string) []*scrape.Snapshot {
+	keep := window.Needed(e.topics)
+	snaps := make([]*scrape.Snapshot, len(endpoints))
+	var wg sync.WaitGroup
+	for i, ep := range endpoints {
+		wg.Add(1)
+		go func(i int, ep string) {
+			defer wg.Done()
+			snaps[i] = scrape.Fetch(ctx, e.http, ep, e.scrapeTimeout(), maxScrapeBytes).Keep(keep)
+		}(i, ep)
+	}
+	wg.Wait()
+	return snaps
 }
 
 // scrapeTimeout is shorter than the interval so a slow endpoint can't stack scrapes.
@@ -283,15 +335,17 @@ func (e *engine) measure(ctx context.Context) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		cerr = consume.Run(cctx, e.target.ClusterEndpoints.BootstrapServers, e.topics, obs)
+		cerr = consume.Run(cctx, e.cluster.Brokers, e.topics, obs)
 	}()
 
 	interval := e.interval()
+	tm := e.timing()
+	warmup, step := tm.Warmup, tm.Step
 	start := time.Now()
-	warmupEnd := start.Add(time.Duration(e.test.WarmupSeconds) * time.Second)
-	windowEnd := warmupEnd.Add(time.Duration(e.test.DurationSeconds) * time.Second)
+	warmupEnd := start.Add(warmup)
+	windowEnd := warmupEnd.Add(step)
 	r.WindowStart = warmupEnd.UTC()
-	e.logf("measuring: warmup %ds, window %ds, scrape every %v (Ctrl-C stops and writes a partial report)", e.test.WarmupSeconds, e.test.DurationSeconds, interval)
+	e.logf("measuring: warmup %v, window %v, scrape every %v (Ctrl-C stops and writes a partial report)", warmup, step, interval)
 
 	endpoints := append(append([]string{}, e.jmx...), e.node...)
 	var ticks []tick
@@ -313,17 +367,7 @@ func (e *engine) measure(ctx context.Context) {
 		if !at.Before(warmupEnd) {
 			phase = "window"
 		}
-		snaps := make([]*scrape.Snapshot, len(endpoints))
-		var sw sync.WaitGroup
-		for i, ep := range endpoints {
-			sw.Add(1)
-			go func(i int, ep string) {
-				defer sw.Done()
-				snaps[i] = scrape.Fetch(ctx, e.http, ep, e.scrapeTimeout(), maxScrapeBytes)
-			}(i, ep)
-		}
-		sw.Wait()
-		ticks = append(ticks, tick{At: at, Phase: phase, Snaps: snaps})
+		ticks = append(ticks, tick{At: at, Phase: phase, Snaps: e.scrapeAll(ctx, endpoints)})
 		if k%max(1, int(10*time.Second/interval)) == 0 {
 			e.progress(start, phase, ticks, obs)
 		}
@@ -422,7 +466,7 @@ func (e *engine) finalize(ticks []tick, obs *consume.Observer, warmupEnd time.Ti
 	}
 
 	ids := r.Preflight.JMXBroker
-	r.Series = series(ticks, e.jmx, e.node, ids, secs, warmupEnd, e.topics)
+	r.Series = series(ticks, e.jmx, e.node, ids, secs, nil, warmupThen(warmupEnd), e.topics)
 	r.Notes = append(r.Notes,
 		"Broker TotalTimeMs is rounded to whole ms per request by Kafka (RequestChannel.scala), so sub-ms requests count as 0.",
 		"E2E is measured when franz-go has decoded a fetch response (OnFetchRecordBuffered); CreateTime has 1 ms resolution.",

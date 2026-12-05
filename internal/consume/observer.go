@@ -11,6 +11,8 @@ import (
 
 	"github.com/HdrHistogram/hdrhistogram-go"
 	"github.com/twmb/franz-go/pkg/kgo"
+
+	"github.com/8BitTacoSupreme/understudy/internal/hdr"
 )
 
 // batchHeaderBytes is the size of a v2 record batch header (baseOffset 8, length 4,
@@ -37,25 +39,41 @@ type Second struct {
 	Batches   int64 `json:"batches"`
 	WireBytes int64 `json:"wire_bytes"`
 	// FetchErrors counts errors returned by polling.
-	FetchErrors int64                   `json:"fetch_errors"`
-	hist        *hdrhistogram.Histogram // E2E in µs
+	FetchErrors int64    `json:"fetch_errors"`
+	hist        hdr.Hist // E2E in µs
 }
 
 // Observer implements franz-go's fetch hooks and keeps per-second buckets.
 type Observer struct {
 	mu      sync.Mutex
 	secs    map[int64]*Second
+	newest  int64 // the newest second with an E2E value
 	lastErr string
+	// keyed, when set, receives every record instead of the CreateTime E2E (replay mode).
+	keyed func(topic string, partition int32, offset int64, at time.Time)
 }
 
-// NewObserver returns an empty observer.
+// NewObserver returns an empty observer that measures E2E from CreateTime.
 func NewObserver() *Observer { return &Observer{secs: map[int64]*Second{}} }
+
+// NewKeyedObserver returns an observer for replay mode (ADR-0004). It counts records and
+// passes each one's topic, partition, offset and read time to match; the matcher reports
+// E2E back with RecordE2E. CreateTime is not used.
+func NewKeyedObserver(match func(topic string, partition int32, offset int64, at time.Time)) *Observer {
+	return &Observer{secs: map[int64]*Second{}, keyed: match}
+}
+
+// RecordE2E adds one E2E measured elsewhere (by the replay matcher), in the second of at.
+func (o *Observer) RecordE2E(at time.Time, d time.Duration) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.recordLatency(o.bucket(at.Unix()), d)
+}
 
 func (o *Observer) bucket(sec int64) *Second {
 	b := o.secs[sec]
 	if b == nil {
-		// 3 significant figures: 0.1% resolution from 1 µs to an hour.
-		b = &Second{Unix: sec, hist: hdrhistogram.New(1, maxE2EMicros, 3)}
+		b = &Second{Unix: sec}
 		o.secs[sec] = b
 	}
 	return b
@@ -64,7 +82,16 @@ func (o *Observer) bucket(sec int64) *Second {
 // OnFetchRecordBuffered is called by franz-go once a fetch response has been decoded,
 // for each record, before the record is polled. Measuring here leaves the poll loop out.
 func (o *Observer) OnFetchRecordBuffered(r *kgo.Record) {
-	o.record(r.Timestamp, r.Attrs.TimestampType() == 1, time.Now())
+	now := time.Now()
+	if o.keyed != nil {
+		o.mu.Lock()
+		o.bucket(now.Unix()).Records++
+		o.mu.Unlock()
+		// Outside the lock: the matcher may call RecordE2E.
+		o.keyed(r.Topic, r.Partition, r.Offset, now)
+		return
+	}
+	o.record(r.Timestamp, r.Attrs.TimestampType() == 1, now)
 }
 
 func (o *Observer) record(ts time.Time, logAppendTime bool, now time.Time) {
@@ -81,12 +108,25 @@ func (o *Observer) record(ts time.Time, logAppendTime bool, now time.Time) {
 		b.Negatives++
 		return
 	}
+	o.recordLatency(b, d)
+}
+
+// recordLatency adds d to b's histogram; the caller holds mu.
+func (o *Observer) recordLatency(b *Second, d time.Duration) {
 	us := d.Microseconds()
 	if us < 1 {
 		us = 1 // CreateTime has 1 ms resolution, so a sub-µs E2E only means "this millisecond"
 	}
-	if err := b.hist.RecordValue(us); err != nil {
+	if err := b.hist.Record(us); err != nil {
 		b.Overflow++
+	}
+	if b.Unix > o.newest { // pack the seconds now hdr.PackAfter behind
+		o.newest = b.Unix
+		for _, old := range o.secs {
+			if old.Unix <= b.Unix-hdr.PackAfter {
+				old.hist.Pack()
+			}
+		}
 	}
 }
 
@@ -117,7 +157,7 @@ func (o *Observer) Seconds() []Second {
 	out := make([]Second, 0, len(o.secs))
 	for _, b := range o.secs {
 		c := *b
-		c.hist = hdrhistogram.Import(b.hist.Export())
+		c.hist = b.hist.Copy()
 		out = append(out, c)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Unix < out[j].Unix })
@@ -132,18 +172,8 @@ func (o *Observer) LastError() string {
 }
 
 // Latency is an E2E distribution in milliseconds. OK is false when no CreateTime record
-// was measured, so an idle topic never shows a latency. Percentiles and Max are the top
-// of their HDR bucket (3 significant figures): at most 0.1% above the recorded value.
-type Latency struct {
-	OK   bool    `json:"ok"`
-	N    int64   `json:"n"`
-	Min  float64 `json:"min_ms"`
-	P50  float64 `json:"p50_ms"`
-	P95  float64 `json:"p95_ms"`
-	P99  float64 `json:"p99_ms"`
-	P999 float64 `json:"p999_ms"`
-	Max  float64 `json:"max_ms"`
-}
+// was measured, so an idle topic never shows a latency.
+type Latency = hdr.Latency
 
 // Summary aggregates a run of seconds.
 type Summary struct {
@@ -172,33 +202,16 @@ func Summarize(secs []Second, from, to int64) Summary {
 		s.Batches += b.Batches
 		s.WireBytes += b.WireBytes
 		s.FetchErrors += b.FetchErrors
-		if b.hist != nil {
-			h.Merge(b.hist)
+		if r := b.hist.Read(); r != nil {
+			h.Merge(r)
 		}
 	}
-	s.E2E = latency(h)
+	s.E2E = hdr.LatencyOf(h)
 	return s
 }
 
 // SecondLatency is one second's E2E distribution.
-func (b Second) Latency() Latency { return latency(b.hist) }
-
-func latency(h *hdrhistogram.Histogram) Latency {
-	if h == nil || h.TotalCount() == 0 {
-		return Latency{}
-	}
-	ms := func(us int64) float64 { return float64(us) / 1000 }
-	return Latency{
-		OK:   true,
-		N:    h.TotalCount(),
-		Min:  ms(h.Min()),
-		P50:  ms(h.ValueAtQuantile(50)),
-		P95:  ms(h.ValueAtQuantile(95)),
-		P99:  ms(h.ValueAtQuantile(99)),
-		P999: ms(h.ValueAtQuantile(99.9)),
-		Max:  ms(h.Max()),
-	}
-}
+func (b Second) Latency() Latency { return hdr.LatencyOf(b.hist.Read()) }
 
 // Settings are the observer consumer settings, set explicitly so tunings.csv can state
 // them rather than rely on client defaults.
@@ -216,19 +229,38 @@ var Settings = map[string]string{
 // Run consumes topics from their current end until ctx ends. Records are dropped after the
 // hooks have measured them.
 func Run(ctx context.Context, seeds, topics []string, o *Observer, extra ...kgo.Opt) error {
-	opts := append([]kgo.Opt{
-		kgo.SeedBrokers(seeds...),
-		kgo.ClientID("understudy-observer"),
+	return run(ctx, seeds, o, append([]kgo.Opt{
 		// No ConsumerGroup: direct consumption of every partition, nothing committed.
 		kgo.ConsumeTopics(topics...),
 		kgo.ConsumeResetOffset(kgo.NewOffset().AtEnd()),
+	}, extra...)...)
+}
+
+// RunFrom consumes exactly the given partitions, each from its given offset, until ctx
+// ends. Replay mode starts it at the end offsets taken before the first send, so no
+// replayed record is missed while the client finds the end.
+func RunFrom(ctx context.Context, seeds []string, offsets map[string]map[int32]int64, o *Observer) error {
+	at := map[string]map[int32]kgo.Offset{}
+	for t, ps := range offsets {
+		at[t] = map[int32]kgo.Offset{}
+		for p, off := range ps {
+			at[t][p] = kgo.NewOffset().At(off)
+		}
+	}
+	return run(ctx, seeds, o, kgo.ConsumePartitions(at))
+}
+
+func run(ctx context.Context, seeds []string, o *Observer, consume ...kgo.Opt) error {
+	opts := append([]kgo.Opt{
+		kgo.SeedBrokers(seeds...),
+		kgo.ClientID("understudy-observer"),
 		// fetch.min.bytes=1: the broker answers as soon as any record lands, so the
 		// long-poll wait never adds to E2E. 500 ms matches the Java client default.
 		kgo.FetchMinBytes(1),
 		kgo.FetchMaxWait(500 * time.Millisecond),
 		kgo.FetchIsolationLevel(kgo.ReadUncommitted()),
 		kgo.WithHooks(o),
-	}, extra...)
+	}, consume...)
 	cl, err := kgo.NewClient(opts...)
 	if err != nil {
 		return err

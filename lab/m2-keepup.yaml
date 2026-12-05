@@ -1,0 +1,65 @@
+# M2: keep-up in mirror mode. Replays a recorded window of the lab's Datagen topic at 1x,
+# 2x, 3x and 5x its recorded rate, judges each step, and narrows the range once.
+#
+#   bash lab/aio/up.sh          # Datagen writes understudy.m1.datagen; up.sh creates understudy.m2.replay
+#   # after a few minutes of Datagen, pick a window inside them:
+#   export UNDERSTUDY_WINDOW_FROM=$(date -u -v-4M +%Y-%m-%dT%H:%M:%SZ) UNDERSTUDY_WINDOW_TO=$(date -u -v-1M +%Y-%m-%dT%H:%M:%SZ)
+#   bash scripts/observe.sh -c lab/m2-keepup.yaml
+#
+# The source is always the laptop lab, so `--cluster linode` replays the very same records
+# into the Linode: the same test, with the source read load off the cluster under test.
+version: 1
+name: m2-keepup
+
+source:
+  mode: mirror
+  cluster: laptop-docker
+  topics:
+    - name: understudy.m1.datagen
+      replayAs: understudy.m2.replay
+  window:
+    from: "${UNDERSTUDY_WINDOW_FROM}"
+    to: "${UNDERSTUDY_WINDOW_TO}"
+  conditions:
+    # A 3-minute window can't fill 6-minute steps at 5x without looping.
+    loop: true
+
+clusters:
+  laptop-docker:
+    bootstrap: broker:29092
+    security:
+      protocol: PLAINTEXT
+    metrics:
+      prometheus: ["broker:9404"]
+      node: ["node-exporter:9100"]
+    environmentTag: docker-desktop-arm64
+    placement:
+      observer: same-host
+  linode:
+    bootstrap: ${UNDERSTUDY_LINODE_HOST}:9092
+    security:
+      protocol: PLAINTEXT
+    metrics:
+      prometheus: ["${UNDERSTUDY_LINODE_HOST}:9404"]
+      node: ["${UNDERSTUDY_LINODE_HOST}:9100"]
+    environmentTag: linode-x86
+    placement:
+      observer: isolated
+
+target:
+  cluster: laptop-docker
+  allowClusterIds: ["MkU3OEVBNTcwNTJENDM2Qk"]
+
+tests:
+  keepUp:
+    multiples: [1, 2, 3, 5]
+    warmupMinutes: 1
+    stepMinutes: 5
+    refineSteps: 1
+  catchUp:
+    enabled: false
+  noLoss:
+    enabled: false
+
+thresholds:
+  p99Ms: 100

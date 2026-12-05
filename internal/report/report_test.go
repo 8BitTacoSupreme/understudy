@@ -11,6 +11,7 @@ import (
 	"github.com/8BitTacoSupreme/understudy/internal/config"
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
 	"github.com/8BitTacoSupreme/understudy/internal/kadmin"
+	"github.com/8BitTacoSupreme/understudy/internal/replay"
 	"github.com/8BitTacoSupreme/understudy/internal/run"
 	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
@@ -23,12 +24,15 @@ func ok(x float64) window.Value { return window.Value{V: x, OK: true} }
 func sample() *run.Result {
 	return &run.Result{
 		RunID: "r1", Status: "complete",
-		Test:        &config.Test{Name: "t", TrafficSource: config.TrafficSource{Kind: "datagen", GeneratorConfig: "../lab/gen.json"}},
-		Target:      &config.Target{Name: "g", EnvironmentTag: "tag"},
+		Config: &config.Config{Name: "t",
+			Source:   config.Source{Mode: "observe", Generator: &config.Generator{Kind: "datagen", Config: "../lab/gen.json", ConfigSHA256: "abcdef0123456789"}},
+			Clusters: map[string]*config.Cluster{"g": {EnvironmentTag: "tag", Placement: config.Placement{Observer: "isolated", Generator: "observer-host"}}},
+		},
+		ConfigPath: "lab/u.yaml", TestHash: "0123456789abcdef", Cluster: "g", ClusterHash: "fedcba9876543210",
 		Tool:        run.Tool{Version: "understudy dev (rev x, go1.26.0, linux/arm64)"},
 		WindowStart: t0, WindowEnd: t0.Add(40 * time.Second),
 		E2E: run.E2E{
-			Window:        consume.Summary{Records: 3900, E2E: consume.Latency{OK: true, N: 3900, Min: 0.2, P50: 1, P95: 1.5, P99: 2, P999: 3, Max: 9}},
+			Window:        consume.Summary{Records: 3900, E2E: consume.Latency{OK: true, N: 3900, Min: 0.2, P50: 1, P90: 1.2, P95: 1.5, P99: 2, P999: 3, Max: 9}},
 			Seconds:       39,
 			RecordsPerSec: ok(100),
 		},
@@ -53,7 +57,7 @@ func TestMarkdownNeverTurnsMissingIntoZero(t *testing.T) {
 		"n/a (fewer than 2 successful scrapes in the window (1))",
 		"- 21:00:05Z http://b2/metrics: connection refused", // the gap is listed
 		"| Observer throughput | 100.0 records/s",
-		"p50 1.00 · p95 1.50 · p99 2.00 · p99.9 3.00 · max 9.00 ms",
+		"p50 1.00 · p90 1.20 · p95 1.50 · p99 2.00 · p99.9 3.00 · max 9.00 ms",
 		"| Tool | understudy dev (rev x, go1.26.0, linux/arm64) |",
 		"| broker | 1 | min.insync.replicas | 2 | STATIC_BROKER_CONFIG |",
 		"| generator | gen.json | max.interval | 10 | archived generator config |",
@@ -119,9 +123,178 @@ func TestSummaryCSVLeavesMissingCellsEmpty(t *testing.T) {
 	}
 }
 
+// Every output names the test, its hash and the cluster it ran on, so two results can be
+// told apart and matched up as the same test.
+func TestReportNamesTheTestAndCluster(t *testing.T) {
+	r := sample()
+	md := Markdown(r)
+	for _, want := range []string{
+		"| Test | t (`lab/u.yaml`, test hash `0123456789ab`) |",
+		"| Cluster | g (cluster hash `fedcba987654`, tag `tag`) |",
+		"| Traffic | datagen, generator config sha256 `abcdef012345` |",
+		"Reproduce: `understudy run -c lab/u.yaml --cluster g`.",
+	} {
+		if !strings.Contains(md, want) {
+			t.Errorf("report.md is missing %q", want)
+		}
+	}
+	rows := summary(r)
+	got := map[string]string{}
+	for i, k := range rows[0] {
+		got[k] = rows[1][i]
+	}
+	for k, want := range map[string]string{"test": "t", "test_hash": "0123456789abcdef", "cluster": "g",
+		"cluster_hash": "fedcba9876543210", "environment_tag": "tag", "traffic_kind": "datagen"} {
+		if got[k] != want {
+			t.Errorf("summary.csv %s = %q, want %q", k, got[k], want)
+		}
+	}
+	hw := map[string]string{}
+	for _, row := range hardware(r)[1:] {
+		hw[row[0]+"/"+row[1]] = row[2]
+	}
+	if hw["cluster/placement.observer"] != "isolated" || hw["cluster/placement.generator"] != "observer-host" || hw["cluster/environment_tag"] != "tag" {
+		t.Errorf("hardware.csv cluster rows = %v", hw)
+	}
+	// In a replay mode there is no generator: the traffic is the replay itself.
+	r.Config.Source = config.Source{Mode: "mirror"}
+	if got := trafficKind(r); got != "mirror" {
+		t.Errorf("traffic kind in mirror mode = %q", got)
+	}
+}
+
+// keepUpSample is a mirror run: 1x passed, 2x failed.
+func keepUpSample() *run.Result {
+	r := sample()
+	r.Config.Source = config.Source{Mode: "mirror"}
+	r.Brokers, r.Nodes = nil, nil
+	healthy := []run.EndpointBroker{{Endpoint: "http://b1/metrics", Coverage: run.Coverage{Attempted: 5, OK: 5},
+		Window: window.Broker{ID: "1", RequestHandlerIdle: ok(0.95), ProduceTotalTimeMs: ok(0.4), UnderReplicatedMax: ok(0), ISRShrinks: ok(0)}}}
+	busy := []run.EndpointBroker{{Endpoint: "http://b1/metrics", Coverage: run.Coverage{Attempted: 5, OK: 4, Gaps: []run.Gap{{At: t0.Add(70 * time.Second), Err: "timeout"}}},
+		Window: window.Broker{ID: "1", RequestHandlerIdle: ok(0.1), ProduceTotalTimeMs: ok(9), UnderReplicatedMax: ok(0), ISRShrinks: ok(0)}}}
+	r.KeepUp = &run.KeepUp{WarmupSeconds: 5, StepSeconds: 20, CapacityLow: 1, CapacityHigh: 2,
+		Verdict: "✅ Sustains 1x the recorded window's rate and fails at 2x. p99 7.5 ms at 1x.",
+		Steps: []run.Step{
+			{Index: 0, Multiple: 1, WindowStart: t0, WindowEnd: t0.Add(20 * time.Second),
+				Send: run.SendSummary{Scheduled: 4000, Sent: 4000, Acked: 4000, BytesPerSec: 200000,
+					Delay: consume.Latency{OK: true, N: 4000, P50: 0.5, P90: 1, P99: 1.5, Max: 3}, Ack: consume.Latency{OK: true, N: 4000, P50: 2, P90: 3, P99: 4, Max: 8}},
+				E2E:     consume.Summary{Records: 4000, E2E: consume.Latency{OK: true, N: 4000, P50: 5, P90: 6, P99: 7.5, Max: 12}},
+				Brokers: healthy, Verdict: run.StepVerdict{Status: "pass"}, ReaderConnections: 2},
+			{Index: 1, Multiple: 2, WindowStart: t0.Add(50 * time.Second), WindowEnd: t0.Add(70 * time.Second), ReaderConnections: 3,
+				Send: run.SendSummary{Scheduled: 8000, Sent: 6000, Acked: 5900, BytesPerSec: 300000,
+					Delay: consume.Latency{OK: true, N: 6000, P50: 900, P90: 1500, P95: 1700, P99: 1800, P999: 2400, Max: 2500},
+					Ack:   consume.Latency{OK: true, N: 5900, P50: 700, P90: 1200, P95: 1400, P99: 1500, P999: 2300, Max: 2400}},
+				E2E:     consume.Summary{Records: 5900, E2E: consume.Latency{OK: true, N: 5900, P50: 300, P90: 600, P99: 900, Max: 1500}},
+				Brokers: busy, Verdict: run.StepVerdict{Status: "fail", Reasons: []string{"E2E p99 900.0 ms is over the 100 ms threshold", "request handlers 10% idle on broker 1 (below 20%)"}}},
+		},
+	}
+	r.Replay = &run.ReplayInfo{SourceCluster: "g", SameCluster: true, WindowRecords: 2000,
+		Routes:   []replay.Route{{Source: "users", Target: "users.replay", SourcePartitions: 3, TargetPartitions: 3, KeepPartition: true}},
+		Producer: map[string]string{"linger.ms": "5 (ProducerLinger)", "acks": "all (RequiredAcks)"},
+		Reader:   map[string]string{"read.ahead.bytes": "268435456 (the whole step)"}}
+	return r
+}
+
+func TestKeepUpOutputs(t *testing.T) {
+	r := keepUpSample()
+	md := Markdown(r)
+	for _, want := range []string{
+		"## Keep-up",
+		"**✅ Sustains 1x the recorded window's rate and fails at 2x. p99 7.5 ms at 1x.**",
+		"Replayed 2000 records from users (cluster g) into users.replay, in steps of 5 s warmup + 20 s window.",
+		"The replay reader opened 5 broker connections on cluster g (one client per step; steps.csv has each step's count).",
+		"The source topics are on the target cluster",
+		"| Step | Multiple | Result | Landed / sent / scheduled |",
+		"| Send delay p50 / p90 / p99 / max | Time to ack p50 / p90 / p99 / max | E2E p50 / p90 / p99 / max |",
+		"| 0 | 1x | pass | 4000 / 4000 / 4000 | 200000 | 0.5 / 1.0 / 1.5 / 3.0 ms | 2.0 / 3.0 / 4.0 / 8.0 ms | 5.00 / 6.00 / 7.50 / 12.00 ms | 95.0% | 0.400 ms |",
+		"| 1 | 2x | **fail** | 5900 / 6000 / 8000 | 300000 | 900.0 / 1500.0 / 1800.0 / 2500.0 ms | 700.0 / 1200.0 / 1500.0 / 2400.0 ms | 300.00 / 600.00 / 900.00 / 1500.00 ms | 10.0% | 9.000 ms | E2E p99 900.0 ms is over the 100 ms threshold; request handlers 10% idle on broker 1 (below 20%) |",
+		"| 1 (2x) | 1 | 4/5 |", // per-step broker row
+		"- 21:01:10Z step 1 http://b1/metrics: timeout",
+		"| producer | understudy-replay | linger.ms | 5 (ProducerLinger) |",
+		"| replay-reader | understudy-replay-reader | read.ahead.bytes | 268435456 (the whole step) |",
+	} {
+		if !strings.Contains(md, want) {
+			t.Errorf("report.md is missing %q", want)
+		}
+	}
+	if strings.Contains(md, "## Headline") {
+		t.Error("the observe headline describes one window; a keep-up report has steps instead")
+	}
+	rows := steps(r)
+	if len(rows) != 3 {
+		t.Fatalf("steps.csv has %d rows, want header + 2", len(rows))
+	}
+	col := map[string]int{}
+	for i, h := range rows[0] {
+		col[h] = i
+	}
+	for k, want := range map[string]string{"multiple": "2", "status": "fail", "scheduled": "8000", "sent": "6000",
+		"e2e_p99_ms": "900", "rh_idle_min": "0.1", "acked": "5900", "reader_connections": "3",
+		"send_delay_p50_ms": "900", "send_delay_p90_ms": "1500", "send_delay_p95_ms": "1700", "send_delay_p99_ms": "1800", "send_delay_p999_ms": "2400", "send_delay_max_ms": "2500",
+		"ack_p50_ms": "700", "ack_p90_ms": "1200", "ack_p95_ms": "1400", "ack_p99_ms": "1500", "ack_p999_ms": "2300", "ack_max_ms": "2400",
+		"e2e_n": "5900", "e2e_p50_ms": "300", "e2e_p90_ms": "600", "e2e_max_ms": "1500",
+		"reasons": "E2E p99 900.0 ms is over the 100 ms threshold; request handlers 10% idle on broker 1 (below 20%)"} {
+		i, ok := col[k]
+		if !ok {
+			t.Errorf("steps.csv has no %s column", k)
+			continue
+		}
+		if got := rows[2][i]; got != want {
+			t.Errorf("steps.csv step 1 %s = %q, want %q", k, got, want)
+		}
+	}
+	sum := summary(r)
+	got := map[string]string{}
+	for i, k := range sum[0] {
+		got[k] = sum[1][i]
+	}
+	if got["mode"] != "mirror" || got["capacity_low"] != "1" || got["capacity_high"] != "2" || !strings.HasPrefix(got["keep_up_verdict"], "✅ Sustains 1x") {
+		t.Errorf("summary.csv keep-up columns = mode %q, low %q, high %q, verdict %q", got["mode"], got["capacity_low"], got["capacity_high"], got["keep_up_verdict"])
+	}
+	// Observe mode has no ladder: the keep-up cells are empty, never 0.
+	obs := map[string]string{}
+	osum := summary(sample())
+	for i, k := range osum[0] {
+		obs[k] = osum[1][i]
+	}
+	if obs["mode"] != "observe" || obs["capacity_low"] != "" || obs["capacity_high"] != "" || obs["keep_up_verdict"] != "" {
+		t.Errorf("observe summary keep-up cells = %v", obs)
+	}
+	if len(steps(sample())) != 1 {
+		t.Error("observe mode's steps.csv is just the header")
+	}
+}
+
+// A result built from uncommitted code can't be traced to a commit, so it says so.
+func TestDirtyBuildIsStamped(t *testing.T) {
+	r := sample()
+	r.Tool.Version = "understudy dev (rev abc123+dirty, go1.26.0, linux/arm64)"
+	if md := Markdown(r); !strings.Contains(md, "**built from uncommitted code: no commit reproduces this result**") {
+		t.Error("report.md doesn't flag the dirty build")
+	}
+	cell := func(r *run.Result) string {
+		rows := summary(r)
+		for i, k := range rows[0] {
+			if k == "dirty_build" {
+				return rows[1][i]
+			}
+		}
+		return "(no column)"
+	}
+	if got := cell(r); got != "true" {
+		t.Errorf("summary dirty_build = %q, want true", got)
+	}
+	if got := cell(sample()); got != "false" {
+		t.Errorf("clean build: dirty_build = %q, want false", got)
+	}
+	if strings.Contains(Markdown(sample()), "built from uncommitted code") {
+		t.Error("a clean build is flagged")
+	}
+}
+
 func TestFailedPreflightStillRenders(t *testing.T) {
 	r := &run.Result{RunID: "f", Status: "failed", Reason: "kafka: cannot describe",
-		Test: &config.Test{Name: "t"}, Target: &config.Target{Name: "g"}}
+		Config: &config.Config{Name: "t"}, Cluster: "g"}
 	md := Markdown(r)
 	if !strings.Contains(md, "**Status:** failed") || !strings.Contains(md, "> kafka: cannot describe") {
 		t.Errorf("failed report:\n%s", md)

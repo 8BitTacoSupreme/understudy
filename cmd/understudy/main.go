@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"strings"
 	"syscall"
 
 	"github.com/8BitTacoSupreme/understudy/internal/config"
@@ -64,61 +65,76 @@ func usage(w io.Writer) {
 	fmt.Fprint(w, `usage: understudy <command> [flags]
 
 commands:
-  run       --test FILE --target FILE   observe the cluster and write results/<run_id>/
-  preflight --test FILE --target FILE   run only the checks, incl. found/missing broker metrics
-  validate  --test FILE --target FILE   check both files and print their hashes
+  run       [-c FILE] [--cluster NAME]   run the test and write results/<run_id>/
+  preflight [-c FILE] [--cluster NAME]   run only the checks, incl. found/missing broker metrics
+  validate  [-c FILE] [--cluster NAME]   check the file; print the test hash, and anything this build can't run
   version   print version, VCS revision, Go version and target platform
+
+-c defaults to understudy.yaml. --cluster runs the same test against another key of the
+file's clusters; the test hash doesn't change.
 `)
 }
 
-func testTargetFlags(name string, args []string, stderr io.Writer) (string, string, bool) {
+// loadConfig parses -c and --cluster, loads the file and points it at the cluster. On
+// failure cfg is nil and code is the exit code: 2 for a usage error, 1 for a config error.
+func loadConfig(name string, args []string, stderr io.Writer) (cfg *config.Config, path string, code int) {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	test := fs.String("test", "", "test file: what is measured (tests/*.yaml)")
-	target := fs.String("target", "", "target file: where (targets/*.yaml)")
+	fs.StringVar(&path, "c", "understudy.yaml", "config file")
+	fs.StringVar(&path, "config", "understudy.yaml", "config file (same as -c)")
+	cluster := fs.String("cluster", "", "key of clusters to run against, instead of target.cluster")
 	if err := fs.Parse(args); err != nil {
-		return "", "", false
+		return nil, "", 2
 	}
-	if *test == "" || *target == "" || fs.NArg() != 0 {
-		fmt.Fprintf(stderr, "understudy %s: --test and --target are both required\n", name)
-		return "", "", false
+	if fs.NArg() != 0 {
+		fmt.Fprintf(stderr, "understudy %s: unexpected argument %q (naming tests to run is not built yet)\n", name, fs.Arg(0))
+		return nil, "", 2
 	}
-	return *test, *target, true
+	cfg, err := config.Load(path, os.LookupEnv)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return nil, "", 1
+	}
+	if *cluster != "" {
+		if err := cfg.WithCluster(*cluster); err != nil {
+			fmt.Fprintf(stderr, "%s: %v\n", path, err)
+			return nil, "", 1
+		}
+	}
+	return cfg, path, 0
 }
 
 func validate(args []string, stdout, stderr io.Writer) int {
-	testPath, targetPath, ok := testTargetFlags("validate", args, stderr)
-	if !ok {
-		return 2
+	cfg, path, code := loadConfig("validate", args, stderr)
+	if cfg == nil {
+		return code
 	}
-	t, err := config.LoadTest(testPath)
-	if err != nil {
-		fmt.Fprintln(stderr, err)
+	var topics []string
+	for _, t := range cfg.Source.Topics {
+		topics = append(topics, t.Name)
+	}
+	ku, cl := cfg.Tests.KeepUp, cfg.TargetCluster()
+	fmt.Fprintf(stdout, "test     %s  %s (%s, topics %v, keep-up %v × %d min after %d min warmup)\n",
+		cfg.Hash(), cfg.Name, cfg.Source.Mode, topics, ku.Multiples, *ku.StepMinutes, *ku.WarmupMinutes)
+	fmt.Fprintf(stdout, "cluster  %s  %s (bootstrap %v, prometheus %v, node %v, observer %s, generator %s)\n",
+		cl.Hash(), cfg.Target.Cluster, cl.Brokers, cl.Metrics.Prometheus, cl.Metrics.Node, cl.Placement.Observer, cl.Placement.Generator)
+	if u := cfg.Unsupported(); len(u) > 0 {
+		fmt.Fprintf(stderr, "%s is valid, but this build can't run it:\n  %s\n", path, strings.Join(u, "\n  "))
 		return 1
 	}
-	g, err := config.LoadTarget(targetPath, os.LookupEnv)
-	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return 1
-	}
-	fmt.Fprintf(stdout, "test   %s  %s (%s, %ds window after %ds warmup, topics %v)\n",
-		t.Hash(), t.Name, t.Mode, t.DurationSeconds, t.WarmupSeconds, t.TrafficSource.TargetTopics)
-	fmt.Fprintf(stdout, "target %s  %s (bootstrap %v, jmx %v, node %v, observer %s, generator %s)\n",
-		g.Hash(), g.Name, g.ClusterEndpoints.BootstrapServers, g.ClusterEndpoints.JMXEndpoints,
-		g.ClusterEndpoints.NodeExporterEndpoints, g.Placement.Observer, g.Placement.Generator)
 	return 0
 }
 
 // preflightCmd runs the checks a run starts with, lists the broker metrics found and
 // missing at each jmx endpoint, and stops: nothing is consumed, measured or written.
 func preflightCmd(args []string, stdout, stderr io.Writer) int {
-	testPath, targetPath, ok := testTargetFlags("preflight", args, stderr)
-	if !ok {
-		return 2
+	cfg, path, code := loadConfig("preflight", args, stderr)
+	if cfg == nil {
+		return code
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	r, err := zrun.Execute(ctx, zrun.Options{TestPath: testPath, TargetPath: targetPath,
+	r, err := zrun.Execute(ctx, zrun.Options{Config: cfg, ConfigPath: path,
 		Version: versionString(), Out: stdout, PreflightOnly: true})
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -138,18 +154,18 @@ func preflightCmd(args []string, stdout, stderr io.Writer) int {
 }
 
 func runCmd(args []string, stdout, stderr io.Writer) int {
-	testPath, targetPath, ok := testTargetFlags("run", args, stderr)
-	if !ok {
-		return 2
+	cfg, path, code := loadConfig("run", args, stderr)
+	if cfg == nil {
+		return code
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	r, err := zrun.Execute(ctx, zrun.Options{TestPath: testPath, TargetPath: targetPath, Version: versionString(), Out: stdout})
-	if r == nil { // the configs did not load
+	r, err := zrun.Execute(ctx, zrun.Options{Config: cfg, ConfigPath: path, Version: versionString(), Out: stdout})
+	if r == nil { // this build can't run the config
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	dir := filepath.Join(r.Test.Output.Directory, r.RunID)
+	dir := filepath.Join(r.Config.Output.Dir, r.RunID)
 	if werr := report.Write(dir, r); werr != nil {
 		fmt.Fprintf(stderr, "understudy: writing results: %v\n", werr)
 		return 1
