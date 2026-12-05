@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -85,8 +86,8 @@ type Producer struct {
 
 // NewProducer connects to the target and checks, before anything is sent, that the
 // cluster it reached is the one Guard approved: the bootstrap may not resolve to the same
-// cluster twice.
-func NewProducer(ctx context.Context, brokers []string, a *Approved, t config.Target, j *Joiner, st *Stats) (*Producer, error) {
+// cluster twice. conn reaches the target (kconn.Opts).
+func NewProducer(ctx context.Context, conn []kgo.Opt, a *Approved, t config.Target, j *Joiner, st *Stats) (*Producer, error) {
 	if a == nil || a.clusterID == "" {
 		return nil, errors.New("replay: nothing approved: Guard must pass before a producer exists")
 	}
@@ -94,11 +95,10 @@ func NewProducer(ctx context.Context, brokers []string, a *Approved, t config.Ta
 	for _, r := range a.routes {
 		keep[r.Target] = r.KeepPartition
 	}
-	opts := append([]kgo.Opt{
-		kgo.SeedBrokers(brokers...),
+	opts := slices.Concat(conn, []kgo.Opt{
 		kgo.ClientID("understudy-replay"),
 		kgo.RecordPartitioner(routePartitioner{keep: keep}),
-	}, producerOpts(t.Producer)...)
+	}, producerOpts(t.Producer))
 	cl, err := kgo.NewClient(opts...)
 	if err != nil {
 		return nil, err

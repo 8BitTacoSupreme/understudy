@@ -149,6 +149,8 @@ source:
 clusters:
   x:
     bootstrap: x:9092
+    security:
+      sasl: {mechanism: SCRAM-SHA-512, username: u, passwordEnv: P}
 target:
   cluster: x
   allowClusterIds: [id]
@@ -239,5 +241,22 @@ func TestRepoConfigsLoad(t *testing.T) {
 				t.Errorf("%s on %s is not runnable: %q", p, name, u)
 			}
 		}
+	}
+	// M3's SASL_SSL ladder is M2's keep-up test on another cluster: the same test hash.
+	window := env(map[string]string{"UNDERSTUDY_WINDOW_FROM": "2026-12-05T10:00:00Z", "UNDERSTUDY_WINDOW_TO": "2026-12-05T10:03:00Z"})
+	m2, err := Load("../../lab/m2-keepup.yaml", window)
+	if err != nil {
+		t.Fatalf("lab/m2-keepup.yaml: %v", err)
+	}
+	m3, err := Load("../../lab/m3-sasl.yaml", window)
+	if err != nil {
+		t.Fatalf("lab/m3-sasl.yaml: %v", err)
+	}
+	if u := m3.Unsupported(); len(u) != 0 {
+		t.Errorf("lab/m3-sasl.yaml is not runnable: %q", u)
+	}
+	if m3.Hash() != m2.Hash() || m3.TargetCluster().Security.Protocol != "SASL_SSL" {
+		t.Errorf("lab/m3-sasl.yaml: test hash %s, protocol %s; want m2-keepup's %s over SASL_SSL",
+			m3.Hash()[:12], m3.TargetCluster().Security.Protocol, m2.Hash()[:12])
 	}
 }

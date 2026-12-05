@@ -60,7 +60,7 @@ func pausedInClient(cl *kgo.Client) map[string][]int32 { return cl.PauseFetchPar
 var pausedT0 = map[string][]int32{"t": {0}}
 
 func TestReaderStartsAtTheWindowStart(t *testing.T) {
-	rd, err := newReader([]string{"127.0.0.1:1"}, Ranges{"t": {0: {Start: 5, End: 9}}}, readAheadBytes, new(atomic.Int64))
+	rd, err := newReader([]kgo.Opt{kgo.SeedBrokers("127.0.0.1:1")}, Ranges{"t": {0: {Start: 5, End: 9}}}, readAheadBytes, new(atomic.Int64))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +271,7 @@ func TestSettingsStateTheByteCaps(t *testing.T) {
 // for the senders two passes back. With franz-go's 30 s idle timeout every later pass
 // reconnected on the lab (3-minute window): 4 to 12 connections a step instead of 3.
 func TestReaderKeepsItsConnectionsBetweenPasses(t *testing.T) {
-	rd, err := newReader([]string{"127.0.0.1:1"}, Ranges{"t": {0: {Start: 0, End: 9}}}, 8<<20, new(atomic.Int64))
+	rd, err := newReader([]kgo.Opt{kgo.SeedBrokers("127.0.0.1:1")}, Ranges{"t": {0: {Start: 0, End: 9}}}, 8<<20, new(atomic.Int64))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +300,7 @@ func TestSharesSplitTheBudget(t *testing.T) {
 			t.Errorf("shares(%d, %d) = %d, %d; want %d, %d", c.budget, c.n, share, fetch, c.share, c.fetch)
 		}
 	}
-	rd, err := newReader([]string{"127.0.0.1:1"}, Ranges{"t": {0: {Start: 0, End: 9}, 1: {Start: 0, End: 9}}}, 8<<20, new(atomic.Int64))
+	rd, err := newReader([]kgo.Opt{kgo.SeedBrokers("127.0.0.1:1")}, Ranges{"t": {0: {Start: 0, End: 9}, 1: {Start: 0, End: 9}}}, 8<<20, new(atomic.Int64))
 	if err != nil {
 		t.Fatal(err)
 	}

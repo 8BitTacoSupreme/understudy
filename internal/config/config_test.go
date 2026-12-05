@@ -120,9 +120,9 @@ func mustLoad(t *testing.T, body string, lookup func(string) (string, bool)) *Co
 }
 
 func TestLoadAppliesSchemaDefaults(t *testing.T) {
-	// Security left out entirely: the schema's default protocol is SASL_SSL.
+	// Protocol left out: the schema's default is SASL_SSL, which needs the sasl block.
 	body := edit(t, validMirror, "  other:\n    bootstrap: other:9092\n    security:\n      protocol: PLAINTEXT\n",
-		"  other:\n    bootstrap: other:9092\n")
+		"  other:\n    bootstrap: other:9092\n    security:\n      sasl: {mechanism: PLAIN, username: u, passwordEnv: P}\n")
 	c := mustLoad(t, body, benchEnv)
 	ku := c.Tests.KeepUp
 	if !*ku.Enabled || !slices.Equal(ku.Multiples, []float64{1, 2, 3, 5}) || *ku.StepMinutes != 20 || *ku.WarmupMinutes != 3 || *ku.RefineSteps != 2 {
@@ -285,6 +285,23 @@ func TestLoadRejects(t *testing.T) {
 		{"metrics URL", m, `node: ["http://${BENCH_HOST}:9100/metrics"]`, `node: ["ftp://x/metrics"]`, `clusters.bench.metrics.node[0]: "ftp://x/metrics" must be host:port or an http(s) URL`},
 		{"protocol", m, "      protocol: PLAINTEXT\n    metrics:", "      protocol: TLS\n    metrics:", `clusters.bench.security.protocol: "TLS" is not one of`},
 		{"sasl mechanism", m, "      protocol: PLAINTEXT\n    metrics:", "      protocol: SASL_SSL\n      sasl:\n        mechanism: MD5\n    metrics:", `clusters.bench.security.sasl.mechanism: "MD5" is not one of`},
+		// The protocol and its blocks must agree, and SASL needs a user and a password variable.
+		{"sasl required", m, "      protocol: PLAINTEXT\n    metrics:", "      protocol: SASL_PLAINTEXT\n    metrics:",
+			"clusters.bench.security.sasl: required with protocol SASL_PLAINTEXT"},
+		{"sasl required by the default protocol", m, "    security:\n      protocol: PLAINTEXT\n    metrics:", "    metrics:",
+			"clusters.bench.security.sasl: required with protocol SASL_SSL (the default)"},
+		{"sasl without SASL", m, "      protocol: PLAINTEXT\n    metrics:", "      protocol: SSL\n      sasl: {mechanism: PLAIN, username: u, passwordEnv: P}\n    metrics:",
+			"clusters.bench.security.sasl: set, but protocol SSL doesn't use SASL"},
+		{"tls without TLS", m, "      protocol: PLAINTEXT\n    metrics:", "      protocol: SASL_PLAINTEXT\n      sasl: {mechanism: PLAIN, username: u, passwordEnv: P}\n      tls: {caFile: ca.pem}\n    metrics:",
+			"clusters.bench.security.tls: set, but protocol SASL_PLAINTEXT doesn't use TLS"},
+		{"sasl username", m, "      protocol: PLAINTEXT\n    metrics:", "      protocol: SASL_SSL\n      sasl: {mechanism: SCRAM-SHA-512, passwordEnv: P}\n    metrics:",
+			"clusters.bench.security.sasl.username: required with SCRAM-SHA-512"},
+		{"sasl passwordEnv", m, "      protocol: PLAINTEXT\n    metrics:", "      protocol: SASL_SSL\n      sasl: {mechanism: PLAIN, username: u}\n    metrics:",
+			"clusters.bench.security.sasl.passwordEnv: required with PLAIN"},
+		{"certFile without keyFile", m, "      protocol: PLAINTEXT\n    metrics:", "      protocol: SSL\n      tls: {certFile: c.pem}\n    metrics:",
+			"clusters.bench.security.tls: certFile and keyFile go together"},
+		{"keyFile without certFile", m, "      protocol: PLAINTEXT\n    metrics:", "      protocol: SSL\n      tls: {keyFile: k.pem}\n    metrics:",
+			"clusters.bench.security.tls: certFile and keyFile go together"},
 		{"placement", m, "observer: isolated", "observer: nearby", `clusters.bench.placement.observer: "nearby" is not one of`},
 		{"allowClusterIds", m, `  allowClusterIds: ["MkU3OEVBNTcwNTJENDM2Qk"]`, "  allowClusterIds: []", "target.allowClusterIds: at least one cluster ID"},
 		{"acks", m, "  allowClusterIds", "  producer:\n    acks: \"2\"\n  allowClusterIds", `target.producer.acks: "2" is not one of`},
@@ -318,6 +335,40 @@ func TestLoadRejects(t *testing.T) {
 				t.Fatalf("error = %v\nwant it to contain %q", err, c.want)
 			}
 		})
+	}
+}
+
+// Each protocol with the blocks it needs loads and is runnable. A relative TLS file is read
+// from the config file's directory, and where the file sits doesn't change the cluster hash.
+func TestSecurityLoads(t *testing.T) {
+	for _, sec := range []string{
+		"      protocol: SSL\n",
+		"      protocol: SSL\n      tls: {caFile: ca.pem, certFile: c.pem, keyFile: k.pem}\n",
+		"      protocol: SASL_PLAINTEXT\n      sasl: {mechanism: SCRAM-SHA-256, username: u, passwordEnv: P}\n",
+		"      protocol: SASL_SSL\n      sasl: {mechanism: PLAIN, username: u, passwordEnv: P}\n",
+		"      sasl: {mechanism: SCRAM-SHA-512, username: u, passwordEnv: P}\n      tls: {caFile: /etc/understudy/ca.pem}\n",
+	} {
+		c := mustLoad(t, edit(t, validObserve, "      protocol: PLAINTEXT\n", sec), nil)
+		if u := c.Unsupported(); len(u) != 0 {
+			t.Errorf("%s: should be runnable, got %q", sec, u)
+		}
+	}
+	body := edit(t, validObserve, "      protocol: PLAINTEXT\n", "      protocol: SSL\n      tls: {caFile: ca.pem}\n")
+	dir := t.TempDir()
+	write(t, dir, "gen.json", `{"max.interval": "10"}`)
+	c, err := Load(write(t, dir, "understudy.yaml", body), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cl := c.TargetCluster()
+	if got := cl.Path(cl.Security.TLS.CAFile); got != filepath.Join(dir, "ca.pem") {
+		t.Errorf("caFile resolves to %q, want %q", got, filepath.Join(dir, "ca.pem"))
+	}
+	if got := cl.Path("/etc/understudy/ca.pem"); got != "/etc/understudy/ca.pem" {
+		t.Errorf("an absolute path changed: %q", got)
+	}
+	if cl.Security.TLS.CAFile != "ca.pem" || cl.Hash() != mustLoad(t, body, nil).TargetCluster().Hash() {
+		t.Errorf("the cluster as written (caFile %q) and its hash must not depend on where the file is", cl.Security.TLS.CAFile)
 	}
 }
 
@@ -454,11 +505,22 @@ func TestUnsupported(t *testing.T) {
 		"tests.catchUp: not built yet",
 		"tests.brokerLoss: not built yet",
 		"tests.noLoss: not built yet",
-		`clusters.bench.security.protocol: "SASL_SSL" is not built yet (PLAINTEXT only)`,
 		"output.formats: html is not built yet",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Unsupported() is missing %q; got:\n%s", want, got)
+		}
+	}
+	// The example's SASL_SSL with SCRAM-SHA-512 and a CA file is built.
+	if strings.Contains(got, "security") {
+		t.Errorf("SASL_SSL with SCRAM is built; got %q", got)
+	}
+	// OAUTHBEARER and GSSAPI need a token or a keytab, and the schema has no field for either.
+	for _, mech := range []string{"OAUTHBEARER", "GSSAPI"} {
+		body := edit(t, validObserve, "      protocol: PLAINTEXT\n", "      protocol: SASL_SSL\n      sasl: {mechanism: "+mech+"}\n")
+		if got := strings.Join(mustLoad(t, body, nil).Unsupported(), "\n"); !strings.Contains(got,
+			"clusters.laptop-docker.security.sasl.mechanism: "+mech+" is not built yet (PLAIN and SCRAM are; the schema has no token or keytab fields)") {
+			t.Errorf("%s should be unsupported; got %q", mech, got)
 		}
 	}
 	noProm := edit(t, validObserve, "      prometheus: [\"broker:9404\"]\n", "")

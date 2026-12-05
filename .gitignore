@@ -16,3 +16,5 @@
 # Lab secrets (ShadowTraffic licence, credentials)
 /lab/.env
 *.env.local
+# The lab's CA, broker key and SASL password (lab/aio/certs.sh), random per lab
+/lab/aio/secrets/

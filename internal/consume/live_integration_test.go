@@ -61,7 +61,7 @@ func observe(t *testing.T, seeds []string, topic string, produce func(*kgo.Clien
 	o := NewObserver()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- Run(ctx, seeds, []string{topic}, o) }()
+	go func() { done <- Run(ctx, []kgo.Opt{kgo.SeedBrokers(seeds...)}, []string{topic}, o) }()
 	// The observer starts at the end of the log, so give it time to resolve offsets
 	// before the records it must see are produced.
 	time.Sleep(2 * time.Second)

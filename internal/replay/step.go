@@ -18,9 +18,10 @@ const sendEarly = time.Millisecond
 
 // Replayer replays the approved routes, one keep-up step at a time.
 type Replayer struct {
-	SourceBrokers []string
-	Ranges        Ranges
-	Routes        []Route
+	// Source reaches the cluster the window is read from (kconn.Opts).
+	Source []kgo.Opt
+	Ranges Ranges
+	Routes []Route
 	// Window has From, Length and Loop; Step sets the multiple.
 	Window   Schedule
 	Producer *Producer
@@ -59,7 +60,7 @@ func (r *Replayer) Step(ctx context.Context, multiple float64, step time.Duratio
 			}
 		}
 	}
-	rd, err := newReader(r.SourceBrokers, read, cmp.Or(r.readAheadBytes, readAheadBytes), &r.readerConnects)
+	rd, err := newReader(r.Source, read, cmp.Or(r.readAheadBytes, readAheadBytes), &r.readerConnects)
 	if err != nil {
 		return err
 	}
