@@ -95,7 +95,7 @@ func Execute(ctx context.Context, o Options) (*Result, error) {
 		return r, nil
 	}
 	if cfg.Source.Mode == "mirror" {
-		e.keepUp(ctx)
+		e.mirror(ctx)
 	} else {
 		e.measure(ctx)
 	}

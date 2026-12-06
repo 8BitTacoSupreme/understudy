@@ -81,6 +81,14 @@ func Markdown(r *run.Result) string {
 	p("Reproduce: `understudy run -c %s --cluster %s`. Two runs ran the same test when their test hashes match.", r.ConfigPath, r.Cluster)
 	p("")
 
+	if v := r.Verdicts(); len(v) > 0 {
+		p("## Verdict")
+		p("")
+		p("```")
+		p("%s", strings.Join(v, "\n"))
+		p("```")
+		p("")
+	}
 	if r.KeepUp != nil {
 		keepUpMarkdown(p, r)
 	} else {

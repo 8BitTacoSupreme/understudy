@@ -35,7 +35,7 @@ internal/run/replaymode.go	Delay: w.Delay, Ack: w.Ack}	Delay: w.Ack, Ack: w.Dela
 internal/run/replaymode.go	s.BytesPerSec = float64(w.Bytes) / float64(seconds)	s.BytesPerSec = float64(w.Bytes)	./internal/run/
 internal/run/replaymode.go	if s.Failed > 0 {	if true {	./internal/run/
 internal/run/replaymode.go	st.Send = sendSummary(stats.Window(a, z), z-a, stats.LastError())	st.Send = sendSummary(stats.Window(a, a), z-a, stats.LastError())	./internal/run/	integration	-run TestLiveKeepUp
-internal/run/replaymode.go	obs.Seconds(), stats.Seconds(), stepPhase(steps)	obs.Seconds(), nil, stepPhase(steps)	./internal/run/	integration	-run TestLiveKeepUp
+internal/run/replaymode.go	s.obs.Seconds(), s.stats.Seconds(), stepPhase(r.KeepUp.Steps)	s.obs.Seconds(), nil, stepPhase(r.KeepUp.Steps)	./internal/run/	integration	-run TestLiveKeepUp
 internal/report/report.go	{"capacity_high", kuHigh},	{"capacity_high", kuLow + kuHigh[:0]},	./internal/report/
 internal/report/report.go	{"mode", r.Config.Source.Mode},	{"mode", "observe"},	./internal/report/
 internal/report/report.go	if r.KeepUp == nil {\n\t\treturn rows	if r.KeepUp != nil {\n\t\treturn rows	./internal/report/
@@ -46,7 +46,7 @@ internal/report/report.go	return strings.Contains(r.Tool.Version, "+dirty")	retu
 internal/report/markdown.go	if dirtyBuild(r) {	if false {	./internal/report/
 internal/report/report.go	num(s.Reconcile.DiffPct), i64(s.ReaderConnections),	num(s.Reconcile.DiffPct), i64(0),	./internal/report/
 internal/report/markdown.go	connects += s.ReaderConnections	connects = s.ReaderConnections	./internal/report/
-internal/run/replaymode.go	st.ReaderConnections = rp.ReaderConnects() - connects	st.ReaderConnections = 0 * connects	./internal/run/	integration	-run TestLiveKeepUp
-internal/run/replaymode.go	st.ReaderConnections = rp.ReaderConnects() - connects	st.ReaderConnections = rp.ReaderConnects() + 0*connects	./internal/run/	integration	-run TestLiveKeepUp
+internal/run/replaymode.go	st.ReaderConnections = s.rp.ReaderConnects() - connects	st.ReaderConnections = 0 * connects	./internal/run/	integration	-run TestLiveKeepUp
+internal/run/replaymode.go	st.ReaderConnections = s.rp.ReaderConnects() - connects	st.ReaderConnections = s.rp.ReaderConnects() + 0*connects	./internal/run/	integration	-run TestLiveKeepUp
 internal/report/report.go	rows = append(rows, []string{"replay-reader", "understudy-replay-reader", k, r.Replay.Reader[k], "understudy", "", ""})	_ = k	./internal/report/
 internal/run/replaymode.go	Reader: replay.ReaderSettings()}	Reader: nil}	./internal/run/	integration	-run TestLiveKeepUp

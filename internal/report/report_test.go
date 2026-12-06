@@ -290,6 +290,20 @@ func TestKeepUpOutputs(t *testing.T) {
 	}
 }
 
+// report.md opens with the README's verdict block, before any test's own section. Observe
+// mode judges nothing, so it has no block.
+func TestMarkdownOpensWithTheVerdicts(t *testing.T) {
+	md := Markdown(keepUpSample())
+	block := "## Verdict\n\n```\n✅ Sustains 1x the recorded window's rate and fails at 2x. p99 7.5 ms at 1x.\n```\n"
+	i, k := strings.Index(md, block), strings.Index(md, "## Keep-up")
+	if i < 0 || k < 0 || i > k {
+		t.Errorf("report.md: verdict block at %d, keep-up section at %d; want the block first:\n%s", i, k, md)
+	}
+	if strings.Contains(Markdown(sample()), "## Verdict") {
+		t.Error("an observe report has a verdict block")
+	}
+}
+
 // A result built from uncommitted code can't be traced to a commit, so it says so.
 func TestDirtyBuildIsStamped(t *testing.T) {
 	r := sample()

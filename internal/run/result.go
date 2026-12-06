@@ -59,6 +59,16 @@ type Result struct {
 	Replay *ReplayInfo `json:"replay,omitempty"`
 }
 
+// Verdicts is the README's verdict block: one line per test that ran, in the order
+// keep-up, catch-up, broker-loss, no-loss. Observe mode judges nothing, so it has none.
+func (r *Result) Verdicts() []string {
+	var v []string
+	if r.KeepUp != nil {
+		v = append(v, r.KeepUp.Verdict)
+	}
+	return v
+}
+
 // Tool identifies the binary.
 type Tool struct {
 	Version string `json:"version"`
