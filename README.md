@@ -3,9 +3,11 @@
 **Will your Kafka and Flink platform hold real peak? Find out with your own traffic, in an afternoon, with no performance engineer needed.**
 
 > **Status: early.** This README describes where Understudy is going. Today the binary
-> runs `observe` mode ([milestone 1](docs/milestone-1.md)) and, from milestone 2 (in
-> progress), `mirror` replay with the `keep-up` test and its one-line verdict. `shadow`,
-> the other three tests and the HTML report aren't built yet. See [Status](#status).
+> runs `observe` mode ([milestone 1](docs/milestone-1.md)) and `mirror` replay with the
+> `keep-up` test and its one-line verdict, against PLAINTEXT, TLS or SASL clusters; binaries
+> are on the [releases page](https://github.com/8BitTacoSupreme/understudy/releases). `init`,
+> `shadow`, the other three tests, the TUI and the HTML report aren't built yet, so the quick
+> start below is ahead of the code. See [Status](#status).
 
 Understudy is a single binary that replays or observes your real production traffic against a Confluent Platform cluster, runs four plain-English tests, and gives you a verdict you can take to a change board.
 
@@ -76,6 +78,8 @@ Every results bundle records the exact source offsets and the conditions as they
 # 1. Download the binary for your platform
 #    Other builds: understudy-linux-amd64, understudy-linux-arm64, understudy-darwin-arm64 (Apple silicon), understudy-darwin-amd64 (Intel Mac)
 curl -LO https://github.com/8BitTacoSupreme/understudy/releases/latest/download/understudy-linux-s390x
+curl -LO https://github.com/8BitTacoSupreme/understudy/releases/latest/download/SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS   # macOS: shasum -a 256 -c --ignore-missing SHA256SUMS
 chmod +x understudy-linux-s390x && mv understudy-linux-s390x /usr/local/bin/understudy
 
 # 2. Let the wizard find your clusters and topics, then write understudy.yaml
@@ -169,7 +173,7 @@ Early (0.x). The config format may change before 1.0.
 - Broker and node metrics come from the Prometheus JMX exporter (with [these rules](telemetry/kafka-broker-rules.yaml)) and node_exporter.
 - Effective broker and topic configs come from the Admin API, with where each value came from.
 - Output is `report.md`, `run.json` and CSVs for the summary, keep-up steps, time series, hardware and tunings.
-- Linux (amd64, arm64, s390x) and macOS (Apple silicon and Intel) builds, with unit tests also run under s390x emulation and, for Intel Macs, under Rosetta.
+- Linux (amd64, arm64, s390x) and macOS (Apple silicon and Intel) builds, with unit tests also run under s390x emulation and, for Intel Macs, under Rosetta. Each `v*` tag publishes the five binaries and their `SHA256SUMS` as a GitHub release (`make release TAG=vX.Y.Z` builds the same locally).
 - A local lab (cp-all-in-one 8.4.1 plus Datagen) and scripts for a Linode cluster.
 
 This build runs `observe` and `mirror` mode. `understudy validate` lists anything else a file asks for
@@ -180,8 +184,7 @@ that isn't built yet, and `run` refuses such a file.
 - `catch-up`, `broker-loss` and `no-loss`, and consumer-lag thresholds;
 - `init`, `rerun` and `report`;
 - the HTML report and the TUI;
-- Flink and Jolokia, and the OAUTHBEARER and GSSAPI (Kerberos) SASL mechanisms;
-- release binaries.
+- Flink and Jolokia, and the OAUTHBEARER and GSSAPI (Kerberos) SASL mechanisms.
 
 Design records are in [`docs/adr/`](docs/adr/). The original brief is
 [`docs/spec/k-bench-scope.md`](docs/spec/k-bench-scope.md).

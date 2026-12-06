@@ -33,3 +33,7 @@ jobs:
       # tests through scripts/gotest-count.sh, which fails when zero tests passed.
       - name: make check
         run: make check
+      # The release build (release.yml) with a test tag: the five binaries, SHA256SUMS and
+      # release-check. Nothing is published here; it proves a tag would find it working.
+      - name: make release (not published)
+        run: make release TAG=v0.0.0-ci

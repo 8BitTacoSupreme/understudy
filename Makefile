@@ -16,6 +16,8 @@ BUILDFLAGS := -trimpath -ldflags "-s -w -X main.version=$(VERSION)"
 
 # Cross targets: the observer must be the same code on all three placements.
 TARGETS := linux/s390x linux/amd64 linux/arm64 darwin/arm64 darwin/amd64
+# sha256sum on Linux, shasum on macOS; both read and write the same SHA256SUMS format.
+SHA256 := $(shell command -v sha256sum >/dev/null && echo sha256sum || echo shasum -a 256)
 
 # s390x is big-endian. Tests run under qemu in an s390x container so byte-order bugs
 # show up on the laptop, not on the customer's LPAR. Named volumes cache modules/builds.
@@ -36,7 +38,7 @@ IT_NETWORK := broker-1:29092,broker-2:29092,broker-3:29092
 # Static s390x test binaries + runner for a real s390x host (see scripts/s390x-kit-run.sh).
 KIT := dist/s390x-tests
 
-.PHONY: build cross test test-s390x test-darwin-amd64 it it-s390x it-aio it-seed s390x-kit vet fmt-check check clean
+.PHONY: build cross release release-check testtest-s390x test-darwin-amd64 it it-s390x it-aio it-seed s390x-kit vet fmt-check check clean
 
 build:
 	CGO_ENABLED=0 $(GO) build $(BUILDFLAGS) -o bin/understudy ./cmd/understudy
@@ -49,6 +51,29 @@ cross:
 	  GOOS=$$os GOARCH=$$arch CGO_ENABLED=0 $(GO) build $(BUILDFLAGS) -o $$out ./cmd/understudy; \
 	  file $$out; \
 	done
+
+# Release assets for the git tag TAG (vX.Y.Z): the five binaries the README quick start
+# downloads, built with TAG as their version, and SHA256SUMS over them. Stale binaries are
+# removed first, so SHA256SUMS lists exactly this build. .github/workflows/release.yml
+# publishes them; CI runs this on every pull request with a test tag.
+release:
+	@[[ "$(TAG)" == v* ]] || { echo "FAIL: usage: make release TAG=vX.Y.Z" >&2; exit 1; }
+	rm -f dist/understudy-* dist/SHA256SUMS
+	$(MAKE) cross VERSION=$(TAG)
+	cd dist && $(SHA256) understudy-* > SHA256SUMS
+	$(MAKE) release-check TAG=$(TAG)
+
+# Fails unless dist/ holds one binary per target, SHA256SUMS lists each once and matches,
+# and the binary for this machine says it is TAG.
+release-check:
+	@[[ "$(TAG)" == v* ]] || { echo "FAIL: usage: make release-check TAG=vX.Y.Z" >&2; exit 1; }
+	@want=$(words $(TARGETS)); n=$$(ls dist/understudy-* | wc -l | tr -d ' '); \
+	  sums=$$(wc -l < dist/SHA256SUMS | tr -d ' '); \
+	  [[ $$n == $$want && $$sums == $$want ]] || { echo "FAIL: $$n binaries in dist/ and $$sums in SHA256SUMS, want $$want" >&2; exit 1; }; \
+	  echo "ok: $$n binaries, $$sums checksums"
+	cd dist && $(SHA256) -c SHA256SUMS
+	@bin=dist/understudy-$$($(GO) env GOOS)-$$($(GO) env GOARCH); out=$$($$bin version); echo "$$bin version: $$out"; \
+	  [[ "$$out" == "understudy $(TAG) "* ]] || { echo "FAIL: $$bin doesn't say it is $(TAG)" >&2; exit 1; }
 
 test:
 	bash scripts/gotest-count.sh $(PKGS)
