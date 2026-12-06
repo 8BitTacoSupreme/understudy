@@ -106,9 +106,12 @@ type Generator struct {
 
 // Cluster is one named connection. It is never part of the test identity.
 type Cluster struct {
-	Bootstrap      string    `yaml:"bootstrap" json:"bootstrap"`
-	Security       Security  `yaml:"security" json:"security"`
-	Metrics        Metrics   `yaml:"metrics" json:"metrics"`
+	Bootstrap string   `yaml:"bootstrap" json:"bootstrap"`
+	Security  Security `yaml:"security" json:"security"`
+	Metrics   Metrics  `yaml:"metrics" json:"metrics"`
+	// Production: a run that sends load here must be confirmed (the key typed at a prompt,
+	// or --confirm-target). Defaults to true: an unmarked cluster is treated as production.
+	Production     *bool     `yaml:"production" json:"production"`
 	EnvironmentTag string    `yaml:"environmentTag" json:"environmentTag,omitempty"`
 	Placement      Placement `yaml:"placement" json:"placement"`
 	NTPServer      string    `yaml:"ntpServer" json:"ntpServer"`
@@ -117,6 +120,17 @@ type Cluster struct {
 	// unresolved holds unset-variable errors. They only fail a run that uses this
 	// cluster, so one file can describe a cluster that isn't reachable today.
 	unresolved []string
+	// dir is the config file's directory. Unexported, so it isn't in the cluster hash.
+	dir string
+}
+
+// Path resolves a file the cluster names (tls.caFile, certFile, keyFile) against the config
+// file's directory, as source.generator.config is. Absolute paths are kept.
+func (cl *Cluster) Path(p string) string {
+	if filepath.IsAbs(p) {
+		return p
+	}
+	return filepath.Join(cl.dir, p)
 }
 
 // Security is the client security config. Secrets come from env vars, never the file.
@@ -267,7 +281,7 @@ func Load(path string, lookup func(string) (string, bool)) (*Config, error) {
 		errs.add("name", "%q must match %s", c.Name, namePattern)
 	}
 	c.checkSource(&errs, path, lookup)
-	c.checkClusters(&errs, lookup)
+	c.checkClusters(&errs, path, lookup)
 	c.checkTarget(&errs)
 	c.checkTests(&errs)
 	if f := c.Flink; f != nil {
@@ -363,6 +377,7 @@ func (c *Config) applyDefaults() {
 		if cl.Security.Protocol == "" {
 			cl.Security.Protocol = "SASL_SSL"
 		}
+		orDefault(&cl.Production, true)
 		if cl.Placement.Observer == "" {
 			cl.Placement.Observer = "unknown"
 		}
@@ -516,7 +531,7 @@ func checkDuration(errs *fieldErrors, field, v string) {
 	}
 }
 
-func (c *Config) checkClusters(errs *fieldErrors, lookup func(string) (string, bool)) {
+func (c *Config) checkClusters(errs *fieldErrors, path string, lookup func(string) (string, bool)) {
 	if len(c.Clusters) == 0 {
 		errs.add("clusters", "at least one cluster is required")
 	}
@@ -530,6 +545,7 @@ func (c *Config) checkClusters(errs *fieldErrors, lookup func(string) (string, b
 			errs.add(p, "empty: bootstrap is required")
 			continue
 		}
+		cl.dir = filepath.Dir(path)
 		unset := func(field string, err error) { cl.unresolved = append(cl.unresolved, field+": "+err.Error()) }
 		if b, err := expand(cl.Bootstrap, lookup); err != nil {
 			unset(p+".bootstrap", err)
@@ -544,10 +560,7 @@ func (c *Config) checkClusters(errs *fieldErrors, lookup func(string) (string, b
 				errs.add(p+".bootstrap", "at least one host:port is required")
 			}
 		}
-		errs.oneOf(p+".security.protocol", cl.Security.Protocol, Enums["clusters.*.security.protocol"])
-		if sa := cl.Security.SASL; sa != nil {
-			errs.oneOf(p+".security.sasl.mechanism", sa.Mechanism, Enums["clusters.*.security.sasl.mechanism"])
-		}
+		checkSecurity(errs, p+".security", cl.Security)
 		endpoints := func(field string, vals []string, normalize bool) {
 			for i := range vals {
 				f := fmt.Sprintf("%s[%d]", field, i)
@@ -579,6 +592,45 @@ func (c *Config) checkClusters(errs *fieldErrors, lookup func(string) (string, b
 	for _, name := range c.clustersInUse() {
 		if cl := c.Clusters[name]; cl != nil {
 			*errs = append(*errs, cl.unresolved...)
+		}
+	}
+}
+
+// checkSecurity checks that the protocol and its blocks agree. Whether the password
+// variable is set and the TLS files are readable is checked when a run connects.
+func checkSecurity(errs *fieldErrors, p string, s Security) {
+	errs.oneOf(p+".protocol", s.Protocol, Enums["clusters.*.security.protocol"])
+	usesSASL := s.Protocol == "SASL_PLAINTEXT" || s.Protocol == "SASL_SSL"
+	usesTLS := s.Protocol == "SSL" || s.Protocol == "SASL_SSL"
+	switch {
+	case usesSASL && s.SASL == nil:
+		def := ""
+		if s.Protocol == "SASL_SSL" {
+			def = " (the default)"
+		}
+		errs.add(p+".sasl", "required with protocol %s%s; a cluster without SASL sets protocol PLAINTEXT or SSL", s.Protocol, def)
+	case !usesSASL && s.SASL != nil:
+		errs.add(p+".sasl", "set, but protocol %s doesn't use SASL (SASL_PLAINTEXT and SASL_SSL do)", s.Protocol)
+	}
+	if sa := s.SASL; sa != nil {
+		errs.oneOf(p+".sasl.mechanism", sa.Mechanism, Enums["clusters.*.security.sasl.mechanism"])
+		// PLAIN and SCRAM log in with a user and a password. The others are refused by
+		// Unsupported.
+		if sa.Mechanism == "PLAIN" || strings.HasPrefix(sa.Mechanism, "SCRAM-") {
+			if sa.Username == "" {
+				errs.add(p+".sasl.username", "required with %s", sa.Mechanism)
+			}
+			if sa.PasswordEnv == "" {
+				errs.add(p+".sasl.passwordEnv", "required with %s: the env var that holds the password", sa.Mechanism)
+			}
+		}
+	}
+	if t := s.TLS; t != nil {
+		if !usesTLS {
+			errs.add(p+".tls", "set, but protocol %s doesn't use TLS (SSL and SASL_SSL do)", s.Protocol)
+		}
+		if (t.CertFile == "") != (t.KeyFile == "") {
+			errs.add(p+".tls", "certFile and keyFile go together (a client certificate, for mTLS): set both or neither")
 		}
 	}
 }
@@ -745,8 +797,8 @@ func (c *Config) Unsupported() []string {
 		if cl == nil {
 			continue
 		}
-		if cl.Security.Protocol != "PLAINTEXT" {
-			add("%s.security.protocol: %q is not built yet (PLAINTEXT only)", p, cl.Security.Protocol)
+		if sa := cl.Security.SASL; sa != nil && (sa.Mechanism == "OAUTHBEARER" || sa.Mechanism == "GSSAPI") {
+			add("%s.security.sasl.mechanism: %s is not built yet (PLAIN and SCRAM are; the schema has no token or keytab fields)", p, sa.Mechanism)
 		}
 		if len(cl.Metrics.Prometheus) == 0 {
 			add("%s.metrics.prometheus: running without broker metrics is not built yet (capacity is judged from them)", p)

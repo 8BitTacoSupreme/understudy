@@ -3,9 +3,11 @@
 **Will your Kafka and Flink platform hold real peak? Find out with your own traffic, in an afternoon, with no performance engineer needed.**
 
 > **Status: early.** This README describes where Understudy is going. Today the binary
-> runs `observe` mode ([milestone 1](docs/milestone-1.md)) and, from milestone 2 (in
-> progress), `mirror` replay with the `keep-up` test and its one-line verdict. `shadow`,
-> the other three tests and the HTML report aren't built yet. See [Status](#status).
+> runs `observe` mode ([milestone 1](docs/milestone-1.md)) and `mirror` replay with the
+> `keep-up` test and its one-line verdict, against PLAINTEXT, TLS or SASL clusters; binaries
+> are on the [releases page](https://github.com/8BitTacoSupreme/understudy/releases). `init`,
+> `shadow`, the other three tests, the TUI and the HTML report aren't built yet, so the quick
+> start below is ahead of the code. See [Status](#status).
 
 Understudy is a single binary that replays or observes your real production traffic against a Confluent Platform cluster, runs four plain-English tests, and gives you a verdict you can take to a change board.
 
@@ -76,6 +78,8 @@ Every results bundle records the exact source offsets and the conditions as they
 # 1. Download the binary for your platform
 #    Other builds: understudy-linux-amd64, understudy-linux-arm64, understudy-darwin-arm64 (Apple silicon), understudy-darwin-amd64 (Intel Mac)
 curl -LO https://github.com/8BitTacoSupreme/understudy/releases/latest/download/understudy-linux-s390x
+curl -LO https://github.com/8BitTacoSupreme/understudy/releases/latest/download/SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS   # macOS: shasum -a 256 -c --ignore-missing SHA256SUMS
 chmod +x understudy-linux-s390x && mv understudy-linux-s390x /usr/local/bin/understudy
 
 # 2. Let the wizard find your clusters and topics, then write understudy.yaml
@@ -96,7 +100,7 @@ Prefer no TUI? `understudy run --headless` does the same for scripts and CI.
 ## Safety
 
 - Understudy **never writes to the source cluster**.
-- If the target looks like production, the run stops and asks you to type the cluster name to confirm.
+- If the target is marked production, the run stops and asks you to type the cluster's key to confirm. Clusters are production unless their config says `production: false`. Scripts and CI pass `--confirm-target <key>` instead.
 - Shadow tails use follower fetching and a client quota, so they place minimal load on production.
 - `broker-loss` asks before every step. Nothing restarts without you.
 
@@ -163,11 +167,13 @@ Early (0.x). The config format may change before 1.0.
 **Works today:** `observe` mode ([milestone 1](docs/milestone-1.md)) and, from M2, `mirror` mode with the `keep-up` test.
 - `mirror` replays a recorded window at 1×, 2×, 3× and 5× its rate (ADR-0004), judges each step, narrows the range between the last pass and the first fail, and prints a one-line verdict. Every step replays the same window, looped to fill the step, so set the window to just the peak. Try it on the lab with `lab/m2-keepup.yaml`.
 - `understudy run`, `understudy preflight` (lists the broker metrics found and missing) and `understudy validate`, reading `understudy.yaml`. `-c` names another file, and `--cluster` runs the same test against another of its clusters, with the same test hash.
+- Connects over PLAINTEXT, SSL, SASL_PLAINTEXT or SASL_SSL, with SASL PLAIN or SCRAM-SHA-256/512, your CA file or the system's, and a client certificate for mTLS. The password is read from the env var `passwordEnv` names, and nothing Understudy prints or writes contains it. Try it on the lab with `lab/m3-sasl.yaml`.
+- A `mirror` run against a cluster marked production (`clusters.<key>.production`, true unless set to false) stops at the end of preflight and asks you to type the cluster's key; without a terminal it needs `--confirm-target <key>`. `run.json` records how the run was confirmed.
 - A passive, group-less consumer records end-to-end latency, measured on one clock ([ADR-0003](docs/adr/0003-single-clock-e2e.md)).
 - Broker and node metrics come from the Prometheus JMX exporter (with [these rules](telemetry/kafka-broker-rules.yaml)) and node_exporter.
 - Effective broker and topic configs come from the Admin API, with where each value came from.
 - Output is `report.md`, `run.json` and CSVs for the summary, keep-up steps, time series, hardware and tunings.
-- Linux (amd64, arm64, s390x) and macOS (Apple silicon and Intel) builds, with unit tests also run under s390x emulation and, for Intel Macs, under Rosetta.
+- Linux (amd64, arm64, s390x) and macOS (Apple silicon and Intel) builds, with unit tests also run under s390x emulation and, for Intel Macs, under Rosetta. Each `v*` tag publishes the five binaries and their `SHA256SUMS` as a GitHub release (`make release TAG=vX.Y.Z` builds the same locally).
 - A local lab (cp-all-in-one 8.4.1 plus Datagen) and scripts for a Linode cluster.
 
 This build runs `observe` and `mirror` mode. `understudy validate` lists anything else a file asks for
@@ -178,8 +184,7 @@ that isn't built yet, and `run` refuses such a file.
 - `catch-up`, `broker-loss` and `no-loss`, and consumer-lag thresholds;
 - `init`, `rerun` and `report`;
 - the HTML report and the TUI;
-- Flink, Jolokia, and SASL/TLS (PLAINTEXT only so far);
-- release binaries.
+- Flink and Jolokia, and the OAUTHBEARER and GSSAPI (Kerberos) SASL mechanisms.
 
 Design records are in [`docs/adr/`](docs/adr/). The original brief is
 [`docs/spec/k-bench-scope.md`](docs/spec/k-bench-scope.md).

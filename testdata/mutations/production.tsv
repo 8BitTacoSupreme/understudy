@@ -1,0 +1,28 @@
+# Mutations for the production prompt (M3 slice 3.3): clusters.<key>.production, the
+# confirmation at the end of a mirror run's preflight, and run --confirm-target.
+# Columns (TAB-separated): file, old, new, package[, tags, go test args].
+# Run: bash scripts/mutate.sh testdata/mutations/production.tsv
+# The row tagged integration needs the M1 lab (bash lab/aio/up.sh) and UNDERSTUDY_IT_BOOTSTRAP=localhost:9092.
+internal/config/config.go	orDefault(&cl.Production, true)	orDefault(&cl.Production, false)	./internal/config/
+schema/understudy.schema.json	"default": true,\n          "description": "Marks a production cluster.	"default": false,\n          "description": "Marks a production cluster.	./internal/config/
+lab/m2-keepup.yaml	    production: false   # a lab: runs need no confirmation (the default, true, asks)	    production: true	./internal/config/
+internal/run/confirm.go	if flagKey != "" && flagKey != key {	if false {	./internal/run/
+internal/run/confirm.go	case !production:	case false:	./internal/run/
+internal/run/confirm.go	case flagKey == key:	case false:	./internal/run/
+internal/run/confirm.go	case in == nil:	case in != nil:	./internal/run/
+internal/run/confirm.go	Type %s to go on: 	Type %s now:	./internal/run/
+internal/run/confirm.go	case <-ctx.Done():	case <-make(chan struct{}):	./internal/run/
+internal/run/confirm.go	production prompt for %s: %w	production prompt for %s: %v	./internal/run/
+internal/run/confirm.go	got := strings.TrimSpace(a.line)	got := strings.TrimRight(a.line, "\\n")	./internal/run/
+internal/run/confirm.go	case got == key:	case got != "":	./internal/run/
+internal/run/confirm.go	case got == "" && a.err != nil:	case false:	./internal/run/
+internal/run/confirm.go	return "", fmt.Errorf("the answer isn't %s, the target cluster's key: nothing was sent", key)	return "", fmt.Errorf("the answer %q isn't %s, the target cluster's key: nothing was sent", got, key)	./internal/run/
+internal/run/confirm.go	e.r.Replay.Production = production	e.r.Replay.Production = true	./internal/run/
+internal/run/confirm.go	if e.o.PreflightOnly {	if false {	./internal/run/
+internal/run/confirm.go	e.r.Replay.ConfirmedBy = by	e.r.Replay.ConfirmedBy = "prompt"	./internal/run/
+internal/run/confirm.go	by, err := confirm(ctx, e.o.Out, e.o.Prompt, key, id, production, e.o.ConfirmTarget)	by, err := confirm(ctx, e.o.Out, e.o.Prompt, key, id, production, "")	./internal/run/
+internal/run/engine.go	return e.confirmTarget(ctx, cluster.ClusterID)	return nil	./internal/run/	integration	-run TestLiveProductionTargetNeedsConfirmation
+cmd/understudy/main.go	ConfirmTarget: confirmTarget, Prompt: terminal(os.Stdin)})	ConfirmTarget: "", Prompt: terminal(os.Stdin)})	./cmd/understudy/
+cmd/understudy/main.go	fs.StringVar(&confirmTarget, "confirm-target"	fs.StringVar(&confirmTarget, "confirm-targets"	./cmd/understudy/
+cmd/understudy/main.go	fi.Mode()&os.ModeCharDevice != 0	fi.Mode()&os.ModeCharDevice == 0	./cmd/understudy/
+cmd/understudy/main.go	for _, f := range own {\n\t\tf(fs)\n\t}	// own flags dropped	./cmd/understudy/

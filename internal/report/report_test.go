@@ -2,6 +2,7 @@ package report
 
 import (
 	"encoding/csv"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -160,6 +161,30 @@ func TestReportNamesTheTestAndCluster(t *testing.T) {
 	r.Config.Source = config.Source{Mode: "mirror"}
 	if got := trafficKind(r); got != "mirror" {
 		t.Errorf("traffic kind in mirror mode = %q", got)
+	}
+}
+
+// tunings.csv says how Understudy connected to each cluster it used: the protocol and SASL
+// mechanism, as declared. Nothing about the password is recorded but the config's own fields.
+func TestTuningsRecordTheConnection(t *testing.T) {
+	r := sample()
+	r.Config.Clusters["g"].Security = config.Security{Protocol: "SASL_SSL",
+		SASL: &config.SASL{Mechanism: "SCRAM-SHA-512", Username: "bench", PasswordEnv: "BENCH_PASSWORD"}}
+	r.Config.Clusters["src"] = &config.Cluster{Security: config.Security{Protocol: "PLAINTEXT"}}
+	r.Replay = &run.ReplayInfo{SourceCluster: "src"}
+	got := map[string]string{}
+	for _, row := range tunings(r)[1:] {
+		if row[0] == "client" {
+			got[row[1]+" "+row[2]] = row[3] + " (" + row[4] + ")"
+		}
+	}
+	want := map[string]string{
+		"g security.protocol":   "SASL_SSL (declared)",
+		"g sasl.mechanism":      "SCRAM-SHA-512 (declared)",
+		"src security.protocol": "PLAINTEXT (declared)",
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("client rows = %v, want %v", got, want)
 	}
 }
 
@@ -324,8 +349,9 @@ func TestWriteProducesEveryFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// header + 2 cluster tunings + 1 generator key + observer consumer settings
-	if want := 1 + 2 + 1 + len(consume.Settings); len(rows) != want {
+	// header + 2 cluster tunings + 1 generator key + the client's security.protocol + observer
+	// consumer settings
+	if want := 1 + 2 + 1 + 1 + len(consume.Settings); len(rows) != want {
 		t.Errorf("tunings.csv has %d rows, want %d", len(rows), want)
 	}
 }

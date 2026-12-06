@@ -55,7 +55,7 @@ source:
   topics: [{name: a, replayAs: b}]
   window: {from: "2026-11-30T10:00:00Z", to: "2026-11-30T10:10:00Z"}
 clusters:
-  x: {bootstrap: "x:9092"}
+  x: {bootstrap: "x:9092", security: {protocol: PLAINTEXT}}
 target:
   cluster: x
   allowClusterIds: [id]

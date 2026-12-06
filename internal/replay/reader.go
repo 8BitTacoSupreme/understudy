@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
@@ -175,7 +176,7 @@ type reader struct {
 	passStarted func(topic string, p int32, pass int, ready int64)
 }
 
-func newReader(brokers []string, rs Ranges, budget int64, connects *atomic.Int64) (*reader, error) {
+func newReader(conn []kgo.Opt, rs Ranges, budget int64, connects *atomic.Int64) (*reader, error) {
 	start := map[string]map[int32]kgo.Offset{}
 	n := 0
 	for t, ps := range rs {
@@ -186,10 +187,10 @@ func newReader(brokers []string, rs Ranges, budget int64, connects *atomic.Int64
 		}
 	}
 	share, fetch := shares(budget, n)
-	cl, err := kgo.NewClient(kgo.SeedBrokers(brokers...), kgo.ClientID("understudy-replay-reader"),
+	cl, err := kgo.NewClient(slices.Concat(conn, []kgo.Opt{kgo.ClientID("understudy-replay-reader"),
 		kgo.ConsumePartitions(start), kgo.FetchIsolationLevel(kgo.ReadUncommitted()),
 		kgo.FetchMaxWait(fetchMaxWait), kgo.FetchMaxPartitionBytes(int32(fetch)),
-		kgo.ConnIdleTimeout(connIdleTimeout), kgo.WithHooks(countConnects{connects}))
+		kgo.ConnIdleTimeout(connIdleTimeout), kgo.WithHooks(countConnects{connects})})...)
 	if err != nil {
 		return nil, err
 	}

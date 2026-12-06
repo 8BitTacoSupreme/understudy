@@ -3,6 +3,7 @@ package run
 import (
 	"context"
 	"fmt"
+	"os"
 	"slices"
 	"sync"
 	"time"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
 	"github.com/8BitTacoSupreme/understudy/internal/kadmin"
+	"github.com/8BitTacoSupreme/understudy/internal/kconn"
 	"github.com/8BitTacoSupreme/understudy/internal/replay"
 	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
@@ -36,7 +38,11 @@ type ReplayInfo struct {
 	TargetClusterID string `json:"target_cluster_id"`
 	// SameCluster: the source topics are on the target, so reading them is load on the
 	// cluster under test (ADR-0004).
-	SameCluster   bool              `json:"same_cluster"`
+	SameCluster bool `json:"same_cluster"`
+	// Production is the target's clusters.<key>.production. ConfirmedBy is how the run was
+	// let send to it: prompt, flag (--confirm-target) or not needed; empty for a preflight.
+	Production    bool              `json:"production"`
+	ConfirmedBy   string            `json:"confirmed_by,omitempty"`
 	Routes        []replay.Route    `json:"routes"`
 	WindowOffsets replay.Ranges     `json:"window_offsets"`
 	WindowRecords int64             `json:"window_records"`
@@ -51,10 +57,10 @@ type ReplayInfo struct {
 
 // replayPlan is what preflight approved for the replay.
 type replayPlan struct {
-	approved   *replay.Approved
-	ranges     replay.Ranges
-	srcBrokers []string
-	window     replay.Schedule
+	approved *replay.Approved
+	ranges   replay.Ranges
+	srcConn  []kgo.Opt // reaches the source cluster (kconn.Opts)
+	window   replay.Schedule
 }
 
 // missingTopics lists topics the cluster doesn't have. A failed listing returns none:
@@ -80,10 +86,16 @@ func (e *engine) preflightReplay(ctx context.Context, adm *kadm.Client, dst *kad
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	srcKey := cfg.SourceCluster()
-	srcCluster := cfg.Clusters[srcKey]
-	srcAdm := adm
+	srcConn, srcAdm := e.conn, adm
 	if srcKey != cfg.Target.Cluster {
-		kc, err := kgo.NewClient(kgo.SeedBrokers(srcCluster.Brokers...), kgo.ClientID("understudy-preflight"))
+		conn, err := kconn.Opts(cfg.Clusters[srcKey], os.Getenv)
+		if err != nil {
+			err = fmt.Errorf("clusters.%s.%w", srcKey, err)
+			e.check("source", "fail", "%v", err)
+			return err
+		}
+		srcConn = conn
+		kc, err := kgo.NewClient(slices.Concat(srcConn, []kgo.Opt{kgo.ClientID("understudy-preflight")})...)
 		if err != nil {
 			e.check("source", "fail", "%v", err)
 			return err
@@ -148,7 +160,7 @@ func (e *engine) preflightReplay(ctx context.Context, adm *kadm.Client, dst *kad
 	if same {
 		e.check("replay read load", "warn", "the source topics are on the target cluster: reading them adds outbound load equal to the replay rate (ADR-0004)")
 	}
-	e.replay = &replayPlan{approved: a, ranges: ranges, srcBrokers: srcCluster.Brokers, window: sched}
+	e.replay = &replayPlan{approved: a, ranges: ranges, srcConn: srcConn, window: sched}
 	e.r.Replay = &ReplayInfo{SourceCluster: srcKey, SourceClusterID: src.ClusterID, TargetClusterID: dst.ClusterID,
 		SameCluster: same, Routes: a.Routes(), WindowOffsets: ranges, WindowRecords: ranges.Offsets(),
 		Producer: replay.ProducerSettings(cfg.Target.Producer, cfg.Target.Timestamps), Reader: replay.ReaderSettings()}
@@ -167,7 +179,7 @@ func (e *engine) keepUp(ctx context.Context) {
 	}
 
 	// The observer starts at the replayAs topics' current end, before anything is sent.
-	kc, err := kgo.NewClient(kgo.SeedBrokers(e.cluster.Brokers...), kgo.ClientID("understudy-preflight"))
+	kc, err := kgo.NewClient(slices.Concat(e.conn, []kgo.Opt{kgo.ClientID("understudy-preflight")})...)
 	if err != nil {
 		fail("%v", err)
 		return
@@ -192,16 +204,16 @@ func (e *engine) keepUp(ctx context.Context) {
 	var owg sync.WaitGroup
 	var oerr error
 	owg.Add(1)
-	go func() { defer owg.Done(); oerr = consume.RunFrom(octx, e.cluster.Brokers, start, obs) }()
+	go func() { defer owg.Done(); oerr = consume.RunFrom(octx, e.conn, start, obs) }()
 	stats := replay.NewStats()
-	prod, err := replay.NewProducer(ctx, e.cluster.Brokers, p.approved, cfg.Target, j, stats)
+	prod, err := replay.NewProducer(ctx, e.conn, p.approved, cfg.Target, j, stats)
 	if err != nil {
 		stopObserver()
 		owg.Wait()
 		fail("%v", err)
 		return
 	}
-	rp := &replay.Replayer{SourceBrokers: p.srcBrokers, Ranges: p.ranges, Routes: p.approved.Routes(), Window: p.window, Producer: prod}
+	rp := &replay.Replayer{Source: p.srcConn, Ranges: p.ranges, Routes: p.approved.Routes(), Window: p.window, Producer: prod}
 
 	sc := e.startScraper(ctx, time.Now())
 	e.logf("keep-up: %d records in the window; steps of %v warmup + %v window; scrape every %v (Ctrl-C stops and writes a partial report)",

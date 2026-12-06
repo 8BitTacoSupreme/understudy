@@ -608,6 +608,11 @@
             }
           }
         },
+        "production": {
+          "type": "boolean",
+          "default": true,
+          "description": "Marks a production cluster. Before a run sends load to a production target, it stops and asks the operator to type the cluster's key; without a terminal it needs --confirm-target=<key>. Defaults to true, so a cluster nobody marked is treated as production: set false for lab and test clusters."
+        },
         "environmentTag": {
           "type": "string",
           "description": "Label for the platform, such as linode-x86 or ibm-z17-s390x. Recorded with every run."

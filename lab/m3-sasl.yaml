@@ -1,0 +1,63 @@
+# M3: the M2 keep-up test (lab/m2-keepup.yaml, same test hash) with every client on the
+# lab broker's SASL_SSL listener: TLS signed by the lab CA, SCRAM-SHA-512 as "understudy".
+# The source is read over it too. Its verdict should match the PLAINTEXT ladder's.
+#
+#   bash lab/aio/up.sh          # also writes lab/aio/secrets/ (CA, password) and creates the user
+#   export UNDERSTUDY_LAB_SASL_PASSWORD=$(cat lab/aio/secrets/sasl.password)
+#   export UNDERSTUDY_WINDOW_FROM=$(date -u -v-4M +%Y-%m-%dT%H:%M:%SZ) UNDERSTUDY_WINDOW_TO=$(date -u -v-1M +%Y-%m-%dT%H:%M:%SZ)
+#   bash scripts/observe.sh -c lab/m3-sasl.yaml
+#
+# scripts/observe.sh passes UNDERSTUDY_* variables into its container by name, so the
+# password reaches Understudy through the env only, never a file it reads.
+version: 1
+name: m2-keepup   # the same test as lab/m2-keepup.yaml: only the cluster differs
+
+source:
+  mode: mirror
+  cluster: laptop-docker-sasl
+  topics:
+    - name: understudy.m1.datagen
+      replayAs: understudy.m2.replay
+  window:
+    from: "${UNDERSTUDY_WINDOW_FROM}"
+    to: "${UNDERSTUDY_WINDOW_TO}"
+  conditions:
+    # A 3-minute window can't fill 6-minute steps at 5x without looping.
+    loop: true
+
+clusters:
+  laptop-docker-sasl:
+    bootstrap: broker:29095
+    security:
+      protocol: SASL_SSL
+      sasl:
+        mechanism: SCRAM-SHA-512
+        username: understudy
+        passwordEnv: UNDERSTUDY_LAB_SASL_PASSWORD
+      tls:
+        caFile: aio/secrets/ca.pem   # relative to this file
+    metrics:
+      prometheus: ["broker:9404"]
+      node: ["node-exporter:9100"]
+    production: false   # a lab: runs need no confirmation (the default, true, asks)
+    environmentTag: docker-desktop-arm64
+    placement:
+      observer: same-host
+
+target:
+  cluster: laptop-docker-sasl
+  allowClusterIds: ["MkU3OEVBNTcwNTJENDM2Qk"]
+
+tests:
+  keepUp:
+    multiples: [1, 2, 3, 5]
+    warmupMinutes: 1
+    stepMinutes: 5
+    refineSteps: 1
+  catchUp:
+    enabled: false
+  noLoss:
+    enabled: false
+
+thresholds:
+  p99Ms: 100

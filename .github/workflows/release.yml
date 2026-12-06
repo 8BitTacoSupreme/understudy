@@ -1,0 +1,44 @@
+# Release: on a pushed v* tag, build the five binaries the README quick start downloads,
+# with the tag as their version, plus SHA256SUMS, and publish them as that tag's GitHub
+# release. The README's .../releases/latest/download/<asset> links then serve them.
+#
+# The same `make release` runs in ci.yml on every pull request (with a test tag, nothing
+# published), so a tag doesn't find the build broken.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+# Write access, to create the release. The job runs only on a tag someone with push access
+# pushed; it checks out that tag and nothing else.
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      # Pinned to full commit SHAs, as in ci.yml: a tag can be moved to other code.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Go version
+        run: go version
+      # A release is only cut from code that passes the gate.
+      - name: make check
+        run: make check
+      # Cross-compiles, writes SHA256SUMS, and runs release-check: five binaries, checksums
+      # that match, and the linux/amd64 binary says it is this tag.
+      - name: make release
+        run: make release TAG="$GITHUB_REF_NAME"
+      # --verify-tag: refuse to create the tag if it doesn't exist on GitHub already.
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/understudy-* dist/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes

@@ -24,6 +24,9 @@ source:
 clusters:
   bench:
     bootstrap: kafka-bench.example.internal:9092
+    # A test cluster, so a run needs no confirmation. Left out, production is true: a run
+    # that sends load stops and asks you to type the cluster's key (or --confirm-target).
+    production: false
     security:
       protocol: SASL_SSL
       sasl:
