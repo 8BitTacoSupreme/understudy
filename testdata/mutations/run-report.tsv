@@ -33,6 +33,6 @@ internal/run/engine.go	if u := cfg.Unsupported(); len(u) > 0 {	if u := cfg.Unsup
 internal/run/engine.go	case len(found) == 0:	case false:	./internal/run/	integration	-run TestLivePreflight
 internal/run/engine.go	pf.BrokerMetrics = append(pf.BrokerMetrics, MetricCoverage{Endpoint: ep, Found: found, Missing: missing})	_ = MetricCoverage{}	./internal/run/	integration	-run TestLivePreflight
 internal/run/engine.go	if o.PreflightOnly {	if false {	./internal/run/	integration	-run TestLivePreflight
-internal/run/engine.go	kgo.SeedBrokers(cl.Brokers...)	kgo.SeedBrokers("localhost:1")	./internal/run/	integration	-run TestLivePreflight
+internal/kconn/kconn.go	kgo.SeedBrokers(cl.Brokers...)	kgo.SeedBrokers("localhost:1")	./internal/run/	integration	-run TestLivePreflight
 internal/run/engine.go	e.jmx, e.node = cl.Metrics.Prometheus, cl.Metrics.Node	e.jmx, e.node = cl.Metrics.Node, cl.Metrics.Prometheus	./internal/run/	integration	-run TestLivePreflight
 internal/run/engine.go	found, missing := window.BrokerCoverage(s, e.topics)	found, missing := window.BrokerCoverage(s, nil)	./internal/run/	integration	-run TestLivePreflight

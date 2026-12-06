@@ -46,8 +46,8 @@ internal/config/config.go	*errs = append(*errs, cl.unresolved...)	_ = cl	./inter
 internal/config/config.go	errs = append(errs, cl.unresolved...)	_ = cl	./internal/config/
 internal/config/config.go	if v, err = metricsURL(v); err != nil {	if false {	./internal/config/
 internal/config/config.go	endpoints(p+".metrics.node", cl.Metrics.Node, true)	endpoints(p+".metrics.node", cl.Metrics.Node, false)	./internal/config/
-internal/config/config.go	errs.oneOf(p+".security.protocol", cl.Security.Protocol, Enums["clusters.*.security.protocol"])	_ = 0	./internal/config/
-internal/config/config.go	errs.oneOf(p+".security.sasl.mechanism", sa.Mechanism, Enums["clusters.*.security.sasl.mechanism"])	_ = sa	./internal/config/
+internal/config/config.go	errs.oneOf(p+".protocol", s.Protocol, Enums["clusters.*.security.protocol"])	_ = 0	./internal/config/
+internal/config/config.go	errs.oneOf(p+".sasl.mechanism", sa.Mechanism, Enums["clusters.*.security.sasl.mechanism"])	_ = sa	./internal/config/
 internal/config/config.go	errs.oneOf(p+".placement.observer", cl.Placement.Observer, Enums["clusters.*.placement.observer"])	_ = 0	./internal/config/
 internal/config/config.go	errs.add("target.cluster", "%q is not a key in clusters", t.Cluster)	_ = t	./internal/config/
 internal/config/config.go	if len(t.AllowClusterIDs) == 0 {	if false {	./internal/config/
@@ -66,7 +66,7 @@ internal/config/config.go	if seen[f] {	if false {	./internal/config/
 internal/config/config.go	if c.Version != Version {	if false {	./internal/config/
 internal/config/config.go	if !namePattern.MatchString(c.Name) {	if false {	./internal/config/
 internal/config/config.go	add("flink: not built yet")	_ = 0	./internal/config/
-internal/config/config.go	if cl.Security.Protocol != "PLAINTEXT" {	if false {	./internal/config/
+internal/config/config.go	if sa := cl.Security.SASL; sa != nil && (sa.Mechanism == "OAUTHBEARER" || sa.Mechanism == "GSSAPI") {	if sa := cl.Security.SASL; false && sa != nil {	./internal/config/
 internal/config/config.go	if len(cl.Metrics.Prometheus) == 0 {	if false {	./internal/config/
 internal/config/config.go	if slices.Contains(c.Output.Formats, "html") {	if false {	./internal/config/
 internal/config/config.go	if *c.Tests.CatchUp.Enabled {	if false {	./internal/config/
