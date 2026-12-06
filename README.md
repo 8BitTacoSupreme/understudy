@@ -96,7 +96,7 @@ Prefer no TUI? `understudy run --headless` does the same for scripts and CI.
 ## Safety
 
 - Understudy **never writes to the source cluster**.
-- If the target looks like production, the run stops and asks you to type the cluster name to confirm.
+- If the target is marked production, the run stops and asks you to type the cluster's key to confirm. Clusters are production unless their config says `production: false`. Scripts and CI pass `--confirm-target <key>` instead.
 - Shadow tails use follower fetching and a client quota, so they place minimal load on production.
 - `broker-loss` asks before every step. Nothing restarts without you.
 
@@ -164,6 +164,7 @@ Early (0.x). The config format may change before 1.0.
 - `mirror` replays a recorded window at 1×, 2×, 3× and 5× its rate (ADR-0004), judges each step, narrows the range between the last pass and the first fail, and prints a one-line verdict. Every step replays the same window, looped to fill the step, so set the window to just the peak. Try it on the lab with `lab/m2-keepup.yaml`.
 - `understudy run`, `understudy preflight` (lists the broker metrics found and missing) and `understudy validate`, reading `understudy.yaml`. `-c` names another file, and `--cluster` runs the same test against another of its clusters, with the same test hash.
 - Connects over PLAINTEXT, SSL, SASL_PLAINTEXT or SASL_SSL, with SASL PLAIN or SCRAM-SHA-256/512, your CA file or the system's, and a client certificate for mTLS. The password is read from the env var `passwordEnv` names, and nothing Understudy prints or writes contains it. Try it on the lab with `lab/m3-sasl.yaml`.
+- A `mirror` run against a cluster marked production (`clusters.<key>.production`, true unless set to false) stops at the end of preflight and asks you to type the cluster's key; without a terminal it needs `--confirm-target <key>`. `run.json` records how the run was confirmed.
 - A passive, group-less consumer records end-to-end latency, measured on one clock ([ADR-0003](docs/adr/0003-single-clock-e2e.md)).
 - Broker and node metrics come from the Prometheus JMX exporter (with [these rules](telemetry/kafka-broker-rules.yaml)) and node_exporter.
 - Effective broker and topic configs come from the Admin API, with where each value came from.

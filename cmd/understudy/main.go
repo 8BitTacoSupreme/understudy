@@ -29,6 +29,20 @@ import (
 // Development builds leave it as "dev" and rely on the VCS stamp from the build info.
 var version = "dev"
 
+// execute is zrun.Execute; tests replace it to see the options run passes.
+var execute = zrun.Execute
+
+// terminal is f when it is a character device, so the production prompt can ask on it, and
+// nil for a file or a pipe (a script, CI), where a production target needs
+// --confirm-target. /dev/null is a character device too: there the prompt reads no answer
+// and the run is refused.
+func terminal(f *os.File) io.Reader {
+	if fi, err := f.Stat(); err == nil && fi.Mode()&os.ModeCharDevice != 0 {
+		return f
+	}
+	return nil
+}
+
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
@@ -65,24 +79,33 @@ func usage(w io.Writer) {
 	fmt.Fprint(w, `usage: understudy <command> [flags]
 
 commands:
-  run       [-c FILE] [--cluster NAME]   run the test and write results/<run_id>/
+  run       [-c FILE] [--cluster NAME] [--confirm-target NAME]
+                                         run the test and write results/<run_id>/
   preflight [-c FILE] [--cluster NAME]   run only the checks, incl. found/missing broker metrics
   validate  [-c FILE] [--cluster NAME]   check the file; print the test hash, and anything this build can't run
   version   print version, VCS revision, Go version and target platform
 
 -c defaults to understudy.yaml. --cluster runs the same test against another key of the
 file's clusters; the test hash doesn't change.
+
+A run that sends load to a cluster marked production (clusters.<key>.production, true
+unless set to false) stops and asks you to type the cluster's key. --confirm-target NAME
+gives it ahead, for runs without a terminal; a NAME that isn't the target refuses the run.
 `)
 }
 
-// loadConfig parses -c and --cluster, loads the file and points it at the cluster. On
-// failure cfg is nil and code is the exit code: 2 for a usage error, 1 for a config error.
-func loadConfig(name string, args []string, stderr io.Writer) (cfg *config.Config, path string, code int) {
+// loadConfig parses -c, --cluster and the command's own flags, loads the file and points it
+// at the cluster. On failure cfg is nil and code is the exit code: 2 for a usage error, 1
+// for a config error.
+func loadConfig(name string, args []string, stderr io.Writer, own ...func(*flag.FlagSet)) (cfg *config.Config, path string, code int) {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.StringVar(&path, "c", "understudy.yaml", "config file")
 	fs.StringVar(&path, "config", "understudy.yaml", "config file (same as -c)")
 	cluster := fs.String("cluster", "", "key of clusters to run against, instead of target.cluster")
+	for _, f := range own {
+		f(fs)
+	}
 	if err := fs.Parse(args); err != nil {
 		return nil, "", 2
 	}
@@ -154,13 +177,17 @@ func preflightCmd(args []string, stdout, stderr io.Writer) int {
 }
 
 func runCmd(args []string, stdout, stderr io.Writer) int {
-	cfg, path, code := loadConfig("run", args, stderr)
+	var confirmTarget string
+	cfg, path, code := loadConfig("run", args, stderr, func(fs *flag.FlagSet) {
+		fs.StringVar(&confirmTarget, "confirm-target", "", "the target cluster's key: confirms a production target without the prompt")
+	})
 	if cfg == nil {
 		return code
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	r, err := zrun.Execute(ctx, zrun.Options{Config: cfg, ConfigPath: path, Version: versionString(), Out: stdout})
+	r, err := execute(ctx, zrun.Options{Config: cfg, ConfigPath: path, Version: versionString(), Out: stdout,
+		ConfirmTarget: confirmTarget, Prompt: terminal(os.Stdin)})
 	if r == nil { // this build can't run the config
 		fmt.Fprintln(stderr, err)
 		return 1

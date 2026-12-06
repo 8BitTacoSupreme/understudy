@@ -127,6 +127,7 @@ source:
 clusters:
   lab:
     bootstrap: %s
+    production: false
     security:
       protocol: PLAINTEXT
     metrics:

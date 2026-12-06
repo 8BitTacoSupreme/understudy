@@ -372,6 +372,15 @@ func TestSecurityLoads(t *testing.T) {
 	}
 }
 
+// production is per cluster and fails closed: a cluster that leaves it out is production,
+// and only an explicit false turns the prompt off.
+func TestProductionIsPerClusterAndDefaultsToTrue(t *testing.T) {
+	c := mustLoad(t, edit(t, validMirror, "  other:\n", "    production: false\n  other:\n"), benchEnv)
+	if bench, other := *c.Clusters["bench"].Production, *c.Clusters["other"].Production; bench || !other {
+		t.Errorf("production: bench (false in the file) = %v, other (left out) = %v", bench, other)
+	}
+}
+
 // Replaying a topic under its own name is fine when the copy lands on another cluster.
 func TestReplayKeepsTheNameAcrossClusters(t *testing.T) {
 	body := edit(t, edit(t, validMirror, "  mode: mirror\n", "  mode: mirror\n  cluster: other\n"),

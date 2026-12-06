@@ -38,7 +38,11 @@ type ReplayInfo struct {
 	TargetClusterID string `json:"target_cluster_id"`
 	// SameCluster: the source topics are on the target, so reading them is load on the
 	// cluster under test (ADR-0004).
-	SameCluster   bool              `json:"same_cluster"`
+	SameCluster bool `json:"same_cluster"`
+	// Production is the target's clusters.<key>.production. ConfirmedBy is how the run was
+	// let send to it: prompt, flag (--confirm-target) or not needed; empty for a preflight.
+	Production    bool              `json:"production"`
+	ConfirmedBy   string            `json:"confirmed_by,omitempty"`
 	Routes        []replay.Route    `json:"routes"`
 	WindowOffsets replay.Ranges     `json:"window_offsets"`
 	WindowRecords int64             `json:"window_records"`

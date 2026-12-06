@@ -2,9 +2,14 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"errors"
+	"os"
 	"runtime"
 	"strings"
 	"testing"
+
+	zrun "github.com/8BitTacoSupreme/understudy/internal/run"
 )
 
 func TestVersionNamesTargetPlatform(t *testing.T) {
@@ -25,7 +30,9 @@ func TestVersionNamesTargetPlatform(t *testing.T) {
 }
 
 func TestUsageErrors(t *testing.T) {
-	for _, args := range [][]string{{"run", "--bogus"}, {"run", "keep-up"}, {"validate", "-c"}, {"preflight", "--test", "x.yaml"}} {
+	for _, args := range [][]string{{"run", "--bogus"}, {"run", "keep-up"}, {"validate", "-c"}, {"preflight", "--test", "x.yaml"},
+		// Only run sends load, so only run takes --confirm-target.
+		{"run", "--confirm-target"}, {"preflight", "--confirm-target=lab"}, {"validate", "--confirm-target", "lab"}} {
 		var out, errOut bytes.Buffer
 		if code := run(args, &out, &errOut); code != 2 {
 			t.Errorf("run(%q) exit = %d, want 2 (usage); stderr %q", args, code, errOut.String())
@@ -42,6 +49,45 @@ func TestCommandsDefaultToUnderstudyYAML(t *testing.T) {
 		var out, errOut bytes.Buffer
 		if code := run([]string{cmd}, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "open understudy.yaml") {
 			t.Errorf("%s without -c: exit %d, stderr %q", cmd, code, errOut.String())
+		}
+	}
+}
+
+// run passes --confirm-target to the engine, which checks it against the target (see
+// internal/run TestConfirm).
+func TestRunPassesConfirmTarget(t *testing.T) {
+	var got zrun.Options
+	execute = func(_ context.Context, o zrun.Options) (*zrun.Result, error) {
+		got = o
+		return nil, errors.New("stopped by the test")
+	}
+	t.Cleanup(func() { execute = zrun.Execute })
+	t.Setenv("UNDERSTUDY_WINDOW_FROM", "2026-12-05T10:00:00Z")
+	t.Setenv("UNDERSTUDY_WINDOW_TO", "2026-12-05T10:03:00Z")
+	var out, errOut bytes.Buffer
+	code := run([]string{"run", "-c", "../../lab/m2-keepup.yaml", "--confirm-target=laptop-docker"}, &out, &errOut)
+	if code != 1 || got.ConfirmTarget != "laptop-docker" || !strings.Contains(errOut.String(), "stopped by the test") {
+		t.Errorf("run --confirm-target=laptop-docker: exit %d, Options.ConfirmTarget %q, stderr %q", code, got.ConfirmTarget, errOut.String())
+	}
+}
+
+// The prompt asks only on a terminal: a file or a pipe on stdin (a script, CI) gives no
+// prompt, so a production target needs --confirm-target there.
+func TestTerminalIsNilForFilesAndPipes(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "stdin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	for name, f := range map[string]*os.File{"file": f, "pipe": r} {
+		if got := terminal(f); got != nil {
+			t.Errorf("terminal(%s) = %v, want nil: nobody can answer a prompt there", name, got)
 		}
 	}
 }

@@ -44,6 +44,12 @@ type Options struct {
 	Timing Timing
 	// PreflightOnly stops after the checks: nothing is consumed or measured.
 	PreflightOnly bool
+	// ConfirmTarget is --confirm-target: the target cluster's key, given ahead for a run
+	// against a production target without a terminal. Any other key refuses the run.
+	ConfirmTarget string
+	// Prompt is where the operator types the target's key when it is marked production; nil
+	// when there is no terminal to ask on.
+	Prompt io.Reader
 }
 
 // maxScrapeBytes caps one exporter response. The curated rules give ~80 KB per broker.
@@ -302,7 +308,11 @@ func (e *engine) preflight(ctx context.Context) error {
 	}
 	e.check("isolation", status, "%s: %s", pf.Isolation.Tag, pf.Isolation.Detail)
 	if mirror {
-		return e.preflightReplay(ctx, adm, cluster)
+		if err := e.preflightReplay(ctx, adm, cluster); err != nil {
+			return err
+		}
+		// Last, once every other check has passed: the operator isn't asked and then failed.
+		return e.confirmTarget(ctx, cluster.ClusterID)
 	}
 	return nil
 }

@@ -106,9 +106,12 @@ type Generator struct {
 
 // Cluster is one named connection. It is never part of the test identity.
 type Cluster struct {
-	Bootstrap      string    `yaml:"bootstrap" json:"bootstrap"`
-	Security       Security  `yaml:"security" json:"security"`
-	Metrics        Metrics   `yaml:"metrics" json:"metrics"`
+	Bootstrap string   `yaml:"bootstrap" json:"bootstrap"`
+	Security  Security `yaml:"security" json:"security"`
+	Metrics   Metrics  `yaml:"metrics" json:"metrics"`
+	// Production: a run that sends load here must be confirmed (the key typed at a prompt,
+	// or --confirm-target). Defaults to true: an unmarked cluster is treated as production.
+	Production     *bool     `yaml:"production" json:"production"`
 	EnvironmentTag string    `yaml:"environmentTag" json:"environmentTag,omitempty"`
 	Placement      Placement `yaml:"placement" json:"placement"`
 	NTPServer      string    `yaml:"ntpServer" json:"ntpServer"`
@@ -374,6 +377,7 @@ func (c *Config) applyDefaults() {
 		if cl.Security.Protocol == "" {
 			cl.Security.Protocol = "SASL_SSL"
 		}
+		orDefault(&cl.Production, true)
 		if cl.Placement.Observer == "" {
 			cl.Placement.Observer = "unknown"
 		}

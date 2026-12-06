@@ -87,6 +87,7 @@ source:
 clusters:
   lab-sasl:
     bootstrap: ${UNDERSTUDY_IT_SASL_BOOTSTRAP}
+    production: false
     security:
       protocol: SASL_SSL
       sasl:

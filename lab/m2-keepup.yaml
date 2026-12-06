@@ -32,6 +32,7 @@ clusters:
     metrics:
       prometheus: ["broker:9404"]
       node: ["node-exporter:9100"]
+    production: false   # a lab: runs need no confirmation (the default, true, asks)
     environmentTag: docker-desktop-arm64
     placement:
       observer: same-host
@@ -42,6 +43,7 @@ clusters:
     metrics:
       prometheus: ["${UNDERSTUDY_LINODE_HOST}:9404"]
       node: ["${UNDERSTUDY_LINODE_HOST}:9100"]
+    production: false
     environmentTag: linode-x86
     placement:
       observer: isolated

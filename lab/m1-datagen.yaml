@@ -34,6 +34,7 @@ clusters:
     metrics:
       prometheus: ["broker:9404"]
       node: ["node-exporter:9100"]
+    production: false   # a lab (observe mode sends nothing, so it never asks anyway)
     environmentTag: docker-desktop-arm64
     placement:
       # Observer, generator and broker share the laptop: headroom only, never a ratio
@@ -51,6 +52,7 @@ clusters:
     metrics:
       prometheus: ["${UNDERSTUDY_LINODE_HOST}:9404"]
       node: ["${UNDERSTUDY_LINODE_HOST}:9100"]
+    production: false
     environmentTag: linode-x86
     placement:
       observer: isolated
