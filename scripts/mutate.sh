@@ -16,7 +16,8 @@
 #
 # Before any mutant of a given (package, tags, args), the same command runs on an
 # unmutated copy. If that baseline fails, its mutants are BROKEN, never KILLED, because a
-# test that already fails proves nothing about the mutant.
+# test that already fails proves nothing about the mutant. A failed baseline prints the
+# failing tests with their messages, and keeps its full output in the scratch dir.
 #
 # Your checkout is never edited. Exit 0 only if every mutant was killed and at least one
 # ran, so an empty or unreadable list can't pass. Works with macOS bash 3.2.
@@ -46,6 +47,19 @@ go_test() {
   set -e
 }
 
+# failure_lines: from go test output (stdin), the lines that say what failed: each
+# "--- FAIL: TestName" with the indented lines under it (the test's own messages), a panic
+# down to its first blank line (a timeout lists the tests still running there), and
+# compile errors. Prints nothing when there are none.
+failure_lines() {
+  awk '
+    /^[[:space:]]*--- FAIL/ || /^panic: / { block = 1; print; next }
+    block && /^[[:space:]]+[^[:space:]]/ { print; next }
+    { block = 0 }
+    /\.go:[0-9]+:[0-9]+: / { print }
+  '
+}
+
 # baseline_ok <pkg> <tags> <args>: run once per combination, cached as a file.
 baseline_ok() {
   local key; key=$(printf '%s|%s|%s' "$1" "$2" "$3" | shasum | cut -c1-16)
@@ -54,8 +68,13 @@ baseline_ok() {
     go_test "$ROOT/clean" "$1" "$2" "$3"
     echo "$T_RC" >"$ROOT/baseline/$key"
     if [ "$T_RC" -ne 0 ]; then
-      echo "BASELINE FAILED for go test ${2:+-tags $2 }${3:+$3 }$1:"
-      printf '%s\n' "$T_OUT" | tail -5 | sed 's/^/    /'
+      local why log="$ROOT/baseline/$key.log"
+      printf '%s\n' "$T_OUT" >"$log"
+      echo "BASELINE FAILED for go test ${2:+-tags $2 }${3:+$3 }$1 (full output: $log):"
+      why=$(printf '%s\n' "$T_OUT" | failure_lines)
+      # Nothing named (go itself failed, say): the last lines are the best clue.
+      [ -n "$why" ] || why=$(printf '%s\n' "$T_OUT" | tail -5)
+      printf '%s\n' "$why" | sed 's/^/    /'
     else
       echo "baseline ok: go test ${2:+-tags $2 }${3:+$3 }$1"
     fi
