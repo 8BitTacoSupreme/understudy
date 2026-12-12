@@ -88,6 +88,27 @@ func TestRunPrintsTheVerdicts(t *testing.T) {
 	}
 }
 
+// A no-loss failure exits 1, so a script can't miss lost records; the run itself still
+// completed, and a keep-up failure alone exits 0.
+func TestRunExitsOneWhenNoLossFails(t *testing.T) {
+	for _, c := range []struct {
+		status string
+		code   int
+	}{{"fail", 1}, {"pass", 0}, {"inconclusive", 0}} {
+		execute = func(_ context.Context, o zrun.Options) (*zrun.Result, error) {
+			o.Config.Output.Dir = t.TempDir()
+			return &zrun.Result{RunID: "r1", Status: "complete", Config: o.Config, NoLoss: &zrun.NoLoss{Status: c.status, Verdict: "v"}}, nil
+		}
+		t.Setenv("UNDERSTUDY_WINDOW_FROM", "2026-12-05T10:00:00Z")
+		t.Setenv("UNDERSTUDY_WINDOW_TO", "2026-12-05T10:03:00Z")
+		var out, errOut bytes.Buffer
+		if code := run([]string{"run", "-c", "../../lab/m2-keepup.yaml"}, &out, &errOut); code != c.code {
+			t.Errorf("no-loss %s: exit %d, want %d (stderr %q)", c.status, code, c.code, errOut.String())
+		}
+	}
+	t.Cleanup(func() { execute = zrun.Execute })
+}
+
 // The prompt asks only on a terminal: a file or a pipe on stdin (a script, CI) gives no
 // prompt, so a production target needs --confirm-target there.
 func TestTerminalIsNilForFilesAndPipes(t *testing.T) {

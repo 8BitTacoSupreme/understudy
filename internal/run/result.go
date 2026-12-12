@@ -15,8 +15,8 @@ import (
 // ResultSchemaVersion is the version of run.json. 2: one understudy.yaml (config,
 // cluster) replaces M1's test and target files. 3: a step's send delay and time to ack
 // (send.delay, send.ack) are distributions of every send and ack in its window, with p90;
-// they were the worst one-second p99 and max. E2E has p90 too.
-const ResultSchemaVersion = 3
+// they were the worst one-second p99 and max. E2E has p90 too. 4: no_loss.
+const ResultSchemaVersion = 4
 
 // Result is everything a run produced. It is written as run.json, and every other output
 // file is derived from it.
@@ -56,6 +56,7 @@ type Result struct {
 	// run-level window fields above (E2E window, Brokers, Nodes, Reconcile) stay empty; each
 	// step has its own.
 	KeepUp *KeepUp     `json:"keep_up,omitempty"`
+	NoLoss *NoLoss     `json:"no_loss,omitempty"`
 	Replay *ReplayInfo `json:"replay,omitempty"`
 }
 
@@ -65,6 +66,9 @@ func (r *Result) Verdicts() []string {
 	var v []string
 	if r.KeepUp != nil {
 		v = append(v, r.KeepUp.Verdict)
+	}
+	if r.NoLoss != nil {
+		v = append(v, r.NoLoss.Verdict)
 	}
 	return v
 }

@@ -4,10 +4,10 @@
 
 > **Status: early.** This README describes where Understudy is going. Today the binary
 > runs `observe` mode ([milestone 1](docs/milestone-1.md)) and `mirror` replay with the
-> `keep-up` test and its one-line verdict, against PLAINTEXT, TLS or SASL clusters; binaries
-> are on the [releases page](https://github.com/8BitTacoSupreme/understudy/releases). `init`,
-> `shadow`, the other three tests, the TUI and the HTML report aren't built yet, so the quick
-> start below is ahead of the code. See [Status](#status).
+> `keep-up` and `no-loss` tests and their one-line verdicts, against PLAINTEXT, TLS or SASL
+> clusters; binaries are on the [releases page](https://github.com/8BitTacoSupreme/understudy/releases).
+> `init`, `shadow`, the other two tests, the TUI and the HTML report aren't built yet, so the
+> quick start below is ahead of the code. See [Status](#status).
 
 Understudy is a single binary that replays or observes your real production traffic against a Confluent Platform cluster, runs four plain-English tests, and gives you a verdict you can take to a change board.
 
@@ -164,8 +164,9 @@ Understudy shares no code with these projects, but its design owes them a lot:
 
 Early (0.x). The config format may change before 1.0.
 
-**Works today:** `observe` mode ([milestone 1](docs/milestone-1.md)) and, from M2, `mirror` mode with the `keep-up` test.
+**Works today:** `observe` mode ([milestone 1](docs/milestone-1.md)), from M2 `mirror` mode with the `keep-up` test, and from M4 the `no-loss` test.
 - `mirror` replays a recorded window at 1×, 2×, 3× and 5× its rate (ADR-0004), judges each step, narrows the range between the last pass and the first fail, and gives a one-line verdict, printed when the run ends and at the top of `report.md`. Every step replays the same window, looped to fill the step, so set the window to just the peak. Try it on the lab with `lab/m2-keepup.yaml`.
+- After the ladder, `no-loss` looks for every record the target acknowledged, by topic, partition and offset: each must be read back once, and land in the order its source partition had them. Once every send is acked, the observer has up to 30 s to read up to the high watermarks; a record still unread then makes the verdict inconclusive, not a fail. A lost, duplicated or reordered record, or one Understudy didn't write, fails the test, and `understudy run` exits 1. Its verdict follows keep-up's, and the counts are in `run.json` under `no_loss`. It counts every record on the `replayAs` topics, so preflight refuses the run if anything else writes to them. It is on unless `tests.noLoss.enabled` is false, needs `acks` other than 0, and has nothing to check in observe mode.
 - `understudy run`, `understudy preflight` (lists the broker metrics found and missing) and `understudy validate`, reading `understudy.yaml`. `-c` names another file, and `--cluster` runs the same test against another of its clusters, with the same test hash.
 - Connects over PLAINTEXT, SSL, SASL_PLAINTEXT or SASL_SSL, with SASL PLAIN or SCRAM-SHA-256/512, your CA file or the system's, and a client certificate for mTLS. The password is read from the env var `passwordEnv` names, and nothing Understudy prints or writes contains it. Try it on the lab with `lab/m3-sasl.yaml`.
 - A `mirror` run against a cluster marked production (`clusters.<key>.production`, true unless set to false) stops at the end of preflight and asks you to type the cluster's key; without a terminal it needs `--confirm-target <key>`. `run.json` records how the run was confirmed.
@@ -181,7 +182,7 @@ that isn't built yet, and `run` refuses such a file.
 
 **Not built yet:**
 - `shadow` replay, and traffic conditions other than `loop`;
-- `catch-up`, `broker-loss` and `no-loss`, and consumer-lag thresholds;
+- `catch-up` and `broker-loss`, and consumer-lag thresholds;
 - `init`, `rerun` and `report`;
 - the HTML report and the TUI;
 - Flink and Jolokia, and the OAUTHBEARER and GSSAPI (Kerberos) SASL mechanisms.

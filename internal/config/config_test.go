@@ -513,12 +513,24 @@ func TestUnsupported(t *testing.T) {
 		"flink: not built yet",
 		"tests.catchUp: not built yet",
 		"tests.brokerLoss: not built yet",
-		"tests.noLoss: not built yet",
 		"output.formats: html is not built yet",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Unsupported() is missing %q; got:\n%s", want, got)
 		}
+	}
+	// no-loss is built for mirror mode. Observe mode sends nothing to check, and acks 0
+	// returns no offsets to count by.
+	if strings.Contains(got, "noLoss") {
+		t.Errorf("no-loss is built for mirror mode; got %q", got)
+	}
+	ex.Target.Producer.Acks = "0"
+	if got := strings.Join(ex.Unsupported(), "\n"); !strings.Contains(got, "tests.noLoss: target.producer.acks 0 returns no offsets to count by (set enabled: false)") {
+		t.Errorf("no-loss with acks 0 should be unsupported; got %q", got)
+	}
+	obs := edit(t, validObserve, "  noLoss:\n    enabled: false\n", "  noLoss:\n    enabled: true\n")
+	if got := strings.Join(mustLoad(t, obs, nil).Unsupported(), "\n"); !strings.Contains(got, "tests.noLoss: observe mode sends nothing to check (set enabled: false)") {
+		t.Errorf("no-loss in observe mode should be unsupported; got %q", got)
 	}
 	// The example's SASL_SSL with SCRAM-SHA-512 and a CA file is built.
 	if strings.Contains(got, "security") {

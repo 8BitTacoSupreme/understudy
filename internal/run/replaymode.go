@@ -118,6 +118,11 @@ func (e *engine) preflightReplay(ctx context.Context, adm *kadm.Client, dst *kad
 		return err
 	}
 	e.check("replay guard", "pass", "target cluster %s is in allowClusterIds; %d topics to replay", a.ClusterID(), len(a.Routes()))
+	if *cfg.Tests.NoLoss.Enabled {
+		if err := e.checkTargetStill(ctx, adm); err != nil {
+			return err
+		}
+	}
 	for _, n := range a.Notes() {
 		e.check("route", "warn", "%s", n)
 	}
@@ -178,6 +183,9 @@ func (e *engine) mirror(ctx context.Context) {
 		return
 	}
 	aborted := e.keepUp(ctx, s)
+	if !aborted && *e.cfg.Tests.NoLoss.Enabled {
+		r.NoLoss = e.noLoss(ctx, s)
+	}
 	s.close(r)
 
 	r.Finished = time.Now().UTC()

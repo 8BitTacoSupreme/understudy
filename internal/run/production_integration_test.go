@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -99,7 +100,7 @@ tests:
   catchUp:
     enabled: false
   noLoss:
-    enabled: false
+    enabled: true
 thresholds:
   p99Ms: 500
 `, src, dst, from.Format(time.RFC3339), from.Add(window).Format(time.RFC3339))
@@ -152,7 +153,24 @@ thresholds:
 		t.Fatalf("%d records reached %s after three refused runs; want none", written, dst)
 	}
 
+	// No-loss refuses a target something else is writing to: its end offsets move.
+	wctx, stopWriter := context.WithCancel(ctx)
+	writerDone := make(chan struct{})
+	go func() {
+		defer close(writerDone)
+		for wctx.Err() == nil {
+			cl.ProduceSync(wctx, &kgo.Record{Topic: dst, Value: []byte("someone else")})
+			time.Sleep(100 * time.Millisecond)
+		}
+	}()
 	r, out, err := execute(run.Options{ConfirmTarget: "lab"})
+	stopWriter()
+	<-writerDone
+	if !errors.Is(err, run.ErrPreflight) || !strings.Contains(r.Reason, "end offsets moved") {
+		t.Errorf("a target being written to: Execute = %v, reason %q; want a preflight refusal naming moving end offsets\n%s", err, r.Reason, out)
+	}
+
+	r, out, err = execute(run.Options{ConfirmTarget: "lab"})
 	if err != nil || r.Status != "complete" || len(r.KeepUp.Steps) != 1 {
 		t.Fatalf("with --confirm-target=lab: %v, status %q (%s)\n%s", err, r.Status, r.Reason, out)
 	}
@@ -161,4 +179,9 @@ thresholds:
 			rp.Production, rp.ConfirmedBy, r.KeepUp.Steps[0].Send.Acked)
 	}
 	t.Logf("confirmed by flag: step %s, %d acked", r.KeepUp.Steps[0].Verdict.Status, r.KeepUp.Steps[0].Send.Acked)
+	// The still target's run checks every acked record: nothing lost, duplicated or reordered.
+	if n := r.NoLoss; n == nil || n.Status != "pass" || !n.Drained || n.Acked == 0 || n.Acked != n.Read ||
+		n.Lost+n.Unread+n.Foreign+n.OutOfOrder != 0 || !slices.Contains(r.Verdicts(), n.Verdict) {
+		t.Errorf("no-loss = %+v; want a drained pass with every acked record read, and its verdict listed", n)
+	}
 }

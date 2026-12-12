@@ -13,8 +13,11 @@ type Joiner struct {
 	record func(readAt time.Time, e2e time.Duration)
 	sent   map[recordKey]time.Time // acked, not yet read
 	read   map[recordKey]time.Time // read, not yet acked
-	// Evicted unmatched entries, and matches timed backwards.
-	foreign, missed, impossible int
+	readTo map[partitionKey]int64  // the next offset the observer will read
+	// last is the latest-sent Source acked per target and source partition.
+	last       map[orderKey]Source
+	ledger     Ledger
+	impossible int // matches timed backwards
 }
 
 type recordKey struct {
@@ -23,16 +26,84 @@ type recordKey struct {
 	offset    int64
 }
 
-// NewJoiner calls record for every matched record.
-func NewJoiner(record func(readAt time.Time, e2e time.Duration)) *Joiner {
-	return &Joiner{record: record, sent: map[recordKey]time.Time{}, read: map[recordKey]time.Time{}}
+type partitionKey struct {
+	topic     string
+	partition int32
 }
 
-// Acked is called when the broker acknowledged a record sent at sentAt.
-func (j *Joiner) Acked(topic string, partition int32, offset int64, sentAt time.Time) {
+type orderKey struct{ target, source partitionKey }
+
+// NewJoiner calls record for every matched record.
+func NewJoiner(record func(readAt time.Time, e2e time.Duration)) *Joiner {
+	return &Joiner{record: record, sent: map[recordKey]time.Time{}, read: map[recordKey]time.Time{},
+		readTo: map[partitionKey]int64{}, last: map[orderKey]Source{}}
+}
+
+// Source is where a replayed record came from: its source topic, partition and offset, and
+// Copy, the pass that sent it, counted across steps. A source partition's passes run one
+// after another, each in offset order, so (Copy, Offset) is the order Understudy should
+// have sent the partition's records in, whatever happened inside it before the send.
+type Source struct {
+	Topic     string
+	Partition int32
+	Copy      int64
+	Offset    int64
+}
+
+// before reports whether s was due to be sent before o.
+func (s Source) before(o Source) bool {
+	return s.Copy < o.Copy || s.Copy == o.Copy && s.Offset < o.Offset
+}
+
+// Ledger is what no-loss counts. Every acked record ends up matched, lost or unread.
+type Ledger struct {
+	Matched int64 // acked and read back
+	// Lost: acked, and the observer read past its offset without seeing it.
+	Lost int64
+	// Unread: acked, and the observer never got that far.
+	Unread int64
+	// Foreign: read on a target topic and never acked by Understudy: another writer's
+	// record, or a duplicate of one of Understudy's.
+	Foreign int64
+	// OutOfOrder: landed in a target partition after a record its source partition was
+	// sent later than.
+	OutOfOrder int64
+}
+
+// Ledger returns the counts so far.
+func (j *Joiner) Ledger() Ledger {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.ledger
+}
+
+// ReadTo is, per topic and partition, the next offset the observer will read.
+func (j *Joiner) ReadTo() map[string]map[int32]int64 {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	out := map[string]map[int32]int64{}
+	for k, next := range j.readTo {
+		if out[k.topic] == nil {
+			out[k.topic] = map[int32]int64{}
+		}
+		out[k.topic][k.partition] = next
+	}
+	return out
+}
+
+// Acked is called when the broker acknowledged a record sent at sentAt, from src.
+func (j *Joiner) Acked(topic string, partition int32, offset int64, sentAt time.Time, src Source) {
 	k := recordKey{topic, partition, offset}
 	j.mu.Lock()
 	defer j.mu.Unlock()
+	// franz-go calls promises one at a time, in offset order per partition, so acks arrive
+	// in the target log's order: a source due before one acked earlier landed out of order.
+	o := orderKey{partitionKey{topic, partition}, partitionKey{src.Topic, src.Partition}}
+	if last, ok := j.last[o]; ok && src.before(last) {
+		j.ledger.OutOfOrder++
+	} else {
+		j.last[o] = src
+	}
 	if readAt, ok := j.read[k]; ok {
 		delete(j.read, k)
 		j.match(readAt, sentAt)
@@ -46,6 +117,9 @@ func (j *Joiner) Read(topic string, partition int32, offset int64, readAt time.T
 	k := recordKey{topic, partition, offset}
 	j.mu.Lock()
 	defer j.mu.Unlock()
+	if p := (partitionKey{topic, partition}); offset >= j.readTo[p] {
+		j.readTo[p] = offset + 1
+	}
 	if sentAt, ok := j.sent[k]; ok {
 		delete(j.sent, k)
 		j.match(readAt, sentAt)
@@ -56,6 +130,7 @@ func (j *Joiner) Read(topic string, partition int32, offset int64, readAt time.T
 
 // match records one E2E; the caller holds mu.
 func (j *Joiner) match(readAt, sentAt time.Time) {
+	j.ledger.Matched++
 	d := readAt.Sub(sentAt)
 	if d < 0 {
 		j.impossible++
@@ -71,8 +146,11 @@ func (j *Joiner) Pending() (sent, read int) {
 	return len(j.sent), len(j.read)
 }
 
-// Sweep evicts entries older than maxAge at now and returns how many reads had no send
-// (foreign records on the target topic) and how many sends were never read.
+// Sweep evicts what will not be matched and returns how many reads had no send (foreign
+// records on the target topic) and how many sends were never read. A read is foreign once
+// it is older than maxAge at now. A send is lost as soon as the observer has read past its
+// offset (it reads each partition in order), and unread once it is older than maxAge
+// without that.
 func (j *Joiner) Sweep(now time.Time, maxAge time.Duration) (foreign, missed int) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -82,22 +160,28 @@ func (j *Joiner) Sweep(now time.Time, maxAge time.Duration) (foreign, missed int
 			foreign++
 		}
 	}
+	var lost, unread int
 	for k, at := range j.sent {
-		if now.Sub(at) > maxAge {
+		switch {
+		case j.readTo[partitionKey{k.topic, k.partition}] > k.offset:
 			delete(j.sent, k)
-			missed++
+			lost++
+		case now.Sub(at) > maxAge:
+			delete(j.sent, k)
+			unread++
 		}
 	}
-	j.foreign += foreign
-	j.missed += missed
-	return foreign, missed
+	j.ledger.Foreign += int64(foreign)
+	j.ledger.Lost += int64(lost)
+	j.ledger.Unread += int64(unread)
+	return foreign, lost + unread
 }
 
-// Totals are the evictions over the Joiner's life.
+// Totals are the evictions over the Joiner's life: foreign reads, and sends lost or unread.
 func (j *Joiner) Totals() (foreign, missed int) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	return j.foreign, j.missed
+	return int(j.ledger.Foreign), int(j.ledger.Lost + j.ledger.Unread)
 }
 
 // Impossible counts reads timed before their send: a bug, never a latency.

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kadm"
@@ -82,7 +83,14 @@ type Producer struct {
 	joiner     *Joiner
 	stats      *Stats
 	keepSource bool // target.timestamps: source
+
+	pastEnd atomic.Int64 // see PastStepEnd
 }
+
+// PastStepEnd counts records a step's senders took from the reader but never sent: due
+// after the step ended, or still waiting to be sent when it ended. They are not losses.
+// Records still queued in the reader when the step ended are counted nowhere.
+func (p *Producer) PastStepEnd() int64 { return p.pastEnd.Load() }
 
 // NewProducer connects to the target and checks, before anything is sent, that the
 // cluster it reached is the one Guard approved: the bootstrap may not resolve to the same
@@ -116,8 +124,9 @@ func NewProducer(ctx context.Context, conn []kgo.Opt, a *Approved, t config.Targ
 }
 
 // Send produces a copy of src to route's target. due is when the schedule wanted it sent;
-// the difference from now is the send delay. Key, value and headers are never changed.
-func (p *Producer) Send(ctx context.Context, src *kgo.Record, route Route, due time.Time) {
+// the difference from now is the send delay. copy is the pass sending it, counted across
+// steps (Source.Copy). Key, value and headers are never changed.
+func (p *Producer) Send(ctx context.Context, src *kgo.Record, route Route, due time.Time, copy int64) {
 	r := &kgo.Record{Topic: route.Target, Key: src.Key, Value: src.Value, Headers: src.Headers}
 	if route.KeepPartition {
 		r.Partition = src.Partition
@@ -125,6 +134,7 @@ func (p *Producer) Send(ctx context.Context, src *kgo.Record, route Route, due t
 	if p.keepSource {
 		r.Timestamp = src.Timestamp
 	} // else franz-go stamps time.Now() at Produce: the send time (ADR-0004)
+	from := Source{Topic: src.Topic, Partition: src.Partition, Copy: copy, Offset: src.Offset}
 	sentAt := time.Now()
 	p.stats.sent(sentAt, sentAt.Sub(due), len(src.Key)+len(src.Value))
 	p.cl.Produce(ctx, r, func(r *kgo.Record, err error) {
@@ -134,9 +144,12 @@ func (p *Producer) Send(ctx context.Context, src *kgo.Record, route Route, due t
 		}
 		ackedAt := time.Now()
 		p.stats.acked(ackedAt, ackedAt.Sub(sentAt))
-		p.joiner.Acked(r.Topic, r.Partition, r.Offset, sentAt)
+		p.joiner.Acked(r.Topic, r.Partition, r.Offset, sentAt, from)
 	})
 }
+
+// Flush waits until every buffered record has been acked or has failed, or ctx ends.
+func (p *Producer) Flush(ctx context.Context) error { return p.cl.Flush(ctx) }
 
 // Close waits up to timeout for buffered records, then closes the client.
 func (p *Producer) Close(timeout time.Duration) error {

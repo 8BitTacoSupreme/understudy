@@ -786,8 +786,12 @@ func (c *Config) Unsupported() []string {
 	if *c.Tests.BrokerLoss.Enabled {
 		add("tests.brokerLoss: not built yet (set enabled: false)")
 	}
-	if *c.Tests.NoLoss.Enabled {
-		add("tests.noLoss: not built yet (set enabled: false)")
+	switch {
+	case !*c.Tests.NoLoss.Enabled:
+	case c.Source.Mode == "observe":
+		add("tests.noLoss: observe mode sends nothing to check (set enabled: false)")
+	case c.Target.Producer.Acks == "0":
+		add("tests.noLoss: target.producer.acks 0 returns no offsets to count by (set enabled: false)")
 	}
 	if c.Target.Timestamps == "source" {
 		add("target.timestamps: source is not built yet")

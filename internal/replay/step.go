@@ -27,6 +27,7 @@ type Replayer struct {
 	Producer *Producer
 
 	readerConnects atomic.Int64
+	passes         int64 // passes of earlier steps: a pass's copy number is passes + its pass
 	// Tests only: readAheadBytes replaces the reader's budget when set, and passStarted
 	// runs when a partition's sender takes its first record of a pass, with the bytes
 	// already read ahead for it.
@@ -71,6 +72,8 @@ func (r *Replayer) Step(ctx context.Context, multiple float64, step time.Duratio
 	sctx, cancel := context.WithDeadline(ctx, end)
 	defer cancel()
 	clocks := map[string]map[int32]*PartitionClock{}
+	base := r.passes
+	r.passes += int64(s.Passes(step))
 	// Each pass is read as soon as the one before it has been read, while that one is still
 	// being sent, so its first records are waiting when they're due. Read after the previous
 	// pass was sent, they came one fetch late: a send-delay spike at every pass boundary. A
@@ -108,22 +111,9 @@ func (r *Replayer) Step(ctx context.Context, multiple float64, step time.Duratio
 					if after != nil {
 						<-after
 					}
-					for rec := range ch {
+					for rec := range ch { // past the step: drain until the reader stops
 						due := start.Add(clock.Next(s.At(rec.Timestamp, pass)))
-						if !due.Before(end) || sctx.Err() != nil {
-							continue // past the step: drain until the reader stops
-						}
-						r.Producer.stats.scheduled(due)
-						if wait := time.Until(due); wait > sendEarly {
-							t := time.NewTimer(wait)
-							select {
-							case <-t.C:
-							case <-sctx.Done():
-								t.Stop()
-								continue
-							}
-						}
-						r.Producer.Send(ctx, rec, rt, due)
+						r.Producer.sendAt(ctx, sctx, end, rec, rt, due, base+int64(pass))
 					}
 				}(rt, p, clocks[rt.Source][p], ch, pass, prev[rt.Source][p], d)
 			}
@@ -138,6 +128,26 @@ func (r *Replayer) Step(ctx context.Context, multiple float64, step time.Duratio
 		older, prev = prev, done
 	}
 	return nil
+}
+
+// sendAt sends rec when due, unless the step (which ends at end) is over by then.
+func (p *Producer) sendAt(ctx, step context.Context, end time.Time, rec *kgo.Record, rt Route, due time.Time, copy int64) {
+	if !due.Before(end) || step.Err() != nil {
+		p.pastEnd.Add(1)
+		return
+	}
+	p.stats.scheduled(due)
+	if wait := time.Until(due); wait > sendEarly {
+		t := time.NewTimer(wait)
+		select {
+		case <-t.C:
+		case <-step.Done():
+			t.Stop()
+			p.pastEnd.Add(1)
+			return
+		}
+	}
+	p.Send(ctx, rec, rt, due, copy)
 }
 
 // sending counts the passes with a sender still running (for passRead).

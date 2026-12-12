@@ -24,6 +24,7 @@ type session struct {
 	prod  *replay.Producer
 	rp    *replay.Replayer
 	sc    *scraper
+	start map[string]map[int32]int64 // where the observer started on each replayAs partition
 
 	stopObserver context.CancelFunc
 	owg          sync.WaitGroup
@@ -38,19 +39,12 @@ func (e *engine) openSession(ctx context.Context) (*session, error) {
 	if err != nil {
 		return nil, err
 	}
-	ends, err := kadm.NewClient(kc).ListEndOffsets(ctx, e.topics...)
+	start, err := endOffsets(ctx, kadm.NewClient(kc), e.topics)
 	kc.Close()
 	if err != nil {
-		return nil, fmt.Errorf("end offsets of %v: %v", e.topics, err)
+		return nil, err
 	}
-	start := map[string]map[int32]int64{}
-	ends.Each(func(o kadm.ListedOffset) {
-		if start[o.Topic] == nil {
-			start[o.Topic] = map[int32]int64{}
-		}
-		start[o.Topic][o.Partition] = o.Offset
-	})
-	s := &session{}
+	s := &session{start: start}
 	s.obs = consume.NewKeyedObserver(func(t string, part int32, off int64, at time.Time) { s.j.Read(t, part, off, at) })
 	s.j = replay.NewJoiner(s.obs.RecordE2E)
 	var octx context.Context
@@ -67,6 +61,25 @@ func (e *engine) openSession(ctx context.Context) (*session, error) {
 	s.rp = &replay.Replayer{Source: p.srcConn, Ranges: p.ranges, Routes: p.approved.Routes(), Window: p.window, Producer: s.prod}
 	s.sc = e.startScraper(ctx, time.Now())
 	return s, nil
+}
+
+// endOffsets lists each partition's end offset (high watermark) of topics.
+func endOffsets(ctx context.Context, adm *kadm.Client, topics []string) (map[string]map[int32]int64, error) {
+	ends, err := adm.ListEndOffsets(ctx, topics...)
+	if err == nil {
+		err = ends.Error()
+	}
+	if err != nil {
+		return nil, fmt.Errorf("end offsets of %v: %v", topics, err)
+	}
+	out := map[string]map[int32]int64{}
+	ends.Each(func(o kadm.ListedOffset) {
+		if out[o.Topic] == nil {
+			out[o.Topic] = map[int32]int64{}
+		}
+		out[o.Topic][o.Partition] = o.Offset
+	})
+	return out, nil
 }
 
 // close stops the scraper and the producer, gives the observer a moment to read what was

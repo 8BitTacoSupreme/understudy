@@ -15,4 +15,15 @@ func TestVerdictsListEachTestThatRan(t *testing.T) {
 	if v := r.Verdicts(); !slices.Equal(v, []string{r.KeepUp.Verdict}) {
 		t.Errorf("keep-up only: Verdicts() = %q, want [%q]", v, r.KeepUp.Verdict)
 	}
+	r.NoLoss = &NoLoss{Verdict: "✅ No records lost, duplicated or out of order (5 checked)."}
+	if v := r.Verdicts(); !slices.Equal(v, []string{r.KeepUp.Verdict, r.NoLoss.Verdict}) {
+		t.Errorf("keep-up and no-loss: Verdicts() = %q, want keep-up then no-loss", v)
+	}
+}
+
+// run.json version 4 adds no_loss.
+func TestResultSchemaVersionIs4(t *testing.T) {
+	if ResultSchemaVersion != 4 {
+		t.Errorf("ResultSchemaVersion = %d, want 4 (no_loss)", ResultSchemaVersion)
+	}
 }
