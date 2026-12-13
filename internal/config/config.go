@@ -701,8 +701,8 @@ func (c *Config) checkTests(errs *fieldErrors) {
 			errs.add("tests.keepUp.multiples", "shadow mode can't exceed 1: a live tail arrives at its own rate, got %v", k.Multiples)
 		}
 	}
-	if *k.StepMinutes < 5 {
-		errs.add("tests.keepUp.stepMinutes", "%d is below the minimum of 5", *k.StepMinutes)
+	if *k.StepMinutes < 1 {
+		errs.add("tests.keepUp.stepMinutes", "%d is below the minimum of 1", *k.StepMinutes)
 	}
 	if *k.WarmupMinutes < 0 {
 		errs.add("tests.keepUp.warmupMinutes", "%d is below the minimum of 0", *k.WarmupMinutes)

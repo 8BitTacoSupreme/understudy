@@ -1,0 +1,62 @@
+# M4 partition benchmark: the M2 keep-up ladder with the multiples raised until a step
+# fails, run once per target layout (1, 6 and 12 partitions on understudy.m2.replay). The
+# lab recreates the target topic with each partition count before its ladder; the source
+# keeps 6, so at 1 and 12 Understudy re-hashes keys (and says so).
+#
+# Multiples stop at 500x: the zzfake ceiling harness (2026-12-13, lab-shaped 39 B records on
+# the Docker VM) kept schedule through 500x at 1, 6 and 12 partitions and fell behind at
+# 1000x, so above 500x a failing step could be Understudy's own limit, not the lab's.
+#
+#   export UNDERSTUDY_WINDOW_FROM=$(date -u -v-4M +%Y-%m-%dT%H:%M:%SZ) UNDERSTUDY_WINDOW_TO=$(date -u -v-1M +%Y-%m-%dT%H:%M:%SZ)
+#   bash scripts/observe.sh -c lab/m4-partitions.yaml
+version: 1
+name: m4-partitions
+
+source:
+  mode: mirror
+  cluster: laptop-docker
+  topics:
+    - name: understudy.m1.datagen
+      replayAs: understudy.m2.replay
+  window:
+    from: "${UNDERSTUDY_WINDOW_FROM}"
+    to: "${UNDERSTUDY_WINDOW_TO}"
+  conditions:
+    # At 10x one pass of the 3-minute window takes 18 s, so every step loops it.
+    loop: true
+
+clusters:
+  laptop-docker:
+    bootstrap: broker:29092
+    security:
+      protocol: PLAINTEXT
+    metrics:
+      prometheus: ["broker:9404"]
+      node: ["node-exporter:9100"]
+    production: false   # a lab: runs need no confirmation (the default, true, asks)
+    environmentTag: docker-desktop-arm64
+    placement:
+      observer: same-host
+
+target:
+  cluster: laptop-docker
+  allowClusterIds: ["MkU3OEVBNTcwNTJENDM2Qk"]
+
+tests:
+  keepUp:
+    multiples: [10, 25, 50, 100, 250, 500]
+    warmupMinutes: 1
+    # Shorter than the 5 of every earlier ladder: this one only looks for the multiple where
+    # a step fails, at three partition counts.
+    stepMinutes: 2
+    # One step halfway between the highest pass and the lowest fail.
+    refineSteps: 1
+  catchUp:
+    enabled: false
+  noLoss:
+    # On at every multiple. The benchmark recreates the target with unbounded
+    # retention.bytes, so a lagging observer can't fall onto deleted offsets and count them lost.
+    enabled: true
+
+thresholds:
+  p99Ms: 100

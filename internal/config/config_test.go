@@ -165,6 +165,15 @@ func TestObserveDefaultsToOneMultiple(t *testing.T) {
 	}
 }
 
+// A step can be as short as a minute: a ladder that only looks for the multiple where a step
+// fails needn't spend five on each.
+func TestOneMinuteStepLoads(t *testing.T) {
+	c := mustLoad(t, edit(t, validObserve, "stepMinutes: 5", "stepMinutes: 1"), nil)
+	if *c.Tests.KeepUp.StepMinutes != 1 {
+		t.Errorf("stepMinutes = %d, want 1", *c.Tests.KeepUp.StepMinutes)
+	}
+}
+
 func TestLoadResolvesClusters(t *testing.T) {
 	c := mustLoad(t, validMirror, benchEnv)
 	b := c.Clusters["bench"]
@@ -317,7 +326,7 @@ func TestLoadRejects(t *testing.T) {
 		{"multiples positive", m, "target:\n", "tests:\n  keepUp:\n    multiples: [0, 1]\ntarget:\n", "tests.keepUp.multiples[0]: 0 must be greater than 0"},
 		{"observe multiples", o, "    stepMinutes: 5\n", "    stepMinutes: 5\n    multiples: [1, 2]\n", "tests.keepUp.multiples: observe mode can only measure the arriving load ([1])"},
 		{"shadow multiples", s, "target:\n", "tests:\n  keepUp:\n    multiples: [1, 2]\ntarget:\n", "tests.keepUp.multiples: shadow mode can't exceed 1"},
-		{"stepMinutes", o, "stepMinutes: 5", "stepMinutes: 4", "tests.keepUp.stepMinutes: 4 is below the minimum of 5"},
+		{"stepMinutes", o, "stepMinutes: 5", "stepMinutes: 0", "tests.keepUp.stepMinutes: 0 is below the minimum of 1"},
 		{"warmupMinutes", o, "warmupMinutes: 1", "warmupMinutes: -1", "tests.keepUp.warmupMinutes: -1 is below the minimum of 0"},
 		{"refineSteps", o, "warmupMinutes: 1", "warmupMinutes: 1\n    refineSteps: -1", "tests.keepUp.refineSteps: -1 is below the minimum of 0"},
 		{"backlogMinutes", o, "    enabled: false\n  noLoss", "    enabled: false\n    backlogMinutes: 0\n  noLoss", "tests.catchUp.backlogMinutes: 0 is below the minimum of 1"},
