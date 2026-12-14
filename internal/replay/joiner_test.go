@@ -135,3 +135,59 @@ func TestJoinerReadTo(t *testing.T) {
 		t.Errorf("ReadTo = %v; want t[0]=8, u[2]=1", got)
 	}
 }
+
+// Two acks at one offset: the log was truncated after the first (acks 1, or an unclean
+// leader election) and the offset written again. The first record is gone: it is lost, not
+// silently replaced by the second.
+func TestJoinerCountsAReusedOffsetsFirstAckLost(t *testing.T) {
+	j, _ := newTestJoiner()
+	j.Acked("t", 0, 10, j0, Source{Topic: "s", Offset: 1})
+	j.Acked("t", 0, 10, j0.Add(time.Second), Source{Topic: "s", Offset: 2})
+	j.Read("t", 0, 10, j0.Add(2*time.Second))
+	j.Sweep(j0.Add(3*time.Second), 0)
+	if want, got := (Ledger{Matched: 1, Lost: 1}), j.Ledger(); got != want {
+		t.Errorf("ledger = %+v; want %+v (the first ack's record lost, the second's read)", got, want)
+	}
+}
+
+// Retention can delete records before the observer reads them, and the observer then
+// resumes at the log start, past them. An acked record below the log start expired: the
+// cluster stored it and deleted it as configured, so it is not lost. One at or above the
+// log start that the observer read past is still lost. A partition the log starts aren't
+// given for expires nothing.
+func TestJoinerExpireTellsRetentionFromLoss(t *testing.T) {
+	j, _ := newTestJoiner()
+	for off := int64(20); off <= 32; off++ {
+		j.Acked("t", 0, off, j0, Source{})
+	}
+	j.Read("t", 0, 30, j0.Add(time.Second)) // the first read after resuming at the log start, 30
+	j.Read("t", 0, 32, j0.Add(time.Second)) // past 31: lost
+	j.Acked("t", 1, 5, j0, Source{})        // t[1]'s log start is 0: never read, so unread
+	j.Acked("u", 0, 3, j0, Source{})        // no log start given for u: unread
+	j.Acked("t", 2, 7, j0, Source{})        // at t[2]'s log start, 7: still there, so unread
+	if n := j.Expire(map[string]map[int32]int64{"t": {0: 30, 1: 0, 2: 7}}); n != 10 {
+		t.Errorf("Expire = %d; want 10 (t[0]@20..29)", n)
+	}
+	j.Sweep(j0.Add(2*time.Second), 0)
+	if want, got := (Ledger{Matched: 2, Lost: 1, Unread: 3, Expired: 10}), j.Ledger(); got != want {
+		t.Errorf("ledger = %+v; want %+v", got, want)
+	}
+	if _, missed := j.Totals(); missed != 14 {
+		t.Errorf("totals missed %d; want 14 (1 lost, 3 unread, 10 expired: none was read)", missed)
+	}
+}
+
+// AckedTo is, per partition, one past the highest offset acked. With acks 1 the leader acks
+// before its followers have the record, so the high watermark can trail what was acked:
+// the drain waits for the acked offsets too.
+func TestJoinerAckedTo(t *testing.T) {
+	j, _ := newTestJoiner()
+	j.Acked("t", 0, 7, j0, Source{})
+	j.Acked("t", 0, 3, j0, Source{})
+	j.Read("u", 1, 0, j0) // read first, then acked: still acked
+	j.Acked("u", 1, 0, j0, Source{})
+	got := j.AckedTo()
+	if len(got) != 2 || len(got["t"]) != 1 || got["t"][0] != 8 || got["u"][1] != 1 {
+		t.Errorf("AckedTo = %v; want t[0]=8, u[1]=1", got)
+	}
+}

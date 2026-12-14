@@ -177,21 +177,30 @@ func (e *engine) preflightReplay(ctx context.Context, adm *kadm.Client, dst *kad
 func (e *engine) mirror(ctx context.Context) {
 	r := e.r
 	r.E2E.Clock = r.Preflight.Clock
+	// Before the session opens, so a run that can't open one still reports as keep-up.
+	tm := e.timing()
+	r.KeepUp = &KeepUp{WarmupSeconds: tm.Warmup.Seconds(), StepSeconds: tm.Step.Seconds()}
 	s, err := e.openSession(ctx)
 	if err != nil {
 		r.Status, r.Reason, r.Finished = "failed", err.Error(), time.Now().UTC()
 		return
 	}
 	aborted := e.keepUp(ctx, s)
+	noLossStopped := false
 	if !aborted && *e.cfg.Tests.NoLoss.Enabled {
 		r.NoLoss = e.noLoss(ctx, s)
+		noLossStopped = ctx.Err() != nil
 	}
 	s.close(r)
 
 	r.Finished = time.Now().UTC()
 	r.Status = "complete"
-	if aborted {
+	switch {
+	case aborted:
 		r.Status, r.Reason = "aborted", "stopped by signal; the last step is not judged"
+	case noLossStopped:
+		r.Status, r.Reason = "aborted", "stopped by signal during no-loss; its verdict is not judged"
+		r.NoLoss.Status, r.NoLoss.Verdict = "inconclusive", "⚠️ No-loss: stopped by signal before the check finished."
 	}
 	r.Series = series(s.sc.ticks(), e.jmx, e.node, r.Preflight.JMXBroker, s.obs.Seconds(), s.stats.Seconds(), stepPhase(r.KeepUp.Steps), e.topics)
 	r.Notes = append(r.Notes,
@@ -202,13 +211,23 @@ func (e *engine) mirror(ctx context.Context) {
 	)
 }
 
+// stepSweep ends a step's matching. With no-loss on it evicts nothing: no-loss decides what
+// was lost, unread, expired or foreign once the observer has drained, so a record read more
+// than a minute late still matches. Without it, it evicts what is a minute old, so a lagging
+// observer or another writer can't grow the joiner for the whole run; the evictions are
+// only notes then.
+func stepSweep(j *replay.Joiner, noLoss bool) {
+	if !noLoss {
+		j.Sweep(time.Now(), time.Minute)
+	}
+}
+
 // keepUp runs the keep-up ladder: each step replays the window at a multiple of its
 // recorded rate for a warmup and a measured window, and is judged before the next. aborted
 // is true when a signal stopped it.
 func (e *engine) keepUp(ctx context.Context, s *session) (aborted bool) {
 	r, cfg, p := e.r, e.cfg, e.replay
 	tm := e.timing()
-	r.KeepUp = &KeepUp{WarmupSeconds: tm.Warmup.Seconds(), StepSeconds: tm.Step.Seconds()}
 	e.logf("keep-up: %d records in the window; steps of %v warmup + %v window; scrape every %v (Ctrl-C stops and writes a partial report)",
 		p.ranges.Offsets(), tm.Warmup, tm.Step, e.interval())
 	ku := cfg.Tests.KeepUp
@@ -233,7 +252,7 @@ func (e *engine) keepUp(ctx context.Context, s *session) (aborted bool) {
 			aborted = true
 			break
 		}
-		s.j.Sweep(time.Now(), time.Minute)
+		stepSweep(s.j, *cfg.Tests.NoLoss.Enabled)
 		e.analyzeStep(&st, s.sc.ticks(), s.obs.Seconds(), s.stats)
 		if serr != nil {
 			st.Verdict = StepVerdict{Status: "inconclusive", Reasons: []string{"replay error: " + serr.Error()}}

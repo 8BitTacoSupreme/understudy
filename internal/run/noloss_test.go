@@ -1,38 +1,150 @@
 package run
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/twmb/franz-go/pkg/kgo"
+
 	"github.com/8BitTacoSupreme/understudy/internal/replay"
 )
 
-// No-loss fails on anything lost, duplicated or reordered. Records the observer never
-// reached are unknown, not lost, so they make it inconclusive; so does checking nothing.
-// Failed sends and records left unsent at a step end are reported but are not losses.
+// No-loss fails on anything lost, duplicated or reordered. It is inconclusive when it can't
+// tell: records the observer never reached, records retention deleted before it read them,
+// an observer that didn't reach every partition's end (a duplicate past it goes unseen),
+// or nothing acked. A read with no ack is a duplicate only when every send's outcome is
+// known: if the final flush didn't finish or a send failed, it may be Understudy's own
+// record whose ack never came. Failed sends and records left unsent at a step end are
+// reported but are not losses.
 func TestJudgeNoLoss(t *testing.T) {
+	type in struct {
+		l                replay.Ledger
+		failed           int64
+		drained, flushed bool
+	}
+	ok := func(l replay.Ledger) in { return in{l: l, drained: true, flushed: true} }
+	const tail = " No record was found lost or out of order"
 	for _, c := range []struct {
 		name         string
-		l            replay.Ledger
+		in           in
 		status, want string
 	}{
-		{"clean", replay.Ledger{Matched: 5}, "pass", "✅ No records lost, duplicated or out of order within a partition (5 checked)."},
-		{"lost", replay.Ledger{Matched: 4, Lost: 1}, "fail", "❌ No-loss failed: 1 lost, 0 duplicate or foreign, 0 out of order (5 checked)."},
-		{"duplicate", replay.Ledger{Matched: 5, Foreign: 1}, "fail", "❌ No-loss failed: 0 lost, 1 duplicate or foreign, 0 out of order (5 checked)."},
-		{"reordered", replay.Ledger{Matched: 5, OutOfOrder: 2}, "fail", "❌ No-loss failed: 0 lost, 0 duplicate or foreign, 2 out of order (5 checked)."},
-		{"unread", replay.Ledger{Matched: 3, Unread: 2}, "inconclusive", "⚠️ No-loss: 2 of 5 acked records were not read back within 30s of the end; none was lost."},
-		{"nothing acked", replay.Ledger{}, "inconclusive", "⚠️ No-loss: nothing was acked, so nothing was checked."},
+		{"clean", ok(replay.Ledger{Matched: 5}), "pass", "✅ No records lost, duplicated or out of order within a partition (5 checked)."},
+		{"clean, with failed sends", in{replay.Ledger{Matched: 5}, 7, true, true}, "pass", "✅ No records lost, duplicated or out of order within a partition (5 checked)."},
+		{"lost", ok(replay.Ledger{Matched: 4, Lost: 1}), "fail", "❌ No-loss failed: 1 lost, 0 duplicate or foreign, 0 out of order (5 checked)."},
+		{"lost, flush unfinished", in{replay.Ledger{Matched: 4, Lost: 1}, 0, true, false}, "fail", "❌ No-loss failed: 1 lost, 0 duplicate or foreign, 0 out of order (5 checked)."},
+		{"duplicate", ok(replay.Ledger{Matched: 5, Foreign: 1}), "fail", "❌ No-loss failed: 0 lost, 1 duplicate or foreign, 0 out of order (5 checked)."},
+		{"reordered", ok(replay.Ledger{Matched: 5, OutOfOrder: 2}), "fail", "❌ No-loss failed: 0 lost, 0 duplicate or foreign, 2 out of order (5 checked)."},
+		{"read without ack, flush unfinished", in{replay.Ledger{Matched: 5, Foreign: 1}, 0, true, false}, "inconclusive",
+			"⚠️ No-loss: 1 read with no ack may be Understudy's own record (the final flush didn't finish)." + tail + " (5 acked)."},
+		{"read without ack, sends failed", in{replay.Ledger{Matched: 5, Foreign: 1}, 7, true, true}, "inconclusive",
+			"⚠️ No-loss: 1 read with no ack may be Understudy's own record (7 sends failed)." + tail + " (5 acked)."},
+		{"unread", ok(replay.Ledger{Matched: 3, Unread: 2}), "inconclusive",
+			"⚠️ No-loss: 2 of 5 acked records were not read back within 30s of the end." + tail + " (5 acked)."},
+		{"unread, not drained", in{replay.Ledger{Matched: 3, Unread: 2}, 0, false, true}, "inconclusive",
+			"⚠️ No-loss: 2 of 5 acked records were not read back within 30s of the end." + tail + " (5 acked)."},
+		{"expired", ok(replay.Ledger{Matched: 3, Expired: 2}), "inconclusive",
+			"⚠️ No-loss: retention deleted 2 of 5 acked records before the observer read them." + tail + " (5 acked)."},
+		{"not drained", in{replay.Ledger{Matched: 5}, 0, false, true}, "inconclusive",
+			"⚠️ No-loss: the observer didn't reach every partition's end within 30s, so records past it went unchecked." + tail + " (5 acked)."},
+		{"unread and expired", ok(replay.Ledger{Matched: 1, Unread: 2, Expired: 3}), "inconclusive",
+			"⚠️ No-loss: 2 of 6 acked records were not read back within 30s of the end; retention deleted 3 of 6 acked records before the observer read them." + tail + " (6 acked)."},
+		{"nothing acked", ok(replay.Ledger{}), "inconclusive", "⚠️ No-loss: nothing was acked, so nothing was checked."},
 	} {
-		n := newNoLoss(c.l, 7, 9, 30*time.Second)
+		n := newNoLoss(c.in.l, c.in.failed, 9, 30*time.Second, c.in.drained, c.in.flushed)
 		if n.Status != c.status || n.Verdict != c.want {
 			t.Errorf("%s: %s %q; want %s %q", c.name, n.Status, n.Verdict, c.status, c.want)
 		}
-		if l := c.l; n.Acked != l.Matched+l.Lost+l.Unread || n.Read != l.Matched || n.FailedSends != 7 || n.PastStepEnd != 9 {
+		if l := c.in.l; n.Acked != l.Matched+l.Lost+l.Unread+l.Expired || n.Read != l.Matched || n.Expired != l.Expired ||
+			n.FailedSends != c.in.failed || n.PastStepEnd != 9 {
 			t.Errorf("%s: counts %+v from ledger %+v", c.name, n, l)
 		}
+	}
+}
+
+// run.json names the retention count for what it is.
+func TestNoLossJSONNamesTheExpiredCount(t *testing.T) {
+	b, err := json.Marshal(&NoLoss{Expired: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"expired_by_retention":3`) {
+		t.Errorf("no_loss JSON = %s; want \"expired_by_retention\":3", b)
+	}
+}
+
+// A signal stops the drain at once, whatever its bound.
+func TestDrainStopsOnASignal(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	start := map[string]map[int32]int64{"t": {0: 10}}
+	end := map[string]map[int32]int64{"t": {0: 20}}
+	stuck := func() map[string]map[int32]int64 { return map[string]map[int32]int64{"t": {0: 19}} }
+	t0 := time.Now()
+	if drain(ctx, stuck, start, end, 10*time.Second, time.Millisecond) {
+		t.Error("a cancelled drain reported drained")
+	}
+	if took := time.Since(t0); took > time.Second {
+		t.Errorf("a cancelled drain took %v; want it to stop at once", took)
+	}
+}
+
+// The drain waits for the higher of each partition's high watermark and one past its
+// highest acked offset: with acks 1 the leader acks before its followers have the record,
+// so the watermark can trail the acks.
+func TestDrainTargetIsTheHigherOfWatermarkAndAcks(t *testing.T) {
+	hwm := map[string]map[int32]int64{"t": {0: 10, 1: 5}}
+	acked := map[string]map[int32]int64{"t": {0: 12, 1: 3}, "u": {0: 4}}
+	got := maxEnds(hwm, acked)
+	if len(got) != 2 || len(got["t"]) != 2 || got["t"][0] != 12 || got["t"][1] != 5 || got["u"][0] != 4 {
+		t.Errorf("maxEnds = %v; want t[0]=12, t[1]=5, u[0]=4", got)
+	}
+	if hwm["t"][0] != 10 {
+		t.Errorf("maxEnds changed its input: %v", hwm)
+	}
+}
+
+// With no-loss on, a step's end evicts nothing: a record the observer reads more than a
+// minute late still matches, and no-loss counts what was lost, unread or foreign once the
+// observer has drained. Without it, a step's end evicts what is a minute old, so a lagging
+// observer or another writer can't grow the joiner for the whole run.
+func TestStepSweepLeavesTheCountToNoLoss(t *testing.T) {
+	old := time.Now().Add(-5 * time.Minute)
+	j := replay.NewJoiner(func(time.Time, time.Duration) {})
+	j.Acked("t", 0, 5, old, replay.Source{})
+	stepSweep(j, true)
+	j.Read("t", 0, 5, time.Now())
+	j.Sweep(time.Now(), 0)
+	if got, want := j.Ledger(), (replay.Ledger{Matched: 1}); got != want {
+		t.Errorf("no-loss on: ledger = %+v; want %+v (the late read matched)", got, want)
+	}
+	k := replay.NewJoiner(func(time.Time, time.Duration) {})
+	k.Acked("t", 0, 5, old, replay.Source{})
+	k.Read("t", 1, 0, old)
+	stepSweep(k, false)
+	if s, r := k.Pending(); s != 0 || r != 0 {
+		t.Errorf("no-loss off: %d sends, %d reads still pending; want both evicted", s, r)
+	}
+}
+
+// A mirror run whose session can't open (the target is unreachable here) still reports as
+// a keep-up run, with its timing, not as an empty observe run.
+func TestMirrorReportsKeepUpWhenTheSessionFails(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	r := &Result{}
+	e := &engine{o: Options{Timing: Timing{Warmup: 2 * time.Second, Step: 5 * time.Second}}, r: r,
+		conn: []kgo.Opt{kgo.SeedBrokers("127.0.0.1:1")}, topics: []string{"t"}}
+	e.mirror(ctx)
+	if r.Status != "failed" || r.KeepUp == nil {
+		t.Fatalf("status %q, keep-up %+v; want failed with a keep-up section", r.Status, r.KeepUp)
+	}
+	if r.KeepUp.WarmupSeconds != 2 || r.KeepUp.StepSeconds != 5 {
+		t.Errorf("keep-up timing %+v; want warmup 2 s, step 5 s", r.KeepUp)
 	}
 }
 
@@ -62,12 +174,12 @@ func TestDrainWaitsForEveryPartition(t *testing.T) {
 		}
 		return map[string]map[int32]int64{"t": {0: 20}}
 	}
-	if !drain(readTo, start, hwm, time.Second, time.Millisecond) || polls != 3 {
+	if !drain(context.Background(), readTo, start, hwm, time.Second, time.Millisecond) || polls != 3 {
 		t.Errorf("drain stopped after %d polls; want drained on the third", polls)
 	}
 	stuck := func() map[string]map[int32]int64 { return map[string]map[int32]int64{"t": {0: 19}} }
 	t0 := time.Now()
-	if drain(stuck, start, hwm, 50*time.Millisecond, time.Millisecond) {
+	if drain(context.Background(), stuck, start, hwm, 50*time.Millisecond, time.Millisecond) {
 		t.Error("an observer stuck one record short drained")
 	}
 	if took := time.Since(t0); took < 50*time.Millisecond || took > time.Second {

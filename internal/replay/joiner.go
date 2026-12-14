@@ -14,6 +14,8 @@ type Joiner struct {
 	sent   map[recordKey]time.Time // acked, not yet read
 	read   map[recordKey]time.Time // read, not yet acked
 	readTo map[partitionKey]int64  // the next offset the observer will read
+	// ackedTo is one past the highest offset acked
+	ackedTo map[partitionKey]int64
 	// last is the latest-sent Source acked per target and source partition.
 	last       map[orderKey]Source
 	ledger     Ledger
@@ -36,7 +38,7 @@ type orderKey struct{ target, source partitionKey }
 // NewJoiner calls record for every matched record.
 func NewJoiner(record func(readAt time.Time, e2e time.Duration)) *Joiner {
 	return &Joiner{record: record, sent: map[recordKey]time.Time{}, read: map[recordKey]time.Time{},
-		readTo: map[partitionKey]int64{}, last: map[orderKey]Source{}}
+		readTo: map[partitionKey]int64{}, ackedTo: map[partitionKey]int64{}, last: map[orderKey]Source{}}
 }
 
 // Source is where a replayed record came from: its source topic, partition and offset, and
@@ -55,7 +57,8 @@ func (s Source) before(o Source) bool {
 	return s.Copy < o.Copy || s.Copy == o.Copy && s.Offset < o.Offset
 }
 
-// Ledger is what no-loss counts. Every acked record ends up matched, lost or unread.
+// Ledger is what no-loss counts. Every acked record ends up matched, lost, unread or
+// expired.
 type Ledger struct {
 	Matched int64 // acked and read back
 	// Lost: acked, and the observer read past its offset without seeing it.
@@ -68,6 +71,9 @@ type Ledger struct {
 	// OutOfOrder: landed in a target partition after a record its source partition was
 	// sent later than.
 	OutOfOrder int64
+	// Expired: acked, unread, and below its partition's log start at the end: retention
+	// deleted it before the observer got to it.
+	Expired int64
 }
 
 // Ledger returns the counts so far.
@@ -104,10 +110,19 @@ func (j *Joiner) Acked(topic string, partition int32, offset int64, sentAt time.
 	} else {
 		j.last[o] = src
 	}
+	if p := (partitionKey{topic, partition}); offset >= j.ackedTo[p] {
+		j.ackedTo[p] = offset + 1
+	}
 	if readAt, ok := j.read[k]; ok {
 		delete(j.read, k)
 		j.match(readAt, sentAt)
 		return
+	}
+	// A second ack at an offset still waiting for its read: the log was truncated after
+	// the first (acks 1, or an unclean leader election) and the offset written again. The
+	// first record is gone.
+	if _, ok := j.sent[k]; ok {
+		j.ledger.Lost++
 	}
 	j.sent[k] = sentAt
 }
@@ -177,11 +192,12 @@ func (j *Joiner) Sweep(now time.Time, maxAge time.Duration) (foreign, missed int
 	return foreign, lost + unread
 }
 
-// Totals are the evictions over the Joiner's life: foreign reads, and sends lost or unread.
+// Totals are the evictions over the Joiner's life: foreign reads, and sends lost, unread or
+// expired.
 func (j *Joiner) Totals() (foreign, missed int) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	return int(j.ledger.Foreign), int(j.ledger.Lost + j.ledger.Unread)
+	return int(j.ledger.Foreign), int(j.ledger.Lost + j.ledger.Unread + j.ledger.Expired)
 }
 
 // Impossible counts reads timed before their send: a bug, never a latency.
@@ -189,4 +205,36 @@ func (j *Joiner) Impossible() int {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	return j.impossible
+}
+
+// Expire counts the acked records still unread below their partition's log start as
+// expired: retention deleted them before the observer read them, and the observer, which
+// resumes at the log start, will read past them without their being lost. It returns how
+// many expired. Call it before the final Sweep, which would count them lost.
+func (j *Joiner) Expire(logStart map[string]map[int32]int64) int {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	n := 0
+	for k := range j.sent {
+		if k.offset < logStart[k.topic][k.partition] {
+			delete(j.sent, k)
+			n++
+		}
+	}
+	j.ledger.Expired += int64(n)
+	return n
+}
+
+// AckedTo is, per topic and partition, one past the highest offset acked.
+func (j *Joiner) AckedTo() map[string]map[int32]int64 {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	out := map[string]map[int32]int64{}
+	for k, next := range j.ackedTo {
+		if out[k.topic] == nil {
+			out[k.topic] = map[int32]int64{}
+		}
+		out[k.topic][k.partition] = next
+	}
+	return out
 }

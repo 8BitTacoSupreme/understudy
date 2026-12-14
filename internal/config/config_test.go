@@ -583,8 +583,10 @@ func TestUnsupported(t *testing.T) {
 		t.Errorf("shadow should be unsupported; got %q", got)
 	}
 	off := edit(t, validObserve, "    stepMinutes: 5\n", "    stepMinutes: 5\n    enabled: false\n")
-	if got := strings.Join(mustLoad(t, off, nil).Unsupported(), "\n"); !strings.Contains(got, "tests.keepUp: disabled") {
-		t.Errorf("disabling the only built test should be unsupported; got %q", got)
+	// No-loss is built too, but it counts what the keep-up ladder sends, so it can't run alone.
+	if got := strings.Join(mustLoad(t, off, nil).Unsupported(), "\n"); !strings.Contains(got,
+		"tests.keepUp: disabled, and the other built test, no-loss, counts what its ladder sends, so there is nothing to run") {
+		t.Errorf("disabling keep-up should be unsupported, and say why; got %q", got)
 	}
 	src := edit(t, validObserve, "  allowClusterIds", "  timestamps: source\n  allowClusterIds")
 	if got := strings.Join(mustLoad(t, src, nil).Unsupported(), "\n"); !strings.Contains(got, "target.timestamps: source is not built yet") {

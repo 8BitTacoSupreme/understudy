@@ -65,12 +65,23 @@ func (e *engine) openSession(ctx context.Context) (*session, error) {
 
 // endOffsets lists each partition's end offset (high watermark) of topics.
 func endOffsets(ctx context.Context, adm *kadm.Client, topics []string) (map[string]map[int32]int64, error) {
-	ends, err := adm.ListEndOffsets(ctx, topics...)
+	return listOffsets(ctx, adm.ListEndOffsets, "end", topics)
+}
+
+// startOffsets lists each partition's log-start offset of topics: retention has deleted
+// everything below it.
+func startOffsets(ctx context.Context, adm *kadm.Client, topics []string) (map[string]map[int32]int64, error) {
+	return listOffsets(ctx, adm.ListStartOffsets, "log-start", topics)
+}
+
+func listOffsets(ctx context.Context, list func(context.Context, ...string) (kadm.ListedOffsets, error), what string,
+	topics []string) (map[string]map[int32]int64, error) {
+	ends, err := list(ctx, topics...)
 	if err == nil {
 		err = ends.Error()
 	}
 	if err != nil {
-		return nil, fmt.Errorf("end offsets of %v: %v", topics, err)
+		return nil, fmt.Errorf("%s offsets of %v: %v", what, topics, err)
 	}
 	out := map[string]map[int32]int64{}
 	ends.Each(func(o kadm.ListedOffset) {

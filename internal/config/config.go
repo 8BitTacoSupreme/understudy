@@ -778,7 +778,7 @@ func (c *Config) Unsupported() []string {
 		add("flink: not built yet")
 	}
 	if !*c.Tests.KeepUp.Enabled {
-		add("tests.keepUp: disabled, and it is the only test built, so there is nothing to run")
+		add("tests.keepUp: disabled, and the other built test, no-loss, counts what its ladder sends, so there is nothing to run")
 	}
 	if *c.Tests.CatchUp.Enabled {
 		add("tests.catchUp: not built yet (set enabled: false)")

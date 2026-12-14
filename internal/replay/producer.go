@@ -298,3 +298,15 @@ func (s *Stats) LastError() string {
 	defer s.mu.Unlock()
 	return s.lastErr
 }
+
+// Failed is how many sends failed over the whole run. Window would merge every second's
+// latency histograms to say the same.
+func (s *Stats) Failed() int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var n int64
+	for _, b := range s.secs {
+		n += b.Failed
+	}
+	return n
+}

@@ -173,3 +173,17 @@ func TestStatsWindowPercentilesAreOfEverySend(t *testing.T) {
 		t.Errorf("an empty window: %+v; want nothing, and no latency", e)
 	}
 }
+
+// Failed is the run's failed sends, every second of it, read without merging any latency
+// histogram: no-loss needs only the count.
+func TestStatsFailedCountsEveryFailedSend(t *testing.T) {
+	s := NewStats()
+	base := time.Unix(1_800_000_000, 0)
+	for i := range 3 {
+		s.failed(base.Add(time.Duration(i*20)*time.Second), errors.New("boom")) // seconds apart, some packed
+	}
+	s.sent(base.Add(time.Minute), time.Millisecond, 10)
+	if got, want := s.Failed(), s.Window(0, 1<<62).Failed; got != 3 || want != 3 {
+		t.Errorf("Failed = %d, Window's = %d; want 3", got, want)
+	}
+}
