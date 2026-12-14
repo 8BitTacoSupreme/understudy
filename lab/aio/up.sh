@@ -55,6 +55,13 @@ case "$ROLE" in
   *) echo "FAIL: UNDERSTUDY_ROLE must be all, cluster or load (got $ROLE)" >&2; exit 1 ;;
 esac
 
+# lab/aio/shadowtraffic.sh's container sits behind a compose profile, so the `down` calls
+# below don't see it, and it would keep the network in use ("Resource is still in use").
+if [ -n "$(docker ps -aq --filter name='^shadowtraffic$')" ]; then
+  echo "+ docker rm -f shadowtraffic"
+  docker rm -f shadowtraffic >/dev/null
+fi
+
 if [ "${1:-}" = down ]; then
   echo "+ ${compose[*]} down -v"
   "${compose[@]}" down -v

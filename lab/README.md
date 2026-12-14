@@ -5,6 +5,13 @@ Two labs live here, and they use the same host ports, so run one at a time:
 - **`aio/`, the M1 lab:** cp-all-in-one 8.4.1 (vendored verbatim in `aio/upstream/`, tag
   v8.4.1, commit `6cd85d4`) plus a Understudy overlay and the Datagen connector. Start it with
   `bash lab/aio/up.sh`. The top-level README has the M1 steps, local and on Linode.
+  For workloads Datagen can't shape, `bash lab/aio/shadowtraffic.sh up
+  lab/aio/shadowtraffic/<workload>.json` stops the Datagen connector and runs the workload
+  in a ShadowTraffic container; `down` removes it and starts Datagen again. `up` fails unless,
+  over 30 s once the workload is flowing, the topic takes at least 95% of the rate the
+  workload sets: ShadowTraffic's rate is a ceiling it can fall short of silently. The licence is
+  six `LICENSE_*` variables in `lab/.env` (gitignored). `lab/st-payments-1k.yaml` observes
+  the first workload.
 - **`compose.yaml`, described below:** the 3-broker lab that the codec integration tests
   run against (`make it`).
 
