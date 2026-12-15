@@ -17,6 +17,9 @@ import (
 	"github.com/8BitTacoSupreme/understudy/internal/hdr"
 )
 
+// ClientID is the producer's client.id on the target cluster: a broker quota can name it.
+const ClientID = "understudy-replay"
+
 // maxBufferedRecords is franz-go's default, set explicitly so tunings.csv can state it.
 // When the buffer is full, Produce blocks, the sender falls behind its schedule, and the
 // send delay shows it.
@@ -40,7 +43,7 @@ func ProducerSettings(p config.Producer, timestamps string) map[string]string {
 		"buffer.memory":        strconv.Itoa(maxBufferedBytes) + " (MaxBufferedBytes)",
 		"partitioner":          "source partition when the partition counts match (ManualPartitioner), else Kafka murmur2 on the key (StickyKeyPartitioner)",
 		"record.timestamp":     timestamps,
-		"client.id":            "understudy-replay",
+		"client.id":            ClientID,
 		"client.library":       "franz-go",
 	}
 }
@@ -104,7 +107,7 @@ func NewProducer(ctx context.Context, conn []kgo.Opt, a *Approved, t config.Targ
 		keep[r.Target] = r.KeepPartition
 	}
 	opts := slices.Concat(conn, []kgo.Opt{
-		kgo.ClientID("understudy-replay"),
+		kgo.ClientID(ClientID),
 		kgo.RecordPartitioner(routePartitioner{keep: keep}),
 	}, producerOpts(t.Producer))
 	cl, err := kgo.NewClient(opts...)

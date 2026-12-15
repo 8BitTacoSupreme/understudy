@@ -147,7 +147,7 @@ Reading your existing exporter setup as-is is on the roadmap: built-in mappings 
 | Command | What it does |
 | --- | --- |
 | `understudy init` | Discovery wizard; writes `understudy.yaml` |
-| `understudy preflight` | Checks connectivity, ACLs, disk, retention, quotas and safety |
+| `understudy preflight` | Checks connectivity, ACLs, disk, retention, quotas and safety; warns when a broker client quota applies to Understudy's producer or observer, since it would cap a step's rate by policy (read-only) |
 | `understudy run [test…]` | Runs all tests, or the ones named |
 | `understudy rerun results/<run>/` | Repeats a past run exactly, here or against another cluster |
 | `understudy report <dir>` | Rebuilds the report from a results folder |

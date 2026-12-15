@@ -214,10 +214,13 @@ func Summarize(secs []Second, from, to int64) Summary {
 // SecondLatency is one second's E2E distribution.
 func (b Second) Latency() Latency { return hdr.LatencyOf(b.hist.Read()) }
 
+// ClientID is the observer's client.id on the target cluster: a broker quota can name it.
+const ClientID = "understudy-observer"
+
 // Settings are the observer consumer settings, set explicitly so tunings.csv can state
 // them rather than rely on client defaults.
 var Settings = map[string]string{
-	"client.id":       "understudy-observer",
+	"client.id":       ClientID,
 	"group.id":        "(none: direct partition consumption, nothing committed)",
 	"start.offset":    "end of log at assignment",
 	"fetch.min.bytes": "1",
@@ -253,7 +256,7 @@ func RunFrom(ctx context.Context, conn []kgo.Opt, offsets map[string]map[int32]i
 
 func run(ctx context.Context, conn []kgo.Opt, o *Observer, consume ...kgo.Opt) error {
 	opts := slices.Concat(conn, []kgo.Opt{
-		kgo.ClientID("understudy-observer"),
+		kgo.ClientID(ClientID),
 		// fetch.min.bytes=1: the broker answers as soon as any record lands, so the
 		// long-poll wait never adds to E2E. 500 ms matches the Java client default.
 		kgo.FetchMinBytes(1),

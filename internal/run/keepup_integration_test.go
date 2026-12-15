@@ -166,6 +166,18 @@ thresholds:
 	if err != nil || r.Status != "complete" {
 		t.Fatalf("run: %v, status %q (%s)", err, r.Status, r.Reason)
 	}
+	// The quota was set before preflight: it must warn, naming the quota with its value.
+	// This is also the gate that DescribeClientQuotas(ctx, false, nil) returns every quota.
+	var quotaCheck *Check
+	for i := range r.Preflight.Checks {
+		if r.Preflight.Checks[i].Name == "client quotas" {
+			quotaCheck = &r.Preflight.Checks[i]
+		}
+	}
+	if wantLine := "{client-id=understudy-replay} producer_byte_rate=500000"; quotaCheck == nil ||
+		quotaCheck.Status != "warn" || !strings.Contains(quotaCheck.Detail, wantLine) {
+		t.Errorf("client quotas check = %+v; want a warn naming %q", quotaCheck, wantLine)
+	}
 	ku := r.KeepUp
 	var got []string
 	for _, s := range ku.Steps {

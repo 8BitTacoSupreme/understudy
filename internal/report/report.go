@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
+	"github.com/8BitTacoSupreme/understudy/internal/replay"
 	"github.com/8BitTacoSupreme/understudy/internal/run"
 	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
@@ -320,7 +321,7 @@ func tunings(r *run.Result) [][]string {
 	}
 	if r.Replay != nil {
 		for _, k := range sortedKeys(r.Replay.Producer) {
-			rows = append(rows, []string{"producer", "understudy-replay", k, r.Replay.Producer[k], "understudy", "", ""})
+			rows = append(rows, []string{"producer", replay.ClientID, k, r.Replay.Producer[k], "understudy", "", ""})
 		}
 		for _, k := range sortedKeys(r.Replay.Reader) {
 			rows = append(rows, []string{"replay-reader", "understudy-replay-reader", k, r.Replay.Reader[k], "understudy", "", ""})

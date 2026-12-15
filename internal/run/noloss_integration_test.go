@@ -118,6 +118,16 @@ thresholds:
 	if err := e.preflight(ctx); err != nil {
 		t.Fatalf("preflight: %v\n%s", err, out.String())
 	}
+	// No quota is set on a quiet lab: one here is a leftover, and would throttle this run.
+	var quotaCheck *Check
+	for i := range e.r.Preflight.Checks {
+		if e.r.Preflight.Checks[i].Name == "client quotas" {
+			quotaCheck = &e.r.Preflight.Checks[i]
+		}
+	}
+	if quotaCheck == nil || quotaCheck.Status != "pass" {
+		t.Fatalf("client quotas check = %+v; want pass: a quota is set on the lab: a leftover from an interrupted it-aio? see kafka-configs --describe --entity-type clients", quotaCheck)
+	}
 	s, err := e.openSession(ctx)
 	if err != nil {
 		t.Fatal(err)
