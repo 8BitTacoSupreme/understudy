@@ -102,6 +102,25 @@ func TestWorstOf(t *testing.T) {
 	}
 }
 
+// A missing half is empty, never 0; with both missing the cell is empty, not " / ".
+func TestHostCell(t *testing.T) {
+	gap := window.Value{Why: "gap"}
+	for _, c := range []struct {
+		name string
+		h    window.HostWindow
+		want string
+	}{
+		{"both", window.HostWindow{Load1: ok(12.3), Cores: ok(3.1)}, "12.3 / 3.1"},
+		{"load only", window.HostWindow{Load1: ok(12.3), Cores: gap}, "12.3 / "},
+		{"cores only", window.HostWindow{Load1: gap, Cores: ok(3.1)}, " / 3.1"},
+		{"neither", window.HostWindow{Load1: gap, Cores: gap}, ""},
+	} {
+		if got := hostCell(c.h); got != c.want {
+			t.Errorf("%s: hostCell = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
 func TestSummaryCSVLeavesMissingCellsEmpty(t *testing.T) {
 	r := sample()
 	r.Reconcile = run.Reconciliation{BrokerBytesPerSec: window.Value{Why: "gap"}}
@@ -204,7 +223,8 @@ func keepUpSample() *run.Result {
 				Send: run.SendSummary{Scheduled: 4000, Sent: 4000, Acked: 4000, BytesPerSec: 200000,
 					Delay: consume.Latency{OK: true, N: 4000, P50: 0.5, P90: 1, P99: 1.5, Max: 3}, Ack: consume.Latency{OK: true, N: 4000, P50: 2, P90: 3, P99: 4, Max: 8}},
 				E2E:     consume.Summary{Records: 4000, E2E: consume.Latency{OK: true, N: 4000, P50: 5, P90: 6, P99: 7.5, Max: 12}},
-				Brokers: healthy, Verdict: run.StepVerdict{Status: "pass"}, ReaderConnections: 2},
+				Brokers: healthy, Verdict: run.StepVerdict{Status: "pass"}, ReaderConnections: 2,
+				Host: window.HostWindow{Load1: ok(12.3), Cores: ok(3.1), CPUs: 10}},
 			{Index: 1, Multiple: 2, WindowStart: t0.Add(50 * time.Second), WindowEnd: t0.Add(70 * time.Second), ReaderConnections: 3,
 				Send: run.SendSummary{Scheduled: 8000, Sent: 6000, Acked: 5900, BytesPerSec: 300000,
 					Delay: consume.Latency{OK: true, N: 6000, P50: 900, P90: 1500, P95: 1700, P99: 1800, P999: 2400, Max: 2500},
@@ -231,8 +251,10 @@ func TestKeepUpOutputs(t *testing.T) {
 		"The source topics are on the target cluster",
 		"| Step | Multiple | Result | Landed / sent / scheduled |",
 		"| Send delay p50 / p90 / p99 / max | Time to ack p50 / p90 / p99 / max | E2E p50 / p90 / p99 / max |",
-		"| 0 | 1x | pass | 4000 / 4000 / 4000 | 200000 | 0.5 / 1.0 / 1.5 / 3.0 ms | 2.0 / 3.0 / 4.0 / 8.0 ms | 5.00 / 6.00 / 7.50 / 12.00 ms | 95.0% | 0.400 ms |",
-		"| 1 | 2x | **fail** | 5900 / 6000 / 8000 | 300000 | 900.0 / 1500.0 / 1800.0 / 2500.0 ms | 700.0 / 1200.0 / 1500.0 / 2400.0 ms | 300.00 / 600.00 / 900.00 / 1500.00 ms | 10.0% | 9.000 ms | E2E p99 900.0 ms is over the 100 ms threshold; request handlers 10% idle on broker 1 (below 20%) |",
+		"| 0 | 1x | pass | 4000 / 4000 / 4000 | 200000 | 0.5 / 1.0 / 1.5 / 3.0 ms | 2.0 / 3.0 / 4.0 / 8.0 ms | 5.00 / 6.00 / 7.50 / 12.00 ms | 95.0% | 0.400 ms | 12.3 / 3.1 |",
+		"| Produce ms (worst) | Host load / Understudy cores | Reasons |",
+		// Step 1 has no host evidence: an empty cell, never "0.0 / 0.0".
+		"| 1 | 2x | **fail** | 5900 / 6000 / 8000 | 300000 | 900.0 / 1500.0 / 1800.0 / 2500.0 ms | 700.0 / 1200.0 / 1500.0 / 2400.0 ms | 300.00 / 600.00 / 900.00 / 1500.00 ms | 10.0% | 9.000 ms |  | E2E p99 900.0 ms is over the 100 ms threshold; request handlers 10% idle on broker 1 (below 20%) |",
 		"| 1 (2x) | 1 | 4/5 |", // per-step broker row
 		"- 21:01:10Z step 1 http://b1/metrics: timeout",
 		"| producer | understudy-replay | linger.ms | 5 (ProducerLinger) |",
@@ -266,6 +288,21 @@ func TestKeepUpOutputs(t *testing.T) {
 		}
 		if got := rows[2][i]; got != want {
 			t.Errorf("steps.csv step 1 %s = %q, want %q", k, got, want)
+		}
+	}
+	// Step 0 has host evidence: the CSV row ends with its three columns, appended after reader_connections.
+	if row, n := rows[1], len(rows[1]); n < 4 || row[n-4] != "2" || row[n-3] != "12.3" || row[n-2] != "3.1" || row[n-1] != "10" {
+		t.Errorf("steps.csv step 0 ends %q, want ...,reader_connections 2, 12.3, 3.1, 10", row[max(0, n-4):])
+	}
+	for k, want := range map[string]string{"host_load1": "12.3", "understudy_cores": "3.1", "cpus": "10"} {
+		if i, ok := col[k]; !ok || rows[1][i] != want {
+			t.Errorf("steps.csv step 0 %s = %q (column found %v), want %q", k, rows[1][col[k]], ok, want)
+		}
+	}
+	// Step 1 has none: empty cells, never 0.
+	for _, k := range []string{"host_load1", "understudy_cores", "cpus"} {
+		if i, ok := col[k]; !ok || rows[2][i] != "" {
+			t.Errorf("steps.csv step 1 %s = %q (column found %v), want an empty cell", k, rows[2][col[k]], ok)
 		}
 	}
 	sum := summary(r)

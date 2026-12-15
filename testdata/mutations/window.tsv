@@ -28,3 +28,12 @@ internal/window/coverage.go	if _, ok := s.Get(e.name, labels...); ok {	if _, ok 
 internal/window/coverage.go	return n > 0	return true	./internal/window/
 internal/window/coverage.go	{"name", "BrokerRequestHandlerAvgIdlePercent"}, {"name", "RequestHandlerAvgIdlePercent"}	{"name", "BrokerRequestHandlerAvgIdlePercent"}	./internal/window/
 internal/window/coverage.go	want = append(want, expected{	_ = append(want, expected{	./internal/window/
+# A window's host evidence: mean load over the samples whose read worked, and Understudy's
+# CPU time over the first-to-last wall time.
+internal/window/window.go	first, last := samples[0], samples[len(samples)-1]	first, last := samples[0], samples[0]	./internal/window/
+internal/window/window.go	h.Load1 = val(sum / float64(n))	h.Load1 = val(sum / float64(len(samples)))	./internal/window/
+internal/window/window.go	if s.LoadErr == "" {	if true {	./internal/window/
+internal/window/window.go	h.Cores = val((last.CPU - first.CPU).Seconds() / wall)	h.Cores = val((last.CPU - first.CPU).Seconds())	./internal/window/
+internal/window/window.go	if len(samples) < 2 {	if len(samples) < 1 {	./internal/window/
+internal/window/window.go	h.Load1 = missing(samples[0].LoadErr)	h.Load1 = missing("load unknown")	./internal/window/
+internal/window/window.go	h.Load1 = missing("no samples in the window")	h.Load1 = missing("no data")	./internal/window/

@@ -20,6 +20,32 @@ func healthy(m float64) Step {
 		Brokers: []EndpointBroker{{Window: window.Broker{ID: "1", RequestHandlerIdle: val(0.9),
 			UnderReplicatedMax: val(0), ISRShrinks: val(0)}}},
 		Nodes: []EndpointNode{{Endpoint: "n", Window: window.Node{Nodename: "n", CPUSteal: val(0.01)}}},
+		Host:  window.HostWindow{Load1: val(12.3), Cores: val(3.1), CPUs: 10},
+	}
+}
+
+func TestHostEvidence(t *testing.T) {
+	known := window.HostWindow{Load1: val(12.3), Cores: val(3.1), CPUs: 10}
+	noLoad := known
+	noLoad.Load1 = window.Value{Why: "no /proc/loadavg"}
+	noCores := known
+	noCores.Cores = window.Value{Why: "fewer than two samples in the window"}
+	neither := window.HostWindow{Load1: noLoad.Load1, Cores: noCores.Cores, CPUs: 10}
+	for _, c := range []struct {
+		name string
+		h    window.HostWindow
+		want string
+	}{
+		{"both known", known, "its host's 1-minute load averaged 12.3 on 10 CPUs; Understudy used 3.1 cores"},
+		{"load unknown", noLoad, "host load unknown (no /proc/loadavg); Understudy used 3.1 cores"},
+		{"cores unknown", noCores, "its host's 1-minute load averaged 12.3 on 10 CPUs; Understudy's CPU unknown (fewer than two samples in the window)"},
+		{"both unknown", neither, "host load unknown (no /proc/loadavg); Understudy's CPU unknown (fewer than two samples in the window)"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := hostEvidence(c.h); got != c.want {
+				t.Errorf("hostEvidence = %q\nwant %q", got, c.want)
+			}
+		})
 	}
 }
 
@@ -41,7 +67,12 @@ func TestJudgeStep(t *testing.T) {
 			"fell behind schedule: sent 8000 of 10000 scheduled records, p99 send delay 2 ms"},
 		// Behind schedule with a healthy cluster: Understudy may be the limit, so no verdict.
 		{"behind but healthy", func(s *Step) { s.Send.Delay.P99 = 2500 }, "inconclusive",
-			"fell behind schedule: sent 10000 of 10000 scheduled records, p99 send delay 2500 ms: the cluster showed no sign of saturation, so Understudy itself may be the limit"},
+			"fell behind schedule: sent 10000 of 10000 scheduled records, p99 send delay 2500 ms: the cluster showed no sign of saturation, so Understudy itself may be the limit (its host's 1-minute load averaged 12.3 on 10 CPUs; Understudy used 3.1 cores)"},
+		{"behind but healthy, host unknown", func(s *Step) {
+			s.Send.Delay.P99 = 2500
+			s.Host.Load1 = window.Value{Why: "no samples in the window"}
+		}, "inconclusive",
+			"so Understudy itself may be the limit (host load unknown (no samples in the window); Understudy used 3.1 cores)"},
 		// What landed, not what was handed to the producer: Understudy sent on time, so
 		// records the cluster didn't acknowledge are the cluster's.
 		{"acks short, sends on time", func(s *Step) { s.Send.Acked = 9000; s.Send.Ack.P99 = 900 }, "fail",
@@ -56,7 +87,7 @@ func TestJudgeStep(t *testing.T) {
 			"fell behind schedule: sent 10000 of 10000 scheduled records, p99 send delay 2500 ms"},
 		// Fast acks and Understudy behind: Understudy is the limit, not the cluster.
 		{"acks short and fast, sends behind", func(s *Step) { s.Send.Sent, s.Send.Acked = 7000, 7000 }, "inconclusive",
-			"fell behind schedule: sent 7000 of 10000 scheduled records"},
+			"fell behind schedule: sent 7000 of 10000 scheduled records, p99 send delay 2 ms: the cluster showed no sign of saturation, so Understudy itself may be the limit (its host's 1-minute load averaged 12.3 on 10 CPUs; Understudy used 3.1 cores)"},
 		{"steal", func(s *Step) { s.Nodes[0].Window.CPUSteal = val(0.08) }, "inconclusive", "host steal 8.0% on n: the host was contended"},
 		{"observer missed records", func(s *Step) { s.E2E.E2E.N = 9000 }, "inconclusive", "the observer matched 9000 of 10000 acked records"},
 		{"no E2E", func(s *Step) { s.E2E.E2E = consume.Latency{} }, "inconclusive", "no E2E was measured"},

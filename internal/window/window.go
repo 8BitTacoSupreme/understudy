@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/8BitTacoSupreme/understudy/internal/hostload"
 	"github.com/8BitTacoSupreme/understudy/internal/scrape"
 )
 
@@ -131,6 +132,48 @@ func (p Pair) sumDelta(name string) Value {
 		return missingf("counter reset between scrapes (%g -> %g)", a, b)
 	}
 	return val(b - a)
+}
+
+// HostWindow is what the machine running Understudy was doing in a window, so a step that
+// fell behind can be read against it.
+type HostWindow struct {
+	Load1 Value `json:"load1"`            // mean 1-minute load average over the window's samples
+	Cores Value `json:"understudy_cores"` // Understudy's CPU time / wall time, first to last sample
+	CPUs  int   `json:"cpus"`             // runtime.NumCPU()
+}
+
+// Host is the window's host evidence from its samples. Load1 is the mean over the samples
+// whose load read worked; Cores needs two samples to have a duration.
+func Host(samples []hostload.Sample, cpus int) HostWindow {
+	h := HostWindow{CPUs: cpus}
+	var sum float64
+	n := 0
+	for _, s := range samples {
+		if s.LoadErr == "" {
+			sum += s.Load1
+			n++
+		}
+	}
+	switch {
+	case n > 0:
+		h.Load1 = val(sum / float64(n))
+	case len(samples) > 0:
+		h.Load1 = missing(samples[0].LoadErr)
+	default:
+		h.Load1 = missing("no samples in the window")
+	}
+	if len(samples) < 2 {
+		h.Cores = missing("fewer than two samples in the window")
+		return h
+	}
+	first, last := samples[0], samples[len(samples)-1]
+	wall := last.At.Sub(first.At).Seconds()
+	if wall <= 0 {
+		h.Cores = missing("window has no duration")
+		return h
+	}
+	h.Cores = val((last.CPU - first.CPU).Seconds() / wall)
+	return h
 }
 
 // pair picks the first and last scrape, or explains why there's no window.

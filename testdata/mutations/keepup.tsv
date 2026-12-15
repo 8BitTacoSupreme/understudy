@@ -50,3 +50,13 @@ internal/run/replaymode.go	st.ReaderConnections = s.rp.ReaderConnects() - connec
 internal/run/replaymode.go	st.ReaderConnections = s.rp.ReaderConnects() - connects	st.ReaderConnections = s.rp.ReaderConnects() + 0*connects	./internal/run/	integration	-run TestLiveKeepUp
 internal/report/report.go	rows = append(rows, []string{"replay-reader", "understudy-replay-reader", k, r.Replay.Reader[k], "understudy", "", ""})	_ = k	./internal/report/
 internal/run/replaymode.go	Reader: replay.ReaderSettings()}	Reader: nil}	./internal/run/	integration	-run TestLiveKeepUp
+# A step's host evidence: the reason cites it, the scraper samples it each tick, and analyzeStep
+# uses only the window's samples.
+internal/run/keepup.go	h.Load1.V, h.CPUs)	h.Cores.V, h.CPUs)	./internal/run/
+internal/run/keepup.go	so Understudy itself may be the limit (%s)", msg, hostEvidence(s.Host))	so Understudy itself may be the limit (%s)", msg, "")	./internal/run/
+internal/run/keepup.go	cores := fmt.Sprintf("Understudy used %.1f cores", h.Cores.V)	cores := fmt.Sprintf("Understudy used %.0f cores", h.Cores.V)	./internal/run/
+internal/run/keepup.go	if !h.Load1.OK {	if false {	./internal/run/
+internal/run/keepup.go	if !h.Cores.OK {	if false {	./internal/run/
+internal/run/replaymode.go	\t\t\thostSamples = append(hostSamples, t.Host)\n\t\t}\n\t}\n\tst.Host	\t\t}\n\t\thostSamples = append(hostSamples, t.Host)\n\t}\n\tst.Host	./internal/run/
+internal/run/replaymode.go	st.Host = window.Host(hostSamples, runtime.NumCPU())	st.Host = window.Host(hostSamples, 0*runtime.NumCPU())	./internal/run/
+internal/run/replaymode.go	host := hostload.Read()	host := hostload.Sample{}	./internal/run/	integration	-run TestLiveKeepUp

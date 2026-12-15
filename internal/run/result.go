@@ -7,6 +7,7 @@ import (
 	"github.com/8BitTacoSupreme/understudy/internal/config"
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
 	"github.com/8BitTacoSupreme/understudy/internal/fingerprint"
+	"github.com/8BitTacoSupreme/understudy/internal/hostload"
 	"github.com/8BitTacoSupreme/understudy/internal/kadmin"
 	"github.com/8BitTacoSupreme/understudy/internal/scrape"
 	"github.com/8BitTacoSupreme/understudy/internal/window"
@@ -16,7 +17,8 @@ import (
 // cluster) replaces M1's test and target files. 3: a step's send delay and time to ack
 // (send.delay, send.ack) are distributions of every send and ack in its window, with p90;
 // they were the worst one-second p99 and max. E2E has p90 too. 4: no_loss.
-const ResultSchemaVersion = 4
+// 5: a step's host (1-minute load average, Understudy's cores).
+const ResultSchemaVersion = 5
 
 // Result is everything a run produced. It is written as run.json, and every other output
 // file is derived from it.
@@ -175,4 +177,5 @@ type tick struct {
 	At    time.Time
 	Phase string
 	Snaps []*scrape.Snapshot
+	Host  hostload.Sample // this process's CPU and the host's load when the tick's scrapes began
 }

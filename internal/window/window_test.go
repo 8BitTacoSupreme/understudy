@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/8BitTacoSupreme/understudy/internal/hostload"
 	"github.com/8BitTacoSupreme/understudy/internal/scrape"
 )
 
@@ -189,4 +190,46 @@ func TestNodeIdentityFromRealScrape(t *testing.T) {
 	}
 	wantValue(t, "MemTotal", w.MemTotalBytes, 8317202432)
 	wantMissing(t, "busy with one scrape", w.CPUBusy, "fewer than 2 successful scrapes")
+}
+
+func hostSample(at time.Time, cpu time.Duration, load float64, loadErr string) hostload.Sample {
+	return hostload.Sample{At: at, CPU: cpu, Load1: load, LoadErr: loadErr}
+}
+
+func TestHostWindow(t *testing.T) {
+	t0 := time.Unix(1_795_985_000, 0)
+	three := []hostload.Sample{
+		hostSample(t0, 0, 2, ""),
+		hostSample(t0.Add(1*time.Second), 1*time.Second, 4, ""),
+		hostSample(t0.Add(2*time.Second), 3*time.Second, 6, ""),
+	}
+	h := Host(three, 10)
+	wantValue(t, "cores", h.Cores, 1.5)
+	wantValue(t, "load1", h.Load1, 4)
+	if h.CPUs != 10 {
+		t.Errorf("CPUs = %d, want 10", h.CPUs)
+	}
+
+	one := Host(three[:1], 10)
+	wantMissing(t, "cores with one sample", one.Cores, "fewer than two samples in the window")
+	wantValue(t, "load1 with one sample", one.Load1, 2)
+
+	// An errored sample is left out of the mean: (2+6)/2, not (2+0+6)/3.
+	mixed := Host([]hostload.Sample{
+		hostSample(t0, 0, 2, ""),
+		hostSample(t0.Add(1*time.Second), 1*time.Second, 0, "no /proc/loadavg"),
+		hostSample(t0.Add(2*time.Second), 2*time.Second, 6, ""),
+	}, 10)
+	wantValue(t, "load1 with an errored sample", mixed.Load1, 4)
+
+	allBad := Host([]hostload.Sample{
+		hostSample(t0, 0, 0, "no /proc/loadavg"),
+		hostSample(t0.Add(time.Second), time.Second, 0, "no /proc/loadavg"),
+	}, 10)
+	wantMissing(t, "load1 with every read failed", allBad.Load1, "no /proc/loadavg")
+	wantValue(t, "cores still known", allBad.Cores, 1)
+
+	none := Host(nil, 10)
+	wantMissing(t, "load1 with no samples", none.Load1, "no samples in the window")
+	wantMissing(t, "cores with no samples", none.Cores, "fewer than two samples in the window")
 }

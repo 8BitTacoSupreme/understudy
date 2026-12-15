@@ -1,6 +1,7 @@
 package run
 
 import (
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
 	"github.com/8BitTacoSupreme/understudy/internal/hdr"
+	"github.com/8BitTacoSupreme/understudy/internal/hostload"
 	"github.com/8BitTacoSupreme/understudy/internal/replay"
 	"github.com/8BitTacoSupreme/understudy/internal/scrape"
 	"github.com/8BitTacoSupreme/understudy/internal/window"
@@ -146,6 +148,31 @@ func TestSendSummaryIsTheWindows(t *testing.T) {
 	w.Failed = 0
 	if s := sendSummary(w, 0, "an old error"); s.LastError != "" || s.BytesPerSec != 0 {
 		t.Errorf("no failure and no whole second: last error %q, %v B/s; want none, 0", s.LastError, s.BytesPerSec)
+	}
+}
+
+// A step's host evidence is the host samples of the ticks inside its window: the load and
+// CPU of the warmup and of other steps must not leak in.
+func TestAnalyzeStepCutsHostToTheWindow(t *testing.T) {
+	at := func(s int, cpu time.Duration, load float64) tick {
+		return tick{At: t0.Add(time.Duration(s) * time.Second), Host: hostload.Sample{At: t0.Add(time.Duration(s) * time.Second), CPU: cpu, Load1: load}}
+	}
+	ticks := []tick{
+		at(0, 0, 100),
+		at(10, 10*time.Second, 2), at(11, 11*time.Second, 4), at(12, 13*time.Second, 6),
+		at(20, 1000*time.Second, 100),
+	}
+	st := &Step{WindowStart: t0.Add(10 * time.Second), WindowEnd: t0.Add(12 * time.Second)}
+	e := &engine{}
+	e.analyzeStep(st, ticks, nil, replay.NewStats())
+	if !st.Host.Load1.OK || st.Host.Load1.V != 4 {
+		t.Errorf("host load1 = %+v, want 4 (the in-window mean)", st.Host.Load1)
+	}
+	if !st.Host.Cores.OK || st.Host.Cores.V != 1.5 {
+		t.Errorf("host cores = %+v, want 1.5 (3 CPU-seconds over 2 s)", st.Host.Cores)
+	}
+	if st.Host.CPUs != runtime.NumCPU() {
+		t.Errorf("host CPUs = %d, want %d", st.Host.CPUs, runtime.NumCPU())
 	}
 }
 

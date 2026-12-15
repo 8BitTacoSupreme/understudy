@@ -7,7 +7,22 @@ import (
 
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
 	"github.com/8BitTacoSupreme/understudy/internal/hdr"
+	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
+
+// hostEvidence says what the host was doing in a step's window, for the reason a step
+// is inconclusive because Understudy may be the limit.
+func hostEvidence(h window.HostWindow) string {
+	load := fmt.Sprintf("its host's 1-minute load averaged %.1f on %d CPUs", h.Load1.V, h.CPUs)
+	if !h.Load1.OK {
+		load = fmt.Sprintf("host load unknown (%s)", h.Load1.Why)
+	}
+	cores := fmt.Sprintf("Understudy used %.1f cores", h.Cores.V)
+	if !h.Cores.OK {
+		cores = fmt.Sprintf("Understudy's CPU unknown (%s)", h.Cores.Why)
+	}
+	return load + "; " + cores
+}
 
 // Step is one keep-up step: the window replayed at Multiple times its recorded rate for a
 // warmup and then a measured window.
@@ -24,6 +39,9 @@ type Step struct {
 	Nodes       []EndpointNode   `json:"nodes"`
 	Reconcile   Reconciliation   `json:"reconciliation"`
 	Verdict     StepVerdict      `json:"verdict"`
+	// Host is the load on the machine running Understudy, and Understudy's share of it,
+	// over the window: the evidence for whether Understudy was the limit.
+	Host window.HostWindow `json:"host"`
 	// ReaderConnections is how many broker connections the replay reader opened on the
 	// source cluster for this step: replay overhead, load on the cluster under test when
 	// the source topics are on it.
@@ -131,7 +149,7 @@ func judge(s Step, p99Ms float64) StepVerdict {
 		if len(fails) > 0 || ackSlow {
 			f("%s", msg)
 		} else {
-			u("%s: the cluster showed no sign of saturation, so Understudy itself may be the limit", msg)
+			u("%s: the cluster showed no sign of saturation, so Understudy itself may be the limit (%s)", msg, hostEvidence(s.Host))
 		}
 	}
 	v := StepVerdict{Status: "pass"}

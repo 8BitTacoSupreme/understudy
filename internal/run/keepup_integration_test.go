@@ -176,6 +176,14 @@ thresholds:
 			t.Errorf("%gx scheduled %d records in its 20 s window, want about %.0f", s.Multiple, s.Send.Scheduled, want)
 		}
 	}
+	// Every step's window has about 4 scrape ticks, so each has host evidence: a load, and
+	// Understudy's CPU as a positive number of cores no larger than the host's.
+	for _, s := range ku.Steps {
+		h := s.Host
+		if !h.Load1.OK || !h.Cores.OK || h.Cores.V <= 0 || h.Cores.V > float64(h.CPUs) {
+			t.Errorf("%gx host = load1 %v, cores %v on %d CPUs; want both known, 0 < cores <= CPUs", s.Multiple, h.Load1, h.Cores, h.CPUs)
+		}
+	}
 	if strings.Join(got, ", ") != "1x pass, 2x pass, 4x fail, 3x fail" {
 		t.Errorf("steps = %v; want 1x pass, 2x pass, 4x fail, 3x fail", got)
 	}

@@ -21,9 +21,9 @@ func TestVerdictsListEachTestThatRan(t *testing.T) {
 	}
 }
 
-// run.json version 4 adds no_loss.
-func TestResultSchemaVersionIs4(t *testing.T) {
-	if ResultSchemaVersion != 4 {
-		t.Errorf("ResultSchemaVersion = %d, want 4 (no_loss)", ResultSchemaVersion)
+// run.json version 5 adds a step's host (1-minute load average, Understudy's cores).
+func TestResultSchemaVersionIs5(t *testing.T) {
+	if ResultSchemaVersion != 5 {
+		t.Errorf("ResultSchemaVersion = %d, want 5 (step host)", ResultSchemaVersion)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"runtime"
 	"slices"
 	"sync"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
+	"github.com/8BitTacoSupreme/understudy/internal/hostload"
 	"github.com/8BitTacoSupreme/understudy/internal/kadmin"
 	"github.com/8BitTacoSupreme/understudy/internal/kconn"
 	"github.com/8BitTacoSupreme/understudy/internal/replay"
@@ -277,14 +279,17 @@ func (e *engine) analyzeStep(st *Step, ticks []tick, secs []consume.Second, stat
 	in := func(t tick) bool { return !t.At.Before(st.WindowStart) && !t.At.After(st.WindowEnd) }
 	var first, last time.Time
 	n := 0
+	var hostSamples []hostload.Sample
 	for _, t := range ticks {
 		if in(t) {
 			if n == 0 {
 				first = t.At
 			}
 			last, n = t.At, n+1
+			hostSamples = append(hostSamples, t.Host)
 		}
 	}
+	st.Host = window.Host(hostSamples, runtime.NumCPU())
 	for i, ep := range e.jmx {
 		snaps, cov := snapsWhere(ticks, i, in)
 		st.Brokers = append(st.Brokers, EndpointBroker{Endpoint: ep, Coverage: cov, Window: window.BrokerWindow(snaps, e.topics)})
@@ -367,9 +372,10 @@ func (e *engine) startScraper(parent context.Context, start time.Time) *scraper 
 				return
 			case <-time.After(time.Until(at)):
 			}
+			host := hostload.Read()
 			snaps := e.scrapeAll(ctx, endpoints)
 			s.mu.Lock()
-			s.got = append(s.got, tick{At: at, Snaps: snaps})
+			s.got = append(s.got, tick{At: at, Snaps: snaps, Host: host})
 			s.mu.Unlock()
 		}
 	}()
