@@ -59,12 +59,15 @@ func TestRusageCPUAddsUserAndSystem(t *testing.T) {
 }
 
 func TestReadCountsThisProcessesCPU(t *testing.T) {
+	// Spin until 50 ms of CPU shows up, or a wall-clock deadline: a loaded host schedules
+	// the loop late, so a fixed 100 ms of wall time is not 50 ms of CPU.
 	a := Read()
-	for start := time.Now(); time.Since(start) < 100*time.Millisecond; {
+	b := a
+	for start := time.Now(); b.CPU-a.CPU < 50*time.Millisecond && time.Since(start) < 5*time.Second; {
+		b = Read()
 	}
-	b := Read()
 	if d := b.CPU - a.CPU; d < 50*time.Millisecond {
-		t.Errorf("CPU grew %v over a 100 ms busy loop, want >= 50ms", d)
+		t.Errorf("CPU grew %v over a 5 s busy loop, want >= 50ms", d)
 	}
 	if b.LoadErr != "" {
 		t.Errorf("LoadErr = %q, want empty", b.LoadErr)

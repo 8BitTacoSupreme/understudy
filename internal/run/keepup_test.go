@@ -1,6 +1,7 @@
 package run
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -91,9 +92,12 @@ func TestJudgeStep(t *testing.T) {
 		// Brokers throttled Understudy: that is the cluster or a quota, not Understudy, so a
 		// step that fell behind fails (D1) instead of reading as inconclusive.
 		{"throttled, behind, healthy cluster", func(s *Step) { s.Send.Sent, s.Send.Acked, s.Send.ThrottledMs = 7000, 7000, val(4200) }, "fail",
-			"fell behind schedule: sent 7000 of 10000 scheduled records, p99 send delay 2 ms; brokers throttled Understudy for 4.2 s in the window: a client quota or a cluster limit"},
+			"fell behind schedule: sent 7000 of 10000 scheduled records, p99 send delay 2 ms; brokers returned 4.2 s of throttle time in the window: a client quota or a cluster limit"},
 		{"throttled, acks short", func(s *Step) { s.Send.Acked, s.Send.ThrottledMs = 9000, val(1500) }, "fail",
-			"the cluster acknowledged 9000 of 10000 scheduled records (ack p99 5 ms); brokers throttled Understudy for 1.5 s in the window: a client quota or a cluster limit"},
+			"the cluster acknowledged 9000 of 10000 scheduled records (ack p99 5 ms); brokers returned 1.5 s of throttle time in the window: a client quota or a cluster limit"},
+		// Under a second the figure reads in ms, never "0.0 s".
+		{"throttled 30 ms, behind, healthy cluster", func(s *Step) { s.Send.Sent, s.Send.Acked, s.Send.ThrottledMs = 7000, 7000, val(30) }, "fail",
+			"fell behind schedule: sent 7000 of 10000 scheduled records, p99 send delay 2 ms; brokers returned 30 ms of throttle time in the window: a client quota or a cluster limit"},
 		// Kept up despite the throttle: nothing to say.
 		{"throttled but kept up", func(s *Step) { s.Send.ThrottledMs = val(300) }, "pass", ""},
 		// acks=0: nothing measured the throttle, so the step is still Understudy's possible limit.
@@ -124,11 +128,45 @@ func TestJudgeStep(t *testing.T) {
 			if c.reason != "" && !strings.Contains(strings.Join(v.Reasons, "\n"), c.reason) {
 				t.Errorf("reasons %q are missing %q", v.Reasons, c.reason)
 			}
+			// The throttle is named once, wherever it was joined.
+			if n := strings.Count(strings.Join(v.Reasons, "\n"), "of throttle time"); n > 1 {
+				t.Errorf("the throttle is named %d times: %q", n, v.Reasons)
+			}
 			// When the cluster failed too, falling behind is the cluster's, never Understudy's.
 			if v.Status == "fail" && strings.Contains(strings.Join(v.Reasons, "\n"), "Understudy itself may be the limit") {
 				t.Errorf("a failed step blames Understudy: %q", v.Reasons)
 			}
 		})
+	}
+}
+
+// A step that fails on something else still names the throttle, last, and the throttle
+// never changes the status.
+func TestJudgeStepNamesThrottleOnAnyNonPass(t *testing.T) {
+	const note = "brokers returned 15.0 s of throttle time in the window: a client quota or a cluster limit"
+	s := healthy(2)
+	s.E2E.E2E.P99 = 150
+	s.Send.ThrottledMs = val(15000)
+	v := judge(s, 100)
+	want := []string{"E2E p99 150.0 ms is over the 100 ms threshold", note}
+	if v.Status != "fail" || !slices.Equal(v.Reasons, want) {
+		t.Errorf("verdict = %s %q, want fail %q", v.Status, v.Reasons, want)
+	}
+	// Inconclusive stays inconclusive; the note is appended, not promoted.
+	s = healthy(2)
+	s.Nodes[0].Window.CPUSteal = val(0.08)
+	s.Send.ThrottledMs = val(15000)
+	v = judge(s, 100)
+	if v.Status != "inconclusive" || len(v.Reasons) != 2 || v.Reasons[1] != note {
+		t.Errorf("verdict = %s %q, want inconclusive ending in the throttle note", v.Status, v.Reasons)
+	}
+}
+
+func TestThrottleAmount(t *testing.T) {
+	for ms, want := range map[float64]string{0.4: "0 ms", 30: "30 ms", 999: "999 ms", 1000: "1.0 s", 4200: "4.2 s", 60000: "60.0 s"} {
+		if got := throttleAmount(ms); got != want {
+			t.Errorf("throttleAmount(%v) = %q, want %q", ms, got, want)
+		}
 	}
 }
 
@@ -192,6 +230,21 @@ func TestCapacityAndVerdict(t *testing.T) {
 		{"inconclusive after a pass", []Step{p99(stepWith(1, "pass", false), 8), {Multiple: 2, Verdict: StepVerdict{Status: "inconclusive", Reasons: []string{"host steal 8.0% on n: the host was contended"}}}}, 1, 0,
 			"✅ Sustains 1x the recorded window's rate; 2x was inconclusive (host steal 8.0% on n: the host was contended). p99 8.0 ms at 1x."},
 	}
+	const tail = "Brokers returned throttle time at "
+	throttled := func(s Step) Step { s.Send.ThrottledMs = val(250); return s }
+	cases = append(cases, []struct {
+		name    string
+		steps   []Step
+		low, hi float64
+		verdict string
+	}{
+		{"fails at a throttled step", []Step{p99(stepWith(2, "pass", false), 12), throttled(stepWith(3, "fail", false))}, 2, 3,
+			"✅ Sustains 2x the recorded window's rate and fails at 3x. p99 12.0 ms at 2x. " + tail + "3x: a client quota or a cluster limit."},
+		{"first fails, throttled", []Step{throttled(Step{Multiple: 1, Verdict: StepVerdict{Status: "fail", Reasons: []string{"E2E p99 150.0 ms is over the 100 ms threshold"}}})}, 0, 1,
+			"❌ Doesn't sustain 1x the recorded window's rate: E2E p99 150.0 ms is over the 100 ms threshold. " + tail + "1x: a client quota or a cluster limit."},
+		{"throttle of zero is not named", []Step{p99(stepWith(2, "pass", false), 12), func() Step { s := stepWith(3, "fail", false); s.Send.ThrottledMs = val(0); return s }()}, 2, 3,
+			"✅ Sustains 2x the recorded window's rate and fails at 3x. p99 12.0 ms at 2x."},
+	}...)
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			lo, hi := capacity(c.steps)

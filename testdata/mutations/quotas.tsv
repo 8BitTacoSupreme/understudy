@@ -5,6 +5,12 @@ internal/run/quotas.go	if c.Name != nil && (user == "" || *c.Name != user) {	if 
 internal/run/quotas.go	if c.Name != nil && *c.Name != clientID {	if c.Name == nil || *c.Name != clientID {	./internal/run/
 internal/run/quotas.go	if c.Name != nil && (user == "" || *c.Name != user) {	if c.Name == nil || (user == "" || *c.Name != user) {	./internal/run/
 internal/run/quotas.go	if v.Key == k {	if true {	./internal/run/
+# With no SASL user a named-user quota is a warn, counted and pluralised, and only for our clients and keys.
+internal/run/quotas.go	user == "" && n > 0 {	user == "" && n > 1 {	./internal/run/
+internal/run/quotas.go	user == "" && n > 0 {	n > 0 {	./internal/run/
+internal/run/quotas.go	if n == 1 {	if n == 0 {	./internal/run/
+internal/run/quotas.go	if quotaApplies(q.Entity, named, clientID) && hasKey(q, keys) {	if hasKey(q, keys) && clientID != "" {	./internal/run/
+internal/run/quotas.go	if quotaApplies(q.Entity, named, clientID) && hasKey(q, keys) {	if quotaApplies(q.Entity, named, clientID) && len(keys) >= 0 {	./internal/run/
 internal/run/quotas.go	var producerQuotaKeys = []string{"producer_byte_rate", "request_percentage"}	var producerQuotaKeys = []string{"consumer_byte_rate", "request_percentage"}	./internal/run/
 internal/run/quotas.go	var observerQuotaKeys = []string{"consumer_byte_rate", "request_percentage"}	var observerQuotaKeys = []string{"producer_byte_rate", "request_percentage"}	./internal/run/
 internal/run/quotas.go	clients := map[string][]string{consume.ClientID: observerQuotaKeys}	clients := map[string][]string{consume.ClientID: producerQuotaKeys}	./internal/run/

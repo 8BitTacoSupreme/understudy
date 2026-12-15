@@ -34,7 +34,7 @@ internal/report/markdown.go	dist(s.Send.Delay, 1), dist(s.Send.Ack, 1)	dist(s.Se
 internal/run/replaymode.go	Delay: w.Delay, Ack: w.Ack,	Delay: w.Ack, Ack: w.Delay,	./internal/run/
 internal/run/replaymode.go	s.BytesPerSec = float64(w.Bytes) / float64(seconds)	s.BytesPerSec = float64(w.Bytes)	./internal/run/
 internal/run/replaymode.go	if s.Failed > 0 {	if true {	./internal/run/
-internal/run/replaymode.go	st.Send = sendSummary(stats.Window(a, z), z-a, stats.LastError())	st.Send = sendSummary(stats.Window(a, a), z-a, stats.LastError())	./internal/run/	integration	-run TestLiveKeepUp
+internal/run/replaymode.go	st.Send = sendSummary(stats.Window(a, z), z-a, stats.LastError(), e.cfg.Target.Producer.Acks)	st.Send = sendSummary(stats.Window(a, a), z-a, stats.LastError(), e.cfg.Target.Producer.Acks)	./internal/run/	integration	-run TestLiveKeepUp
 internal/run/replaymode.go	s.obs.Seconds(), s.stats.Seconds(), stepPhase(r.KeepUp.Steps)	s.obs.Seconds(), nil, stepPhase(r.KeepUp.Steps)	./internal/run/	integration	-run TestLiveKeepUp
 internal/report/report.go	{"capacity_high", kuHigh},	{"capacity_high", kuLow + kuHigh[:0]},	./internal/report/
 internal/report/report.go	{"mode", r.Config.Source.Mode},	{"mode", "observe"},	./internal/report/
@@ -62,8 +62,18 @@ internal/run/replaymode.go	st.Host = window.Host(hostSamples, runtime.NumCPU())	
 internal/run/replaymode.go	host := hostload.Read()	host := hostload.Sample{}	./internal/run/	integration	-run TestLiveKeepUp
 internal/run/keepup.go	if snd.ThrottledMs.OK && snd.ThrottledMs.V > 0 {	if snd.ThrottledMs.OK && snd.ThrottledMs.V >= 0 {	./internal/run/
 internal/run/keepup.go	case !sentOK:	case !sentOK || note != "":	./internal/run/
-internal/run/keepup.go	if note != "" {	if false {	./internal/run/
-internal/run/keepup.go	snd.Ack.P99, note)	snd.Ack.P99, "")	./internal/run/
+internal/run/keepup.go	if note != "" {\n\t\t\tf("%s%s", msg, joinNote(note))	if false {\n\t\t\tf("%s%s", msg, joinNote(note))	./internal/run/
+internal/run/keepup.go	snd.Ack.P99, joinNote(note))	snd.Ack.P99, "")	./internal/run/
+# F2: under a second the throttle reads in ms; F3: a non-pass step names the throttle once, last; the verdict line names it.
+internal/run/keepup.go	if ms < 1000 {	if ms < 0 {	./internal/run/
+internal/run/keepup.go	v.Status != "pass" && note != "" &&	v.Status != "pass" && note == "" &&	./internal/run/
+internal/run/keepup.go	v.Status != "pass" && note != "" &&	v.Status == "fail" && note != "" &&	./internal/run/
+internal/run/keepup.go	return strings.Contains(r, note) })	return strings.Contains(r, "#"+note) })	./internal/run/
+internal/run/keepup.go	if s.Send.ThrottledMs.OK && s.Send.ThrottledMs.V > 0 {	if false {	./internal/run/
+internal/run/keepup.go	if s.Send.ThrottledMs.OK && s.Send.ThrottledMs.V > 0 {	if s.Send.ThrottledMs.OK && s.Send.ThrottledMs.V >= 0 {	./internal/run/
+internal/run/keepup.go	reason(at(hi)), throttledAt(at(hi)))	reason(at(hi)), "")	./internal/run/
+internal/run/keepup.go	lo, hi, p99, throttledAt(at(hi)))	lo, hi, p99, "")	./internal/run/
+internal/run/keepup.go	return "; " + note	return ""	./internal/run/
 internal/run/replaymode.go	V: float64(w.Throttle.Milliseconds()), OK: true}	V: 0, OK: true}	./internal/run/
 internal/run/replaymode.go	if acks == "0" {	if false {	./internal/run/
 internal/run/replaymode.go	stats.LastError(), e.cfg.Target.Producer.Acks)	stats.LastError(), "all")	./internal/run/

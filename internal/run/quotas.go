@@ -2,6 +2,7 @@ package run
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -43,8 +44,44 @@ func quotasFor(qs kadm.DescribedClientQuotas, user string, clients map[string][]
 	return lines
 }
 
+// userQuotasUnmatched counts the entities that name a user and would apply to one of
+// clients if that user were ours: no other component rules them out, and one value's key
+// is one the client's quotas use. It is what Understudy can't check without a SASL user.
+func userQuotasUnmatched(qs kadm.DescribedClientQuotas, clients map[string][]string) int {
+	n := 0
+	for _, q := range qs {
+		named := ""
+		for _, c := range q.Entity {
+			if c.Type == "user" && c.Name != nil {
+				named = *c.Name
+			}
+		}
+		if named == "" {
+			continue
+		}
+		// Match as the entity's own user: only the other components can rule it out.
+		for clientID, keys := range clients {
+			if quotaApplies(q.Entity, named, clientID) && hasKey(q, keys) {
+				n++
+				break
+			}
+		}
+	}
+	return n
+}
+
+func hasKey(q kadm.DescribedClientQuota, keys []string) bool {
+	for _, v := range q.Values {
+		if slices.Contains(keys, v.Key) {
+			return true
+		}
+	}
+	return false
+}
+
 // quotaApplies reports whether every component of the entity matches this connection.
-// An ip entity is skipped: Understudy can't tell which address the broker sees.
+// Any component type other than client-id and user (an ip, say) is skipped: Understudy
+// can't tell which address the broker sees.
 func quotaApplies(entity kadm.ClientQuotaEntity, user, clientID string) bool {
 	for _, c := range entity {
 		switch c.Type {
@@ -82,6 +119,16 @@ func (e *engine) checkQuotas(ctx context.Context,
 	}
 	if lines := quotasFor(qs, user, clients); len(lines) > 0 {
 		e.check("client quotas", "warn", "client quotas apply to Understudy's clients, so a broker can throttle a step by policy: %s", strings.Join(lines, "; "))
+		return
+	}
+	// Without a SASL user a named-user quota can't be matched: that is an unanswered
+	// question, not a pass.
+	if n := userQuotasUnmatched(qs, clients); user == "" && n > 0 {
+		quotas := "user quotas"
+		if n == 1 {
+			quotas = "user quota"
+		}
+		e.check("client quotas", "warn", "cannot tell whether a user quota applies: Understudy connects without a SASL user, and the cluster has %d %s that would apply to its clients", n, quotas)
 		return
 	}
 	suffix := ""

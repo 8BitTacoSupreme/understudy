@@ -10,8 +10,6 @@ import (
 	"github.com/twmb/franz-go/pkg/kadm"
 )
 
-func ptr(s string) *string { return &s }
-
 func quotaEntity(comps ...any) kadm.ClientQuotaEntity {
 	var e kadm.ClientQuotaEntity
 	for i := 0; i < len(comps); i += 2 {
@@ -90,6 +88,23 @@ func TestCheckQuotas(t *testing.T) {
 			"client quotas apply to Understudy's clients, so a broker can throttle a step by policy: {client-id=understudy-observer} consumer_byte_rate=1000000"},
 		{"observe: a producer quota on the default client-id", kadm.DescribedClientQuotas{described(quotaEntity("client-id", nil), "producer_byte_rate", 1e6)},
 			nil, "", false, "pass", "no client quota applies to understudy-observer"},
+		// Without a SASL user a named-user quota can't be matched: say so rather than pass.
+		{"no SASL user, one user quota for our client", kadm.DescribedClientQuotas{described(quotaEntity("user", "alice", "client-id", "understudy-replay"), "producer_byte_rate", 5e5)},
+			nil, "", true, "warn",
+			"cannot tell whether a user quota applies: Understudy connects without a SASL user, and the cluster has 1 user quota that would apply to its clients"},
+		{"no SASL user, two user quotas for our clients", kadm.DescribedClientQuotas{
+			described(quotaEntity("user", "alice", "client-id", "understudy-replay"), "producer_byte_rate", 5e5),
+			described(quotaEntity("user", "bob"), "request_percentage", 10.0)},
+			nil, "", true, "warn",
+			"cannot tell whether a user quota applies: Understudy connects without a SASL user, and the cluster has 2 user quotas that would apply to its clients"},
+		{"no SASL user, user quota for another client-id", kadm.DescribedClientQuotas{described(quotaEntity("user", "alice", "client-id", "other"), "producer_byte_rate", 5e5)},
+			nil, "", true, "pass", passBoth},
+		{"no SASL user, user quota on an unrelated key", kadm.DescribedClientQuotas{described(quotaEntity("user", "alice"), "controller_mutation_rate", 1.0)},
+			nil, "", true, "pass", passBoth},
+		{"no SASL user, user quota that also names an ip", kadm.DescribedClientQuotas{described(quotaEntity("user", "alice", "ip", "10.0.0.1"), "producer_byte_rate", 5e5)},
+			nil, "", true, "pass", passBoth},
+		{"known user, someone else's user quota", kadm.DescribedClientQuotas{described(quotaEntity("user", "alice"), "producer_byte_rate", 5e5)},
+			nil, "bob", true, "pass", passBoth + " as user bob"},
 		{"one quota", one, nil, "", true, "warn",
 			"client quotas apply to Understudy's clients, so a broker can throttle a step by policy: {client-id=understudy-replay} producer_byte_rate=500000"},
 	}

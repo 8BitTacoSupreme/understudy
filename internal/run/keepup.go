@@ -3,6 +3,8 @@ package run
 import (
 	"fmt"
 	"math"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
@@ -146,18 +148,18 @@ func judge(s Step, p99Ms float64) StepVerdict {
 	// behind while throttled is a failure, not Understudy's limit.
 	note := ""
 	if snd.ThrottledMs.OK && snd.ThrottledMs.V > 0 {
-		note = fmt.Sprintf("; brokers throttled Understudy for %.1f s in the window: a client quota or a cluster limit", snd.ThrottledMs.V/1000)
+		note = fmt.Sprintf("brokers returned %s of throttle time in the window: a client quota or a cluster limit", throttleAmount(snd.ThrottledMs.V))
 	}
 	switch {
 	case snd.Scheduled == 0:
 		u("nothing was scheduled in the window")
 	case !landed && (sentOK || ackSlow):
 		// Understudy sent on time, or the broker was slow to ack: the cluster didn't keep up.
-		f("the cluster acknowledged %d of %d scheduled records (ack p99 %.0f ms)%s", snd.Acked, snd.Scheduled, snd.Ack.P99, note)
+		f("the cluster acknowledged %d of %d scheduled records (ack p99 %.0f ms)%s", snd.Acked, snd.Scheduled, snd.Ack.P99, joinNote(note))
 	case !sentOK:
 		msg := fmt.Sprintf("fell behind schedule: sent %d of %d scheduled records, p99 send delay %.0f ms", snd.Sent, snd.Scheduled, snd.Delay.P99)
 		if note != "" {
-			f("%s%s", msg, note)
+			f("%s%s", msg, joinNote(note))
 		} else if len(fails) > 0 || ackSlow {
 			f("%s", msg)
 		} else {
@@ -172,7 +174,37 @@ func judge(s Step, p99Ms float64) StepVerdict {
 		v.Status = "inconclusive"
 	}
 	v.Reasons = append(fails, unknown...)
+	// A throttled step names the throttle whatever else failed it, unless a reason already
+	// does. This never changes the status.
+	if v.Status != "pass" && note != "" && !slices.ContainsFunc(v.Reasons, func(r string) bool { return strings.Contains(r, note) }) {
+		v.Reasons = append(v.Reasons, note)
+	}
 	return v
+}
+
+// throttleAmount reads a throttle total in ms under a second, in seconds above. The total
+// sums every throttled response from every broker, so it can exceed the window.
+func throttleAmount(ms float64) string {
+	if ms < 1000 {
+		return fmt.Sprintf("%.0f ms", ms)
+	}
+	return fmt.Sprintf("%.1f s", ms/1000)
+}
+
+// joinNote joins the throttle note to the reason before it, or adds nothing.
+func joinNote(note string) string {
+	if note == "" {
+		return ""
+	}
+	return "; " + note
+}
+
+// throttledAt names a throttled step at the end of a fail line, or says nothing.
+func throttledAt(s Step) string {
+	if s.Send.ThrottledMs.OK && s.Send.ThrottledMs.V > 0 {
+		return fmt.Sprintf(" Brokers returned throttle time at %gx: a client quota or a cluster limit.", s.Multiple)
+	}
+	return ""
 }
 
 // nextMultiple picks the next step: the configured multiples in order while they pass,
@@ -261,11 +293,11 @@ func verdictLine(steps []Step) string {
 	}
 	switch {
 	case lo == 0 && hi > 0:
-		return fmt.Sprintf("❌ Doesn't sustain %gx the recorded window's rate: %s.", hi, reason(at(hi)))
+		return fmt.Sprintf("❌ Doesn't sustain %gx the recorded window's rate: %s.%s", hi, reason(at(hi)), throttledAt(at(hi)))
 	case lo == 0:
 		return fmt.Sprintf("⚠️ Inconclusive at %gx: %s.", steps[0].Multiple, reason(steps[0]))
 	case hi > 0:
-		return fmt.Sprintf("✅ Sustains %gx the recorded window's rate and fails at %gx.%s", lo, hi, p99)
+		return fmt.Sprintf("✅ Sustains %gx the recorded window's rate and fails at %gx.%s%s", lo, hi, p99, throttledAt(at(hi)))
 	case inconclusive != nil:
 		return fmt.Sprintf("✅ Sustains %gx the recorded window's rate; %gx was inconclusive (%s).%s", lo, inconclusive.Multiple, reason(*inconclusive), p99)
 	}
