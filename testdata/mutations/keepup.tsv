@@ -60,7 +60,11 @@ internal/run/keepup.go	if !h.Cores.OK {	if false {	./internal/run/
 internal/run/replaymode.go	\t\t\thostSamples = append(hostSamples, t.Host)\n\t\t}\n\t}\n\tst.Host	\t\t}\n\t\thostSamples = append(hostSamples, t.Host)\n\t}\n\tst.Host	./internal/run/
 internal/run/replaymode.go	st.Host = window.Host(hostSamples, runtime.NumCPU())	st.Host = window.Host(hostSamples, 0*runtime.NumCPU())	./internal/run/
 internal/run/replaymode.go	host := hostload.Read()	host := hostload.Sample{}	./internal/run/	integration	-run TestLiveKeepUp
-internal/run/keepup.go	if snd.ThrottledMs > 0 {	if snd.ThrottledMs >= 0 {	./internal/run/
+internal/run/keepup.go	if snd.ThrottledMs.OK && snd.ThrottledMs.V > 0 {	if snd.ThrottledMs.OK && snd.ThrottledMs.V >= 0 {	./internal/run/
+internal/run/keepup.go	case !sentOK:	case !sentOK || note != "":	./internal/run/
 internal/run/keepup.go	if note != "" {	if false {	./internal/run/
 internal/run/keepup.go	snd.Ack.P99, note)	snd.Ack.P99, "")	./internal/run/
-internal/run/replaymode.go	ThrottledMs: float64(w.Throttle.Milliseconds())}	ThrottledMs: 0}	./internal/run/
+internal/run/replaymode.go	V: float64(w.Throttle.Milliseconds()), OK: true}	V: 0, OK: true}	./internal/run/
+internal/run/replaymode.go	if acks == "0" {	if false {	./internal/run/
+internal/run/replaymode.go	stats.LastError(), e.cfg.Target.Producer.Acks)	stats.LastError(), "all")	./internal/run/
+internal/run/replaymode.go	V: float64(w.Throttle.Milliseconds()), OK: true}	V: float64(w.Throttle.Milliseconds()) + 1, OK: true}	./internal/run/	integration	-run TestLiveKeepUp

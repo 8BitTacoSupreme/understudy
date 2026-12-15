@@ -263,12 +263,12 @@ func keepUpMarkdown(p func(string, ...any), r *run.Result) {
 		if s.Refine {
 			mult += " (refine)"
 		}
-		p("| %d | %s | %s | %d / %d / %d | %.0f | %s | %s | %s | %s | %s | %s | %.1f | %s |", s.Index, mult, status,
+		p("| %d | %s | %s | %d / %d / %d | %.0f | %s | %s | %s | %s | %s | %s | %s | %s |", s.Index, mult, status,
 			s.Send.Acked, s.Send.Sent, s.Send.Scheduled,
 			s.Send.BytesPerSec, dist(s.Send.Delay, 1), dist(s.Send.Ack, 1), dist(s.E2E.E2E, 2),
 			pct(worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.RequestHandlerIdle }, true)),
 			v(worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.ProduceTotalTimeMs }, false), " ms", 1, 3),
-			hostCell(s.Host), s.Send.ThrottledMs/1000,
+			hostCell(s.Host), v(s.Send.ThrottledMs, "", 0.001, 1),
 			esc(strings.Join(s.Verdict.Reasons, "; ")))
 	}
 	p("")

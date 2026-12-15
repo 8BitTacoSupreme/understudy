@@ -300,7 +300,7 @@ func (e *engine) analyzeStep(st *Step, ticks []tick, secs []consume.Second, stat
 	}
 	a, z := fullSeconds(st.WindowStart, st.WindowEnd)
 	st.E2E = consume.Summarize(secs, a, z)
-	st.Send = sendSummary(stats.Window(a, z), z-a, stats.LastError())
+	st.Send = sendSummary(stats.Window(a, z), z-a, stats.LastError(), e.cfg.Target.Producer.Acks)
 	if n >= 2 {
 		st.Reconcile = reconcile(st.Brokers, e.topics, secs, first, last)
 	} else {
@@ -309,10 +309,15 @@ func (e *engine) analyzeStep(st *Step, ticks []tick, secs []consume.Second, stat
 }
 
 // sendSummary is a step's SendSummary from what the producer did in its window, which
-// lasted seconds. lastErr is kept only if a send failed in it.
-func sendSummary(w replay.SendWindow, seconds int64, lastErr string) SendSummary {
+// lasted seconds. lastErr is kept only if a send failed in it. acks is the producer's
+// acks setting: under "0" no produce response comes back, and a throttle is reported only
+// from a response, so the throttle time is unknown there, not 0.
+func sendSummary(w replay.SendWindow, seconds int64, lastErr, acks string) SendSummary {
 	s := SendSummary{Scheduled: w.Scheduled, Sent: w.Sent, Acked: w.Acked, Failed: w.Failed, Delay: w.Delay, Ack: w.Ack,
-		ThrottledMs: float64(w.Throttle.Milliseconds())}
+		ThrottledMs: window.Value{V: float64(w.Throttle.Milliseconds()), OK: true}}
+	if acks == "0" {
+		s.ThrottledMs = window.Value{Why: "acks=0: no produce response carries a throttle"}
+	}
 	if seconds > 0 {
 		s.BytesPerSec = float64(w.Bytes) / float64(seconds)
 	}

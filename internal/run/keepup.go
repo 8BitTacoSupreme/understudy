@@ -63,8 +63,9 @@ type SendSummary struct {
 	Ack       hdr.Latency `json:"ack"`
 	LastError string      `json:"last_error,omitempty"`
 	// ThrottledMs is how long the brokers throttled Understudy's producer in the window,
-	// summed over brokers: a client quota or a cluster limit.
-	ThrottledMs float64 `json:"throttled_ms"`
+	// summed over brokers: a client quota or a cluster limit. Unknown under acks=0, where
+	// no produce response exists to carry a throttle.
+	ThrottledMs window.Value `json:"throttled_ms"`
 }
 
 // StepVerdict is pass, fail or inconclusive, with every reason.
@@ -144,8 +145,8 @@ func judge(s Step, p99Ms float64) StepVerdict {
 	// Brokers throttling Understudy is the cluster's doing, or a quota's: a step that fell
 	// behind while throttled is a failure, not Understudy's limit.
 	note := ""
-	if snd.ThrottledMs > 0 {
-		note = fmt.Sprintf("; brokers throttled Understudy for %.1f s in the window: a client quota or a cluster limit", snd.ThrottledMs/1000)
+	if snd.ThrottledMs.OK && snd.ThrottledMs.V > 0 {
+		note = fmt.Sprintf("; brokers throttled Understudy for %.1f s in the window: a client quota or a cluster limit", snd.ThrottledMs.V/1000)
 	}
 	switch {
 	case snd.Scheduled == 0:

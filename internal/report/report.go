@@ -363,7 +363,7 @@ func steps(r *run.Result) [][]string {
 			num(worstNode(s.Nodes, func(n window.Node) window.Value { return n.CPUBusy })),
 			num(worstNode(s.Nodes, func(n window.Node) window.Value { return n.CPUSteal })),
 			num(s.Reconcile.DiffPct), i64(s.ReaderConnections),
-			num(s.Host.Load1), num(s.Host.Cores), cpus, f(s.Send.ThrottledMs),
+			num(s.Host.Load1), num(s.Host.Cores), cpus, num(s.Send.ThrottledMs),
 		))
 	}
 	return rows

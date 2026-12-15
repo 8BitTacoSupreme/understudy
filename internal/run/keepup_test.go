@@ -15,7 +15,7 @@ func val(x float64) window.Value { return window.Value{V: x, OK: true} }
 func healthy(m float64) Step {
 	return Step{
 		Multiple: m,
-		Send:     SendSummary{Scheduled: 10000, Sent: 10000, Acked: 10000, Delay: hdr.Latency{OK: true, P99: 2, Max: 4}, Ack: hdr.Latency{OK: true, P99: 5, Max: 9}},
+		Send:     SendSummary{Scheduled: 10000, Sent: 10000, Acked: 10000, ThrottledMs: val(0), Delay: hdr.Latency{OK: true, P99: 2, Max: 4}, Ack: hdr.Latency{OK: true, P99: 5, Max: 9}},
 		E2E:      consume.Summary{E2E: consume.Latency{OK: true, N: 10000, P50: 5, P99: 20}},
 		Brokers: []EndpointBroker{{Window: window.Broker{ID: "1", RequestHandlerIdle: val(0.9),
 			UnderReplicatedMax: val(0), ISRShrinks: val(0)}}},
@@ -90,12 +90,17 @@ func TestJudgeStep(t *testing.T) {
 			"fell behind schedule: sent 7000 of 10000 scheduled records, p99 send delay 2 ms: the cluster showed no sign of saturation, so Understudy itself may be the limit (its host's 1-minute load averaged 12.3 on 10 CPUs; Understudy used 3.1 cores)"},
 		// Brokers throttled Understudy: that is the cluster or a quota, not Understudy, so a
 		// step that fell behind fails (D1) instead of reading as inconclusive.
-		{"throttled, behind, healthy cluster", func(s *Step) { s.Send.Sent, s.Send.Acked, s.Send.ThrottledMs = 7000, 7000, 4200 }, "fail",
+		{"throttled, behind, healthy cluster", func(s *Step) { s.Send.Sent, s.Send.Acked, s.Send.ThrottledMs = 7000, 7000, val(4200) }, "fail",
 			"fell behind schedule: sent 7000 of 10000 scheduled records, p99 send delay 2 ms; brokers throttled Understudy for 4.2 s in the window: a client quota or a cluster limit"},
-		{"throttled, acks short", func(s *Step) { s.Send.Acked, s.Send.ThrottledMs = 9000, 1500 }, "fail",
+		{"throttled, acks short", func(s *Step) { s.Send.Acked, s.Send.ThrottledMs = 9000, val(1500) }, "fail",
 			"the cluster acknowledged 9000 of 10000 scheduled records (ack p99 5 ms); brokers throttled Understudy for 1.5 s in the window: a client quota or a cluster limit"},
 		// Kept up despite the throttle: nothing to say.
-		{"throttled but kept up", func(s *Step) { s.Send.ThrottledMs = 300 }, "pass", ""},
+		{"throttled but kept up", func(s *Step) { s.Send.ThrottledMs = val(300) }, "pass", ""},
+		// acks=0: nothing measured the throttle, so the step is still Understudy's possible limit.
+		{"throttle unknown, behind, healthy cluster", func(s *Step) {
+			s.Send.Sent, s.Send.Acked = 7000, 7000
+			s.Send.ThrottledMs = window.Value{Why: "acks=0: no produce response carries a throttle"}
+		}, "inconclusive", "so Understudy itself may be the limit"},
 		{"steal", func(s *Step) { s.Nodes[0].Window.CPUSteal = val(0.08) }, "inconclusive", "host steal 8.0% on n: the host was contended"},
 		{"observer missed records", func(s *Step) { s.E2E.E2E.N = 9000 }, "inconclusive", "the observer matched 9000 of 10000 acked records"},
 		{"no E2E", func(s *Step) { s.E2E.E2E = consume.Latency{} }, "inconclusive", "no E2E was measured"},

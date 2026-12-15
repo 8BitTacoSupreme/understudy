@@ -43,12 +43,14 @@ internal/report/markdown.go	return v(h.Load1, "", 1, 1) + " / " + v(h.Cores, "",
 internal/report/markdown.go	return v(h.Load1, "", 1, 1) + " / " + v(h.Cores, "", 1, 1)	return v(h.Load1, "", 1, 1) + " / " + map[bool]string{true: v(h.Cores, "", 1, 1)}[h.Cores.OK]	./internal/report/
 internal/report/markdown.go	return v(h.Load1, "", 1, 1) + " / " + v(h.Cores, "", 1, 1)	return map[bool]string{true: v(h.Load1, "", 1, 1)}[h.Load1.OK] + " / " + v(h.Cores, "", 1, 1)	./internal/report/
 internal/report/markdown.go	return v(h.Load1, "", 1, 1) + " / " + v(h.Cores, "", 1, 1)	return fmt.Sprintf("%.1f", h.Load1.V) + " / " + v(h.Cores, "", 1, 1)	./internal/report/
-internal/report/markdown.go	hostCell(s.Host), s.Send.ThrottledMs/1000,\n\t\t\tesc(	"", s.Send.ThrottledMs/1000,\n\t\t\tesc(	./internal/report/
+internal/report/markdown.go	hostCell(s.Host), v(s.Send.ThrottledMs, "", 0.001, 1),\n\t\t\tesc(	"", v(s.Send.ThrottledMs, "", 0.001, 1),\n\t\t\tesc(	./internal/report/
 internal/report/report.go	num(s.Host.Load1), num(s.Host.Cores), cpus,	num(s.Host.Load1), num(s.Host.Cores), cpus[:0],	./internal/report/
 internal/report/report.go	num(s.Host.Load1), num(s.Host.Cores), cpus,	num(s.Host.Cores), num(s.Host.Load1), cpus,	./internal/report/
 internal/report/report.go	if s.Host.CPUs > 0 {	if true {	./internal/report/
 internal/report/report.go	"host_load1", "understudy_cores", "cpus", "throttled_ms")	"understudy_cores", "host_load1", "cpus", "throttled_ms")	./internal/report/
 internal/report/report.go	"cpus", "throttled_ms")	"cpus", "throttled")	./internal/report/
-internal/report/report.go	cpus, f(s.Send.ThrottledMs),	cpus, "0",	./internal/report/
-internal/report/markdown.go	hostCell(s.Host), s.Send.ThrottledMs/1000,	hostCell(s.Host), 0.0,	./internal/report/
+internal/report/report.go	cpus, num(s.Send.ThrottledMs),	cpus, "0",	./internal/report/
+internal/report/report.go	cpus, num(s.Send.ThrottledMs),	cpus, f(s.Send.ThrottledMs.V),	./internal/report/
+internal/report/markdown.go	hostCell(s.Host), v(s.Send.ThrottledMs, "", 0.001, 1),	hostCell(s.Host), fmt.Sprintf("%.1f", s.Send.ThrottledMs.V/1000),	./internal/report/
+internal/report/markdown.go	hostCell(s.Host), v(s.Send.ThrottledMs, "", 0.001, 1),	hostCell(s.Host), "0.0",	./internal/report/
 internal/report/markdown.go	Host load / Understudy cores | Throttled s | Reasons |")	Host load / Understudy cores | Reasons |")	./internal/report/
