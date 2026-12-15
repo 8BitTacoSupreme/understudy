@@ -129,6 +129,7 @@ internal/replay/producer.go	h.st.throttled(time.Now(), m.NodeID, d)	// the hook 
 # Throttle is the busiest broker's total, not a sum over brokers: summed, against one broker, or across brokers.
 internal/replay/producer.go	w.Throttle = max(w.Throttle, time.Duration(ms)*time.Millisecond)	w.Throttle += time.Duration(ms) * time.Millisecond	./internal/replay/
 internal/replay/producer.go	throttleMs[id] += ms	throttleMs[id*0] += ms	./internal/replay/
+internal/replay/producer.go	throttleMs[id] += ms	throttleMs[id] = max(throttleMs[id], ms)	./internal/replay/
 internal/replay/producer.go	b.throttleMs[broker] +=	b.throttleMs[0] +=	./internal/replay/
 internal/replay/producer.go	m.NodeID, d)	0, d)	./internal/replay/
 internal/replay/producer.go	kgo.WithHooks(throttleHook{st}),	// no throttle hook	./internal/run/	integration	-run TestLiveKeepUp
