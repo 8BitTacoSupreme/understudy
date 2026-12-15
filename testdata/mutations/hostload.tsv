@@ -1,0 +1,7 @@
+# Mutations for the process CPU and host load readers (internal/hostload).
+# Columns (TAB-separated): file, old, new, package.
+internal/hostload/hostload.go	Uint32(b[0:])) / float64(fscale), nil	Uint32(b[4:])) / float64(fscale), nil	./internal/hostload/
+internal/hostload/hostload.go	Uint32(b[0:])) / float64(fscale), nil	Uint32(b[0:])), nil	./internal/hostload/
+internal/hostload/hostload.go	 + time.Duration(ru.Stime.Nano())	 // + time.Duration(ru.Stime.Nano())	./internal/hostload/
+internal/hostload/hostload.go	func parseProcLoadavg(s string) (float64, error) {	func parseProcLoadavg(s string) (float64, error) {\n\treturn 0, nil	./internal/hostload/
+internal/hostload/hostload.go	if len(b) < 24 {	if false {	./internal/hostload/
