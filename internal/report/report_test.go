@@ -102,7 +102,7 @@ func TestWorstOf(t *testing.T) {
 	}
 }
 
-// A missing half is empty, never 0; with both missing the cell is empty, not " / ".
+// A missing half reads n/a (why), like the other columns: never 0, never blank.
 func TestHostCell(t *testing.T) {
 	gap := window.Value{Why: "gap"}
 	for _, c := range []struct {
@@ -111,9 +111,9 @@ func TestHostCell(t *testing.T) {
 		want string
 	}{
 		{"both", window.HostWindow{Load1: ok(12.3), Cores: ok(3.1)}, "12.3 / 3.1"},
-		{"load only", window.HostWindow{Load1: ok(12.3), Cores: gap}, "12.3 / "},
-		{"cores only", window.HostWindow{Load1: gap, Cores: ok(3.1)}, " / 3.1"},
-		{"neither", window.HostWindow{Load1: gap, Cores: gap}, ""},
+		{"load only", window.HostWindow{Load1: ok(12.3), Cores: gap}, "12.3 / n/a (gap)"},
+		{"cores only", window.HostWindow{Load1: gap, Cores: ok(3.1)}, "n/a (gap) / 3.1"},
+		{"neither", window.HostWindow{Load1: gap, Cores: window.Value{Why: "few"}}, "n/a (gap) / n/a (few)"},
 	} {
 		if got := hostCell(c.h); got != c.want {
 			t.Errorf("%s: hostCell = %q, want %q", c.name, got, c.want)
@@ -226,6 +226,7 @@ func keepUpSample() *run.Result {
 				Brokers: healthy, Verdict: run.StepVerdict{Status: "pass"}, ReaderConnections: 2,
 				Host: window.HostWindow{Load1: ok(12.3), Cores: ok(3.1), CPUs: 10}},
 			{Index: 1, Multiple: 2, WindowStart: t0.Add(50 * time.Second), WindowEnd: t0.Add(70 * time.Second), ReaderConnections: 3,
+				Host: window.HostWindow{Load1: window.Value{Why: "no samples in the window"}, Cores: window.Value{Why: "fewer than two samples in the window"}},
 				Send: run.SendSummary{Scheduled: 8000, Sent: 6000, Acked: 5900, BytesPerSec: 300000,
 					Delay: consume.Latency{OK: true, N: 6000, P50: 900, P90: 1500, P95: 1700, P99: 1800, P999: 2400, Max: 2500},
 					Ack:   consume.Latency{OK: true, N: 5900, P50: 700, P90: 1200, P95: 1400, P99: 1500, P999: 2300, Max: 2400}},
@@ -253,8 +254,8 @@ func TestKeepUpOutputs(t *testing.T) {
 		"| Send delay p50 / p90 / p99 / max | Time to ack p50 / p90 / p99 / max | E2E p50 / p90 / p99 / max |",
 		"| 0 | 1x | pass | 4000 / 4000 / 4000 | 200000 | 0.5 / 1.0 / 1.5 / 3.0 ms | 2.0 / 3.0 / 4.0 / 8.0 ms | 5.00 / 6.00 / 7.50 / 12.00 ms | 95.0% | 0.400 ms | 12.3 / 3.1 |",
 		"| Produce ms (worst) | Host load / Understudy cores | Reasons |",
-		// Step 1 has no host evidence: an empty cell, never "0.0 / 0.0".
-		"| 1 | 2x | **fail** | 5900 / 6000 / 8000 | 300000 | 900.0 / 1500.0 / 1800.0 / 2500.0 ms | 700.0 / 1200.0 / 1500.0 / 2400.0 ms | 300.00 / 600.00 / 900.00 / 1500.00 ms | 10.0% | 9.000 ms |  | E2E p99 900.0 ms is over the 100 ms threshold; request handlers 10% idle on broker 1 (below 20%) |",
+		// Step 1 has no host evidence: n/a with the reasons, never "0.0 / 0.0" and never blank.
+		"| 1 | 2x | **fail** | 5900 / 6000 / 8000 | 300000 | 900.0 / 1500.0 / 1800.0 / 2500.0 ms | 700.0 / 1200.0 / 1500.0 / 2400.0 ms | 300.00 / 600.00 / 900.00 / 1500.00 ms | 10.0% | 9.000 ms | n/a (no samples in the window) / n/a (fewer than two samples in the window) | E2E p99 900.0 ms is over the 100 ms threshold; request handlers 10% idle on broker 1 (below 20%) |",
 		"| 1 (2x) | 1 | 4/5 |", // per-step broker row
 		"- 21:01:10Z step 1 http://b1/metrics: timeout",
 		"| producer | understudy-replay | linger.ms | 5 (ProducerLinger) |",

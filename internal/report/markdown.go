@@ -274,20 +274,10 @@ func keepUpMarkdown(p func(string, ...any), r *run.Result) {
 	p("")
 }
 
-// hostCell is a step's "load / cores". A half that wasn't measured is left empty, never
-// 0, and a step with neither has an empty cell.
+// hostCell is a step's "load / cores". A half that wasn't measured reads "n/a (why)", like
+// every other column, never 0 and never blank.
 func hostCell(h window.HostWindow) string {
-	half := func(x window.Value) string {
-		if !x.OK {
-			return ""
-		}
-		return v(x, "", 1, 1)
-	}
-	load, cores := half(h.Load1), half(h.Cores)
-	if load == "" && cores == "" {
-		return ""
-	}
-	return load + " / " + cores
+	return v(h.Load1, "", 1, 1) + " / " + v(h.Cores, "", 1, 1)
 }
 
 // dist is a step's distribution in the keep-up table, with prec decimals.

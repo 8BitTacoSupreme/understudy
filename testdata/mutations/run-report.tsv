@@ -38,9 +38,11 @@ internal/run/engine.go	e.jmx, e.node = cl.Metrics.Prometheus, cl.Metrics.Node	e.
 internal/run/engine.go	found, missing := window.BrokerCoverage(s, e.topics)	found, missing := window.BrokerCoverage(s, nil)	./internal/run/	integration	-run TestLivePreflight
 # A step's host evidence in the report: an empty cell for what wasn't measured, never 0, and
 # steps.csv's three columns appended after reader_connections.
-internal/report/markdown.go	if load == "" && cores == "" {	if false {	./internal/report/
-internal/report/markdown.go	return v(x, "", 1, 1)	return v(x, "", 1, 2)	./internal/report/
-internal/report/markdown.go	if !x.OK {\n\t\t\treturn ""\n\t\t}\n\t\treturn v(x, "", 1, 1)	return v(x, "", 1, 1)	./internal/report/
+internal/report/markdown.go	return v(h.Load1, "", 1, 1) + " / " + v(h.Cores, "", 1, 1)	return v(h.Cores, "", 1, 1) + " / " + v(h.Load1, "", 1, 1)	./internal/report/
+internal/report/markdown.go	return v(h.Load1, "", 1, 1) + " / " + v(h.Cores, "", 1, 1)	return v(h.Load1, "", 1, 1) + " / " + v(h.Cores, "", 1, 2)	./internal/report/
+internal/report/markdown.go	return v(h.Load1, "", 1, 1) + " / " + v(h.Cores, "", 1, 1)	return v(h.Load1, "", 1, 1) + " / " + map[bool]string{true: v(h.Cores, "", 1, 1)}[h.Cores.OK]	./internal/report/
+internal/report/markdown.go	return v(h.Load1, "", 1, 1) + " / " + v(h.Cores, "", 1, 1)	return map[bool]string{true: v(h.Load1, "", 1, 1)}[h.Load1.OK] + " / " + v(h.Cores, "", 1, 1)	./internal/report/
+internal/report/markdown.go	return v(h.Load1, "", 1, 1) + " / " + v(h.Cores, "", 1, 1)	return fmt.Sprintf("%.1f", h.Load1.V) + " / " + v(h.Cores, "", 1, 1)	./internal/report/
 internal/report/markdown.go	hostCell(s.Host),\n\t\t\tesc(	"",\n\t\t\tesc(	./internal/report/
 internal/report/report.go	num(s.Host.Load1), num(s.Host.Cores), cpus,	num(s.Host.Load1), num(s.Host.Cores), cpus[:0],	./internal/report/
 internal/report/report.go	num(s.Host.Load1), num(s.Host.Cores), cpus,	num(s.Host.Cores), num(s.Host.Load1), cpus,	./internal/report/
