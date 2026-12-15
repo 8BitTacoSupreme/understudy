@@ -198,6 +198,9 @@ func runCmd(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	fmt.Fprintf(stdout, "\n%s: results in %s/ (%d files)\n", r.Status, dir, len(report.Files))
+	if v := r.Verdicts(); len(v) > 0 {
+		fmt.Fprintf(stdout, "\n%s\n", strings.Join(v, "\n"))
+	}
 	switch {
 	case errors.Is(err, zrun.ErrPreflight):
 		fmt.Fprintln(stderr, err)
@@ -207,6 +210,8 @@ func runCmd(args []string, stdout, stderr io.Writer) int {
 		return 1
 	case r.Status == "aborted":
 		return 3
+	case r.NoLoss != nil && r.NoLoss.Status == "fail":
+		return 1 // records were lost, duplicated or reordered
 	}
 	return 0
 }

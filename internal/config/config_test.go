@@ -165,6 +165,15 @@ func TestObserveDefaultsToOneMultiple(t *testing.T) {
 	}
 }
 
+// A step can be as short as a minute: a ladder that only looks for the multiple where a step
+// fails needn't spend five on each.
+func TestOneMinuteStepLoads(t *testing.T) {
+	c := mustLoad(t, edit(t, validObserve, "stepMinutes: 5", "stepMinutes: 1"), nil)
+	if *c.Tests.KeepUp.StepMinutes != 1 {
+		t.Errorf("stepMinutes = %d, want 1", *c.Tests.KeepUp.StepMinutes)
+	}
+}
+
 func TestLoadResolvesClusters(t *testing.T) {
 	c := mustLoad(t, validMirror, benchEnv)
 	b := c.Clusters["bench"]
@@ -317,7 +326,7 @@ func TestLoadRejects(t *testing.T) {
 		{"multiples positive", m, "target:\n", "tests:\n  keepUp:\n    multiples: [0, 1]\ntarget:\n", "tests.keepUp.multiples[0]: 0 must be greater than 0"},
 		{"observe multiples", o, "    stepMinutes: 5\n", "    stepMinutes: 5\n    multiples: [1, 2]\n", "tests.keepUp.multiples: observe mode can only measure the arriving load ([1])"},
 		{"shadow multiples", s, "target:\n", "tests:\n  keepUp:\n    multiples: [1, 2]\ntarget:\n", "tests.keepUp.multiples: shadow mode can't exceed 1"},
-		{"stepMinutes", o, "stepMinutes: 5", "stepMinutes: 4", "tests.keepUp.stepMinutes: 4 is below the minimum of 5"},
+		{"stepMinutes", o, "stepMinutes: 5", "stepMinutes: 0", "tests.keepUp.stepMinutes: 0 is below the minimum of 1"},
 		{"warmupMinutes", o, "warmupMinutes: 1", "warmupMinutes: -1", "tests.keepUp.warmupMinutes: -1 is below the minimum of 0"},
 		{"refineSteps", o, "warmupMinutes: 1", "warmupMinutes: 1\n    refineSteps: -1", "tests.keepUp.refineSteps: -1 is below the minimum of 0"},
 		{"backlogMinutes", o, "    enabled: false\n  noLoss", "    enabled: false\n    backlogMinutes: 0\n  noLoss", "tests.catchUp.backlogMinutes: 0 is below the minimum of 1"},
@@ -513,12 +522,24 @@ func TestUnsupported(t *testing.T) {
 		"flink: not built yet",
 		"tests.catchUp: not built yet",
 		"tests.brokerLoss: not built yet",
-		"tests.noLoss: not built yet",
 		"output.formats: html is not built yet",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Unsupported() is missing %q; got:\n%s", want, got)
 		}
+	}
+	// no-loss is built for mirror mode. Observe mode sends nothing to check, and acks 0
+	// returns no offsets to count by.
+	if strings.Contains(got, "noLoss") {
+		t.Errorf("no-loss is built for mirror mode; got %q", got)
+	}
+	ex.Target.Producer.Acks = "0"
+	if got := strings.Join(ex.Unsupported(), "\n"); !strings.Contains(got, "tests.noLoss: target.producer.acks 0 returns no offsets to count by (set enabled: false)") {
+		t.Errorf("no-loss with acks 0 should be unsupported; got %q", got)
+	}
+	obs := edit(t, validObserve, "  noLoss:\n    enabled: false\n", "  noLoss:\n    enabled: true\n")
+	if got := strings.Join(mustLoad(t, obs, nil).Unsupported(), "\n"); !strings.Contains(got, "tests.noLoss: observe mode sends nothing to check (set enabled: false)") {
+		t.Errorf("no-loss in observe mode should be unsupported; got %q", got)
 	}
 	// The example's SASL_SSL with SCRAM-SHA-512 and a CA file is built.
 	if strings.Contains(got, "security") {
@@ -562,8 +583,10 @@ func TestUnsupported(t *testing.T) {
 		t.Errorf("shadow should be unsupported; got %q", got)
 	}
 	off := edit(t, validObserve, "    stepMinutes: 5\n", "    stepMinutes: 5\n    enabled: false\n")
-	if got := strings.Join(mustLoad(t, off, nil).Unsupported(), "\n"); !strings.Contains(got, "tests.keepUp: disabled") {
-		t.Errorf("disabling the only built test should be unsupported; got %q", got)
+	// No-loss is built too, but it counts what the keep-up ladder sends, so it can't run alone.
+	if got := strings.Join(mustLoad(t, off, nil).Unsupported(), "\n"); !strings.Contains(got,
+		"tests.keepUp: disabled, and the other built test, no-loss, counts what its ladder sends, so there is nothing to run") {
+		t.Errorf("disabling keep-up should be unsupported, and say why; got %q", got)
 	}
 	src := edit(t, validObserve, "  allowClusterIds", "  timestamps: source\n  allowClusterIds")
 	if got := strings.Join(mustLoad(t, src, nil).Unsupported(), "\n"); !strings.Contains(got, "target.timestamps: source is not built yet") {

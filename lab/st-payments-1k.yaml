@@ -1,0 +1,55 @@
+# Observe a ShadowTraffic workload: 1 KiB JSON payments at 1,000 records/s, for 5 minutes
+# after a 1-minute warmup. The first ShadowTraffic test: it proves the generator, not the
+# broker.
+#
+#   bash lab/aio/up.sh
+#   bash lab/aio/shadowtraffic.sh up lab/aio/shadowtraffic/payments-1k.json   # stops Datagen
+#   bash scripts/observe.sh -c lab/st-payments-1k.yaml
+#   bash lab/aio/shadowtraffic.sh down                                         # starts Datagen
+version: 1
+name: st-payments-1k
+
+source:
+  mode: observe
+  topics:
+    - name: understudy.st.payments-1k
+  generator:
+    kind: shadowtraffic
+    # The workload file is the test: its content hash is part of the test identity. It
+    # reads the bootstrap from the environment, so it names no cluster.
+    config: aio/shadowtraffic/payments-1k.json
+
+clusters:
+  # The laptop lab (lab/aio), observed from a container on the same Docker VM, where
+  # ShadowTraffic also runs: one clock for CreateTime and receive time (ADR-0003).
+  laptop-docker:
+    bootstrap: broker:29092
+    security:
+      protocol: PLAINTEXT
+    metrics:
+      prometheus: ["broker:9404"]
+      node: ["node-exporter:9100"]
+    production: false   # a lab (observe mode sends nothing, so it never asks anyway)
+    environmentTag: docker-desktop-arm64
+    placement:
+      # Observer, generator and broker share the laptop: headroom only, never a ratio
+      # (ADR-0002).
+      observer: same-host
+      generator: observer-host
+
+target:
+  cluster: laptop-docker
+  allowClusterIds: ["MkU3OEVBNTcwNTJENDM2Qk"]
+
+tests:
+  keepUp:
+    warmupMinutes: 1
+    stepMinutes: 5
+  catchUp:
+    enabled: false
+  # Mirror mode only: observe mode sends nothing it could check.
+  noLoss:
+    enabled: false
+
+thresholds:
+  p99Ms: 100

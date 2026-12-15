@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"runtime"
 	"slices"
 	"sync"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
+	"github.com/8BitTacoSupreme/understudy/internal/hostload"
 	"github.com/8BitTacoSupreme/understudy/internal/kadmin"
 	"github.com/8BitTacoSupreme/understudy/internal/kconn"
 	"github.com/8BitTacoSupreme/understudy/internal/replay"
@@ -118,6 +120,11 @@ func (e *engine) preflightReplay(ctx context.Context, adm *kadm.Client, dst *kad
 		return err
 	}
 	e.check("replay guard", "pass", "target cluster %s is in allowClusterIds; %d topics to replay", a.ClusterID(), len(a.Routes()))
+	if *cfg.Tests.NoLoss.Enabled {
+		if err := e.checkTargetStill(ctx, adm); err != nil {
+			return err
+		}
+	}
 	for _, n := range a.Notes() {
 		e.check("route", "warn", "%s", n)
 	}
@@ -167,59 +174,65 @@ func (e *engine) preflightReplay(ctx context.Context, adm *kadm.Client, dst *kad
 	return nil
 }
 
-// keepUp runs the keep-up ladder: each step replays the window at a multiple of its
-// recorded rate for a warmup and a measured window, and is judged before the next.
-func (e *engine) keepUp(ctx context.Context) {
-	r, cfg, p := e.r, e.cfg, e.replay
+// mirror runs the enabled tests in order on one session: keep-up, then catch-up and
+// broker-loss once they are built.
+func (e *engine) mirror(ctx context.Context) {
+	r := e.r
+	r.E2E.Clock = r.Preflight.Clock
+	// Before the session opens, so a run that can't open one still reports as keep-up.
 	tm := e.timing()
 	r.KeepUp = &KeepUp{WarmupSeconds: tm.Warmup.Seconds(), StepSeconds: tm.Step.Seconds()}
-	r.E2E.Clock = r.Preflight.Clock
-	fail := func(format string, a ...any) {
-		r.Status, r.Reason, r.Finished = "failed", fmt.Sprintf(format, a...), time.Now().UTC()
+	s, err := e.openSession(ctx)
+	if err != nil {
+		r.Status, r.Reason, r.Finished = "failed", err.Error(), time.Now().UTC()
+		return
 	}
+	aborted := e.keepUp(ctx, s)
+	noLossStopped := false
+	if !aborted && *e.cfg.Tests.NoLoss.Enabled {
+		r.NoLoss = e.noLoss(ctx, s)
+		noLossStopped = ctx.Err() != nil
+	}
+	s.close(r)
 
-	// The observer starts at the replayAs topics' current end, before anything is sent.
-	kc, err := kgo.NewClient(slices.Concat(e.conn, []kgo.Opt{kgo.ClientID("understudy-preflight")})...)
-	if err != nil {
-		fail("%v", err)
-		return
+	r.Finished = time.Now().UTC()
+	r.Status = "complete"
+	switch {
+	case aborted:
+		r.Status, r.Reason = "aborted", "stopped by signal; the last step is not judged"
+	case noLossStopped:
+		r.Status, r.Reason = "aborted", "stopped by signal during no-loss; its verdict is not judged"
+		r.NoLoss.Status, r.NoLoss.Verdict = "inconclusive", "⚠️ No-loss: stopped by signal before the check finished."
 	}
-	ends, err := kadm.NewClient(kc).ListEndOffsets(ctx, e.topics...)
-	kc.Close()
-	if err != nil {
-		fail("end offsets of %v: %v", e.topics, err)
-		return
-	}
-	start := map[string]map[int32]int64{}
-	ends.Each(func(o kadm.ListedOffset) {
-		if start[o.Topic] == nil {
-			start[o.Topic] = map[int32]int64{}
-		}
-		start[o.Topic][o.Partition] = o.Offset
-	})
-	var j *replay.Joiner
-	obs := consume.NewKeyedObserver(func(t string, part int32, off int64, at time.Time) { j.Read(t, part, off, at) })
-	j = replay.NewJoiner(obs.RecordE2E)
-	octx, stopObserver := context.WithCancel(context.Background())
-	var owg sync.WaitGroup
-	var oerr error
-	owg.Add(1)
-	go func() { defer owg.Done(); oerr = consume.RunFrom(octx, e.conn, start, obs) }()
-	stats := replay.NewStats()
-	prod, err := replay.NewProducer(ctx, e.conn, p.approved, cfg.Target, j, stats)
-	if err != nil {
-		stopObserver()
-		owg.Wait()
-		fail("%v", err)
-		return
-	}
-	rp := &replay.Replayer{Source: p.srcConn, Ranges: p.ranges, Routes: p.approved.Routes(), Window: p.window, Producer: prod}
+	r.Series = series(s.sc.ticks(), e.jmx, e.node, r.Preflight.JMXBroker, s.obs.Seconds(), s.stats.Seconds(), stepPhase(r.KeepUp.Steps), e.topics)
+	r.Notes = append(r.Notes,
+		"Mirror mode: each step replays the window at a multiple of its recorded rate. E2E is send to read, matched by partition and offset on Understudy's own clock (ADR-0004), so it includes the producer's linger and batching.",
+		"A step passes when Understudy kept the schedule, E2E p99 stayed under the threshold, no produce failed, every broker's request handlers were at least 20% idle, and no partition was under-replicated or shrank its ISR. Host steal over 5%, a missing measurement, or Understudy itself falling behind make a step inconclusive. A step that fell behind while brokers returned throttle time for at least 5% of the window fails instead: a client quota or a cluster limit held it back.",
+		"Consumer lag (thresholds.maxLagGrowthPerMin) is not measured yet: M2 watches no application consumers.",
+		"Broker TotalTimeMs is rounded to whole ms per request by Kafka (RequestChannel.scala), so sub-ms requests count as 0.",
+	)
+}
 
-	sc := e.startScraper(ctx, time.Now())
+// stepSweep ends a step's matching. With no-loss on it evicts nothing: no-loss decides what
+// was lost, unread, expired or foreign once the observer has drained, so a record read more
+// than a minute late still matches. Without it, it evicts what is a minute old, so a lagging
+// observer or another writer can't grow the joiner for the whole run; the evictions are
+// only notes then.
+func stepSweep(j *replay.Joiner, noLoss bool) {
+	if !noLoss {
+		j.Sweep(time.Now(), time.Minute)
+	}
+}
+
+// keepUp runs the keep-up ladder: each step replays the window at a multiple of its
+// recorded rate for a warmup and a measured window, and is judged before the next. aborted
+// is true when a signal stopped it.
+func (e *engine) keepUp(ctx context.Context, s *session) (aborted bool) {
+	r, cfg, p := e.r, e.cfg, e.replay
+	tm := e.timing()
 	e.logf("keep-up: %d records in the window; steps of %v warmup + %v window; scrape every %v (Ctrl-C stops and writes a partial report)",
 		p.ranges.Offsets(), tm.Warmup, tm.Step, e.interval())
 	ku := cfg.Tests.KeepUp
-	aborted := false
 	for i := 0; ; i++ {
 		m, refine, ok := nextMultiple(ku.Multiples, *ku.RefineSteps, r.KeepUp.Steps)
 		if !ok {
@@ -229,9 +242,9 @@ func (e *engine) keepUp(ctx context.Context) {
 		st.WindowStart = st.Started.Add(tm.Warmup)
 		st.WindowEnd = st.WindowStart.Add(tm.Step)
 		e.logf("  step %d: %gx%s", i, m, map[bool]string{true: " (narrowing the range)"}[refine])
-		connects := rp.ReaderConnects()
-		serr := rp.Step(ctx, m, tm.Warmup+tm.Step)
-		st.ReaderConnections = rp.ReaderConnects() - connects
+		connects := s.rp.ReaderConnects()
+		serr := s.rp.Step(ctx, m, tm.Warmup+tm.Step)
+		st.ReaderConnections = s.rp.ReaderConnects() - connects
 		// Let the window's last scrape, acks and reads land.
 		select {
 		case <-ctx.Done():
@@ -241,8 +254,8 @@ func (e *engine) keepUp(ctx context.Context) {
 			aborted = true
 			break
 		}
-		j.Sweep(time.Now(), time.Minute)
-		e.analyzeStep(&st, sc.ticks(), obs.Seconds(), stats)
+		stepSweep(s.j, *cfg.Tests.NoLoss.Enabled)
+		e.analyzeStep(&st, s.sc.ticks(), s.obs.Seconds(), s.stats)
 		if serr != nil {
 			st.Verdict = StepVerdict{Status: "inconclusive", Reasons: []string{"replay error: " + serr.Error()}}
 		} else {
@@ -252,48 +265,13 @@ func (e *engine) keepUp(ctx context.Context) {
 		e.logf("  step %d: %gx %s, landed %d / sent %d / scheduled %d, ack p99 %.1f ms, E2E p99 %s%s", i, m, st.Verdict.Status,
 			st.Send.Acked, st.Send.Sent, st.Send.Scheduled, st.Send.Ack.P99, p99String(st.E2E.E2E), reasonsString(st.Verdict.Reasons))
 	}
-	sc.stop()
-	if err := prod.Close(10 * time.Second); err != nil {
-		r.Notes = append(r.Notes, "producer close: "+err.Error())
-	}
-	// Give the observer a moment to read what was acked last.
-	for t := time.Now(); time.Since(t) < 5*time.Second; time.Sleep(100 * time.Millisecond) {
-		if s, _ := j.Pending(); s == 0 {
-			break
-		}
-	}
-	stopObserver()
-	owg.Wait()
-
-	r.Finished = time.Now().UTC()
-	r.Status = "complete"
-	if aborted {
-		r.Status, r.Reason = "aborted", "stopped by signal; the last step is not judged"
-	}
 	steps := r.KeepUp.Steps
 	r.KeepUp.CapacityLow, r.KeepUp.CapacityHigh = capacity(steps)
 	r.KeepUp.Verdict = verdictLine(steps)
 	if len(steps) > 0 {
 		r.WindowStart, r.WindowEnd = steps[0].WindowStart, steps[len(steps)-1].WindowEnd
 	}
-	r.Replay.Foreign, r.Replay.Missed = j.Totals()
-	r.Replay.Impossible = j.Impossible()
-	if r.Replay.Foreign > 0 {
-		r.Notes = append(r.Notes, fmt.Sprintf("%d records on the replayAs topics weren't Understudy's: something else writes to them", r.Replay.Foreign))
-	}
-	if r.Replay.Missed > 0 {
-		r.Notes = append(r.Notes, fmt.Sprintf("%d acked records were never read by the observer", r.Replay.Missed))
-	}
-	if oerr != nil {
-		r.Notes = append(r.Notes, "observer stopped with error: "+oerr.Error())
-	}
-	r.Series = series(sc.ticks(), e.jmx, e.node, r.Preflight.JMXBroker, obs.Seconds(), stats.Seconds(), stepPhase(steps), e.topics)
-	r.Notes = append(r.Notes,
-		"Mirror mode: each step replays the window at a multiple of its recorded rate. E2E is send to read, matched by partition and offset on Understudy's own clock (ADR-0004), so it includes the producer's linger and batching.",
-		"A step passes when Understudy kept the schedule, E2E p99 stayed under the threshold, no produce failed, every broker's request handlers were at least 20% idle, and no partition was under-replicated or shrank its ISR. Host steal over 5%, a missing measurement, or Understudy itself falling behind make a step inconclusive.",
-		"Consumer lag (thresholds.maxLagGrowthPerMin) is not measured yet: M2 watches no application consumers.",
-		"Broker TotalTimeMs is rounded to whole ms per request by Kafka (RequestChannel.scala), so sub-ms requests count as 0.",
-	)
+	return aborted
 }
 
 // analyzeStep fills a step's measurements from its window [WindowStart, WindowEnd].
@@ -301,14 +279,17 @@ func (e *engine) analyzeStep(st *Step, ticks []tick, secs []consume.Second, stat
 	in := func(t tick) bool { return !t.At.Before(st.WindowStart) && !t.At.After(st.WindowEnd) }
 	var first, last time.Time
 	n := 0
+	var hostSamples []hostload.Sample
 	for _, t := range ticks {
 		if in(t) {
 			if n == 0 {
 				first = t.At
 			}
 			last, n = t.At, n+1
+			hostSamples = append(hostSamples, t.Host)
 		}
 	}
+	st.Host = window.Host(hostSamples, runtime.NumCPU())
 	for i, ep := range e.jmx {
 		snaps, cov := snapsWhere(ticks, i, in)
 		st.Brokers = append(st.Brokers, EndpointBroker{Endpoint: ep, Coverage: cov, Window: window.BrokerWindow(snaps, e.topics)})
@@ -319,7 +300,7 @@ func (e *engine) analyzeStep(st *Step, ticks []tick, secs []consume.Second, stat
 	}
 	a, z := fullSeconds(st.WindowStart, st.WindowEnd)
 	st.E2E = consume.Summarize(secs, a, z)
-	st.Send = sendSummary(stats.Window(a, z), z-a, stats.LastError())
+	st.Send = sendSummary(stats.Window(a, z), z-a, stats.LastError(), e.cfg.Target.Producer.Acks)
 	if n >= 2 {
 		st.Reconcile = reconcile(st.Brokers, e.topics, secs, first, last)
 	} else {
@@ -328,9 +309,15 @@ func (e *engine) analyzeStep(st *Step, ticks []tick, secs []consume.Second, stat
 }
 
 // sendSummary is a step's SendSummary from what the producer did in its window, which
-// lasted seconds. lastErr is kept only if a send failed in it.
-func sendSummary(w replay.SendWindow, seconds int64, lastErr string) SendSummary {
-	s := SendSummary{Scheduled: w.Scheduled, Sent: w.Sent, Acked: w.Acked, Failed: w.Failed, Delay: w.Delay, Ack: w.Ack}
+// lasted seconds. lastErr is kept only if a send failed in it. acks is the producer's
+// acks setting: under "0" no produce response comes back, and a throttle is reported only
+// from a response, so the throttle time is unknown there, not 0.
+func sendSummary(w replay.SendWindow, seconds int64, lastErr, acks string) SendSummary {
+	s := SendSummary{Scheduled: w.Scheduled, Sent: w.Sent, Acked: w.Acked, Failed: w.Failed, Delay: w.Delay, Ack: w.Ack,
+		ThrottledMs: window.Value{V: float64(w.Throttle.Milliseconds()), OK: true}}
+	if acks == "0" {
+		s.ThrottledMs = window.Value{Why: "acks=0: no produce response carries a throttle"}
+	}
 	if seconds > 0 {
 		s.BytesPerSec = float64(w.Bytes) / float64(seconds)
 	}
@@ -391,9 +378,10 @@ func (e *engine) startScraper(parent context.Context, start time.Time) *scraper 
 				return
 			case <-time.After(time.Until(at)):
 			}
+			host := hostload.Read()
 			snaps := e.scrapeAll(ctx, endpoints)
 			s.mu.Lock()
-			s.got = append(s.got, tick{At: at, Snaps: snaps})
+			s.got = append(s.got, tick{At: at, Snaps: snaps, Host: host})
 			s.mu.Unlock()
 		}
 	}()

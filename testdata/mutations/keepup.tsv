@@ -18,7 +18,7 @@ internal/run/keepup.go	hi-lo < minRefineGap+1e-9	hi-lo < 0	./internal/run/
 internal/run/keepup.go	return math.Round((lo+hi)/2*100) / 100, true, true	return math.Round(hi*100) / 100, true, true	./internal/run/
 internal/run/keepup.go	if high == 0 || s.Multiple < high {	if high == 0 || s.Multiple > high {	./internal/run/
 internal/run/keepup.go	case inconclusive != nil:	case false:	./internal/run/
-internal/run/keepup.go	return fmt.Sprintf("❌ Doesn't sustain %gx the recorded window's rate: %s.", hi, reason(at(hi)))	return ""	./internal/run/
+internal/run/keepup.go	return fmt.Sprintf("❌ Doesn't sustain %gx the recorded window's rate: %s.%s", hi, reason(at(hi)), throttledAt(at(hi)))	return ""	./internal/run/
 internal/run/keepup.go	case !landed && (sentOK || ackSlow):	case false && !landed && (sentOK || ackSlow):	./internal/run/
 internal/run/keepup.go	ackSlow := snd.Ack.P99 > p99Ms	ackSlow := false	./internal/run/
 internal/run/keepup.go	snd.Delay.P99 <= maxSendDelayMs	true	./internal/run/
@@ -31,22 +31,56 @@ internal/report/markdown.go	prec, l.P50, prec, l.P90, prec, l.P99, prec, l.Max)	
 internal/report/markdown.go	dist(s.Send.Delay, 1), dist(s.Send.Ack, 1)	dist(s.Send.Ack, 1), dist(s.Send.Delay, 1)	./internal/report/
 # A step's send figures are its window's (sendSummary, Stats.Window): the distributions
 # in their own places, bytes per second over the window, the last error only on a failure.
-internal/run/replaymode.go	Delay: w.Delay, Ack: w.Ack}	Delay: w.Ack, Ack: w.Delay}	./internal/run/
+internal/run/replaymode.go	Delay: w.Delay, Ack: w.Ack,	Delay: w.Ack, Ack: w.Delay,	./internal/run/
 internal/run/replaymode.go	s.BytesPerSec = float64(w.Bytes) / float64(seconds)	s.BytesPerSec = float64(w.Bytes)	./internal/run/
 internal/run/replaymode.go	if s.Failed > 0 {	if true {	./internal/run/
-internal/run/replaymode.go	st.Send = sendSummary(stats.Window(a, z), z-a, stats.LastError())	st.Send = sendSummary(stats.Window(a, a), z-a, stats.LastError())	./internal/run/	integration	-run TestLiveKeepUp
-internal/run/replaymode.go	obs.Seconds(), stats.Seconds(), stepPhase(steps)	obs.Seconds(), nil, stepPhase(steps)	./internal/run/	integration	-run TestLiveKeepUp
+internal/run/replaymode.go	st.Send = sendSummary(stats.Window(a, z), z-a, stats.LastError(), e.cfg.Target.Producer.Acks)	st.Send = sendSummary(stats.Window(a, a), z-a, stats.LastError(), e.cfg.Target.Producer.Acks)	./internal/run/	integration	-run TestLiveKeepUp
+internal/run/replaymode.go	s.obs.Seconds(), s.stats.Seconds(), stepPhase(r.KeepUp.Steps)	s.obs.Seconds(), nil, stepPhase(r.KeepUp.Steps)	./internal/run/	integration	-run TestLiveKeepUp
 internal/report/report.go	{"capacity_high", kuHigh},	{"capacity_high", kuLow + kuHigh[:0]},	./internal/report/
 internal/report/report.go	{"mode", r.Config.Source.Mode},	{"mode", "observe"},	./internal/report/
 internal/report/report.go	if r.KeepUp == nil {\n\t\treturn rows	if r.KeepUp != nil {\n\t\treturn rows	./internal/report/
-internal/report/report.go	rows = append(rows, []string{"producer", "understudy-replay", k, r.Replay.Producer[k], "understudy", "", ""})	_ = k	./internal/report/
+internal/report/report.go	rows = append(rows, []string{"producer", replay.ClientID, k, r.Replay.Producer[k], "understudy", "", ""})	_, _ = k, replay.ClientID	./internal/report/
 internal/report/markdown.go	if r.KeepUp != nil {\n\t\tkeepUpMarkdown(p, r)	if false {\n\t\tkeepUpMarkdown(p, r)	./internal/report/
 internal/report/markdown.go	if rp.SameCluster {	if false {	./internal/report/
 internal/report/report.go	return strings.Contains(r.Tool.Version, "+dirty")	return false	./internal/report/
 internal/report/markdown.go	if dirtyBuild(r) {	if false {	./internal/report/
 internal/report/report.go	num(s.Reconcile.DiffPct), i64(s.ReaderConnections),	num(s.Reconcile.DiffPct), i64(0),	./internal/report/
 internal/report/markdown.go	connects += s.ReaderConnections	connects = s.ReaderConnections	./internal/report/
-internal/run/replaymode.go	st.ReaderConnections = rp.ReaderConnects() - connects	st.ReaderConnections = 0 * connects	./internal/run/	integration	-run TestLiveKeepUp
-internal/run/replaymode.go	st.ReaderConnections = rp.ReaderConnects() - connects	st.ReaderConnections = rp.ReaderConnects() + 0*connects	./internal/run/	integration	-run TestLiveKeepUp
+internal/run/replaymode.go	st.ReaderConnections = s.rp.ReaderConnects() - connects	st.ReaderConnections = 0 * connects	./internal/run/	integration	-run TestLiveKeepUp
+internal/run/replaymode.go	st.ReaderConnections = s.rp.ReaderConnects() - connects	st.ReaderConnections = s.rp.ReaderConnects() + 0*connects	./internal/run/	integration	-run TestLiveKeepUp
 internal/report/report.go	rows = append(rows, []string{"replay-reader", "understudy-replay-reader", k, r.Replay.Reader[k], "understudy", "", ""})	_ = k	./internal/report/
 internal/run/replaymode.go	Reader: replay.ReaderSettings()}	Reader: nil}	./internal/run/	integration	-run TestLiveKeepUp
+# A step's host evidence: the reason cites it, the scraper samples it each tick, and analyzeStep
+# uses only the window's samples.
+internal/run/keepup.go	h.Load1.V, h.CPUs)	h.Cores.V, h.CPUs)	./internal/run/
+internal/run/keepup.go	so Understudy itself may be the limit (%s)", msg, hostEvidence(s.Host))	so Understudy itself may be the limit (%s)", msg, "")	./internal/run/
+internal/run/keepup.go	cores := fmt.Sprintf("Understudy used %.1f cores", h.Cores.V)	cores := fmt.Sprintf("Understudy used %.0f cores", h.Cores.V)	./internal/run/
+internal/run/keepup.go	if !h.Load1.OK {	if false {	./internal/run/
+internal/run/keepup.go	if !h.Cores.OK {	if false {	./internal/run/
+internal/run/replaymode.go	\t\t\thostSamples = append(hostSamples, t.Host)\n\t\t}\n\t}\n\tst.Host	\t\t}\n\t\thostSamples = append(hostSamples, t.Host)\n\t}\n\tst.Host	./internal/run/
+internal/run/replaymode.go	st.Host = window.Host(hostSamples, runtime.NumCPU())	st.Host = window.Host(hostSamples, 0*runtime.NumCPU())	./internal/run/
+internal/run/replaymode.go	host := hostload.Read()	host := hostload.Sample{}	./internal/run/	integration	-run TestLiveKeepUp
+internal/run/keepup.go	if snd.ThrottledMs.OK && snd.ThrottledMs.V > 0 {	if snd.ThrottledMs.OK && snd.ThrottledMs.V >= 0 {	./internal/run/
+internal/run/keepup.go	case !sentOK:	case !sentOK || note != "":	./internal/run/
+internal/run/keepup.go	if heldBack {\n\t\t\tf("%s%s", msg, joinNote(note))	if false && heldBack {\n\t\t\tf("%s%s", msg, joinNote(note))	./internal/run/
+internal/run/keepup.go	snd.Ack.P99, joinNote(note))	snd.Ack.P99, "")	./internal/run/
+# F2: under a second the throttle reads in ms; F3: a non-pass step names the throttle once, last; the verdict line names it.
+internal/run/keepup.go	if ms < 1000 {	if ms < 0 {	./internal/run/
+internal/run/keepup.go	v.Status != "pass" && note != "" &&	v.Status != "pass" && note == "" &&	./internal/run/
+internal/run/keepup.go	v.Status != "pass" && note != "" &&	v.Status == "fail" && note != "" &&	./internal/run/
+internal/run/keepup.go	return strings.Contains(r, note) })	return strings.Contains(r, "#"+note) })	./internal/run/
+internal/run/keepup.go	if s.Send.ThrottledMs.OK && s.Send.ThrottledMs.V > 0 {	if false {	./internal/run/
+internal/run/keepup.go	if s.Send.ThrottledMs.OK && s.Send.ThrottledMs.V > 0 {	if s.Send.ThrottledMs.OK && s.Send.ThrottledMs.V >= 0 {	./internal/run/
+internal/run/keepup.go	reason(at(hi)), throttledAt(at(hi)))	reason(at(hi)), "")	./internal/run/
+internal/run/keepup.go	lo, hi, p99, throttledAt(at(hi)))	lo, hi, p99, "")	./internal/run/
+internal/run/keepup.go	return "; " + note	return ""	./internal/run/
+internal/run/replaymode.go	V: float64(w.Throttle.Milliseconds()), OK: true}	V: 0, OK: true}	./internal/run/
+internal/run/replaymode.go	if acks == "0" {	if false {	./internal/run/
+internal/run/replaymode.go	stats.LastError(), e.cfg.Target.Producer.Acks)	stats.LastError(), "all")	./internal/run/
+internal/run/replaymode.go	V: float64(w.Throttle.Milliseconds()), OK: true}	V: float64(w.Throttle.Milliseconds()) + 1, OK: true}	./internal/run/	integration	-run TestLiveKeepUp
+# D1 threshold: falling behind fails only when the throttle is at least 5% of the window, measured from window start to end.
+internal/run/keepup.go	if heldBack {	if note != "" || heldBack {	./internal/run/
+internal/run/keepup.go	snd.ThrottledMs.V >= minThrottledShare*	snd.ThrottledMs.V > minThrottledShare*	./internal/run/
+internal/run/keepup.go	minThrottledShare     = 0.05	minThrottledShare     = 0.04	./internal/run/
+internal/run/keepup.go	minThrottledShare     = 0.05	minThrottledShare     = 0.06	./internal/run/
+internal/run/keepup.go	s.WindowEnd.Sub(s.WindowStart).Milliseconds())	s.WindowEnd.Sub(s.Started).Milliseconds())	./internal/run/

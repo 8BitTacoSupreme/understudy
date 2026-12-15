@@ -1,0 +1,9 @@
+# Mutations for test sequencing (M4 slice 4.1): the README's verdict block in run.json,
+# on the terminal at the end of a run, and at the top of report.md.
+# Columns (TAB-separated): file, old, new, package[, tags, go test args].
+# Run: bash scripts/mutate.sh testdata/mutations/sequencing.tsv
+internal/run/result.go	v = append(v, r.KeepUp.Verdict)	v = append(v, "")	./internal/run/
+internal/run/result.go	return v	return append(v, "x")	./internal/run/
+cmd/understudy/main.go	if v := r.Verdicts(); len(v) > 0 {	if v := r.Verdicts(); len(v) > 9 {	./cmd/understudy/
+internal/report/markdown.go	if v := r.Verdicts(); len(v) > 0 {	if v := r.Verdicts(); true {	./internal/report/
+internal/report/markdown.go	p("## Verdict")	p("## Verdicts")	./internal/report/

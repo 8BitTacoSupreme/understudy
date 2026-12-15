@@ -1,13 +1,16 @@
 package run
 
 import (
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/8BitTacoSupreme/understudy/internal/config"
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
 	"github.com/8BitTacoSupreme/understudy/internal/hdr"
+	"github.com/8BitTacoSupreme/understudy/internal/hostload"
 	"github.com/8BitTacoSupreme/understudy/internal/replay"
 	"github.com/8BitTacoSupreme/understudy/internal/scrape"
 	"github.com/8BitTacoSupreme/understudy/internal/window"
@@ -135,17 +138,67 @@ func TestSeriesLabelsPhasesAndSources(t *testing.T) {
 // A step's send figures are its window's: counts, bytes per second over the window, and
 // send delay and time to ack as the window's distributions, each in its own place.
 func TestSendSummaryIsTheWindows(t *testing.T) {
-	w := replay.SendWindow{Scheduled: 1000, Sent: 990, Acked: 980, Failed: 2, Bytes: 50000,
+	w := replay.SendWindow{Scheduled: 1000, Sent: 990, Acked: 980, Failed: 2, Bytes: 50000, Throttle: 4200 * time.Millisecond,
 		Delay: hdr.Latency{OK: true, N: 990, P50: 0.4, P90: 1.1, P99: 3, Max: 9},
 		Ack:   hdr.Latency{OK: true, N: 980, P50: 5, P90: 8, P99: 12, Max: 40}}
-	s := sendSummary(w, 20, "boom")
-	want := SendSummary{Scheduled: 1000, Sent: 990, Acked: 980, Failed: 2, BytesPerSec: 2500, Delay: w.Delay, Ack: w.Ack, LastError: "boom"}
+	s := sendSummary(w, 20, "boom", "all")
+	want := SendSummary{Scheduled: 1000, Sent: 990, Acked: 980, Failed: 2, BytesPerSec: 2500, ThrottledMs: window.Value{V: 4200, OK: true}, Delay: w.Delay, Ack: w.Ack, LastError: "boom"}
 	if s != want {
 		t.Errorf("summary = %+v\nwant %+v", s, want)
 	}
 	w.Failed = 0
-	if s := sendSummary(w, 0, "an old error"); s.LastError != "" || s.BytesPerSec != 0 {
+	if s := sendSummary(w, 0, "an old error", "all"); s.LastError != "" || s.BytesPerSec != 0 {
 		t.Errorf("no failure and no whole second: last error %q, %v B/s; want none, 0", s.LastError, s.BytesPerSec)
+	}
+	// Measured and not throttled is a real 0, not a missing value.
+	if s := sendSummary(replay.SendWindow{}, 20, "", "1"); s.ThrottledMs != (window.Value{OK: true}) {
+		t.Errorf("an unthrottled window's throttle = %+v, want a measured 0", s.ThrottledMs)
+	}
+}
+
+// Under acks=0 no produce request gets a response, and franz-go reports a throttle only
+// from a response: an unthrottled-looking window says nothing, so it is unknown, never 0.
+func TestSendSummaryThrottleIsUnknownUnderAcksZero(t *testing.T) {
+	s := sendSummary(replay.SendWindow{Throttle: 4200 * time.Millisecond}, 20, "", "0")
+	want := window.Value{Why: "acks=0: no produce response carries a throttle"}
+	if s.ThrottledMs != want {
+		t.Errorf("throttle under acks=0 = %+v, want %+v", s.ThrottledMs, want)
+	}
+}
+
+// analyzeStep reads the acks setting from the run's config.
+func TestAnalyzeStepThreadsAcksToTheThrottle(t *testing.T) {
+	e := &engine{cfg: &config.Config{}}
+	e.cfg.Target.Producer.Acks = "0"
+	st := &Step{}
+	e.analyzeStep(st, nil, nil, replay.NewStats())
+	if st.Send.ThrottledMs.OK {
+		t.Errorf("acks 0 step throttle = %+v, want unknown", st.Send.ThrottledMs)
+	}
+}
+
+// A step's host evidence is the host samples of the ticks inside its window: the load and
+// CPU of the warmup and of other steps must not leak in.
+func TestAnalyzeStepCutsHostToTheWindow(t *testing.T) {
+	at := func(s int, cpu time.Duration, load float64) tick {
+		return tick{At: t0.Add(time.Duration(s) * time.Second), Host: hostload.Sample{At: t0.Add(time.Duration(s) * time.Second), CPU: cpu, Load1: load}}
+	}
+	ticks := []tick{
+		at(0, 0, 100),
+		at(10, 10*time.Second, 2), at(11, 11*time.Second, 4), at(12, 13*time.Second, 6),
+		at(20, 1000*time.Second, 100),
+	}
+	st := &Step{WindowStart: t0.Add(10 * time.Second), WindowEnd: t0.Add(12 * time.Second)}
+	e := &engine{cfg: &config.Config{}}
+	e.analyzeStep(st, ticks, nil, replay.NewStats())
+	if !st.Host.Load1.OK || st.Host.Load1.V != 4 {
+		t.Errorf("host load1 = %+v, want 4 (the in-window mean)", st.Host.Load1)
+	}
+	if !st.Host.Cores.OK || st.Host.Cores.V != 1.5 {
+		t.Errorf("host cores = %+v, want 1.5 (3 CPU-seconds over 2 s)", st.Host.Cores)
+	}
+	if st.Host.CPUs != runtime.NumCPU() {
+		t.Errorf("host CPUs = %d, want %d", st.Host.CPUs, runtime.NumCPU())
 	}
 }
 

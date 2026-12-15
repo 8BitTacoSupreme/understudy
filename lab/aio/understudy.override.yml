@@ -89,6 +89,28 @@ services:
     ports:
       - "9100:9100"
 
+  # ShadowTraffic, the generator for workloads Datagen can't shape (record size, keys, rate).
+  # Behind a profile, so up.sh never starts it: lab/aio/shadowtraffic.sh does, and stops the
+  # Datagen connector first so the broker carries only this workload.
+  shadowtraffic:
+    image: shadowtraffic/shadowtraffic:2.5.7@sha256:c22243cbcb12b476f851450d4ad2840810aa8319b8e3aa620b7b5bd613697b73
+    container_name: shadowtraffic
+    hostname: shadowtraffic
+    profiles: [shadowtraffic]
+    # The licence: six LICENSE_* variables in lab/.env (gitignored). Only this container
+    # gets them. Compose reads the file only when the profile is active, so up.sh runs
+    # without it; with the profile and no file, compose stops with "env file not found".
+    env_file: ../.env
+    environment:
+      # The workload files read the bootstrap from here (ShadowTraffic's env function), so a
+      # workload's content, which is part of the test hash, doesn't name a cluster.
+      UNDERSTUDY_BOOTSTRAP: "${UNDERSTUDY_ST_BOOTSTRAP:-broker:29092}"
+    # The directory, not one file (see the broker's volumes above).
+    volumes:
+      - ./shadowtraffic:/home/workloads:ro
+    # A fixed seed, so every run of a workload generates the same records.
+    command: ["--config", "/home/workloads/${UNDERSTUDY_ST_WORKLOAD:-none.json}", "--seed", "1"]
+
 # A fixed network name, so the observer container (scripts/observe.sh) can join it.
 networks:
   default:

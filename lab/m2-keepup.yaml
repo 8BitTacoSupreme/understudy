@@ -61,7 +61,7 @@ tests:
   catchUp:
     enabled: false
   noLoss:
-    enabled: false
+    enabled: true
 
 thresholds:
   p99Ms: 100

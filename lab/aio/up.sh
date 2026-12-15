@@ -25,6 +25,12 @@ TOPIC=understudy.m1.datagen
 # Topic layout is the cluster's, not the test's: it's recorded in every report but not in
 # the test hash, so the same test can run against different layouts.
 PARTITIONS=${UNDERSTUDY_PARTITIONS:-6}
+# Bounded retention on the lab topics. Datagen never stops: 37 h of it filled Docker
+# Desktop's 40 GB disk (15 GB in the datagen topic, up to 135 MiB/h in one partition) and
+# the broker shut down on "No space left on device" (2026-12-08). 512 MiB a partition keeps
+# about 3.8 h of the busiest one, well past the ~35 min a ladder rereads its window for.
+# Retention deletes whole closed segments only, so segments roll at 64 MiB, not 1 GiB.
+TOPIC_CONFIG=(--config cleanup.policy=delete --config retention.bytes=536870912 --config segment.bytes=67108864)
 # The generator config is the workload, and its hash is part of the test. Pass the one
 # the test file names.
 DATAGEN_CONFIG=${UNDERSTUDY_DATAGEN_CONFIG:-$here/datagen-users.json}
@@ -48,6 +54,13 @@ case "$ROLE" in
     export UNDERSTUDY_CONNECT_BOOTSTRAP=$BOOTSTRAP UNDERSTUDY_SR_URL=http://$UNDERSTUDY_REMOTE_HOST:8081 ;;
   *) echo "FAIL: UNDERSTUDY_ROLE must be all, cluster or load (got $ROLE)" >&2; exit 1 ;;
 esac
+
+# lab/aio/shadowtraffic.sh's container sits behind a compose profile, so the `down` calls
+# below don't see it, and it would keep the network in use ("Resource is still in use").
+if [ -n "$(docker ps -aq --filter name='^shadowtraffic$')" ]; then
+  echo "+ docker rm -f shadowtraffic"
+  docker rm -f shadowtraffic >/dev/null
+fi
 
 if [ "${1:-}" = down ]; then
   echo "+ ${compose[*]} down -v"
@@ -91,14 +104,14 @@ wait_for() { # wait_for <seconds> <description> <command...>
 
 wait_for 120 "broker answers metadata at $BOOTSTRAP" kcli kafka-topics --bootstrap-server "$BOOTSTRAP" --list
 if [ "$ROLE" != load ]; then
-  echo "+ kafka-topics --create --if-not-exists --topic $TOPIC --partitions $PARTITIONS --replication-factor 1"
+  echo "+ kafka-topics --create --if-not-exists --topic $TOPIC --partitions $PARTITIONS --replication-factor 1 ${TOPIC_CONFIG[*]}"
   kcli kafka-topics --bootstrap-server "$BOOTSTRAP" --create --if-not-exists \
-    --topic "$TOPIC" --partitions "$PARTITIONS" --replication-factor 1
+    --topic "$TOPIC" --partitions "$PARTITIONS" --replication-factor 1 "${TOPIC_CONFIG[@]}"
   # M2's replay target (lab/m2-keepup.yaml). Understudy never creates topics; the lab does.
   # Same partition count, so replayed records keep their source partition.
-  echo "+ kafka-topics --create --if-not-exists --topic understudy.m2.replay --partitions $PARTITIONS --replication-factor 1"
+  echo "+ kafka-topics --create --if-not-exists --topic understudy.m2.replay --partitions $PARTITIONS --replication-factor 1 ${TOPIC_CONFIG[*]}"
   kcli kafka-topics --bootstrap-server "$BOOTSTRAP" --create --if-not-exists \
-    --topic understudy.m2.replay --partitions "$PARTITIONS" --replication-factor 1
+    --topic understudy.m2.replay --partitions "$PARTITIONS" --replication-factor 1 "${TOPIC_CONFIG[@]}"
   # M3: user "understudy" logs in with PLAIN (broker_jaas.conf) or SCRAM-SHA-512, created
   # here. Only SHA-512: a SCRAM-SHA-256 login must fail. The password isn't echoed.
   echo "+ kafka-configs --alter --add-config 'SCRAM-SHA-512=[password=…]' --entity-type users --entity-name understudy"

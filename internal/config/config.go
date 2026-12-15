@@ -701,8 +701,8 @@ func (c *Config) checkTests(errs *fieldErrors) {
 			errs.add("tests.keepUp.multiples", "shadow mode can't exceed 1: a live tail arrives at its own rate, got %v", k.Multiples)
 		}
 	}
-	if *k.StepMinutes < 5 {
-		errs.add("tests.keepUp.stepMinutes", "%d is below the minimum of 5", *k.StepMinutes)
+	if *k.StepMinutes < 1 {
+		errs.add("tests.keepUp.stepMinutes", "%d is below the minimum of 1", *k.StepMinutes)
 	}
 	if *k.WarmupMinutes < 0 {
 		errs.add("tests.keepUp.warmupMinutes", "%d is below the minimum of 0", *k.WarmupMinutes)
@@ -778,7 +778,7 @@ func (c *Config) Unsupported() []string {
 		add("flink: not built yet")
 	}
 	if !*c.Tests.KeepUp.Enabled {
-		add("tests.keepUp: disabled, and it is the only test built, so there is nothing to run")
+		add("tests.keepUp: disabled, and the other built test, no-loss, counts what its ladder sends, so there is nothing to run")
 	}
 	if *c.Tests.CatchUp.Enabled {
 		add("tests.catchUp: not built yet (set enabled: false)")
@@ -786,8 +786,12 @@ func (c *Config) Unsupported() []string {
 	if *c.Tests.BrokerLoss.Enabled {
 		add("tests.brokerLoss: not built yet (set enabled: false)")
 	}
-	if *c.Tests.NoLoss.Enabled {
-		add("tests.noLoss: not built yet (set enabled: false)")
+	switch {
+	case !*c.Tests.NoLoss.Enabled:
+	case c.Source.Mode == "observe":
+		add("tests.noLoss: observe mode sends nothing to check (set enabled: false)")
+	case c.Target.Producer.Acks == "0":
+		add("tests.noLoss: target.producer.acks 0 returns no offsets to count by (set enabled: false)")
 	}
 	if c.Target.Timestamps == "source" {
 		add("target.timestamps: source is not built yet")

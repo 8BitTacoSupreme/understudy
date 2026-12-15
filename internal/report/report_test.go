@@ -102,6 +102,25 @@ func TestWorstOf(t *testing.T) {
 	}
 }
 
+// A missing half reads n/a (why), like the other columns: never 0, never blank.
+func TestHostCell(t *testing.T) {
+	gap := window.Value{Why: "gap"}
+	for _, c := range []struct {
+		name string
+		h    window.HostWindow
+		want string
+	}{
+		{"both", window.HostWindow{Load1: ok(12.3), Cores: ok(3.1)}, "12.3 / 3.1"},
+		{"load only", window.HostWindow{Load1: ok(12.3), Cores: gap}, "12.3 / n/a (gap)"},
+		{"cores only", window.HostWindow{Load1: gap, Cores: ok(3.1)}, "n/a (gap) / 3.1"},
+		{"neither", window.HostWindow{Load1: gap, Cores: window.Value{Why: "few"}}, "n/a (gap) / n/a (few)"},
+	} {
+		if got := hostCell(c.h); got != c.want {
+			t.Errorf("%s: hostCell = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
 func TestSummaryCSVLeavesMissingCellsEmpty(t *testing.T) {
 	r := sample()
 	r.Reconcile = run.Reconciliation{BrokerBytesPerSec: window.Value{Why: "gap"}}
@@ -201,14 +220,17 @@ func keepUpSample() *run.Result {
 		Verdict: "✅ Sustains 1x the recorded window's rate and fails at 2x. p99 7.5 ms at 1x.",
 		Steps: []run.Step{
 			{Index: 0, Multiple: 1, WindowStart: t0, WindowEnd: t0.Add(20 * time.Second),
-				Send: run.SendSummary{Scheduled: 4000, Sent: 4000, Acked: 4000, BytesPerSec: 200000,
+				Send: run.SendSummary{Scheduled: 4000, Sent: 4000, Acked: 4000, BytesPerSec: 200000, ThrottledMs: ok(4200),
 					Delay: consume.Latency{OK: true, N: 4000, P50: 0.5, P90: 1, P99: 1.5, Max: 3}, Ack: consume.Latency{OK: true, N: 4000, P50: 2, P90: 3, P99: 4, Max: 8}},
 				E2E:     consume.Summary{Records: 4000, E2E: consume.Latency{OK: true, N: 4000, P50: 5, P90: 6, P99: 7.5, Max: 12}},
-				Brokers: healthy, Verdict: run.StepVerdict{Status: "pass"}, ReaderConnections: 2},
+				Brokers: healthy, Verdict: run.StepVerdict{Status: "pass"}, ReaderConnections: 2,
+				Host: window.HostWindow{Load1: ok(12.3), Cores: ok(3.1), CPUs: 10}},
 			{Index: 1, Multiple: 2, WindowStart: t0.Add(50 * time.Second), WindowEnd: t0.Add(70 * time.Second), ReaderConnections: 3,
+				Host: window.HostWindow{Load1: window.Value{Why: "no samples in the window"}, Cores: window.Value{Why: "fewer than two samples in the window"}},
 				Send: run.SendSummary{Scheduled: 8000, Sent: 6000, Acked: 5900, BytesPerSec: 300000,
-					Delay: consume.Latency{OK: true, N: 6000, P50: 900, P90: 1500, P95: 1700, P99: 1800, P999: 2400, Max: 2500},
-					Ack:   consume.Latency{OK: true, N: 5900, P50: 700, P90: 1200, P95: 1400, P99: 1500, P999: 2300, Max: 2400}},
+					ThrottledMs: window.Value{Why: "acks=0: no produce response carries a throttle"},
+					Delay:       consume.Latency{OK: true, N: 6000, P50: 900, P90: 1500, P95: 1700, P99: 1800, P999: 2400, Max: 2500},
+					Ack:         consume.Latency{OK: true, N: 5900, P50: 700, P90: 1200, P95: 1400, P99: 1500, P999: 2300, Max: 2400}},
 				E2E:     consume.Summary{Records: 5900, E2E: consume.Latency{OK: true, N: 5900, P50: 300, P90: 600, P99: 900, Max: 1500}},
 				Brokers: busy, Verdict: run.StepVerdict{Status: "fail", Reasons: []string{"E2E p99 900.0 ms is over the 100 ms threshold", "request handlers 10% idle on broker 1 (below 20%)"}}},
 		},
@@ -218,6 +240,20 @@ func keepUpSample() *run.Result {
 		Producer: map[string]string{"linger.ms": "5 (ProducerLinger)", "acks": "all (RequiredAcks)"},
 		Reader:   map[string]string{"read.ahead.bytes": "268435456 (the whole step)"}}
 	return r
+}
+
+// A step measured as never throttled is a real 0: 0.0 in the report, 0 in steps.csv.
+func TestMeasuredZeroThrottleIsZero(t *testing.T) {
+	r := keepUpSample()
+	r.KeepUp.Steps[1].Send.ThrottledMs = ok(0)
+	if md := Markdown(r); !strings.Contains(md, " | 0.0 | E2E p99 900.0 ms") {
+		t.Errorf("report.md has no measured 0.0 throttle cell")
+	}
+	rows := steps(r)
+	last := rows[2][len(rows[2])-1]
+	if last != "0" {
+		t.Errorf("steps.csv step 1 throttled_ms = %q, want a measured 0", last)
+	}
 }
 
 func TestKeepUpOutputs(t *testing.T) {
@@ -231,8 +267,10 @@ func TestKeepUpOutputs(t *testing.T) {
 		"The source topics are on the target cluster",
 		"| Step | Multiple | Result | Landed / sent / scheduled |",
 		"| Send delay p50 / p90 / p99 / max | Time to ack p50 / p90 / p99 / max | E2E p50 / p90 / p99 / max |",
-		"| 0 | 1x | pass | 4000 / 4000 / 4000 | 200000 | 0.5 / 1.0 / 1.5 / 3.0 ms | 2.0 / 3.0 / 4.0 / 8.0 ms | 5.00 / 6.00 / 7.50 / 12.00 ms | 95.0% | 0.400 ms |",
-		"| 1 | 2x | **fail** | 5900 / 6000 / 8000 | 300000 | 900.0 / 1500.0 / 1800.0 / 2500.0 ms | 700.0 / 1200.0 / 1500.0 / 2400.0 ms | 300.00 / 600.00 / 900.00 / 1500.00 ms | 10.0% | 9.000 ms | E2E p99 900.0 ms is over the 100 ms threshold; request handlers 10% idle on broker 1 (below 20%) |",
+		"| 0 | 1x | pass | 4000 / 4000 / 4000 | 200000 | 0.5 / 1.0 / 1.5 / 3.0 ms | 2.0 / 3.0 / 4.0 / 8.0 ms | 5.00 / 6.00 / 7.50 / 12.00 ms | 95.0% | 0.400 ms | 12.3 / 3.1 | 4.2 |  |",
+		"| Produce ms (worst) | Host load / Understudy cores | Throttled s | Reasons |",
+		// Step 1 has no host evidence: n/a with the reasons, never "0.0 / 0.0" and never blank.
+		"| 1 | 2x | **fail** | 5900 / 6000 / 8000 | 300000 | 900.0 / 1500.0 / 1800.0 / 2500.0 ms | 700.0 / 1200.0 / 1500.0 / 2400.0 ms | 300.00 / 600.00 / 900.00 / 1500.00 ms | 10.0% | 9.000 ms | n/a (no samples in the window) / n/a (fewer than two samples in the window) | n/a (acks=0: no produce response carries a throttle) | E2E p99 900.0 ms is over the 100 ms threshold; request handlers 10% idle on broker 1 (below 20%) |",
 		"| 1 (2x) | 1 | 4/5 |", // per-step broker row
 		"- 21:01:10Z step 1 http://b1/metrics: timeout",
 		"| producer | understudy-replay | linger.ms | 5 (ProducerLinger) |",
@@ -268,6 +306,25 @@ func TestKeepUpOutputs(t *testing.T) {
 			t.Errorf("steps.csv step 1 %s = %q, want %q", k, got, want)
 		}
 	}
+	// Step 0 has host evidence and a throttle: the CSV row ends with its columns, appended after reader_connections.
+	if row, n := rows[1], len(rows[1]); n < 5 || row[n-5] != "2" || row[n-4] != "12.3" || row[n-3] != "3.1" || row[n-2] != "10" || row[n-1] != "4200" {
+		t.Errorf("steps.csv step 0 ends %q, want ...,reader_connections 2, 12.3, 3.1, 10, throttled_ms 4200", row[max(0, n-5):])
+	}
+	// Step 1 ran with acks=0, so no response carried a throttle: an empty cell, never 0.
+	if i, ok := col["throttled_ms"]; !ok || rows[2][i] != "" {
+		t.Errorf("steps.csv step 1 throttled_ms = %q (column found %v), want an empty cell (acks=0)", rows[2][col["throttled_ms"]], ok)
+	}
+	for k, want := range map[string]string{"host_load1": "12.3", "understudy_cores": "3.1", "cpus": "10"} {
+		if i, ok := col[k]; !ok || rows[1][i] != want {
+			t.Errorf("steps.csv step 0 %s = %q (column found %v), want %q", k, rows[1][col[k]], ok, want)
+		}
+	}
+	// Step 1 has none: empty cells, never 0.
+	for _, k := range []string{"host_load1", "understudy_cores", "cpus"} {
+		if i, ok := col[k]; !ok || rows[2][i] != "" {
+			t.Errorf("steps.csv step 1 %s = %q (column found %v), want an empty cell", k, rows[2][col[k]], ok)
+		}
+	}
 	sum := summary(r)
 	got := map[string]string{}
 	for i, k := range sum[0] {
@@ -287,6 +344,20 @@ func TestKeepUpOutputs(t *testing.T) {
 	}
 	if len(steps(sample())) != 1 {
 		t.Error("observe mode's steps.csv is just the header")
+	}
+}
+
+// report.md opens with the README's verdict block, before any test's own section. Observe
+// mode judges nothing, so it has no block.
+func TestMarkdownOpensWithTheVerdicts(t *testing.T) {
+	md := Markdown(keepUpSample())
+	block := "## Verdict\n\n```\n✅ Sustains 1x the recorded window's rate and fails at 2x. p99 7.5 ms at 1x.\n```\n"
+	i, k := strings.Index(md, block), strings.Index(md, "## Keep-up")
+	if i < 0 || k < 0 || i > k {
+		t.Errorf("report.md: verdict block at %d, keep-up section at %d; want the block first:\n%s", i, k, md)
+	}
+	if strings.Contains(Markdown(sample()), "## Verdict") {
+		t.Error("an observe report has a verdict block")
 	}
 }
 

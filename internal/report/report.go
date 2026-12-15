@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
+	"github.com/8BitTacoSupreme/understudy/internal/replay"
 	"github.com/8BitTacoSupreme/understudy/internal/run"
 	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
@@ -320,7 +321,7 @@ func tunings(r *run.Result) [][]string {
 	}
 	if r.Replay != nil {
 		for _, k := range sortedKeys(r.Replay.Producer) {
-			rows = append(rows, []string{"producer", "understudy-replay", k, r.Replay.Producer[k], "understudy", "", ""})
+			rows = append(rows, []string{"producer", replay.ClientID, k, r.Replay.Producer[k], "understudy", "", ""})
 		}
 		for _, k := range sortedKeys(r.Replay.Reader) {
 			rows = append(rows, []string{"replay-reader", "understudy-replay-reader", k, r.Replay.Reader[k], "understudy", "", ""})
@@ -335,7 +336,8 @@ func steps(r *run.Result) [][]string {
 		"scheduled", "sent", "acked", "failed", "send_bytes_per_sec"}
 	head = append(append(append(append(head, distributionHead("send_delay")...), distributionHead("ack")...), "e2e_n"), distributionHead("e2e")...)
 	head = append(head, "rh_idle_min", "produce_total_time_ms_max",
-		"under_replicated_max", "isr_shrinks", "node_cpu_busy_max", "node_cpu_steal_max", "reconciliation_diff_pct", "reader_connections")
+		"under_replicated_max", "isr_shrinks", "node_cpu_busy_max", "node_cpu_steal_max", "reconciliation_diff_pct", "reader_connections",
+		"host_load1", "understudy_cores", "cpus", "throttled_ms")
 	rows := [][]string{head}
 	if r.KeepUp == nil {
 		return rows
@@ -343,6 +345,11 @@ func steps(r *run.Result) [][]string {
 	i64 := func(n int64) string { return strconv.FormatInt(n, 10) }
 	for _, s := range r.KeepUp.Steps {
 		e := s.E2E.E2E
+		// A step from before run.json version 5 has no host: an empty cell, not 0 CPUs.
+		cpus := ""
+		if s.Host.CPUs > 0 {
+			cpus = strconv.Itoa(s.Host.CPUs)
+		}
 		row := []string{
 			strconv.Itoa(s.Index), f(s.Multiple), strconv.FormatBool(s.Refine), s.Verdict.Status, strings.Join(s.Verdict.Reasons, "; "),
 			s.WindowStart.Format(time.RFC3339), f(s.WindowEnd.Sub(s.WindowStart).Seconds()),
@@ -356,6 +363,7 @@ func steps(r *run.Result) [][]string {
 			num(worstNode(s.Nodes, func(n window.Node) window.Value { return n.CPUBusy })),
 			num(worstNode(s.Nodes, func(n window.Node) window.Value { return n.CPUSteal })),
 			num(s.Reconcile.DiffPct), i64(s.ReaderConnections),
+			num(s.Host.Load1), num(s.Host.Cores), cpus, num(s.Send.ThrottledMs),
 		))
 	}
 	return rows

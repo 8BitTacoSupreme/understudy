@@ -1,0 +1,19 @@
+# Mutations for the client-quota preflight check (internal/run/quotas.go) and its engine call.
+# Columns (TAB-separated): file, old, new, package[, tags[, extra go test args]]. The last row is integration-only: only a live run proves the engine calls it.
+internal/run/quotas.go	\t\tdefault:\n\t\t\treturn false	\t\tdefault:\n\t\t\t// mutant: an ip entity matches too	./internal/run/
+internal/run/quotas.go	if c.Name != nil && (user == "" || *c.Name != user) {	if false {	./internal/run/
+internal/run/quotas.go	if c.Name != nil && *c.Name != clientID {	if c.Name == nil || *c.Name != clientID {	./internal/run/
+internal/run/quotas.go	if c.Name != nil && (user == "" || *c.Name != user) {	if c.Name == nil || (user == "" || *c.Name != user) {	./internal/run/
+internal/run/quotas.go	if v.Key == k {	if true {	./internal/run/
+# With no SASL user a named-user quota is a warn, counted and pluralised, and only for our clients and keys.
+internal/run/quotas.go	user == "" && n > 0 {	user == "" && n > 1 {	./internal/run/
+internal/run/quotas.go	user == "" && n > 0 {	n > 0 {	./internal/run/
+internal/run/quotas.go	if n == 1 {	if n == 0 {	./internal/run/
+internal/run/quotas.go	if quotaApplies(q.Entity, named, clientID) && hasKey(q, keys) {	if hasKey(q, keys) && clientID != "" {	./internal/run/
+internal/run/quotas.go	if quotaApplies(q.Entity, named, clientID) && hasKey(q, keys) {	if quotaApplies(q.Entity, named, clientID) && len(keys) >= 0 {	./internal/run/
+internal/run/quotas.go	var producerQuotaKeys = []string{"producer_byte_rate", "request_percentage"}	var producerQuotaKeys = []string{"consumer_byte_rate", "request_percentage"}	./internal/run/
+internal/run/quotas.go	var observerQuotaKeys = []string{"consumer_byte_rate", "request_percentage"}	var observerQuotaKeys = []string{"producer_byte_rate", "request_percentage"}	./internal/run/
+internal/run/quotas.go	clients := map[string][]string{consume.ClientID: observerQuotaKeys}	clients := map[string][]string{consume.ClientID: producerQuotaKeys}	./internal/run/
+internal/run/quotas.go	clients[replay.ClientID] = producerQuotaKeys	clients[replay.ClientID] = observerQuotaKeys	./internal/run/
+internal/run/quotas.go	\t\te.check("client quotas", "warn", "cannot read client quotas: %v", err)\n\t\treturn\n	\t\t_ = err // mutant: the error is ignored\n	./internal/run/
+internal/run/engine.go	e.checkQuotas(mctx, func(ctx context.Context) (kadm.DescribedClientQuotas, error) {\n\t\treturn adm.DescribeClientQuotas(ctx, false, nil)\n\t}, user, mirror)	_, _ = user, mirror // mutant: the engine skips the call	./internal/run/	integration	-run TestLiveKeepUpBracketsABrokerQuota

@@ -403,7 +403,7 @@
             },
             "stepMinutes": {
               "type": "integer",
-              "minimum": 5,
+              "minimum": 1,
               "default": 20
             },
             "warmupMinutes": {

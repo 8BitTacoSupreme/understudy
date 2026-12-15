@@ -7,6 +7,7 @@ import (
 	"github.com/8BitTacoSupreme/understudy/internal/config"
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
 	"github.com/8BitTacoSupreme/understudy/internal/fingerprint"
+	"github.com/8BitTacoSupreme/understudy/internal/hostload"
 	"github.com/8BitTacoSupreme/understudy/internal/kadmin"
 	"github.com/8BitTacoSupreme/understudy/internal/scrape"
 	"github.com/8BitTacoSupreme/understudy/internal/window"
@@ -15,8 +16,10 @@ import (
 // ResultSchemaVersion is the version of run.json. 2: one understudy.yaml (config,
 // cluster) replaces M1's test and target files. 3: a step's send delay and time to ack
 // (send.delay, send.ack) are distributions of every send and ack in its window, with p90;
-// they were the worst one-second p99 and max. E2E has p90 too.
-const ResultSchemaVersion = 3
+// they were the worst one-second p99 and max. E2E has p90 too. 4: no_loss.
+// 5: a step's host (steps[].host: load1, understudy_cores, cpus) and send.throttled_ms,
+// a {v, ok, why} value in ms, not ok under acks=0.
+const ResultSchemaVersion = 5
 
 // Result is everything a run produced. It is written as run.json, and every other output
 // file is derived from it.
@@ -56,7 +59,21 @@ type Result struct {
 	// run-level window fields above (E2E window, Brokers, Nodes, Reconcile) stay empty; each
 	// step has its own.
 	KeepUp *KeepUp     `json:"keep_up,omitempty"`
+	NoLoss *NoLoss     `json:"no_loss,omitempty"`
 	Replay *ReplayInfo `json:"replay,omitempty"`
+}
+
+// Verdicts is the README's verdict block: one line per test that ran, in the order
+// keep-up, catch-up, broker-loss, no-loss. Observe mode judges nothing, so it has none.
+func (r *Result) Verdicts() []string {
+	var v []string
+	if r.KeepUp != nil {
+		v = append(v, r.KeepUp.Verdict)
+	}
+	if r.NoLoss != nil {
+		v = append(v, r.NoLoss.Verdict)
+	}
+	return v
 }
 
 // Tool identifies the binary.
@@ -161,4 +178,5 @@ type tick struct {
 	At    time.Time
 	Phase string
 	Snaps []*scrape.Snapshot
+	Host  hostload.Sample // this process's CPU and the host's load when the tick's scrapes began
 }

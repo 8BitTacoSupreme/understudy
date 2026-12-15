@@ -95,7 +95,7 @@ func Execute(ctx context.Context, o Options) (*Result, error) {
 		return r, nil
 	}
 	if cfg.Source.Mode == "mirror" {
-		e.keepUp(ctx)
+		e.mirror(ctx)
 	} else {
 		e.measure(ctx)
 	}
@@ -190,6 +190,13 @@ func (e *engine) preflight(ctx context.Context) error {
 		ids = append(ids, b.ID)
 	}
 	e.check("kafka", "pass", "cluster %s, brokers %v, controller %d", cluster.ClusterID, ids, cluster.Controller)
+	user := ""
+	if cl.Security.SASL != nil {
+		user = cl.Security.SASL.Username
+	}
+	e.checkQuotas(mctx, func(ctx context.Context) (kadm.DescribedClientQuotas, error) {
+		return adm.DescribeClientQuotas(ctx, false, nil)
+	}, user, mirror)
 	for _, t := range cluster.Topics {
 		e.check("topic "+t.Name, "pass", "%d partitions, RF %d, leaders %v", len(t.Partitions), t.ReplicationFactor, t.Leaders)
 	}

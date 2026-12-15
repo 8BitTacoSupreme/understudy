@@ -3,11 +3,28 @@ package run
 import (
 	"fmt"
 	"math"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
 	"github.com/8BitTacoSupreme/understudy/internal/hdr"
+	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
+
+// hostEvidence says what the host was doing in a step's window, for the reason a step
+// is inconclusive because Understudy may be the limit.
+func hostEvidence(h window.HostWindow) string {
+	load := fmt.Sprintf("its host's 1-minute load averaged %.1f on %d CPUs", h.Load1.V, h.CPUs)
+	if !h.Load1.OK {
+		load = fmt.Sprintf("host load unknown (%s)", h.Load1.Why)
+	}
+	cores := fmt.Sprintf("Understudy used %.1f cores", h.Cores.V)
+	if !h.Cores.OK {
+		cores = fmt.Sprintf("Understudy's CPU unknown (%s)", h.Cores.Why)
+	}
+	return load + "; " + cores
+}
 
 // Step is one keep-up step: the window replayed at Multiple times its recorded rate for a
 // warmup and then a measured window.
@@ -24,6 +41,9 @@ type Step struct {
 	Nodes       []EndpointNode   `json:"nodes"`
 	Reconcile   Reconciliation   `json:"reconciliation"`
 	Verdict     StepVerdict      `json:"verdict"`
+	// Host is the load on the machine running Understudy, and Understudy's share of it,
+	// over the window: the evidence for whether Understudy was the limit.
+	Host window.HostWindow `json:"host"`
 	// ReaderConnections is how many broker connections the replay reader opened on the
 	// source cluster for this step: replay overhead, load on the cluster under test when
 	// the source topics are on it.
@@ -44,6 +64,10 @@ type SendSummary struct {
 	Delay     hdr.Latency `json:"delay"`
 	Ack       hdr.Latency `json:"ack"`
 	LastError string      `json:"last_error,omitempty"`
+	// ThrottledMs is how long the brokers throttled Understudy's producer in the window,
+	// summed over brokers: a client quota or a cluster limit. Unknown under acks=0, where
+	// no produce response exists to carry a throttle.
+	ThrottledMs window.Value `json:"throttled_ms"`
 }
 
 // StepVerdict is pass, fail or inconclusive, with every reason.
@@ -60,6 +84,7 @@ const (
 	maxSendDelayMs        = 1000 // a p99 send delay above this is falling behind
 	minMatched            = 0.99 // share of acked records the observer must match
 	minRefineGap          = 0.05 // a narrower capacity range isn't worth another step
+	minThrottledShare     = 0.05 // throttle time, as a share of the window, that explains falling behind
 )
 
 // judge decides one step. A failure is the cluster not keeping up; inconclusive means the
@@ -120,18 +145,29 @@ func judge(s Step, p99Ms float64) StepVerdict {
 	sentOK := float64(snd.Sent) >= keptSchedule*float64(snd.Scheduled) && snd.Delay.P99 <= maxSendDelayMs
 	landed := float64(snd.Acked) >= keptSchedule*float64(snd.Scheduled)
 	ackSlow := snd.Ack.P99 > p99Ms
+	// Brokers throttling Understudy is the cluster's doing, or a quota's: a step that fell
+	// behind while throttled for at least minThrottledShare of the window is a failure, not
+	// Understudy's limit. Less than that (a request quota on a metadata request) doesn't
+	// explain falling behind, so it is only named.
+	note := ""
+	if snd.ThrottledMs.OK && snd.ThrottledMs.V > 0 {
+		note = fmt.Sprintf("brokers returned %s of throttle time in the window: a client quota or a cluster limit", throttleAmount(snd.ThrottledMs.V))
+	}
+	heldBack := note != "" && snd.ThrottledMs.V >= minThrottledShare*float64(s.WindowEnd.Sub(s.WindowStart).Milliseconds())
 	switch {
 	case snd.Scheduled == 0:
 		u("nothing was scheduled in the window")
 	case !landed && (sentOK || ackSlow):
 		// Understudy sent on time, or the broker was slow to ack: the cluster didn't keep up.
-		f("the cluster acknowledged %d of %d scheduled records (ack p99 %.0f ms)", snd.Acked, snd.Scheduled, snd.Ack.P99)
+		f("the cluster acknowledged %d of %d scheduled records (ack p99 %.0f ms)%s", snd.Acked, snd.Scheduled, snd.Ack.P99, joinNote(note))
 	case !sentOK:
 		msg := fmt.Sprintf("fell behind schedule: sent %d of %d scheduled records, p99 send delay %.0f ms", snd.Sent, snd.Scheduled, snd.Delay.P99)
-		if len(fails) > 0 || ackSlow {
+		if heldBack {
+			f("%s%s", msg, joinNote(note))
+		} else if len(fails) > 0 || ackSlow {
 			f("%s", msg)
 		} else {
-			u("%s: the cluster showed no sign of saturation, so Understudy itself may be the limit", msg)
+			u("%s: the cluster showed no sign of saturation, so Understudy itself may be the limit (%s)", msg, hostEvidence(s.Host))
 		}
 	}
 	v := StepVerdict{Status: "pass"}
@@ -142,7 +178,37 @@ func judge(s Step, p99Ms float64) StepVerdict {
 		v.Status = "inconclusive"
 	}
 	v.Reasons = append(fails, unknown...)
+	// A throttled step names the throttle whatever else failed it, unless a reason already
+	// does. This never changes the status.
+	if v.Status != "pass" && note != "" && !slices.ContainsFunc(v.Reasons, func(r string) bool { return strings.Contains(r, note) }) {
+		v.Reasons = append(v.Reasons, note)
+	}
 	return v
+}
+
+// throttleAmount reads a throttle total in ms under a second, in seconds above. The total
+// sums every throttled response from every broker, so it can exceed the window.
+func throttleAmount(ms float64) string {
+	if ms < 1000 {
+		return fmt.Sprintf("%.0f ms", ms)
+	}
+	return fmt.Sprintf("%.1f s", ms/1000)
+}
+
+// joinNote joins the throttle note to the reason before it, or adds nothing.
+func joinNote(note string) string {
+	if note == "" {
+		return ""
+	}
+	return "; " + note
+}
+
+// throttledAt names a throttled step at the end of a fail line, or says nothing.
+func throttledAt(s Step) string {
+	if s.Send.ThrottledMs.OK && s.Send.ThrottledMs.V > 0 {
+		return fmt.Sprintf(" Brokers returned throttle time at %gx: a client quota or a cluster limit.", s.Multiple)
+	}
+	return ""
 }
 
 // nextMultiple picks the next step: the configured multiples in order while they pass,
@@ -231,11 +297,11 @@ func verdictLine(steps []Step) string {
 	}
 	switch {
 	case lo == 0 && hi > 0:
-		return fmt.Sprintf("❌ Doesn't sustain %gx the recorded window's rate: %s.", hi, reason(at(hi)))
+		return fmt.Sprintf("❌ Doesn't sustain %gx the recorded window's rate: %s.%s", hi, reason(at(hi)), throttledAt(at(hi)))
 	case lo == 0:
 		return fmt.Sprintf("⚠️ Inconclusive at %gx: %s.", steps[0].Multiple, reason(steps[0]))
 	case hi > 0:
-		return fmt.Sprintf("✅ Sustains %gx the recorded window's rate and fails at %gx.%s", lo, hi, p99)
+		return fmt.Sprintf("✅ Sustains %gx the recorded window's rate and fails at %gx.%s%s", lo, hi, p99, throttledAt(at(hi)))
 	case inconclusive != nil:
 		return fmt.Sprintf("✅ Sustains %gx the recorded window's rate; %gx was inconclusive (%s).%s", lo, inconclusive.Multiple, reason(*inconclusive), p99)
 	}

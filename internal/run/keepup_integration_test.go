@@ -166,6 +166,18 @@ thresholds:
 	if err != nil || r.Status != "complete" {
 		t.Fatalf("run: %v, status %q (%s)", err, r.Status, r.Reason)
 	}
+	// The quota was set before preflight: it must warn, naming the quota with its value.
+	// This is also the gate that DescribeClientQuotas(ctx, false, nil) returns every quota.
+	var quotaCheck *Check
+	for i := range r.Preflight.Checks {
+		if r.Preflight.Checks[i].Name == "client quotas" {
+			quotaCheck = &r.Preflight.Checks[i]
+		}
+	}
+	if wantLine := "{client-id=understudy-replay} producer_byte_rate=500000"; quotaCheck == nil ||
+		quotaCheck.Status != "warn" || !strings.Contains(quotaCheck.Detail, wantLine) {
+		t.Errorf("client quotas check = %+v; want a warn naming %q", quotaCheck, wantLine)
+	}
 	ku := r.KeepUp
 	var got []string
 	for _, s := range ku.Steps {
@@ -174,6 +186,29 @@ thresholds:
 		want := s.Multiple * seedRate * 20
 		if s.Send.Scheduled < int64(0.95*want) || s.Send.Scheduled > int64(1.05*want) {
 			t.Errorf("%gx scheduled %d records in its 20 s window, want about %.0f", s.Multiple, s.Send.Scheduled, want)
+		}
+	}
+	// Every step's window has about 4 scrape ticks, so each has host evidence: a load, and
+	// Understudy's CPU as a positive number of cores no larger than the host's.
+	for _, s := range ku.Steps {
+		h := s.Host
+		if !h.Load1.OK || !h.Cores.OK || h.Cores.V <= 0 || h.Cores.V > float64(h.CPUs) {
+			t.Errorf("%gx host = load1 %v, cores %v on %d CPUs; want both known, 0 < cores <= CPUs", s.Multiple, h.Load1, h.Cores, h.CPUs)
+		}
+	}
+	// The broker throttles a producer over its quota: CapacityHigh (the lowest multiple that
+	// failed) records it and says so, and 1x (200 KB/s, under 500 KB/s) is measured as never throttled.
+	for _, s := range ku.Steps {
+		t.Logf("%gx: throttled %+v ms", s.Multiple, s.Send.ThrottledMs)
+		switch s.Multiple {
+		case ku.CapacityHigh:
+			if !s.Send.ThrottledMs.OK || s.Send.ThrottledMs.V <= 0 || !strings.Contains(strings.Join(s.Verdict.Reasons, "\n"), "a client quota or a cluster limit") {
+				t.Errorf("%gx (the lowest multiple that failed): throttled %+v ms, reasons %q; want throttle time and the quota reason", s.Multiple, s.Send.ThrottledMs, s.Verdict.Reasons)
+			}
+		case 1:
+			if !s.Send.ThrottledMs.OK || s.Send.ThrottledMs.V != 0 {
+				t.Errorf("1x (under the quota): throttled %+v ms, want a measured 0", s.Send.ThrottledMs)
+			}
 		}
 	}
 	if strings.Join(got, ", ") != "1x pass, 2x pass, 4x fail, 3x fail" {

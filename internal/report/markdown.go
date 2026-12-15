@@ -81,6 +81,14 @@ func Markdown(r *run.Result) string {
 	p("Reproduce: `understudy run -c %s --cluster %s`. Two runs ran the same test when their test hashes match.", r.ConfigPath, r.Cluster)
 	p("")
 
+	if v := r.Verdicts(); len(v) > 0 {
+		p("## Verdict")
+		p("")
+		p("```")
+		p("%s", strings.Join(v, "\n"))
+		p("```")
+		p("")
+	}
 	if r.KeepUp != nil {
 		keepUpMarkdown(p, r)
 	} else {
@@ -244,8 +252,8 @@ func keepUpMarkdown(p func(string, ...any), r *run.Result) {
 	}
 	// Landed is what the broker acknowledged; sent only means Understudy's producer took it.
 	// Each distribution is of every value in the step's window (steps.csv has p95 and p99.9).
-	p("| Step | Multiple | Result | Landed / sent / scheduled | Sent B/s | Send delay p50 / p90 / p99 / max | Time to ack p50 / p90 / p99 / max | E2E p50 / p90 / p99 / max | RH idle (worst) | Produce ms (worst) | Reasons |")
-	p("|---|---|---|---|---|---|---|---|---|---|---|")
+	p("| Step | Multiple | Result | Landed / sent / scheduled | Sent B/s | Send delay p50 / p90 / p99 / max | Time to ack p50 / p90 / p99 / max | E2E p50 / p90 / p99 / max | RH idle (worst) | Produce ms (worst) | Host load / Understudy cores | Throttled s | Reasons |")
+	p("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
 	for _, s := range ku.Steps {
 		status := s.Verdict.Status
 		if status != "pass" {
@@ -255,14 +263,21 @@ func keepUpMarkdown(p func(string, ...any), r *run.Result) {
 		if s.Refine {
 			mult += " (refine)"
 		}
-		p("| %d | %s | %s | %d / %d / %d | %.0f | %s | %s | %s | %s | %s | %s |", s.Index, mult, status,
+		p("| %d | %s | %s | %d / %d / %d | %.0f | %s | %s | %s | %s | %s | %s | %s | %s |", s.Index, mult, status,
 			s.Send.Acked, s.Send.Sent, s.Send.Scheduled,
 			s.Send.BytesPerSec, dist(s.Send.Delay, 1), dist(s.Send.Ack, 1), dist(s.E2E.E2E, 2),
 			pct(worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.RequestHandlerIdle }, true)),
 			v(worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.ProduceTotalTimeMs }, false), " ms", 1, 3),
+			hostCell(s.Host), v(s.Send.ThrottledMs, "", 0.001, 1),
 			esc(strings.Join(s.Verdict.Reasons, "; ")))
 	}
 	p("")
+}
+
+// hostCell is a step's "load / cores". A half that wasn't measured reads "n/a (why)", like
+// every other column, never 0 and never blank.
+func hostCell(h window.HostWindow) string {
+	return v(h.Load1, "", 1, 1) + " / " + v(h.Cores, "", 1, 1)
 }
 
 // dist is a step's distribution in the keep-up table, with prec decimals.

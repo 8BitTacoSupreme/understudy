@@ -192,6 +192,11 @@ func TestLiveShortStepSendsOnlyWhatFits(t *testing.T) {
 	if scheduled != 150 || sentN != 150 || acked != 150 {
 		t.Errorf("a 500 ms step at 3x scheduled %d, sent %d and acked %d records; want 150 of each", scheduled, sentN, acked)
 	}
+	// The other 150 were due after the step. How many the senders saw before the reader
+	// stopped depends on its read-ahead, but never none and never more.
+	if past := prod.PastStepEnd(); past < 1 || past > 150 {
+		t.Errorf("%d records counted as due past the step end; want 1 to 150", past)
+	}
 	// And a step longer than the window is refused, since it doesn't loop.
 	if err := rp.Step(ctx, 3, 2*time.Second); err == nil || !strings.Contains(err.Error(), "lengthen source.window or set source.conditions.loop") {
 		t.Errorf("a 2 s step over a 1 s pass: %v", err)
@@ -702,6 +707,82 @@ func TestLiveReplayRoundTrip(t *testing.T) {
 			}
 			got[string(r.Key)] = true
 		})
+	}
+
+	// No-loss: a clean round trip loses, duplicates and reorders nothing.
+	if past := prod.PastStepEnd(); past != 0 {
+		t.Errorf("%d records were due past a step that held the whole window", past)
+	}
+	j.Sweep(time.Now(), 0)
+	if got, want := j.Ledger(), (Ledger{Matched: n}); got != want {
+		t.Errorf("clean round trip: ledger %+v; want %+v", got, want)
+	}
+	// One extra copy of a replayed record, written into the target by someone else, is one
+	// duplicate or foreign record.
+	var dup *kgo.Record
+	for _, r := range sent {
+		if r.Partition == 0 {
+			dup = &kgo.Record{Topic: dst, Partition: 0, Key: r.Key, Value: r.Value}
+			break
+		}
+	}
+	if err := cl.ProduceSync(ctx, dup).FirstErr(); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(20 * time.Second); j.ReadTo()[dst][0] <= dup.Offset; time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the observer didn't read the extra copy at %s[0]@%d", dst, dup.Offset)
+		}
+	}
+	j.Sweep(time.Now(), 0)
+	if got, want := j.Ledger(), (Ledger{Matched: n, Foreign: 1}); got != want {
+		t.Errorf("after one extra copy: ledger %+v; want %+v", got, want)
+	}
+	// A second step is the next copy of the window, not a reorder: the copy number counts on.
+	// prod is closed, so a second producer sends on the same joiner.
+	prod, err = NewProducer(ctx, []kgo.Opt{kgo.SeedBrokers(boot)}, a, cfg.Target, j, stats)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer prod.Close(10 * time.Second)
+	rp.Producer = prod
+	if err := rp.Step(ctx, 3, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := prod.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := j.Ledger().OutOfOrder; got != 0 {
+		t.Errorf("a second step: %d out of order; want 0", got)
+	}
+	// Two records of one source partition, sent swapped through the real producer into one
+	// target partition: one is out of order.
+	var lo, hi *kgo.Record
+	for _, r := range sent {
+		if r.Partition == 0 {
+			if lo == nil {
+				lo = r
+			} else if hi == nil {
+				hi = r
+			}
+		}
+	}
+	if lo.Offset > hi.Offset {
+		lo, hi = hi, lo
+	}
+	prod.Send(ctx, hi, a.Routes()[0], time.Now(), 99)
+	prod.Send(ctx, lo, a.Routes()[0], time.Now(), 99)
+	if err := prod.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); j.Ledger().OutOfOrder == 0 && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond) // the last ack's promise may still be running
+	}
+	if w := stats.Window(0, 1<<62); w.Acked != 2*n+2 || w.Failed != 0 {
+		t.Errorf("two steps and two swapped sends: %d acked, %d failed; want %d, 0", w.Acked, w.Failed, 2*n+2)
+	}
+	if got := j.Ledger().OutOfOrder; got != 1 {
+		t.Errorf("offsets %d then %d of %s[0] sent swapped: %d out of order; want 1", hi.Offset, lo.Offset, src, got)
 	}
 }
 

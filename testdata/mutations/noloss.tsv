@@ -1,0 +1,86 @@
+# Mutations for M4 slice 4.2, no-loss. Columns (TAB-separated): file, old, new, package[, tags, go test args].
+# Run with the it-aio env (see make it-aio): UNDERSTUDY_IT_BOOTSTRAP=localhost:9092 bash scripts/mutate.sh testdata/mutations/noloss.tsv
+# Rows tagged integration need the M1 lab (bash lab/aio/up.sh).
+# The joiner's ledger and out-of-order order: (copy, source offset).
+internal/replay/joiner.go	ok && src.before(last) {	ok && src.before(last) && false {	./internal/replay/
+internal/replay/joiner.go	partitionKey{src.Topic, src.Partition}}	partitionKey{src.Topic, 0}}	./internal/replay/
+internal/replay/joiner.go	} else {\n\t\tj.last[o] = src\n\t}	}\n\tj.last[o] = src	./internal/replay/
+internal/replay/joiner.go	return s.Copy < o.Copy || s.Copy == o.Copy && s.Offset < o.Offset	return s.Offset < o.Offset	./internal/replay/
+internal/replay/joiner.go	return s.Copy < o.Copy || s.Copy == o.Copy && s.Offset < o.Offset	return s.Copy < o.Copy	./internal/replay/
+internal/replay/joiner.go	case j.readTo[partitionKey{k.topic, k.partition}] > k.offset:	case false && j.readTo[partitionKey{k.topic, k.partition}] > k.offset:	./internal/replay/
+internal/replay/joiner.go	offset >= j.readTo[p] {	offset > j.readTo[p] {	./internal/replay/
+internal/replay/joiner.go	j.readTo[p] = offset + 1	j.readTo[p] = offset	./internal/replay/
+internal/replay/joiner.go	out[k.topic][k.partition] = next\n\t}\n\treturn out\n}\n\n// Acked is called	out[k.topic][k.partition] = next - 1\n\t}\n\treturn out\n}\n\n// Acked is called	./internal/replay/
+internal/replay/joiner.go	j.ledger.Matched++	// matches not counted	./internal/replay/
+internal/replay/joiner.go	case now.Sub(at) > maxAge:	case now.Sub(at) >= 0:	./internal/replay/
+internal/replay/joiner.go	j.ledger.Foreign += int64(foreign)	// foreign not counted	./internal/replay/
+internal/replay/joiner.go	j.ledger.Unread += int64(unread)	j.ledger.Lost += int64(unread)	./internal/replay/
+# The copy number and source reach the joiner from the real producer and step.
+internal/replay/producer.go	p.joiner.Acked(r.Topic, r.Partition, r.Offset, sentAt, from)	p.joiner.Acked(r.Topic, r.Partition, r.Offset, sentAt, Source{Copy: from.Copy})	./internal/replay/	integration	-run ^(TestLiveReplayRoundTrip|TestLiveShortStepSendsOnlyWhatFits)$
+internal/replay/producer.go	Copy: copy, Offset: src.Offset}	Copy: 0 * copy, Offset: src.Offset}	./internal/replay/	integration	-run ^(TestLiveReplayRoundTrip|TestLiveShortStepSendsOnlyWhatFits)$
+internal/replay/step.go	base := r.passes	base := int64(0)	./internal/replay/	integration	-run ^(TestLiveReplayRoundTrip|TestLiveShortStepSendsOnlyWhatFits)$
+# Records a step's senders took from the reader but never sent: due after its end, or still waiting when it ended.
+internal/replay/step.go	if !due.Before(end) || step.Err() != nil {\n\t\tp.pastEnd.Add(1)	if !due.Before(end) || step.Err() != nil {\n\t\t// past-end not counted	./internal/replay/	integration	-run ^(TestLiveReplayRoundTrip|TestLiveShortStepSendsOnlyWhatFits)$
+internal/replay/step.go	t.Stop()\n\t\t\tp.pastEnd.Add(1)	t.Stop()\n\t\t\t// cut not counted	./internal/replay/
+# The verdict, the drain and the moving-target check.
+internal/run/noloss.go	case n.Lost > 0 || n.Foreign > 0 && len(unknown) == 0 || n.OutOfOrder > 0:	case n.Foreign > 0 && len(unknown) == 0 || n.OutOfOrder > 0:	./internal/run/
+internal/run/noloss.go	case n.Lost > 0 || n.Foreign > 0 && len(unknown) == 0 || n.OutOfOrder > 0:	case n.Lost > 0 || n.OutOfOrder > 0:	./internal/run/
+internal/run/noloss.go	case n.Lost > 0 || n.Foreign > 0 && len(unknown) == 0 || n.OutOfOrder > 0:	case n.Lost > 0 || n.Foreign > 0 && len(unknown) == 0:	./internal/run/
+internal/run/noloss.go	case n.Lost > 0 || n.Foreign > 0 && len(unknown) == 0 || n.OutOfOrder > 0:	case n.Lost > 0 || n.Foreign > 0 || n.OutOfOrder > 0:	./internal/run/
+internal/run/noloss.go	Acked: l.Matched + l.Lost + l.Unread	Acked: l.Matched + l.Lost	./internal/run/
+internal/run/noloss.go	case n.Acked == 0:	case false:	./internal/run/
+internal/run/noloss.go	if n.Unread > 0 {	if false {	./internal/run/
+internal/run/noloss.go	if max(at[t][p], start[t][p]) < w {	if at[t][p] < w {	./internal/run/
+internal/run/noloss.go	if max(at[t][p], start[t][p]) < w {	if max(at[t][p], start[t][p]) <= w {	./internal/run/
+internal/run/noloss.go	for end := time.Now().Add(bound); ; {	for end := time.Now(); ; {	./internal/run/
+internal/run/noloss.go	if was := a[t][p]; was != off {	if was := a[t][p]; was != off && false {	./internal/run/
+internal/run/result.go	v = append(v, r.NoLoss.Verdict)	// no-loss verdict not listed	./internal/run/
+internal/run/result.go	const ResultSchemaVersion = 5	const ResultSchemaVersion = 4	./internal/run/
+internal/run/noloss.go	`json:"unsent_at_step_end"`	`json:"due_past_step_end"`	./internal/run/
+# The engine: preflight refuses a moving target; the tests end with the no-loss count.
+internal/run/replaymode.go	if *cfg.Tests.NoLoss.Enabled {\n\t\tif err := e.checkTargetStill(ctx, adm); err != nil {	if false {\n\t\tif err := e.checkTargetStill(ctx, adm); err != nil {	./internal/run/	integration	-run ^TestLiveProductionTargetNeedsConfirmation$
+internal/run/noloss.go	if moved := endsMoved(a, b); len(moved) > 0 {	if moved := endsMoved(a, b); len(moved) > 99 {	./internal/run/	integration	-run ^TestLiveProductionTargetNeedsConfirmation$
+internal/run/replaymode.go	if !aborted && *e.cfg.Tests.NoLoss.Enabled {	if false && !aborted && *e.cfg.Tests.NoLoss.Enabled {	./internal/run/	integration	-run ^TestLiveProductionTargetNeedsConfirmation$
+# The red case end to end: a swapped pair sent through the run's producer turns the engine's verdict red.
+internal/run/noloss.go	n := newNoLoss(s.j.Ledger(),	n := newNoLoss(replay.Ledger{Matched: s.j.Ledger().Matched},	./internal/run/	integration	-run ^TestLiveNoLossFailsWhenASourcePartitionLandsSwapped$
+internal/replay/joiner.go	ok && src.before(last) {	ok && src.before(last) && false {	./internal/run/	integration	-run ^TestLiveNoLossFailsWhenASourcePartitionLandsSwapped$
+# Config: no-loss is built for mirror mode, refused for observe mode and acks 0.
+internal/config/config.go	case !*c.Tests.NoLoss.Enabled:	case false:	./internal/config/
+internal/config/config.go	case c.Source.Mode == "observe":	case false:	./internal/config/
+internal/config/config.go	case c.Target.Producer.Acks == "0":	case false:	./internal/config/
+# Exit code: a no-loss failure exits 1; pass and inconclusive exit 0.
+cmd/understudy/main.go	case r.NoLoss != nil && r.NoLoss.Status == "fail":	case false:	./cmd/understudy/
+cmd/understudy/main.go	case r.NoLoss != nil && r.NoLoss.Status == "fail":	case r.NoLoss != nil && r.NoLoss.Status != "pass":	./cmd/understudy/
+# Review fixes (ultrareview of PR #3). A second ack at an offset still waiting: the first record is lost.
+internal/replay/joiner.go	if _, ok := j.sent[k]; ok {	if _, ok := j.sent[k]; ok && false {	./internal/replay/
+# Retention: acked records still unread below the log start expire, and are not lost.
+internal/replay/joiner.go	if k.offset < logStart[k.topic][k.partition] {	if k.offset <= logStart[k.topic][k.partition] {	./internal/replay/
+internal/replay/joiner.go	j.ledger.Expired += int64(n)	// expired not counted	./internal/replay/
+internal/replay/joiner.go	delete(j.sent, k)\n\t\t\tn++	n++	./internal/replay/
+internal/replay/joiner.go	int(j.ledger.Lost + j.ledger.Unread + j.ledger.Expired)	int(j.ledger.Lost + j.ledger.Unread)	./internal/replay/
+internal/run/noloss.go	+ l.Unread + l.Expired,	+ l.Unread,	./internal/run/
+internal/run/noloss.go	`json:"expired_by_retention"`	`json:"expired"`	./internal/run/
+internal/run/noloss.go	if n.Expired > 0 {	if false {	./internal/run/
+internal/run/noloss.go	s.j.Expire(logStart)	_ = logStart	./internal/run/	integration	-run ^TestLiveNoLossCountsWhatRetentionDeletedAsExpired$
+internal/run/session.go	adm.ListStartOffsets, "log-start"	adm.ListEndOffsets, "log-start"	./internal/run/	integration	-run ^TestLiveNoLossCountsWhatRetentionDeletedAsExpired$
+# The drain waits for every acked offset too (acks 1: the high watermark can trail the acks), and stops on a signal.
+internal/replay/joiner.go	offset >= j.ackedTo[p] {	true {	./internal/replay/
+internal/replay/joiner.go	j.ackedTo[p] = offset + 1	j.ackedTo[p] = offset	./internal/replay/
+internal/replay/joiner.go	for k, next := range j.ackedTo {	for k, next := range j.readTo {	./internal/replay/
+internal/run/noloss.go	out[t][p] = max(out[t][p], off)	out[t][p] = off	./internal/run/
+internal/run/noloss.go	case <-ctx.Done():\n\t\t\treturn false	case <-ctx.Done():\n\t\t\tcontinue	./internal/run/
+# A read with no ack fails only when every send's outcome is known; an observer that didn't drain can't pass.
+internal/run/noloss.go	if !flushed {	if false {	./internal/run/
+internal/run/noloss.go	if failed > 0 {\n\t\tunknown	if false {\n\t\tunknown	./internal/run/
+internal/run/noloss.go	if !drained && n.Unread == 0 {	if false {	./internal/run/
+internal/run/noloss.go	if !drained && n.Unread == 0 {	if !drained {	./internal/run/
+# The failed-send count, read without merging histograms.
+internal/replay/producer.go	n += b.Failed	n += 0 * b.Failed	./internal/replay/
+# With no-loss on, a step's end evicts nothing; without it, a step's end still evicts what is a minute old.
+internal/run/replaymode.go	if !noLoss {\n\t\tj.Sweep	if true {\n\t\tj.Sweep	./internal/run/
+internal/run/replaymode.go	if !noLoss {\n\t\tj.Sweep	if false {\n\t\tj.Sweep	./internal/run/
+# A mirror run that can't open its session still reports as keep-up.
+internal/run/replaymode.go	r.KeepUp = &KeepUp{WarmupSeconds: tm.Warmup.Seconds(), StepSeconds: tm.Step.Seconds()}\n\ts, err	_ = tm\n\ts, err	./internal/run/
+# A signal during no-loss aborts the run, and its verdict is inconclusive.
+internal/run/replaymode.go	noLossStopped = ctx.Err() != nil	noLossStopped = false	./internal/run/	integration	-run ^TestLiveSignalDuringNoLossAbortsTheRun$
+internal/run/replaymode.go	r.NoLoss.Status, r.NoLoss.Verdict = "inconclusive", "⚠️ No-loss: stopped by signal before the check finished."	// verdict kept	./internal/run/	integration	-run ^TestLiveSignalDuringNoLossAbortsTheRun$

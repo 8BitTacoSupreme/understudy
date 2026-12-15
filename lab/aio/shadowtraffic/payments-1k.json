@@ -1,0 +1,52 @@
+{
+  "generators": [
+    {
+      "topic": "understudy.st.payments-1k",
+      "key": {
+        "_gen": "uuid"
+      },
+      "value": {
+        "paymentId": {
+          "_gen": "uuid"
+        },
+        "amount": {
+          "_gen": "normalDistribution",
+          "mean": 120,
+          "sd": 40,
+          "decimals": 2
+        },
+        "currency": {
+          "_gen": "oneOf",
+          "choices": ["USD", "EUR", "GBP"]
+        },
+        "memo": {
+          "_gen": "characterString",
+          "case": "mixed",
+          "n": 900
+        }
+      },
+      "localConfigs": {
+        "throughput": 1000
+      }
+    }
+  ],
+  "connections": {
+    "lab": {
+      "kind": "kafka",
+      "topicPolicy": {
+        "policy": "manual"
+      },
+      "producerConfigs": {
+        "bootstrap.servers": {
+          "_gen": "env",
+          "var": "UNDERSTUDY_BOOTSTRAP"
+        },
+        "key.serializer": "org.apache.kafka.common.serialization.StringSerializer",
+        "value.serializer": "io.shadowtraffic.kafka.serdes.JsonSerializer",
+        "acks": "all",
+        "linger.ms": "5",
+        "compression.type": "none"
+      }
+    }
+  }
+}

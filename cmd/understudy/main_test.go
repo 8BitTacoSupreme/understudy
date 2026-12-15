@@ -71,6 +71,44 @@ func TestRunPassesConfirmTarget(t *testing.T) {
 	}
 }
 
+// A run ends with its verdict on the terminal, not only in the results folder.
+func TestRunPrintsTheVerdicts(t *testing.T) {
+	const verdict = "✅ Sustains at least 5x the recorded window's rate: every step passed. p99 7.1 ms at 5x."
+	execute = func(_ context.Context, o zrun.Options) (*zrun.Result, error) {
+		o.Config.Output.Dir = t.TempDir()
+		return &zrun.Result{RunID: "r1", Status: "complete", Config: o.Config, KeepUp: &zrun.KeepUp{Verdict: verdict}}, nil
+	}
+	t.Cleanup(func() { execute = zrun.Execute })
+	t.Setenv("UNDERSTUDY_WINDOW_FROM", "2026-12-05T10:00:00Z")
+	t.Setenv("UNDERSTUDY_WINDOW_TO", "2026-12-05T10:03:00Z")
+	var out, errOut bytes.Buffer
+	code := run([]string{"run", "-c", "../../lab/m2-keepup.yaml"}, &out, &errOut)
+	if code != 0 || !strings.Contains(out.String(), "\n"+verdict+"\n") {
+		t.Errorf("run: exit %d, stdout %q, stderr %q; want the verdict on a line of its own", code, out.String(), errOut.String())
+	}
+}
+
+// A no-loss failure exits 1, so a script can't miss lost records; the run itself still
+// completed, and a keep-up failure alone exits 0.
+func TestRunExitsOneWhenNoLossFails(t *testing.T) {
+	for _, c := range []struct {
+		status string
+		code   int
+	}{{"fail", 1}, {"pass", 0}, {"inconclusive", 0}} {
+		execute = func(_ context.Context, o zrun.Options) (*zrun.Result, error) {
+			o.Config.Output.Dir = t.TempDir()
+			return &zrun.Result{RunID: "r1", Status: "complete", Config: o.Config, NoLoss: &zrun.NoLoss{Status: c.status, Verdict: "v"}}, nil
+		}
+		t.Setenv("UNDERSTUDY_WINDOW_FROM", "2026-12-05T10:00:00Z")
+		t.Setenv("UNDERSTUDY_WINDOW_TO", "2026-12-05T10:03:00Z")
+		var out, errOut bytes.Buffer
+		if code := run([]string{"run", "-c", "../../lab/m2-keepup.yaml"}, &out, &errOut); code != c.code {
+			t.Errorf("no-loss %s: exit %d, want %d (stderr %q)", c.status, code, c.code, errOut.String())
+		}
+	}
+	t.Cleanup(func() { execute = zrun.Execute })
+}
+
 // The prompt asks only on a terminal: a file or a pipe on stdin (a script, CI) gives no
 // prompt, so a production target needs --confirm-target there.
 func TestTerminalIsNilForFilesAndPipes(t *testing.T) {

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kadm"
@@ -15,6 +16,9 @@ import (
 	"github.com/8BitTacoSupreme/understudy/internal/config"
 	"github.com/8BitTacoSupreme/understudy/internal/hdr"
 )
+
+// ClientID is the producer's client.id on the target cluster: a broker quota can name it.
+const ClientID = "understudy-replay"
 
 // maxBufferedRecords is franz-go's default, set explicitly so tunings.csv can state it.
 // When the buffer is full, Produce blocks, the sender falls behind its schedule, and the
@@ -39,7 +43,7 @@ func ProducerSettings(p config.Producer, timestamps string) map[string]string {
 		"buffer.memory":        strconv.Itoa(maxBufferedBytes) + " (MaxBufferedBytes)",
 		"partitioner":          "source partition when the partition counts match (ManualPartitioner), else Kafka murmur2 on the key (StickyKeyPartitioner)",
 		"record.timestamp":     timestamps,
-		"client.id":            "understudy-replay",
+		"client.id":            ClientID,
 		"client.library":       "franz-go",
 	}
 }
@@ -82,7 +86,14 @@ type Producer struct {
 	joiner     *Joiner
 	stats      *Stats
 	keepSource bool // target.timestamps: source
+
+	pastEnd atomic.Int64 // see PastStepEnd
 }
+
+// PastStepEnd counts records a step's senders took from the reader but never sent: due
+// after the step ended, or still waiting to be sent when it ended. They are not losses.
+// Records still queued in the reader when the step ended are counted nowhere.
+func (p *Producer) PastStepEnd() int64 { return p.pastEnd.Load() }
 
 // NewProducer connects to the target and checks, before anything is sent, that the
 // cluster it reached is the one Guard approved: the bootstrap may not resolve to the same
@@ -96,8 +107,9 @@ func NewProducer(ctx context.Context, conn []kgo.Opt, a *Approved, t config.Targ
 		keep[r.Target] = r.KeepPartition
 	}
 	opts := slices.Concat(conn, []kgo.Opt{
-		kgo.ClientID("understudy-replay"),
+		kgo.ClientID(ClientID),
 		kgo.RecordPartitioner(routePartitioner{keep: keep}),
+		kgo.WithHooks(throttleHook{st}),
 	}, producerOpts(t.Producer))
 	cl, err := kgo.NewClient(opts...)
 	if err != nil {
@@ -116,8 +128,9 @@ func NewProducer(ctx context.Context, conn []kgo.Opt, a *Approved, t config.Targ
 }
 
 // Send produces a copy of src to route's target. due is when the schedule wanted it sent;
-// the difference from now is the send delay. Key, value and headers are never changed.
-func (p *Producer) Send(ctx context.Context, src *kgo.Record, route Route, due time.Time) {
+// the difference from now is the send delay. copy is the pass sending it, counted across
+// steps (Source.Copy). Key, value and headers are never changed.
+func (p *Producer) Send(ctx context.Context, src *kgo.Record, route Route, due time.Time, copy int64) {
 	r := &kgo.Record{Topic: route.Target, Key: src.Key, Value: src.Value, Headers: src.Headers}
 	if route.KeepPartition {
 		r.Partition = src.Partition
@@ -125,6 +138,7 @@ func (p *Producer) Send(ctx context.Context, src *kgo.Record, route Route, due t
 	if p.keepSource {
 		r.Timestamp = src.Timestamp
 	} // else franz-go stamps time.Now() at Produce: the send time (ADR-0004)
+	from := Source{Topic: src.Topic, Partition: src.Partition, Copy: copy, Offset: src.Offset}
 	sentAt := time.Now()
 	p.stats.sent(sentAt, sentAt.Sub(due), len(src.Key)+len(src.Value))
 	p.cl.Produce(ctx, r, func(r *kgo.Record, err error) {
@@ -134,9 +148,12 @@ func (p *Producer) Send(ctx context.Context, src *kgo.Record, route Route, due t
 		}
 		ackedAt := time.Now()
 		p.stats.acked(ackedAt, ackedAt.Sub(sentAt))
-		p.joiner.Acked(r.Topic, r.Partition, r.Offset, sentAt)
+		p.joiner.Acked(r.Topic, r.Partition, r.Offset, sentAt, from)
 	})
 }
+
+// Flush waits until every buffered record has been acked or has failed, or ctx ends.
+func (p *Producer) Flush(ctx context.Context) error { return p.cl.Flush(ctx) }
 
 // Close waits up to timeout for buffered records, then closes the client.
 func (p *Producer) Close(timeout time.Duration) error {
@@ -162,8 +179,10 @@ type SendSecond struct {
 	// second's acks.
 	Delay hdr.Latency `json:"delay"`
 	Ack   hdr.Latency `json:"ack"`
-	delay hdr.Hist
-	ack   hdr.Hist
+	// ThrottleMs is the broker throttle on this client in this second, summed over brokers.
+	ThrottleMs int64 `json:"throttle_ms"`
+	delay      hdr.Hist
+	ack        hdr.Hist
 }
 
 // SendWindow is what the producer did in a window of whole seconds.
@@ -172,6 +191,8 @@ type SendWindow struct {
 	Bytes                          int64 // key + value bytes sent
 	// Delay and Ack are the distributions of every send and every ack in the window.
 	Delay, Ack hdr.Latency
+	// Throttle is how long the brokers throttled this client in the window, summed over brokers.
+	Throttle time.Duration
 }
 
 // Stats collects SendSeconds.
@@ -241,6 +262,25 @@ func (s *Stats) failed(at time.Time, err error) {
 	s.lastErr = err.Error()
 }
 
+// throttled adds a broker's throttle (rounded up to a whole millisecond, so a short one
+// still counts) to the second it was reported in. It is not a send or an ack, so it does
+// not advance newest.
+func (s *Stats) throttled(at time.Time, d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.bucket(at.Unix()).ThrottleMs += int64((d + time.Millisecond - 1) / time.Millisecond)
+}
+
+// throttleHook records every broker throttle franz-go reports. franz-go calls it from its
+// own goroutines; Stats' lock covers that.
+type throttleHook struct{ st *Stats }
+
+func (h throttleHook) OnBrokerThrottle(_ kgo.BrokerMetadata, d time.Duration, _ bool) {
+	h.st.throttled(time.Now(), d)
+}
+
+var _ kgo.HookBrokerThrottle = throttleHook{}
+
 // Seconds returns a copy of every second in time order, with the delay percentiles filled in.
 func (s *Stats) Seconds() []SendSecond {
 	s.mu.Lock()
@@ -273,6 +313,7 @@ func (s *Stats) Window(from, to int64) SendWindow {
 		w.Acked += b.Acked
 		w.Failed += b.Failed
 		w.Bytes += b.Bytes
+		w.Throttle += time.Duration(b.ThrottleMs) * time.Millisecond
 		delays, acks = append(delays, &b.delay), append(acks, &b.ack)
 	}
 	w.Delay, w.Ack = hdr.MergedLatency(delays), hdr.MergedLatency(acks)
@@ -284,4 +325,16 @@ func (s *Stats) LastError() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.lastErr
+}
+
+// Failed is how many sends failed over the whole run. Window would merge every second's
+// latency histograms to say the same.
+func (s *Stats) Failed() int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var n int64
+	for _, b := range s.secs {
+		n += b.Failed
+	}
+	return n
 }
