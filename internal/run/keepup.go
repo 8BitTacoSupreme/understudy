@@ -64,9 +64,10 @@ type SendSummary struct {
 	Delay     hdr.Latency `json:"delay"`
 	Ack       hdr.Latency `json:"ack"`
 	LastError string      `json:"last_error,omitempty"`
-	// ThrottledMs is how long the brokers throttled Understudy's producer in the window,
-	// summed over brokers: a client quota or a cluster limit. Unknown under acks=0, where
-	// no produce response exists to carry a throttle.
+	// ThrottledMs is the most throttle time any one broker returned to Understudy's producer
+	// in the window: a client quota or a cluster limit. Not a sum over brokers, which
+	// throttle at the same time. Unknown under acks=0, where no produce response exists to
+	// carry a throttle.
 	ThrottledMs window.Value `json:"throttled_ms"`
 }
 
@@ -146,12 +147,12 @@ func judge(s Step, p99Ms float64) StepVerdict {
 	landed := float64(snd.Acked) >= keptSchedule*float64(snd.Scheduled)
 	ackSlow := snd.Ack.P99 > p99Ms
 	// Brokers throttling Understudy is the cluster's doing, or a quota's: a step that fell
-	// behind while throttled for at least minThrottledShare of the window is a failure, not
-	// Understudy's limit. Less than that (a request quota on a metadata request) doesn't
-	// explain falling behind, so it is only named.
+	// behind while one broker throttled it for at least minThrottledShare of the window is a
+	// failure, not Understudy's limit. Less than that (a request quota on a metadata
+	// request) doesn't explain falling behind, so it is only named.
 	note := ""
 	if snd.ThrottledMs.OK && snd.ThrottledMs.V > 0 {
-		note = fmt.Sprintf("brokers returned %s of throttle time in the window: a client quota or a cluster limit", throttleAmount(snd.ThrottledMs.V))
+		note = fmt.Sprintf("a broker returned %s of throttle time in the window: a client quota or a cluster limit", throttleAmount(snd.ThrottledMs.V))
 	}
 	heldBack := note != "" && snd.ThrottledMs.V >= minThrottledShare*float64(s.WindowEnd.Sub(s.WindowStart).Milliseconds())
 	switch {
@@ -186,8 +187,7 @@ func judge(s Step, p99Ms float64) StepVerdict {
 	return v
 }
 
-// throttleAmount reads a throttle total in ms under a second, in seconds above. The total
-// sums every throttled response from every broker, so it can exceed the window.
+// throttleAmount reads one broker's throttle total in ms under a second, in seconds above.
 func throttleAmount(ms float64) string {
 	if ms < 1000 {
 		return fmt.Sprintf("%.0f ms", ms)
@@ -206,7 +206,7 @@ func joinNote(note string) string {
 // throttledAt names a throttled step at the end of a fail line, or says nothing.
 func throttledAt(s Step) string {
 	if s.Send.ThrottledMs.OK && s.Send.ThrottledMs.V > 0 {
-		return fmt.Sprintf(" Brokers returned throttle time at %gx: a client quota or a cluster limit.", s.Multiple)
+		return fmt.Sprintf(" A broker returned throttle time at %gx: a client quota or a cluster limit.", s.Multiple)
 	}
 	return ""
 }

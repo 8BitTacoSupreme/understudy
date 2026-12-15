@@ -124,6 +124,11 @@ internal/replay/reader.go	go func() { wg.Wait(); fcancel() }()	fcancel()	./inter
 internal/replay/step.go	if !allDone(sctx, older) {	if !allDone(sctx, nil) && older != nil {	./internal/replay/	integration	-run TestLiveAtMostTwoPassesAreHeld
 internal/replay/step.go	ch := make(chan *kgo.Record) // the read-ahead	ch := make(chan *kgo.Record, 4096) // the read-ahead	./internal/replay/	integration	-run TestLivePartitionsDontWaitForEachOther
 internal/replay/producer.go	int64((d + time.Millisecond - 1) / time.Millisecond)	int64(d / time.Millisecond)	./internal/replay/
-internal/replay/producer.go	w.Throttle += time.Duration(b.ThrottleMs) * time.Millisecond	// the window drops the throttle	./internal/replay/
-internal/replay/producer.go	h.st.throttled(time.Now(), d)	// the hook records nothing	./internal/replay/
+internal/replay/producer.go	throttleMs[id] += ms	_, _ = id, ms	./internal/replay/
+internal/replay/producer.go	h.st.throttled(time.Now(), m.NodeID, d)	// the hook records nothing	./internal/replay/
+# Throttle is the busiest broker's total, not a sum over brokers: summed, against one broker, or across brokers.
+internal/replay/producer.go	w.Throttle = max(w.Throttle, time.Duration(ms)*time.Millisecond)	w.Throttle += time.Duration(ms) * time.Millisecond	./internal/replay/
+internal/replay/producer.go	throttleMs[id] += ms	throttleMs[id*0] += ms	./internal/replay/
+internal/replay/producer.go	b.throttleMs[broker] +=	b.throttleMs[0] +=	./internal/replay/
+internal/replay/producer.go	m.NodeID, d)	0, d)	./internal/replay/
 internal/replay/producer.go	kgo.WithHooks(throttleHook{st}),	// no throttle hook	./internal/run/	integration	-run TestLiveKeepUp

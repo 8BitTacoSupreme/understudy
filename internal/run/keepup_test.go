@@ -99,18 +99,18 @@ func TestJudgeStep(t *testing.T) {
 		// quota, not Understudy, so a step that fell behind fails (D1) instead of reading as
 		// inconclusive.
 		{"throttled, behind, healthy cluster", func(s *Step) { s.Send.Sent, s.Send.Acked, s.Send.ThrottledMs = 7000, 7000, val(4200) }, "fail",
-			"fell behind schedule: sent 7000 of 10000 scheduled records, p99 send delay 2 ms; brokers returned 4.2 s of throttle time in the window: a client quota or a cluster limit"},
+			"fell behind schedule: sent 7000 of 10000 scheduled records, p99 send delay 2 ms; a broker returned 4.2 s of throttle time in the window: a client quota or a cluster limit"},
 		{"throttled 5% of the window, behind, healthy cluster", func(s *Step) { s.Send.Sent, s.Send.Acked, s.Send.ThrottledMs = 7000, 7000, val(3000) }, "fail",
-			"p99 send delay 2 ms; brokers returned 3.0 s of throttle time in the window: a client quota or a cluster limit"},
+			"p99 send delay 2 ms; a broker returned 3.0 s of throttle time in the window: a client quota or a cluster limit"},
 		// Under 5% the throttle doesn't explain falling behind: Understudy may still be the
 		// limit, and the throttle is named last. Under a second it reads in ms, never "0.0 s".
 		{"throttled under 5% of the window, behind, healthy cluster", func(s *Step) { s.Send.Sent, s.Send.Acked, s.Send.ThrottledMs = 7000, 7000, val(2999) }, "inconclusive",
-			"so Understudy itself may be the limit (its host's 1-minute load averaged 12.3 on 10 CPUs; Understudy used 3.1 cores)\nbrokers returned 3.0 s of throttle time in the window: a client quota or a cluster limit"},
+			"so Understudy itself may be the limit (its host's 1-minute load averaged 12.3 on 10 CPUs; Understudy used 3.1 cores)\na broker returned 3.0 s of throttle time in the window: a client quota or a cluster limit"},
 		{"throttled 30 ms, behind, healthy cluster", func(s *Step) { s.Send.Sent, s.Send.Acked, s.Send.ThrottledMs = 7000, 7000, val(30) }, "inconclusive",
-			"so Understudy itself may be the limit (its host's 1-minute load averaged 12.3 on 10 CPUs; Understudy used 3.1 cores)\nbrokers returned 30 ms of throttle time in the window: a client quota or a cluster limit"},
+			"so Understudy itself may be the limit (its host's 1-minute load averaged 12.3 on 10 CPUs; Understudy used 3.1 cores)\na broker returned 30 ms of throttle time in the window: a client quota or a cluster limit"},
 		// Acks short is the cluster's failure whatever the throttle; the throttle is joined to it.
 		{"throttled, acks short", func(s *Step) { s.Send.Acked, s.Send.ThrottledMs = 9000, val(1500) }, "fail",
-			"the cluster acknowledged 9000 of 10000 scheduled records (ack p99 5 ms); brokers returned 1.5 s of throttle time in the window: a client quota or a cluster limit"},
+			"the cluster acknowledged 9000 of 10000 scheduled records (ack p99 5 ms); a broker returned 1.5 s of throttle time in the window: a client quota or a cluster limit"},
 		// Kept up despite the throttle: nothing to say.
 		{"throttled but kept up", func(s *Step) { s.Send.ThrottledMs = val(300) }, "pass", ""},
 		// acks=0: nothing measured the throttle, so the step is still Understudy's possible limit.
@@ -160,7 +160,7 @@ func TestJudgeStep(t *testing.T) {
 // A step that fails on something else still names the throttle, last, and the throttle
 // never changes the status.
 func TestJudgeStepNamesThrottleOnAnyNonPass(t *testing.T) {
-	const note = "brokers returned 15.0 s of throttle time in the window: a client quota or a cluster limit"
+	const note = "a broker returned 15.0 s of throttle time in the window: a client quota or a cluster limit"
 	s := healthy(2)
 	s.E2E.E2E.P99 = 150
 	s.Send.ThrottledMs = val(15000)
@@ -247,7 +247,7 @@ func TestCapacityAndVerdict(t *testing.T) {
 		{"inconclusive after a pass", []Step{p99(stepWith(1, "pass", false), 8), {Multiple: 2, Verdict: StepVerdict{Status: "inconclusive", Reasons: []string{"host steal 8.0% on n: the host was contended"}}}}, 1, 0,
 			"✅ Sustains 1x the recorded window's rate; 2x was inconclusive (host steal 8.0% on n: the host was contended). p99 8.0 ms at 1x."},
 	}
-	const tail = "Brokers returned throttle time at "
+	const tail = "A broker returned throttle time at "
 	throttled := func(s Step) Step { s.Send.ThrottledMs = val(250); return s }
 	cases = append(cases, []struct {
 		name    string
