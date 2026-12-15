@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
 	"github.com/8BitTacoSupreme/understudy/internal/hdr"
@@ -12,12 +13,17 @@ import (
 
 func val(x float64) window.Value { return window.Value{V: x, OK: true} }
 
-// healthy is a step that passes every check at a 100 ms threshold.
+// windowStart is when healthy's 60-second window opens.
+var windowStart = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+
+// healthy is a step that passes every check at a 100 ms threshold, over a 60-second window.
 func healthy(m float64) Step {
 	return Step{
-		Multiple: m,
-		Send:     SendSummary{Scheduled: 10000, Sent: 10000, Acked: 10000, ThrottledMs: val(0), Delay: hdr.Latency{OK: true, P99: 2, Max: 4}, Ack: hdr.Latency{OK: true, P99: 5, Max: 9}},
-		E2E:      consume.Summary{E2E: consume.Latency{OK: true, N: 10000, P50: 5, P99: 20}},
+		Multiple:    m,
+		WindowStart: windowStart,
+		WindowEnd:   windowStart.Add(60 * time.Second),
+		Send:        SendSummary{Scheduled: 10000, Sent: 10000, Acked: 10000, ThrottledMs: val(0), Delay: hdr.Latency{OK: true, P99: 2, Max: 4}, Ack: hdr.Latency{OK: true, P99: 5, Max: 9}},
+		E2E:         consume.Summary{E2E: consume.Latency{OK: true, N: 10000, P50: 5, P99: 20}},
 		Brokers: []EndpointBroker{{Window: window.Broker{ID: "1", RequestHandlerIdle: val(0.9),
 			UnderReplicatedMax: val(0), ISRShrinks: val(0)}}},
 		Nodes: []EndpointNode{{Endpoint: "n", Window: window.Node{Nodename: "n", CPUSteal: val(0.01)}}},
@@ -89,15 +95,22 @@ func TestJudgeStep(t *testing.T) {
 		// Fast acks and Understudy behind: Understudy is the limit, not the cluster.
 		{"acks short and fast, sends behind", func(s *Step) { s.Send.Sent, s.Send.Acked = 7000, 7000 }, "inconclusive",
 			"fell behind schedule: sent 7000 of 10000 scheduled records, p99 send delay 2 ms: the cluster showed no sign of saturation, so Understudy itself may be the limit (its host's 1-minute load averaged 12.3 on 10 CPUs; Understudy used 3.1 cores)"},
-		// Brokers throttled Understudy: that is the cluster or a quota, not Understudy, so a
-		// step that fell behind fails (D1) instead of reading as inconclusive.
+		// Brokers throttled Understudy for at least 5% of the window: that is the cluster or a
+		// quota, not Understudy, so a step that fell behind fails (D1) instead of reading as
+		// inconclusive.
 		{"throttled, behind, healthy cluster", func(s *Step) { s.Send.Sent, s.Send.Acked, s.Send.ThrottledMs = 7000, 7000, val(4200) }, "fail",
 			"fell behind schedule: sent 7000 of 10000 scheduled records, p99 send delay 2 ms; brokers returned 4.2 s of throttle time in the window: a client quota or a cluster limit"},
+		{"throttled 5% of the window, behind, healthy cluster", func(s *Step) { s.Send.Sent, s.Send.Acked, s.Send.ThrottledMs = 7000, 7000, val(3000) }, "fail",
+			"p99 send delay 2 ms; brokers returned 3.0 s of throttle time in the window: a client quota or a cluster limit"},
+		// Under 5% the throttle doesn't explain falling behind: Understudy may still be the
+		// limit, and the throttle is named last. Under a second it reads in ms, never "0.0 s".
+		{"throttled under 5% of the window, behind, healthy cluster", func(s *Step) { s.Send.Sent, s.Send.Acked, s.Send.ThrottledMs = 7000, 7000, val(2999) }, "inconclusive",
+			"so Understudy itself may be the limit (its host's 1-minute load averaged 12.3 on 10 CPUs; Understudy used 3.1 cores)\nbrokers returned 3.0 s of throttle time in the window: a client quota or a cluster limit"},
+		{"throttled 30 ms, behind, healthy cluster", func(s *Step) { s.Send.Sent, s.Send.Acked, s.Send.ThrottledMs = 7000, 7000, val(30) }, "inconclusive",
+			"so Understudy itself may be the limit (its host's 1-minute load averaged 12.3 on 10 CPUs; Understudy used 3.1 cores)\nbrokers returned 30 ms of throttle time in the window: a client quota or a cluster limit"},
+		// Acks short is the cluster's failure whatever the throttle; the throttle is joined to it.
 		{"throttled, acks short", func(s *Step) { s.Send.Acked, s.Send.ThrottledMs = 9000, val(1500) }, "fail",
 			"the cluster acknowledged 9000 of 10000 scheduled records (ack p99 5 ms); brokers returned 1.5 s of throttle time in the window: a client quota or a cluster limit"},
-		// Under a second the figure reads in ms, never "0.0 s".
-		{"throttled 30 ms, behind, healthy cluster", func(s *Step) { s.Send.Sent, s.Send.Acked, s.Send.ThrottledMs = 7000, 7000, val(30) }, "fail",
-			"fell behind schedule: sent 7000 of 10000 scheduled records, p99 send delay 2 ms; brokers returned 30 ms of throttle time in the window: a client quota or a cluster limit"},
 		// Kept up despite the throttle: nothing to say.
 		{"throttled but kept up", func(s *Step) { s.Send.ThrottledMs = val(300) }, "pass", ""},
 		// acks=0: nothing measured the throttle, so the step is still Understudy's possible limit.
@@ -131,6 +144,10 @@ func TestJudgeStep(t *testing.T) {
 			// The throttle is named once, wherever it was joined.
 			if n := strings.Count(strings.Join(v.Reasons, "\n"), "of throttle time"); n > 1 {
 				t.Errorf("the throttle is named %d times: %q", n, v.Reasons)
+			}
+			// A measured 0 is no throttle, so nothing names one.
+			if s.Send.ThrottledMs.OK && s.Send.ThrottledMs.V == 0 && strings.Contains(strings.Join(v.Reasons, "\n"), "of throttle time") {
+				t.Errorf("an unthrottled step names a throttle: %q", v.Reasons)
 			}
 			// When the cluster failed too, falling behind is the cluster's, never Understudy's.
 			if v.Status == "fail" && strings.Contains(strings.Join(v.Reasons, "\n"), "Understudy itself may be the limit") {

@@ -84,6 +84,7 @@ const (
 	maxSendDelayMs        = 1000 // a p99 send delay above this is falling behind
 	minMatched            = 0.99 // share of acked records the observer must match
 	minRefineGap          = 0.05 // a narrower capacity range isn't worth another step
+	minThrottledShare     = 0.05 // throttle time, as a share of the window, that explains falling behind
 )
 
 // judge decides one step. A failure is the cluster not keeping up; inconclusive means the
@@ -145,11 +146,14 @@ func judge(s Step, p99Ms float64) StepVerdict {
 	landed := float64(snd.Acked) >= keptSchedule*float64(snd.Scheduled)
 	ackSlow := snd.Ack.P99 > p99Ms
 	// Brokers throttling Understudy is the cluster's doing, or a quota's: a step that fell
-	// behind while throttled is a failure, not Understudy's limit.
+	// behind while throttled for at least minThrottledShare of the window is a failure, not
+	// Understudy's limit. Less than that (a request quota on a metadata request) doesn't
+	// explain falling behind, so it is only named.
 	note := ""
 	if snd.ThrottledMs.OK && snd.ThrottledMs.V > 0 {
 		note = fmt.Sprintf("brokers returned %s of throttle time in the window: a client quota or a cluster limit", throttleAmount(snd.ThrottledMs.V))
 	}
+	heldBack := note != "" && snd.ThrottledMs.V >= minThrottledShare*float64(s.WindowEnd.Sub(s.WindowStart).Milliseconds())
 	switch {
 	case snd.Scheduled == 0:
 		u("nothing was scheduled in the window")
@@ -158,7 +162,7 @@ func judge(s Step, p99Ms float64) StepVerdict {
 		f("the cluster acknowledged %d of %d scheduled records (ack p99 %.0f ms)%s", snd.Acked, snd.Scheduled, snd.Ack.P99, joinNote(note))
 	case !sentOK:
 		msg := fmt.Sprintf("fell behind schedule: sent %d of %d scheduled records, p99 send delay %.0f ms", snd.Sent, snd.Scheduled, snd.Delay.P99)
-		if note != "" {
+		if heldBack {
 			f("%s%s", msg, joinNote(note))
 		} else if len(fails) > 0 || ackSlow {
 			f("%s", msg)
