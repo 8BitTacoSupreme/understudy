@@ -337,7 +337,7 @@ func steps(r *run.Result) [][]string {
 	head = append(append(append(append(head, distributionHead("send_delay")...), distributionHead("ack")...), "e2e_n"), distributionHead("e2e")...)
 	head = append(head, "rh_idle_min", "produce_total_time_ms_max",
 		"under_replicated_max", "isr_shrinks", "node_cpu_busy_max", "node_cpu_steal_max", "reconciliation_diff_pct", "reader_connections",
-		"host_load1", "understudy_cores", "cpus")
+		"host_load1", "understudy_cores", "cpus", "throttled_ms")
 	rows := [][]string{head}
 	if r.KeepUp == nil {
 		return rows
@@ -363,7 +363,7 @@ func steps(r *run.Result) [][]string {
 			num(worstNode(s.Nodes, func(n window.Node) window.Value { return n.CPUBusy })),
 			num(worstNode(s.Nodes, func(n window.Node) window.Value { return n.CPUSteal })),
 			num(s.Reconcile.DiffPct), i64(s.ReaderConnections),
-			num(s.Host.Load1), num(s.Host.Cores), cpus,
+			num(s.Host.Load1), num(s.Host.Cores), cpus, f(s.Send.ThrottledMs),
 		))
 	}
 	return rows

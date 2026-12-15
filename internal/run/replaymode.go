@@ -311,7 +311,8 @@ func (e *engine) analyzeStep(st *Step, ticks []tick, secs []consume.Second, stat
 // sendSummary is a step's SendSummary from what the producer did in its window, which
 // lasted seconds. lastErr is kept only if a send failed in it.
 func sendSummary(w replay.SendWindow, seconds int64, lastErr string) SendSummary {
-	s := SendSummary{Scheduled: w.Scheduled, Sent: w.Sent, Acked: w.Acked, Failed: w.Failed, Delay: w.Delay, Ack: w.Ack}
+	s := SendSummary{Scheduled: w.Scheduled, Sent: w.Sent, Acked: w.Acked, Failed: w.Failed, Delay: w.Delay, Ack: w.Ack,
+		ThrottledMs: float64(w.Throttle.Milliseconds())}
 	if seconds > 0 {
 		s.BytesPerSec = float64(w.Bytes) / float64(seconds)
 	}

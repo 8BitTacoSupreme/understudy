@@ -17,7 +17,7 @@ import (
 // cluster) replaces M1's test and target files. 3: a step's send delay and time to ack
 // (send.delay, send.ack) are distributions of every send and ack in its window, with p90;
 // they were the worst one-second p99 and max. E2E has p90 too. 4: no_loss.
-// 5: a step's host (1-minute load average, Understudy's cores).
+// 5: a step's host (1-minute load average, Understudy's cores) and send.throttled_ms.
 const ResultSchemaVersion = 5
 
 // Result is everything a run produced. It is written as run.json, and every other output

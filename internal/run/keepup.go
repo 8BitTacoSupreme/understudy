@@ -62,6 +62,9 @@ type SendSummary struct {
 	Delay     hdr.Latency `json:"delay"`
 	Ack       hdr.Latency `json:"ack"`
 	LastError string      `json:"last_error,omitempty"`
+	// ThrottledMs is how long the brokers throttled Understudy's producer in the window,
+	// summed over brokers: a client quota or a cluster limit.
+	ThrottledMs float64 `json:"throttled_ms"`
 }
 
 // StepVerdict is pass, fail or inconclusive, with every reason.
@@ -138,15 +141,23 @@ func judge(s Step, p99Ms float64) StepVerdict {
 	sentOK := float64(snd.Sent) >= keptSchedule*float64(snd.Scheduled) && snd.Delay.P99 <= maxSendDelayMs
 	landed := float64(snd.Acked) >= keptSchedule*float64(snd.Scheduled)
 	ackSlow := snd.Ack.P99 > p99Ms
+	// Brokers throttling Understudy is the cluster's doing, or a quota's: a step that fell
+	// behind while throttled is a failure, not Understudy's limit.
+	note := ""
+	if snd.ThrottledMs > 0 {
+		note = fmt.Sprintf("; brokers throttled Understudy for %.1f s in the window: a client quota or a cluster limit", snd.ThrottledMs/1000)
+	}
 	switch {
 	case snd.Scheduled == 0:
 		u("nothing was scheduled in the window")
 	case !landed && (sentOK || ackSlow):
 		// Understudy sent on time, or the broker was slow to ack: the cluster didn't keep up.
-		f("the cluster acknowledged %d of %d scheduled records (ack p99 %.0f ms)", snd.Acked, snd.Scheduled, snd.Ack.P99)
+		f("the cluster acknowledged %d of %d scheduled records (ack p99 %.0f ms)%s", snd.Acked, snd.Scheduled, snd.Ack.P99, note)
 	case !sentOK:
 		msg := fmt.Sprintf("fell behind schedule: sent %d of %d scheduled records, p99 send delay %.0f ms", snd.Sent, snd.Scheduled, snd.Delay.P99)
-		if len(fails) > 0 || ackSlow {
+		if note != "" {
+			f("%s%s", msg, note)
+		} else if len(fails) > 0 || ackSlow {
 			f("%s", msg)
 		} else {
 			u("%s: the cluster showed no sign of saturation, so Understudy itself may be the limit (%s)", msg, hostEvidence(s.Host))

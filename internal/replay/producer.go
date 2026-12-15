@@ -109,6 +109,7 @@ func NewProducer(ctx context.Context, conn []kgo.Opt, a *Approved, t config.Targ
 	opts := slices.Concat(conn, []kgo.Opt{
 		kgo.ClientID(ClientID),
 		kgo.RecordPartitioner(routePartitioner{keep: keep}),
+		kgo.WithHooks(throttleHook{st}),
 	}, producerOpts(t.Producer))
 	cl, err := kgo.NewClient(opts...)
 	if err != nil {
@@ -178,8 +179,10 @@ type SendSecond struct {
 	// second's acks.
 	Delay hdr.Latency `json:"delay"`
 	Ack   hdr.Latency `json:"ack"`
-	delay hdr.Hist
-	ack   hdr.Hist
+	// ThrottleMs is the broker throttle on this client in this second, summed over brokers.
+	ThrottleMs int64 `json:"throttle_ms"`
+	delay      hdr.Hist
+	ack        hdr.Hist
 }
 
 // SendWindow is what the producer did in a window of whole seconds.
@@ -188,6 +191,8 @@ type SendWindow struct {
 	Bytes                          int64 // key + value bytes sent
 	// Delay and Ack are the distributions of every send and every ack in the window.
 	Delay, Ack hdr.Latency
+	// Throttle is how long the brokers throttled this client in the window, summed over brokers.
+	Throttle time.Duration
 }
 
 // Stats collects SendSeconds.
@@ -257,6 +262,25 @@ func (s *Stats) failed(at time.Time, err error) {
 	s.lastErr = err.Error()
 }
 
+// throttled adds a broker's throttle (rounded up to a whole millisecond, so a short one
+// still counts) to the second it was reported in. It is not a send or an ack, so it does
+// not advance newest.
+func (s *Stats) throttled(at time.Time, d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.bucket(at.Unix()).ThrottleMs += int64((d + time.Millisecond - 1) / time.Millisecond)
+}
+
+// throttleHook records every broker throttle franz-go reports. franz-go calls it from its
+// own goroutines; Stats' lock covers that.
+type throttleHook struct{ st *Stats }
+
+func (h throttleHook) OnBrokerThrottle(_ kgo.BrokerMetadata, d time.Duration, _ bool) {
+	h.st.throttled(time.Now(), d)
+}
+
+var _ kgo.HookBrokerThrottle = throttleHook{}
+
 // Seconds returns a copy of every second in time order, with the delay percentiles filled in.
 func (s *Stats) Seconds() []SendSecond {
 	s.mu.Lock()
@@ -289,6 +313,7 @@ func (s *Stats) Window(from, to int64) SendWindow {
 		w.Acked += b.Acked
 		w.Failed += b.Failed
 		w.Bytes += b.Bytes
+		w.Throttle += time.Duration(b.ThrottleMs) * time.Millisecond
 		delays, acks = append(delays, &b.delay), append(acks, &b.ack)
 	}
 	w.Delay, w.Ack = hdr.MergedLatency(delays), hdr.MergedLatency(acks)

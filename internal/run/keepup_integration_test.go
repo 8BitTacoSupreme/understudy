@@ -196,6 +196,21 @@ thresholds:
 			t.Errorf("%gx host = load1 %v, cores %v on %d CPUs; want both known, 0 < cores <= CPUs", s.Multiple, h.Load1, h.Cores, h.CPUs)
 		}
 	}
+	// The broker throttles a producer over its quota: the first step over the quota's
+	// capacity records it and says so, and 1x (200 KB/s, under 500 KB/s) is never throttled.
+	for _, s := range ku.Steps {
+		t.Logf("%gx: throttled %.0f ms", s.Multiple, s.Send.ThrottledMs)
+		switch s.Multiple {
+		case ku.CapacityHigh:
+			if s.Send.ThrottledMs <= 0 || !strings.Contains(strings.Join(s.Verdict.Reasons, "\n"), "a client quota or a cluster limit") {
+				t.Errorf("%gx (the first step over the quota): throttled %.0f ms, reasons %q; want throttle time and the quota reason", s.Multiple, s.Send.ThrottledMs, s.Verdict.Reasons)
+			}
+		case 1:
+			if s.Send.ThrottledMs != 0 {
+				t.Errorf("1x (under the quota): throttled %.0f ms, want 0", s.Send.ThrottledMs)
+			}
+		}
+	}
 	if strings.Join(got, ", ") != "1x pass, 2x pass, 4x fail, 3x fail" {
 		t.Errorf("steps = %v; want 1x pass, 2x pass, 4x fail, 3x fail", got)
 	}

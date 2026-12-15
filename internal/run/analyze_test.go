@@ -137,11 +137,11 @@ func TestSeriesLabelsPhasesAndSources(t *testing.T) {
 // A step's send figures are its window's: counts, bytes per second over the window, and
 // send delay and time to ack as the window's distributions, each in its own place.
 func TestSendSummaryIsTheWindows(t *testing.T) {
-	w := replay.SendWindow{Scheduled: 1000, Sent: 990, Acked: 980, Failed: 2, Bytes: 50000,
+	w := replay.SendWindow{Scheduled: 1000, Sent: 990, Acked: 980, Failed: 2, Bytes: 50000, Throttle: 4200 * time.Millisecond,
 		Delay: hdr.Latency{OK: true, N: 990, P50: 0.4, P90: 1.1, P99: 3, Max: 9},
 		Ack:   hdr.Latency{OK: true, N: 980, P50: 5, P90: 8, P99: 12, Max: 40}}
 	s := sendSummary(w, 20, "boom")
-	want := SendSummary{Scheduled: 1000, Sent: 990, Acked: 980, Failed: 2, BytesPerSec: 2500, Delay: w.Delay, Ack: w.Ack, LastError: "boom"}
+	want := SendSummary{Scheduled: 1000, Sent: 990, Acked: 980, Failed: 2, BytesPerSec: 2500, ThrottledMs: 4200, Delay: w.Delay, Ack: w.Ack, LastError: "boom"}
 	if s != want {
 		t.Errorf("summary = %+v\nwant %+v", s, want)
 	}

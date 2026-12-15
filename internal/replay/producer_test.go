@@ -174,6 +174,33 @@ func TestStatsWindowPercentilesAreOfEverySend(t *testing.T) {
 	}
 }
 
+// A window's throttle is the broker throttle recorded in its seconds, each throttle
+// rounded up to a whole millisecond so a short one still counts.
+func TestStatsWindowSumsThrottle(t *testing.T) {
+	s := NewStats()
+	t0 := time.Unix(1_800_000_000, 0)
+	s.throttled(t0, 30*time.Millisecond)
+	s.throttled(t0, 20*time.Millisecond)
+	s.throttled(t0.Add(time.Second), 400*time.Microsecond)
+	s.throttled(t0.Add(5*time.Second), 10*time.Millisecond) // outside the window
+	if got, want := s.Window(t0.Unix(), t0.Unix()+2).Throttle, 51*time.Millisecond; got != want {
+		t.Errorf("window throttle = %v, want %v (30 + 20 + 400us rounded up to 1)", got, want)
+	}
+	if got := s.Window(t0.Unix()+2, t0.Unix()+5).Throttle; got != 0 {
+		t.Errorf("a window with no throttle reads %v, want 0", got)
+	}
+}
+
+// The hook franz-go calls on a broker's throttle records into the current second.
+func TestThrottleHookRecords(t *testing.T) {
+	s := NewStats()
+	before := time.Now().Unix()
+	throttleHook{s}.OnBrokerThrottle(kgo.BrokerMetadata{}, 30*time.Millisecond, true)
+	if got := s.Window(before, time.Now().Unix()+1).Throttle; got != 30*time.Millisecond {
+		t.Errorf("window throttle after the hook = %v, want 30ms", got)
+	}
+}
+
 // Failed is the run's failed sends, every second of it, read without merging any latency
 // histogram: no-loss needs only the count.
 func TestStatsFailedCountsEveryFailedSend(t *testing.T) {

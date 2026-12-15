@@ -220,7 +220,7 @@ func keepUpSample() *run.Result {
 		Verdict: "✅ Sustains 1x the recorded window's rate and fails at 2x. p99 7.5 ms at 1x.",
 		Steps: []run.Step{
 			{Index: 0, Multiple: 1, WindowStart: t0, WindowEnd: t0.Add(20 * time.Second),
-				Send: run.SendSummary{Scheduled: 4000, Sent: 4000, Acked: 4000, BytesPerSec: 200000,
+				Send: run.SendSummary{Scheduled: 4000, Sent: 4000, Acked: 4000, BytesPerSec: 200000, ThrottledMs: 4200,
 					Delay: consume.Latency{OK: true, N: 4000, P50: 0.5, P90: 1, P99: 1.5, Max: 3}, Ack: consume.Latency{OK: true, N: 4000, P50: 2, P90: 3, P99: 4, Max: 8}},
 				E2E:     consume.Summary{Records: 4000, E2E: consume.Latency{OK: true, N: 4000, P50: 5, P90: 6, P99: 7.5, Max: 12}},
 				Brokers: healthy, Verdict: run.StepVerdict{Status: "pass"}, ReaderConnections: 2,
@@ -252,10 +252,10 @@ func TestKeepUpOutputs(t *testing.T) {
 		"The source topics are on the target cluster",
 		"| Step | Multiple | Result | Landed / sent / scheduled |",
 		"| Send delay p50 / p90 / p99 / max | Time to ack p50 / p90 / p99 / max | E2E p50 / p90 / p99 / max |",
-		"| 0 | 1x | pass | 4000 / 4000 / 4000 | 200000 | 0.5 / 1.0 / 1.5 / 3.0 ms | 2.0 / 3.0 / 4.0 / 8.0 ms | 5.00 / 6.00 / 7.50 / 12.00 ms | 95.0% | 0.400 ms | 12.3 / 3.1 |",
-		"| Produce ms (worst) | Host load / Understudy cores | Reasons |",
+		"| 0 | 1x | pass | 4000 / 4000 / 4000 | 200000 | 0.5 / 1.0 / 1.5 / 3.0 ms | 2.0 / 3.0 / 4.0 / 8.0 ms | 5.00 / 6.00 / 7.50 / 12.00 ms | 95.0% | 0.400 ms | 12.3 / 3.1 | 4.2 |  |",
+		"| Produce ms (worst) | Host load / Understudy cores | Throttled s | Reasons |",
 		// Step 1 has no host evidence: n/a with the reasons, never "0.0 / 0.0" and never blank.
-		"| 1 | 2x | **fail** | 5900 / 6000 / 8000 | 300000 | 900.0 / 1500.0 / 1800.0 / 2500.0 ms | 700.0 / 1200.0 / 1500.0 / 2400.0 ms | 300.00 / 600.00 / 900.00 / 1500.00 ms | 10.0% | 9.000 ms | n/a (no samples in the window) / n/a (fewer than two samples in the window) | E2E p99 900.0 ms is over the 100 ms threshold; request handlers 10% idle on broker 1 (below 20%) |",
+		"| 1 | 2x | **fail** | 5900 / 6000 / 8000 | 300000 | 900.0 / 1500.0 / 1800.0 / 2500.0 ms | 700.0 / 1200.0 / 1500.0 / 2400.0 ms | 300.00 / 600.00 / 900.00 / 1500.00 ms | 10.0% | 9.000 ms | n/a (no samples in the window) / n/a (fewer than two samples in the window) | 0.0 | E2E p99 900.0 ms is over the 100 ms threshold; request handlers 10% idle on broker 1 (below 20%) |",
 		"| 1 (2x) | 1 | 4/5 |", // per-step broker row
 		"- 21:01:10Z step 1 http://b1/metrics: timeout",
 		"| producer | understudy-replay | linger.ms | 5 (ProducerLinger) |",
@@ -291,9 +291,12 @@ func TestKeepUpOutputs(t *testing.T) {
 			t.Errorf("steps.csv step 1 %s = %q, want %q", k, got, want)
 		}
 	}
-	// Step 0 has host evidence: the CSV row ends with its three columns, appended after reader_connections.
-	if row, n := rows[1], len(rows[1]); n < 4 || row[n-4] != "2" || row[n-3] != "12.3" || row[n-2] != "3.1" || row[n-1] != "10" {
-		t.Errorf("steps.csv step 0 ends %q, want ...,reader_connections 2, 12.3, 3.1, 10", row[max(0, n-4):])
+	// Step 0 has host evidence and a throttle: the CSV row ends with its columns, appended after reader_connections.
+	if row, n := rows[1], len(rows[1]); n < 5 || row[n-5] != "2" || row[n-4] != "12.3" || row[n-3] != "3.1" || row[n-2] != "10" || row[n-1] != "4200" {
+		t.Errorf("steps.csv step 0 ends %q, want ...,reader_connections 2, 12.3, 3.1, 10, throttled_ms 4200", row[max(0, n-5):])
+	}
+	if i, ok := col["throttled_ms"]; !ok || rows[2][i] != "0" {
+		t.Errorf("steps.csv step 1 throttled_ms = %q (column found %v), want a measured 0", rows[2][col["throttled_ms"]], ok)
 	}
 	for k, want := range map[string]string{"host_load1": "12.3", "understudy_cores": "3.1", "cpus": "10"} {
 		if i, ok := col[k]; !ok || rows[1][i] != want {
