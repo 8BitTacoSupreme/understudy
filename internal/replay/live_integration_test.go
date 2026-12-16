@@ -1052,3 +1052,33 @@ func TestLiveGroupNotReadyInTimeIsRemoved(t *testing.T) {
 		t.Errorf("after a failed start, group %s is %q (error %v); want Dead", name, d.State, d.Err)
 	}
 }
+
+// A start whose ctx ends while it waits for the group (a Ctrl-C) still removes the group,
+// and its error is the ctx's, blaming no ACL. Every join is refused, as above, so the group
+// is never ready and the ctx's 3 s deadline lands in the minute's wait.
+func TestLiveGroupCancelledStartIsRemovedAndBlamesNoACL(t *testing.T) {
+	boot := liveBootstrap(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cl, adm := liveGroupClient(t, boot)
+	topic, _ := liveGroupTopic(t, ctx, cl, adm)
+	name := liveGroupName()
+	cleanupGroup(t, adm, name)
+	refused := []kgo.Opt{kgo.SeedBrokers(boot), kgo.SessionTimeout(31 * time.Minute)}
+	sctx, scancel := context.WithTimeout(ctx, 3*time.Second)
+	defer scancel()
+	_, err := StartGroup(sctx, refused, name, 2, time.Second, map[string]map[int32]int64{topic: {0: 0, 1: 0, 2: 0}}, time.Minute)
+	if err == nil {
+		t.Fatal("StartGroup with every join refused and its ctx ending: no error")
+	}
+	if !errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "needs READ") {
+		t.Errorf("StartGroup whose ctx ended while it waited: %v; want the ctx's deadline, no ACL", err)
+	}
+	ds, err := adm.DescribeGroups(ctx, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := ds[name]; d.State != "Dead" {
+		t.Errorf("after a cancelled start, group %s is %q (error %v); want Dead", name, d.State, d.Err)
+	}
+}

@@ -2,6 +2,7 @@ package replay
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -24,6 +25,9 @@ const GroupClientID = "understudy-consumer"
 
 // groupPoll bounds each member's poll, so a reset is served even when nothing flows.
 const groupPoll = 250 * time.Millisecond
+
+// groupCleanup bounds removing the group after a failed start.
+const groupCleanup = 30 * time.Second
 
 // Group is Understudy's own consumer group on the target: members that read the replayed
 // topics and drop every record, so the group's lag says whether a consumer keeps up.
@@ -133,11 +137,15 @@ func unreset(ends map[string]map[int32]int64, members ...kadm.TopicsSet) error {
 // StartGroup commits start for the new group name, then starts members clients that read
 // start's topics from there, and returns once every partition in start is assigned and
 // every member has joined. If that takes longer than wait, or the commit or a client
-// fails, it stops what it started and says why, with the ACL the group needs. conn
-// reaches the target (kconn.Opts).
+// fails, it stops what it started and says why, with the ACL the group needs; if ctx ends
+// it, it still stops what it started, and the error is ctx's. conn reaches the target
+// (kconn.Opts).
 func StartGroup(ctx context.Context, conn []kgo.Opt, name string, members int, commitInterval time.Duration,
 	start map[string]map[int32]int64, wait time.Duration) (*Group, error) {
 	fail := func(cause error) error {
+		if errors.Is(cause, ctx.Err()) { // the caller ended the start (ctx.Err() is nil until then): no ACL to blame
+			return fmt.Errorf("consumer group %s: %w", name, cause)
+		}
 		return fmt.Errorf("consumer group %s: %w: Understudy's own group needs READ on consumer groups prefixed %q; set target.consumers.members: 0 to run without it",
 			name, cause, config.OwnGroupPrefix)
 	}
@@ -146,6 +154,13 @@ func StartGroup(ctx context.Context, conn []kgo.Opt, name string, members int, c
 		return nil, fail(err)
 	}
 	g := &Group{name: name, admCl: admCl, adm: kadm.NewClient(admCl), st: NewStats()}
+	// abort stops what StartGroup started, on a ctx of its own: ctx may be what ended the
+	// start, and a dead one would leave the group and its commit behind.
+	abort := func(cause error) error {
+		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), groupCleanup)
+		defer cancel()
+		return errors.Join(fail(cause), g.Close(cctx))
+	}
 	// The group is new and empty, so a plain commit is accepted: lag is defined from the
 	// first tick, and the members start where it says.
 	var offsets kadm.Offsets
@@ -187,16 +202,14 @@ func StartGroup(ctx context.Context, conn []kgo.Opt, name string, members int, c
 			kgo.WithHooks(throttleHook{g.st}),
 		})...)
 		if err != nil {
-			_ = g.Close(ctx)
-			return nil, fail(err)
+			return nil, abort(err)
 		}
 		m.cl = cl
 		g.members = append(g.members, m)
 		g.wg.Go(func() { g.poll(pctx, m) })
 	}
 	if err := g.ready(ctx, start, members, wait); err != nil {
-		_ = g.Close(ctx)
-		return nil, fail(err)
+		return nil, abort(err)
 	}
 	return g, nil
 }

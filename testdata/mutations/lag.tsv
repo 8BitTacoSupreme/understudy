@@ -16,6 +16,8 @@ internal/replay/group.go	m.cl.SetOffsets(set)	_ = set	./internal/replay/	integra
 internal/replay/group.go	m.cl.CommitOffsetsSync(ctx, set,	m.cl.CommitOffsetsSync(ctx, nil,	./internal/replay/	integration	-run TestLiveGroup
 internal/replay/group.go	_ = cl.CommitUncommittedOffsets(ctx)	_ = ctx	./internal/replay/	integration	-run TestLiveGroup
 internal/replay/group.go	g.adm.DeleteGroups(ctx, g.name)	g.adm.DeleteGroups(ctx)	./internal/replay/	integration	-run TestLiveGroup
-internal/replay/group.go	if err := g.ready(ctx, start, members, wait); err != nil {\n\t\t_ = g.Close(ctx)	if err := g.ready(ctx, start, members, wait); err != nil {\n\t\t_ = ctx	./internal/replay/	integration	-run TestLiveGroup
+internal/replay/group.go	if err := g.ready(ctx, start, members, wait); err != nil {\n\t\treturn nil, abort(err)	if err := g.ready(ctx, start, members, wait); err != nil {\n\t\treturn nil, fail(err)	./internal/replay/	integration	-run TestLiveGroup
 internal/replay/group.go	if !slices.ContainsFunc(members,	if false && !slices.ContainsFunc(members,	./internal/replay/
 internal/replay/group.go	return unreset(ends, sets...)	return nil	./internal/replay/	integration	-run TestLiveGroup
+internal/replay/group.go	context.WithTimeout(context.WithoutCancel(ctx), groupCleanup)	context.WithTimeout(ctx, groupCleanup)	./internal/replay/	integration	-run TestLiveGroup
+internal/replay/group.go	if errors.Is(cause, ctx.Err()) {	if false {	./internal/replay/	integration	-run TestLiveGroup
