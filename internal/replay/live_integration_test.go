@@ -1014,6 +1014,12 @@ func TestLiveGroupResetToCommitsTheGivenOffsets(t *testing.T) {
 	}
 	committed(g, at(50))
 	readTo(g, 3*50)
+	// A partition no member holds (the topic has three) is reported, not skipped.
+	beyond := at(100)
+	beyond[topic][3] = 100
+	if err := g.ResetTo(ctx, beyond); err == nil || err.Error() != "3 of 4 partitions reset (not reset: "+topic+"[3]): the group was rebalancing" {
+		t.Errorf("ResetTo with a partition no member holds: %v", err)
+	}
 	if err := closeGroup(ctx); err != nil {
 		t.Fatal(err)
 	}

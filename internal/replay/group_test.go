@@ -1,11 +1,44 @@
 package replay
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kadm"
 )
+
+// A reset must reach every partition it was given: one that lands in a rebalance can find
+// a partition held by no member, and skipping it silently would carry a backlog into the
+// step. Members each report what they set; together they must cover ends.
+func TestUnresetNamesThePartitionsNoMemberReset(t *testing.T) {
+	ends := map[string]map[int32]int64{"orders": {0: 100, 1: 100, 2: 100}, "refunds": {0: 7}}
+	set := func(topic string, ps ...int32) kadm.TopicsSet {
+		s := kadm.TopicsSet{}
+		s.Add(topic, ps...)
+		return s
+	}
+	all := set("orders", 0, 1, 2)
+	all.Add("refunds", 0)
+	cases := []struct {
+		name    string
+		members []kadm.TopicsSet
+		want    string // "" for no error
+	}{
+		{"one member reset everything", []kadm.TopicsSet{all}, ""},
+		{"two members cover everything between them", []kadm.TopicsSet{set("orders", 0, 2), func() kadm.TopicsSet { s := set("orders", 1); s.Add("refunds", 0); return s }()}, ""},
+		{"one partition missing", []kadm.TopicsSet{set("orders", 0, 2), set("refunds", 0)},
+			"3 of 4 partitions reset (not reset: orders[1]): the group was rebalancing"},
+		{"a member with nothing, another missing two", []kadm.TopicsSet{nil, set("orders", 1)},
+			"1 of 4 partitions reset (not reset: orders[0], orders[2], refunds[0]): the group was rebalancing"},
+	}
+	for _, c := range cases {
+		got := fmt.Sprint(unreset(ends, c.members...))
+		if c.want == "" && got != "<nil>" || c.want != "" && got != c.want {
+			t.Errorf("%s: unreset = %s, want %q", c.name, got, c.want)
+		}
+	}
+}
 
 // A rebalance counts once however many members saw it: members of one rebalance share its
 // generation. Both ends of the window count.

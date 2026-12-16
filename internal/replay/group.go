@@ -3,7 +3,9 @@ package replay
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -53,7 +55,13 @@ type member struct {
 type reset struct {
 	ctx  context.Context
 	ends map[string]map[int32]int64
-	done chan<- error
+	done chan<- resetDone
+}
+
+// resetDone is what one member reset: the partitions it set and committed, or its error.
+type resetDone struct {
+	set kadm.TopicsSet
+	err error
 }
 
 // groupEvent is one assign, revoke or loss a member's callback saw, with the member's
@@ -100,6 +108,26 @@ func notReady(start map[string]map[int32]int64, members int, state string, joine
 		return fmt.Sprintf("%d of %d members joined", joined, members)
 	}
 	return ""
+}
+
+// unreset names the partitions in ends that no member reset, or is nil when the members
+// (each reporting what it set and committed) cover them all. A member resets only what it
+// holds, so a reset that lands in a rebalance finds partitions held by no one.
+func unreset(ends map[string]map[int32]int64, members ...kadm.TopicsSet) error {
+	var missing []string
+	n := 0
+	for _, t := range slices.Sorted(maps.Keys(ends)) {
+		for _, p := range slices.Sorted(maps.Keys(ends[t])) {
+			n++
+			if !slices.ContainsFunc(members, func(s kadm.TopicsSet) bool { return s.Lookup(t, p) }) {
+				missing = append(missing, fmt.Sprintf("%s[%d]", t, p))
+			}
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%d of %d partitions reset (not reset: %s): the group was rebalancing", n-len(missing), n, strings.Join(missing, ", "))
 }
 
 // StartGroup commits start for the new group name, then starts members clients that read
@@ -244,7 +272,8 @@ func (g *Group) poll(ctx context.Context, m *member) {
 		cancel()
 		select {
 		case r := <-m.resets:
-			r.done <- m.reset(r.ctx, r.ends)
+			set, err := m.reset(r.ctx, r.ends)
+			r.done <- resetDone{set, err}
 		default:
 		}
 		m.cl.AllowRebalance()
@@ -253,9 +282,10 @@ func (g *Group) poll(ctx context.Context, m *member) {
 
 // reset moves m's partitions that are in ends to those offsets and commits exactly them:
 // the offsets it set, not what franz-go tracks as uncommitted, so the commit doesn't
-// depend on what the member has polled.
-func (m *member) reset(ctx context.Context, ends map[string]map[int32]int64) error {
+// depend on what the member has polled. It returns the partitions it set and committed.
+func (m *member) reset(ctx context.Context, ends map[string]map[int32]int64) (kadm.TopicsSet, error) {
 	set := map[string]map[int32]kgo.EpochOffset{}
+	var done kadm.TopicsSet
 	m.mu.Lock()
 	m.owned.Each(func(t string, p int32) {
 		if o, ok := ends[t][p]; ok {
@@ -263,11 +293,12 @@ func (m *member) reset(ctx context.Context, ends map[string]map[int32]int64) err
 				set[t] = map[int32]kgo.EpochOffset{}
 			}
 			set[t][p] = kgo.EpochOffset{Epoch: -1, Offset: o}
+			done.Add(t, p)
 		}
 	})
 	m.mu.Unlock()
 	if len(set) == 0 {
-		return nil
+		return nil, nil
 	}
 	m.cl.SetOffsets(set)
 	var err error
@@ -283,14 +314,17 @@ func (m *member) reset(ctx context.Context, ends map[string]map[int32]int64) err
 			}
 		}
 	})
-	return err
+	if err != nil {
+		return nil, err
+	}
+	return done, nil
 }
 
 // ResetTo moves every member's partitions to ends and commits them. Each member does it
-// in its own poll loop, between polls. It returns once every member has, or with the
-// first error.
+// in its own poll loop, between polls. It returns once every member has, with the first
+// error, or with unreset's error when the members together didn't reset all of ends.
 func (g *Group) ResetTo(ctx context.Context, ends map[string]map[int32]int64) error {
-	done := make(chan error, len(g.members))
+	done := make(chan resetDone, len(g.members))
 	for _, m := range g.members {
 		select {
 		case m.resets <- reset{ctx: ctx, ends: ends, done: done}:
@@ -298,17 +332,19 @@ func (g *Group) ResetTo(ctx context.Context, ends map[string]map[int32]int64) er
 			return ctx.Err()
 		}
 	}
+	sets := make([]kadm.TopicsSet, 0, len(g.members))
 	for range g.members {
 		select {
-		case err := <-done:
-			if err != nil {
-				return err
+		case r := <-done:
+			if r.err != nil {
+				return r.err
 			}
+			sets = append(sets, r.set)
 		case <-ctx.Done():
 			return ctx.Err()
 		}
 	}
-	return nil
+	return unreset(ends, sets...)
 }
 
 // Rebalances is how many rebalances the members saw in [from, to].
