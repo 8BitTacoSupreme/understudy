@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
 
+	"github.com/8BitTacoSupreme/understudy/internal/config"
 	"github.com/8BitTacoSupreme/understudy/internal/scrape"
 	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
@@ -61,25 +63,72 @@ func lagSampleOf(l kadm.DescribedGroupLags, g string) lagSample {
 	return lagSample{Lag: window.Value{V: float64(lag), OK: true}, End: end}
 }
 
-// lagGroups is the one place the sampled groups are listed: target.observeGroups now,
-// plus Understudy's own group once it exists.
+// ownGroup is the name of Understudy's own consumer group, understudy-<run_id>, in mirror
+// mode with members > 0; "" when the group is off.
+func ownGroup(cfg *config.Config, runID string) string {
+	if cfg.Source.Mode != "mirror" || *cfg.Target.Consumers.Members <= 0 {
+		return ""
+	}
+	return config.OwnGroupPrefix + runID
+}
+
+// groupLeftNote is the run's note when Understudy's group couldn't be deleted.
+func groupLeftNote(name string, err error) string {
+	return fmt.Sprintf("consumer group %s was not deleted (%v): delete it with kafka-consumer-groups --bootstrap-server <bootstrap> --delete --group %s", name, err, name)
+}
+
+// closableGroup is what closeGroup needs of Understudy's group (*replay.Group).
+type closableGroup interface {
+	Close(ctx context.Context) error
+	Name() string
+}
+
+// groupCloseTimeout bounds closing Understudy's group: members leaving, then the delete.
+const groupCloseTimeout = 30 * time.Second
+
+// closeGroup closes g, once, and returns notes with groupLeftNote added if the group
+// couldn't be deleted: a run never leaves its group behind without saying so.
+func closeGroup(g closableGroup, notes []string) []string {
+	ctx, cancel := context.WithTimeout(context.Background(), groupCloseTimeout)
+	defer cancel()
+	if err := g.Close(ctx); err != nil {
+		return append(notes, groupLeftNote(g.Name(), err))
+	}
+	return notes
+}
+
+// lagGroups is the one place the sampled groups are listed: target.observeGroups, plus
+// Understudy's own group when it is on.
 func (e *engine) lagGroups() []string {
-	return slices.Clone(e.cfg.Target.ObserveGroups)
+	groups := slices.Clone(e.cfg.Target.ObserveGroups)
+	if g := ownGroup(e.cfg, e.r.RunID); g != "" {
+		groups = append(groups, g)
+	}
+	return groups
+}
+
+// lagClient opens the understudy-lag admin client the lag samples go through (in mirror
+// mode, each step's end offsets too). With no groups it opens nothing and returns nil.
+func (e *engine) lagClient(groups []string) (*kadm.Client, error) {
+	if len(groups) == 0 {
+		return nil, nil
+	}
+	kc, err := kgo.NewClient(slices.Concat(e.conn, []kgo.Opt{kgo.ClientID("understudy-lag")})...)
+	if err != nil {
+		return nil, err
+	}
+	return kadm.NewClient(kc), nil
 }
 
 // lagSampler opens the admin client the lag samples go through and returns the function
 // that takes one sample, and the one that closes the client. With no groups it returns a
 // nil function. A failed call marks every group missing, with the error.
 func (e *engine) lagSampler(groups []string) (func(context.Context) map[string]lagSample, func(), error) {
-	if len(groups) == 0 {
-		return nil, func() {}, nil
+	adm, err := e.lagClient(groups)
+	if adm == nil {
+		return nil, func() {}, err
 	}
-	kc, err := kgo.NewClient(slices.Concat(e.conn, []kgo.Opt{kgo.ClientID("understudy-lag")})...)
-	if err != nil {
-		return nil, nil, err
-	}
-	adm := kadm.NewClient(kc)
-	return lagSampleFunc(adm.Lag, groups), kc.Close, nil
+	return lagSampleFunc(adm.Lag, groups), adm.Close, nil
 }
 
 // lagCall is the one kadm call the sampler makes; tests give it a fake.

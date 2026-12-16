@@ -182,6 +182,8 @@ func (e *engine) mirror(ctx context.Context) {
 	// Before the session opens, so a run that can't open one still reports as keep-up.
 	tm := e.timing()
 	r.KeepUp = &KeepUp{WarmupSeconds: tm.Warmup.Seconds(), StepSeconds: tm.Step.Seconds()}
+	c := e.cfg.Target.Consumers
+	r.Consumer = &ConsumerInfo{Group: ownGroup(e.cfg, r.RunID), Members: *c.Members, CommitIntervalMs: *c.CommitIntervalMs}
 	s, err := e.openSession(ctx)
 	if err != nil {
 		r.Status, r.Reason, r.Finished = "failed", err.Error(), time.Now().UTC()
@@ -205,10 +207,14 @@ func (e *engine) mirror(ctx context.Context) {
 		r.NoLoss.Status, r.NoLoss.Verdict = "inconclusive", "⚠️ No-loss: stopped by signal before the check finished."
 	}
 	r.Series = series(s.sc.ticks(), e.jmx, e.node, r.Preflight.JMXBroker, s.obs.Seconds(), s.stats.Seconds(), stepPhase(r.KeepUp.Steps), e.topics)
+	lagNote := "Consumer lag (thresholds.maxLagGrowthPerMin) is not measured yet: M2 watches no application consumers."
+	if r.Consumer.Group == "" {
+		lagNote = "Understudy's consumer group was off (target.consumers.members: 0): consumer lag was not judged."
+	}
 	r.Notes = append(r.Notes,
 		"Mirror mode: each step replays the window at a multiple of its recorded rate. E2E is send to read, matched by partition and offset on Understudy's own clock (ADR-0004), so it includes the producer's linger and batching.",
 		"A step passes when Understudy kept the schedule, E2E p99 stayed under the threshold, no produce failed, every broker's request handlers were at least 20% idle, and no partition was under-replicated or shrank its ISR. Host steal over 5%, a missing measurement, or Understudy itself falling behind make a step inconclusive. A step that fell behind while a broker returned throttle time for at least 5% of the window fails instead: a client quota or a cluster limit held it back.",
-		"Consumer lag (thresholds.maxLagGrowthPerMin) is not measured yet: M2 watches no application consumers.",
+		lagNote,
 		"Broker TotalTimeMs is rounded to whole ms per request by Kafka (RequestChannel.scala), so sub-ms requests count as 0.",
 	)
 }
@@ -238,6 +244,8 @@ func (e *engine) keepUp(ctx context.Context, s *session) (aborted bool) {
 		if !ok {
 			break
 		}
+		// Before the step's clock starts, so the reset doesn't eat its warmup.
+		rerr := s.resetGroup(ctx, e.topics)
 		st := Step{Index: i, Multiple: m, Refine: refine, Started: time.Now().UTC()}
 		st.WindowStart = st.Started.Add(tm.Warmup)
 		st.WindowEnd = st.WindowStart.Add(tm.Step)
@@ -258,6 +266,8 @@ func (e *engine) keepUp(ctx context.Context, s *session) (aborted bool) {
 		e.analyzeStep(&st, s.sc.ticks(), s.obs.Seconds(), s.stats)
 		if serr != nil {
 			st.Verdict = StepVerdict{Status: "inconclusive", Reasons: []string{"replay error: " + serr.Error()}}
+		} else if rerr != nil {
+			st.Verdict = StepVerdict{Status: "inconclusive", Reasons: []string{"Understudy's consumer group couldn't start the step at the topics' end: " + rerr.Error()}}
 		} else {
 			st.Verdict = judge(st, *cfg.Thresholds.P99Ms)
 		}

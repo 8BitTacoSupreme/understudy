@@ -18,8 +18,10 @@ import (
 // (send.delay, send.ack) are distributions of every send and ack in its window, with p90;
 // they were the worst one-second p99 and max. E2E has p90 too. 4: no_loss.
 // 5: a step's host (steps[].host: load1, understudy_cores, cpus) and send.throttled_ms,
-// a {v, ok, why} value in ms, not ok under acks=0.
-const ResultSchemaVersion = 5
+// a {v, ok, why} value in ms, not ok under acks=0. 6: consumer (mirror mode: Understudy's
+// own consumer group, {group, members, commit_interval_ms}, group "" when off), and each
+// sampled group's committed lag in the time series (source group:<name>, lag_records).
+const ResultSchemaVersion = 6
 
 // Result is everything a run produced. It is written as run.json, and every other output
 // file is derived from it.
@@ -61,6 +63,16 @@ type Result struct {
 	KeepUp *KeepUp     `json:"keep_up,omitempty"`
 	NoLoss *NoLoss     `json:"no_loss,omitempty"`
 	Replay *ReplayInfo `json:"replay,omitempty"`
+	// Consumer is Understudy's own consumer group (mirror mode).
+	Consumer *ConsumerInfo `json:"consumer,omitempty"`
+}
+
+// ConsumerInfo is Understudy's own consumer group as the run set it up. Group is "" when
+// it is off (target.consumers.members: 0).
+type ConsumerInfo struct {
+	Group            string `json:"group"`
+	Members          int    `json:"members"`
+	CommitIntervalMs int    `json:"commit_interval_ms"`
 }
 
 // Verdicts is the README's verdict block: one line per test that ran, in the order

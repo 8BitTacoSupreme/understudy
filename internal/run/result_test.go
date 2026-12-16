@@ -21,10 +21,9 @@ func TestVerdictsListEachTestThatRan(t *testing.T) {
 	}
 }
 
-// run.json version 5 adds a step's host (1-minute load average, Understudy's cores) and
-// send.throttled_ms.
-func TestResultSchemaVersionIs5(t *testing.T) {
-	if ResultSchemaVersion != 5 {
-		t.Errorf("ResultSchemaVersion = %d, want 5 (step host)", ResultSchemaVersion)
+// run.json version 6 adds consumer, Understudy's own consumer group.
+func TestResultSchemaVersionIs6(t *testing.T) {
+	if ResultSchemaVersion != 6 {
+		t.Errorf("ResultSchemaVersion = %d, want 6 (consumer group)", ResultSchemaVersion)
 	}
 }
