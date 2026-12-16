@@ -344,6 +344,37 @@
           ],
           "default": "send",
           "description": "Replay modes: the timestamp on each replayed record. send: when Understudy sends it, so time-based retention and event-time jobs see the replay as happening now. source: the original timestamp; preflight then checks that the target topics' retention covers the replay window."
+        },
+        "consumers": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Mirror mode only: Understudy's own consumer group, which reads the replayed topics so consumer lag can be measured and judged. Ignored in observe mode.",
+          "properties": {
+            "members": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 1,
+              "description": "Group members, each its own client. Members beyond the partition count sit idle. 0 turns the group off: no group is made and lag isn't judged."
+            },
+            "commitIntervalMs": {
+              "type": "integer",
+              "minimum": 100,
+              "default": 5000,
+              "description": "How often members commit offsets (Java's auto.commit.interval.ms default)."
+            }
+          }
+        },
+        "observeGroups": {
+          "type": "array",
+          "uniqueItems": true,
+          "description": "Consumer groups to watch, read-only: their lag is reported, never judged. Understudy never joins, commits or resets them. Names starting with understudy- belong to Understudy's own groups.",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "not": {
+              "pattern": "^understudy-"
+            }
+          }
         }
       }
     },
@@ -474,7 +505,8 @@
         "maxLagGrowthPerMin": {
           "type": "number",
           "minimum": 0,
-          "default": 0
+          "default": 0,
+          "description": "How far consumer lag may grow, in records per minute: the group's total over its partitions. 0: lag may not grow beyond one commit interval."
         },
         "recoverySeconds": {
           "type": "integer",

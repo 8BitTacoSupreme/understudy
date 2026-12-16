@@ -174,6 +174,20 @@ type Target struct {
 	AllowClusterIDs []string `yaml:"allowClusterIds" json:"allowClusterIds,omitempty"`
 	Producer        Producer `yaml:"producer" json:"producer"`
 	Timestamps      string   `yaml:"timestamps" json:"timestamps"`
+	// Consumers is Understudy's own consumer group (mirror mode; ignored when observing).
+	Consumers Consumers `yaml:"consumers" json:"consumers"`
+	// ObserveGroups are read-only: their lag is reported, never judged.
+	ObserveGroups []string `yaml:"observeGroups" json:"observeGroups,omitempty"`
+}
+
+// OwnGroupPrefix starts the name of every group Understudy creates (understudy-<run_id>),
+// so observeGroups may not use it.
+const OwnGroupPrefix = "understudy-"
+
+// Consumers configures Understudy's own consumer group. Members 0 turns the group off.
+type Consumers struct {
+	Members          *int `yaml:"members" json:"members"`
+	CommitIntervalMs *int `yaml:"commitIntervalMs" json:"commitIntervalMs"`
 }
 
 // Producer mirrors the applications' Java producer settings.
@@ -347,6 +361,8 @@ func (c *Config) applyDefaults() {
 	if c.Target.Timestamps == "" {
 		c.Target.Timestamps = "send"
 	}
+	orDefault(&c.Target.Consumers.Members, 1)
+	orDefault(&c.Target.Consumers.CommitIntervalMs, 5000)
 	k := &c.Tests.KeepUp
 	orDefault(&k.Enabled, true)
 	if k.Multiples == nil {
@@ -672,6 +688,25 @@ func (c *Config) checkTarget(errs *fieldErrors) {
 		errs.add("target.producer.batchBytes", "%d is below the minimum of 1024", *pr.BatchBytes)
 	}
 	errs.oneOf("target.timestamps", t.Timestamps, Enums["target.timestamps"])
+	if *t.Consumers.Members < 0 {
+		errs.add("target.consumers.members", "%d is below the minimum of 0", *t.Consumers.Members)
+	}
+	if *t.Consumers.CommitIntervalMs < 100 {
+		errs.add("target.consumers.commitIntervalMs", "%d is below the minimum of 100", *t.Consumers.CommitIntervalMs)
+	}
+	seen := map[string]bool{}
+	for i, g := range t.ObserveGroups {
+		p := fmt.Sprintf("target.observeGroups[%d]", i)
+		switch {
+		case g == "":
+			errs.add(p, "empty")
+		case seen[g]:
+			errs.add(p, "%q is listed twice", g)
+		case strings.HasPrefix(g, OwnGroupPrefix):
+			errs.add(p, "%q starts with %q, the prefix of Understudy's own groups", g, OwnGroupPrefix)
+		}
+		seen[g] = true
+	}
 }
 
 func (c *Config) checkTests(errs *fieldErrors) {
@@ -819,13 +854,15 @@ func (c *Config) Unsupported() []string {
 
 // Hash is the test identity: the SHA-256 of the canonical JSON of everything except
 // where the test runs. Left out: clusters, source.cluster, target.cluster,
-// target.allowClusterIds, flink.rest, flink.tokenEnv and output.
+// target.allowClusterIds, target.observeGroups (they only watch), flink.rest,
+// flink.tokenEnv and output.
 func (c *Config) Hash() string {
 	id := *c
 	id.Clusters = nil
 	id.Source.Cluster = ""
 	id.Target.Cluster = ""
 	id.Target.AllowClusterIDs = nil
+	id.Target.ObserveGroups = nil
 	if c.Flink != nil {
 		f := *c.Flink
 		f.REST, f.TokenEnv = "", ""
