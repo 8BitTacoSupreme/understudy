@@ -79,8 +79,17 @@ func (e *engine) lagSampler(groups []string) (func(context.Context) map[string]l
 		return nil, nil, err
 	}
 	adm := kadm.NewClient(kc)
+	return lagSampleFunc(adm.Lag, groups), kc.Close, nil
+}
+
+// lagCall is the one kadm call the sampler makes; tests give it a fake.
+type lagCall func(ctx context.Context, groups ...string) (kadm.DescribedGroupLags, error)
+
+// lagSampleFunc takes one sample of groups per call. A failed call marks every group
+// missing, with the error.
+func lagSampleFunc(call lagCall, groups []string) func(context.Context) map[string]lagSample {
 	return func(ctx context.Context) map[string]lagSample {
-		l, err := adm.Lag(ctx, groups...)
+		l, err := call(ctx, groups...)
 		if err != nil {
 			out := make(map[string]lagSample, len(groups))
 			for _, g := range groups {
@@ -89,7 +98,7 @@ func (e *engine) lagSampler(groups []string) (func(context.Context) map[string]l
 			return out
 		}
 		return lagSamples(l, groups)
-	}, kc.Close, nil
+	}
 }
 
 // sampleTick runs the tick's scrapes and, alongside them, its lag sample (nil lag: no

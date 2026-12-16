@@ -32,3 +32,6 @@ internal/run/analyze.go	add(at, "group:"+name, "lag_records", s.Lag)	add(at, "gr
 internal/run/engine.go	e.lagSampler(e.lagGroups())	e.lagSampler(nil)	./internal/run/	integration	-run TestLiveObserveSamples
 internal/run/lag.go	return slices.Clone(e.cfg.Target.ObserveGroups)	return nil	./internal/run/	integration	-run TestLiveObserveSamples
 internal/run/lag.go	sample = lag(lctx)	_ = lag(lctx)	./internal/run/	integration	-run TestLiveObserveSamples
+internal/run/lag.go	if len(groups) == 0 {	if len(groups) < 0 {	./internal/run/
+internal/run/lag.go	out[g] = lagSample{Lag: window.Value{Why: err.Error()}}	out[g] = lagSample{}	./internal/run/
+internal/run/lag.go	if lag == nil {	if false {	./internal/run/

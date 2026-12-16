@@ -1,6 +1,7 @@
 package run
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -69,5 +70,42 @@ func TestSeriesAddsLagPoints(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].Source != "group:g" || got[0].Value != 12 || got[0].Unix != float64(t0.UnixNano())/1e9 {
 		t.Errorf("lag points = %+v, want one group:g point of 12 at the first tick", got)
+	}
+}
+
+func TestLagSamplerWithNoGroupsIsNil(t *testing.T) {
+	e := &engine{}
+	f, closeLag, err := e.lagSampler(nil)
+	if err != nil || f != nil || closeLag == nil {
+		t.Fatalf("lagSampler(nil) = func nil %v, close nil %v, err %v; want a nil func, a callable close, no error", f == nil, closeLag == nil, err)
+	}
+	closeLag()
+}
+
+func TestLagSampleFuncFailedCallMarksEveryGroupMissing(t *testing.T) {
+	call := func(context.Context, ...string) (kadm.DescribedGroupLags, error) {
+		return nil, errors.New("broker down")
+	}
+	got := lagSampleFunc(call, []string{"a", "b"})(context.Background())
+	if len(got) != 2 {
+		t.Fatalf("got %d samples, want 2: %+v", len(got), got)
+	}
+	for _, g := range []string{"a", "b"} {
+		if got[g].Lag.OK || got[g].Lag.Why != "broker down" {
+			t.Errorf("group %s = %+v, want missing with Why %q", g, got[g].Lag, "broker down")
+		}
+	}
+}
+
+func TestSampleTickRunsTheLagFuncOnlyWhenGiven(t *testing.T) {
+	e := &engine{}
+	_, none := e.sampleTick(context.Background(), nil, nil)
+	if none != nil {
+		t.Errorf("nil lag func gave sample %+v, want nil", none)
+	}
+	want := map[string]lagSample{"g": {Lag: window.Value{V: 3, OK: true}}}
+	_, got := e.sampleTick(context.Background(), nil, func(context.Context) map[string]lagSample { return want })
+	if got["g"] != want["g"] {
+		t.Errorf("sample = %+v, want %+v", got, want)
 	}
 }
