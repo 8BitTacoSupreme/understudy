@@ -63,6 +63,95 @@ func lagSampleOf(l kadm.DescribedGroupLags, g string) lagSample {
 	return lagSample{Lag: window.Value{V: float64(lag), OK: true}, End: end}
 }
 
+// lagPoint is one group's sample at one tick.
+type lagPoint struct {
+	At time.Time
+	lagSample
+}
+
+// groupPoints is group's sample at each tick keep selects, one point per tick, a missing
+// sample included.
+func groupPoints(ticks []tick, group string, keep func(tick) bool) []lagPoint {
+	var out []lagPoint
+	for _, t := range ticks {
+		if keep(t) {
+			out = append(out, lagPoint{At: t.At, lagSample: t.Lag[group]})
+		}
+	}
+	return out
+}
+
+// lagWindow reads a group's window from its points. growth is the least-squares slope of
+// the present samples' lag in records per minute, and last the last present lag. With
+// fewer than two present, or fewer than half the points, both are unknown. allowance is
+// the records one commit interval explains: the landed rate, from the present samples'
+// summed end offsets, times commit.
+func lagWindow(points []lagPoint, commit time.Duration) (growth, last window.Value, allowance float64) {
+	var present []lagPoint
+	lastMissing, missing := "", false
+	for _, p := range points {
+		if p.Lag.OK {
+			present = append(present, p)
+		} else {
+			lastMissing, missing = p.Lag.Why, true
+		}
+	}
+	if len(present) < 2 || 2*len(present) < len(points) {
+		why := "no samples in the window"
+		if len(points) > 0 {
+			why = fmt.Sprintf("%d of %d samples in the window", len(present), len(points))
+		}
+		if missing {
+			why += "; last: " + lastMissing
+		}
+		return window.Value{Why: why}, window.Value{Why: why}, 0
+	}
+	first, end := present[0], present[len(present)-1]
+	// Seconds from the first present sample: the slope's x.
+	x := func(p lagPoint) float64 { return p.At.Sub(first.At).Seconds() }
+	var mx, my float64
+	for _, p := range present {
+		mx += x(p)
+		my += p.Lag.V
+	}
+	mx /= float64(len(present))
+	my /= float64(len(present))
+	var sxy, sxx float64
+	for _, p := range present {
+		sxy += (x(p) - mx) * (p.Lag.V - my)
+		sxx += (x(p) - mx) * (x(p) - mx)
+	}
+	rate := float64(end.End-first.End) / x(end)
+	return window.Value{V: sxy / sxx * 60, OK: true}, end.Lag, rate * commit.Seconds()
+}
+
+// groupOffWhy is why a step's consumer values aren't measured with the group off.
+const groupOffWhy = "the own consumer group is off (target.consumers.members: 0)"
+
+// stepConsumer is a step's StepConsumer. With the group off (on false) nothing is
+// measured, and each value says why. Otherwise points are the group's lag samples in the
+// window, commit its commit interval, throttle the most throttle one broker gave its
+// members in the window, and rebalances the rebalances they saw in it.
+func stepConsumer(on bool, points []lagPoint, commit, throttle time.Duration, rebalances int) *StepConsumer {
+	if !on {
+		off := window.Value{Why: groupOffWhy}
+		return &StepConsumer{LagGrowthPerMin: off, LagLast: off, ThrottledMs: off}
+	}
+	growth, last, allowance := lagWindow(points, commit)
+	return &StepConsumer{LagGrowthPerMin: growth, LagLast: last, LagAllowance: allowance,
+		ThrottledMs: window.Value{V: float64(throttle.Milliseconds()), OK: true}, Rebalances: rebalances}
+}
+
+// observedGroups is each of groups over the ticks keep selects: reported, never judged.
+func observedGroups(ticks []tick, groups []string, keep func(tick) bool) []ObservedGroup {
+	var out []ObservedGroup
+	for _, g := range groups {
+		growth, last, _ := lagWindow(groupPoints(ticks, g, keep), 0)
+		out = append(out, ObservedGroup{Group: g, LagGrowthPerMin: growth, LagLast: last})
+	}
+	return out
+}
+
 // ownGroup is the name of Understudy's own consumer group, understudy-<run_id>, in mirror
 // mode with members > 0; "" when the group is off.
 func ownGroup(cfg *config.Config, runID string) string {

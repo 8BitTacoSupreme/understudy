@@ -48,6 +48,30 @@ type Step struct {
 	// source cluster for this step: replay overhead, load on the cluster under test when
 	// the source topics are on it.
 	ReaderConnections int64 `json:"reader_connections"`
+	// Consumer is Understudy's own consumer group over the window; ObservedGroups are the
+	// groups in target.observeGroups over it, reported, never judged.
+	Consumer       *StepConsumer   `json:"consumer,omitempty"`
+	ObservedGroups []ObservedGroup `json:"observed_groups,omitempty"`
+}
+
+// StepConsumer is Understudy's own consumer group in a step's window. Growth is the
+// least-squares slope of its committed lag in records per minute, Last the window's last
+// lag sample, and LagAllowance the records one commit interval explains (the landed rate
+// times the interval). ThrottledMs is the most throttle time any one broker returned to its
+// members in the window, and Rebalances how many rebalances they saw in it.
+type StepConsumer struct {
+	LagGrowthPerMin window.Value `json:"lag_growth_per_min"`
+	LagLast         window.Value `json:"lag_last"`
+	LagAllowance    float64      `json:"lag_allowance"`
+	ThrottledMs     window.Value `json:"throttled_ms"`
+	Rebalances      int          `json:"rebalances"`
+}
+
+// lagRule is how judge checks Understudy's consumer: On when its group reads (members >
+// 0), and the lag growth a step may show (thresholds.maxLagGrowthPerMin).
+type lagRule struct {
+	On              bool
+	MaxGrowthPerMin float64
 }
 
 // SendSummary is what Understudy's producer did in a step's window.
@@ -91,7 +115,7 @@ const (
 // judge decides one step. A failure is the cluster not keeping up; inconclusive means the
 // step can't say, because a measurement is missing or something other than the cluster
 // (the host, the observer, Understudy itself) may be the limit. Every reason is kept.
-func judge(s Step, p99Ms float64) StepVerdict {
+func judge(s Step, p99Ms float64, lag lagRule) StepVerdict {
 	var fails, unknown []string
 	f := func(format string, a ...any) { fails = append(fails, fmt.Sprintf(format, a...)) }
 	u := func(format string, a ...any) { unknown = append(unknown, fmt.Sprintf(format, a...)) }
@@ -171,6 +195,33 @@ func judge(s Step, p99Ms float64) StepVerdict {
 			u("%s: the cluster showed no sign of saturation, so Understudy itself may be the limit (%s)", msg, hostEvidence(s.Host))
 		}
 	}
+	// Understudy's consumer, after the producer's checks, so fails counts them. Its lag grew
+	// when the slope is above the limit and the window ended further behind than one commit
+	// interval explains; equal passes, and so does a draining step.
+	cnote := ""
+	if lag.On {
+		c := s.Consumer
+		if c.ThrottledMs.OK && c.ThrottledMs.V > 0 {
+			cnote = fmt.Sprintf("a broker returned %s of throttle time to Understudy's consumer: a client quota or a cluster limit", throttleAmount(c.ThrottledMs.V))
+		}
+		span := s.WindowEnd.Sub(s.WindowStart)
+		switch g := c.LagGrowthPerMin; {
+		case c.Rebalances > 0:
+			u("Understudy's consumer group rebalanced %d times in the window", c.Rebalances)
+		case !g.OK:
+			u("consumer lag unknown (%s)", g.Why)
+		case g.V > lag.MaxGrowthPerMin && c.LagLast.V > c.LagAllowance:
+			reason := fmt.Sprintf("consumer lag grew %.0f records/min (limit %g), %.0f behind at the window's end (one commit interval explains %.0f)",
+				g.V, lag.MaxGrowthPerMin, c.LagLast.V, c.LagAllowance)
+			if c.ThrottledMs.OK && c.ThrottledMs.V >= minThrottledShare*float64(span.Milliseconds()) {
+				f("%s: %s", reason, cnote)
+			} else if len(fails) > 0 {
+				f("%s", reason)
+			} else {
+				u("%s: the cluster showed no sign of saturation, so Understudy's consumer may be the limit (%s)", reason, hostEvidence(s.Host))
+			}
+		}
+	}
 	v := StepVerdict{Status: "pass"}
 	switch {
 	case len(fails) > 0:
@@ -183,6 +234,10 @@ func judge(s Step, p99Ms float64) StepVerdict {
 	// does. This never changes the status.
 	if v.Status != "pass" && note != "" && !slices.ContainsFunc(v.Reasons, func(r string) bool { return strings.Contains(r, note) }) {
 		v.Reasons = append(v.Reasons, note)
+	}
+	// The consumer's throttle the same way, last.
+	if v.Status != "pass" && cnote != "" && !slices.ContainsFunc(v.Reasons, func(r string) bool { return strings.Contains(r, cnote) }) {
+		v.Reasons = append(v.Reasons, cnote)
 	}
 	return v
 }

@@ -3,6 +3,8 @@ package run
 import (
 	"context"
 	"errors"
+	"fmt"
+	"math"
 	"slices"
 	"testing"
 	"time"
@@ -10,6 +12,8 @@ import (
 	"github.com/twmb/franz-go/pkg/kadm"
 
 	"github.com/8BitTacoSupreme/understudy/internal/config"
+	"github.com/8BitTacoSupreme/understudy/internal/consume"
+	"github.com/8BitTacoSupreme/understudy/internal/replay"
 	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
 
@@ -131,6 +135,138 @@ func TestOwnGroup(t *testing.T) {
 				t.Errorf("ownGroup = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// windowPoints are points every 5 s over 0–60 s, landing 200 records/s (End(t) = 1e6 +
+// 200t), with lag(t).
+func windowPoints(lag func(t float64) float64) []lagPoint {
+	var ps []lagPoint
+	for s := 0; s <= 60; s += 5 {
+		ps = append(ps, lagPoint{At: t0.Add(time.Duration(s) * time.Second),
+			lagSample: lagSample{Lag: window.Value{V: lag(float64(s)), OK: true}, End: 1_000_000 + 200*int64(s)}})
+	}
+	return ps
+}
+
+func TestLagWindow(t *testing.T) {
+	ramp := func(t float64) float64 { return 100 * t }
+	// without blanks the points at idx, each missing with its own reason.
+	without := func(ps []lagPoint, idx ...int) []lagPoint {
+		for _, i := range idx {
+			ps[i].lagSample = lagSample{Lag: window.Value{Why: fmt.Sprintf("miss %d", i)}}
+		}
+		return ps
+	}
+	known := []struct {
+		name                    string
+		points                  []lagPoint
+		commit                  time.Duration
+		growth, last, allowance float64
+	}{
+		// The commit sawtooth sampled in phase: flat, under one commit interval's records.
+		{"sawtooth in phase", windowPoints(func(t float64) float64 { return 200 * math.Mod(t+2.3, 5) }), 5 * time.Second, 0, 460, 1000},
+		// Out of phase the samples alias into a slope; the last sample is under the allowance.
+		{"sawtooth out of phase", windowPoints(func(t float64) float64 { return 200 * math.Mod(t, 7) }), 7 * time.Second, 276.9, 800, 1400},
+		{"ramp", windowPoints(ramp), 5 * time.Second, 6000, 6000, 1000},
+		// Exactly half present is enough; the landed rate is read between the present ends.
+		{"half present", without(windowPoints(ramp)[:12], 0, 2, 4, 6, 8, 10), 5 * time.Second, 6000, 5500, 1000},
+		{"two points", windowPoints(ramp)[3:5], 5 * time.Second, 6000, 2000, 1000},
+	}
+	for _, c := range known {
+		t.Run(c.name, func(t *testing.T) {
+			growth, last, allowance := lagWindow(c.points, c.commit)
+			if !growth.OK || math.Abs(growth.V-c.growth) > 1 {
+				t.Errorf("growth = %+v, want %v (±1) records/min", growth, c.growth)
+			}
+			if !last.OK || math.Abs(last.V-c.last) > 1e-6 {
+				t.Errorf("last = %+v, want %v", last, c.last)
+			}
+			if math.Abs(allowance-c.allowance) > 1e-6 {
+				t.Errorf("allowance = %v, want %v", allowance, c.allowance)
+			}
+		})
+	}
+	unknown := []struct {
+		name   string
+		points []lagPoint
+		why    string
+	}{
+		{"fewer than half present", without(windowPoints(ramp), 0, 2, 4, 6, 8, 10, 12), "6 of 13 samples in the window; last: miss 12"},
+		{"one point", windowPoints(ramp)[:1], "1 of 1 samples in the window"},
+		{"no points", nil, "no samples in the window"},
+	}
+	for _, c := range unknown {
+		t.Run(c.name, func(t *testing.T) {
+			growth, last, allowance := lagWindow(c.points, 5*time.Second)
+			want := window.Value{Why: c.why}
+			if growth != want || last != want || allowance != 0 {
+				t.Errorf("lagWindow = %+v, %+v, %v; want %+v for both, allowance 0", growth, last, allowance, want)
+			}
+		})
+	}
+}
+
+// groupPoints keeps one point per selected tick, a missing sample included.
+func TestGroupPoints(t *testing.T) {
+	at := func(s int) time.Time { return t0.Add(time.Duration(s) * time.Second) }
+	gone := lagSample{Lag: window.Value{Why: "coordinator unavailable"}}
+	ticks := []tick{
+		{At: at(0), Lag: map[string]lagSample{"g": {Lag: val(1), End: 10}}},
+		{At: at(5), Lag: map[string]lagSample{"g": gone}},
+		{At: at(10), Lag: map[string]lagSample{"g": {Lag: val(3), End: 30}, "h": {Lag: val(9), End: 90}}},
+		{At: at(15), Lag: map[string]lagSample{"g": {Lag: val(4), End: 40}}},
+	}
+	got := groupPoints(ticks, "g", func(t tick) bool { return !t.At.Before(at(5)) && !t.At.After(at(10)) })
+	want := []lagPoint{{At: at(5), lagSample: gone}, {At: at(10), lagSample: lagSample{Lag: val(3), End: 30}}}
+	if !slices.Equal(got, want) {
+		t.Errorf("groupPoints = %+v\nwant %+v", got, want)
+	}
+}
+
+// R10: with the group off, a step's consumer values read not measured, with the why.
+func TestStepConsumer(t *testing.T) {
+	ramp := windowPoints(func(t float64) float64 { return 100 * t })
+	off := window.Value{Why: "the own consumer group is off (target.consumers.members: 0)"}
+	if got := stepConsumer(false, ramp, 5*time.Second, 3*time.Second, 2); *got != (StepConsumer{LagGrowthPerMin: off, LagLast: off, ThrottledMs: off}) {
+		t.Errorf("group off: %+v, want every value not measured with %q", *got, off.Why)
+	}
+	got := stepConsumer(true, ramp, 5*time.Second, 3*time.Second, 2)
+	if !got.LagGrowthPerMin.OK || math.Abs(got.LagGrowthPerMin.V-6000) > 1 || got.LagLast != val(6000) || got.LagAllowance != 1000 ||
+		got.ThrottledMs != val(3000) || got.Rebalances != 2 {
+		t.Errorf("group on: %+v, want growth 6000, last 6000, allowance 1000, throttled 3000 ms, 2 rebalances", *got)
+	}
+}
+
+// Mirror mode: each step reports the observed groups over its own window, and with the
+// group off its consumer values are not measured.
+func TestAnalyzeStepObservedGroupsAreTheWindows(t *testing.T) {
+	at := func(s int, lag float64) tick {
+		return tick{At: t0.Add(time.Duration(s) * time.Second), Lag: map[string]lagSample{"obs": {Lag: val(lag), End: 100 * int64(s)}}}
+	}
+	ticks := []tick{at(0, 9000), at(10, 100), at(11, 100), at(12, 100), at(20, 1)}
+	e := &engine{cfg: &config.Config{Target: config.Target{ObserveGroups: []string{"obs"}}}}
+	st := &Step{WindowStart: t0.Add(10 * time.Second), WindowEnd: t0.Add(12 * time.Second)}
+	e.analyzeStep(st, ticks, nil, replay.NewStats(), nil)
+	if want := []ObservedGroup{{Group: "obs", LagGrowthPerMin: val(0), LagLast: val(100)}}; !slices.Equal(st.ObservedGroups, want) {
+		t.Errorf("observed groups = %+v, want %+v", st.ObservedGroups, want)
+	}
+	off := window.Value{Why: groupOffWhy}
+	if st.Consumer == nil || *st.Consumer != (StepConsumer{LagGrowthPerMin: off, LagLast: off, ThrottledMs: off}) {
+		t.Errorf("consumer = %+v, want not measured (group off)", st.Consumer)
+	}
+}
+
+// Observe mode reports the observed groups over the window phase only, not the warmup.
+func TestFinalizeObservedGroupsAreTheWindowPhase(t *testing.T) {
+	at := func(s int, phase string, lag float64) tick {
+		return tick{At: t0.Add(time.Duration(s) * time.Second), Phase: phase, Lag: map[string]lagSample{"obs": {Lag: val(lag), End: 100 * int64(s)}}}
+	}
+	ticks := []tick{at(0, "warmup", 9000), at(5, "warmup", 5000), at(10, "window", 100), at(15, "window", 100), at(20, "window", 100)}
+	e := &engine{cfg: &config.Config{Target: config.Target{ObserveGroups: []string{"obs"}}}, r: &Result{}}
+	e.finalize(ticks, consume.NewObserver(), t0.Add(10*time.Second))
+	if want := []ObservedGroup{{Group: "obs", LagGrowthPerMin: val(0), LagLast: val(100)}}; !slices.Equal(e.r.ObservedGroups, want) {
+		t.Errorf("observed groups = %+v, want %+v", e.r.ObservedGroups, want)
 	}
 }
 

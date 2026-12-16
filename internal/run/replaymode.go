@@ -207,7 +207,7 @@ func (e *engine) mirror(ctx context.Context) {
 		r.NoLoss.Status, r.NoLoss.Verdict = "inconclusive", "⚠️ No-loss: stopped by signal before the check finished."
 	}
 	r.Series = series(s.sc.ticks(), e.jmx, e.node, r.Preflight.JMXBroker, s.obs.Seconds(), s.stats.Seconds(), stepPhase(r.KeepUp.Steps), e.topics)
-	lagNote := "Consumer lag (thresholds.maxLagGrowthPerMin) is not measured yet: M2 watches no application consumers."
+	lagNote := fmt.Sprintf("Consumer lag: Understudy's own consumer group (%s) reads the replayAs topics through every step and drops what it reads, committing every target.consumers.commitIntervalMs, so it measures how well the cluster serves fetches, not how fast an application processes. Each scrape tick samples its committed lag (end offset minus commit, summed over partitions). A step's lag grew when the least-squares slope over the window is above thresholds.maxLagGrowthPerMin (records per minute) and the last sample is above what one commit interval explains (the landed rate times the commit interval). That fails the step when another check failed or a broker throttled Understudy's consumer for at least 5%% of the window; otherwise the step is inconclusive, since Understudy's consumer may be the limit. Each step starts the group at the topics' end; a rebalance in the window makes the lag check inconclusive. Groups in target.observeGroups are sampled the same way and reported, never judged.", r.Consumer.Group)
 	if r.Consumer.Group == "" {
 		lagNote = "Understudy's consumer group was off (target.consumers.members: 0): consumer lag was not judged."
 	}
@@ -263,13 +263,13 @@ func (e *engine) keepUp(ctx context.Context, s *session) (aborted bool) {
 			break
 		}
 		stepSweep(s.j, *cfg.Tests.NoLoss.Enabled)
-		e.analyzeStep(&st, s.sc.ticks(), s.obs.Seconds(), s.stats)
+		e.analyzeStep(&st, s.sc.ticks(), s.obs.Seconds(), s.stats, s.group)
 		if serr != nil {
 			st.Verdict = StepVerdict{Status: "inconclusive", Reasons: []string{"replay error: " + serr.Error()}}
 		} else if rerr != nil {
 			st.Verdict = StepVerdict{Status: "inconclusive", Reasons: []string{"Understudy's consumer group couldn't start the step at the topics' end: " + rerr.Error()}}
 		} else {
-			st.Verdict = judge(st, *cfg.Thresholds.P99Ms)
+			st.Verdict = judge(st, *cfg.Thresholds.P99Ms, lagRule{On: s.group != nil, MaxGrowthPerMin: *cfg.Thresholds.MaxLagGrowthPerMin})
 		}
 		r.KeepUp.Steps = append(r.KeepUp.Steps, st)
 		e.logf("  step %d: %gx %s, landed %d / sent %d / scheduled %d, ack p99 %.1f ms, E2E p99 %s%s", i, m, st.Verdict.Status,
@@ -284,8 +284,9 @@ func (e *engine) keepUp(ctx context.Context, s *session) (aborted bool) {
 	return aborted
 }
 
-// analyzeStep fills a step's measurements from its window [WindowStart, WindowEnd].
-func (e *engine) analyzeStep(st *Step, ticks []tick, secs []consume.Second, stats *replay.Stats) {
+// analyzeStep fills a step's measurements from its window [WindowStart, WindowEnd]. g is
+// Understudy's own consumer group, nil when it is off.
+func (e *engine) analyzeStep(st *Step, ticks []tick, secs []consume.Second, stats *replay.Stats, g *replay.Group) {
 	in := func(t tick) bool { return !t.At.Before(st.WindowStart) && !t.At.After(st.WindowEnd) }
 	var first, last time.Time
 	n := 0
@@ -311,6 +312,13 @@ func (e *engine) analyzeStep(st *Step, ticks []tick, secs []consume.Second, stat
 	a, z := fullSeconds(st.WindowStart, st.WindowEnd)
 	st.E2E = consume.Summarize(secs, a, z)
 	st.Send = sendSummary(stats.Window(a, z), z-a, stats.LastError(), e.cfg.Target.Producer.Acks)
+	if g == nil {
+		st.Consumer = stepConsumer(false, nil, 0, 0, 0)
+	} else {
+		commit := time.Duration(*e.cfg.Target.Consumers.CommitIntervalMs) * time.Millisecond
+		st.Consumer = stepConsumer(true, groupPoints(ticks, g.Name(), in), commit, g.Throttle(a, z), g.Rebalances(st.WindowStart, st.WindowEnd))
+	}
+	st.ObservedGroups = observedGroups(ticks, e.cfg.Target.ObserveGroups, in)
 	if n >= 2 {
 		st.Reconcile = reconcile(st.Brokers, e.topics, secs, first, last)
 	} else {

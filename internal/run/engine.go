@@ -498,6 +498,7 @@ func (e *engine) finalize(ticks []tick, obs *consume.Observer, warmupEnd time.Ti
 	} else {
 		r.Reconcile = Reconciliation{Detail: "no window"}
 	}
+	r.ObservedGroups = observedGroups(ticks, e.cfg.Target.ObserveGroups, func(t tick) bool { return t.Phase == "window" })
 
 	ids := r.Preflight.JMXBroker
 	r.Series = series(ticks, e.jmx, e.node, ids, secs, nil, warmupThen(warmupEnd), e.topics)

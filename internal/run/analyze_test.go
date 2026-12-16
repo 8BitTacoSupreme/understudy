@@ -171,7 +171,7 @@ func TestAnalyzeStepThreadsAcksToTheThrottle(t *testing.T) {
 	e := &engine{cfg: &config.Config{}}
 	e.cfg.Target.Producer.Acks = "0"
 	st := &Step{}
-	e.analyzeStep(st, nil, nil, replay.NewStats())
+	e.analyzeStep(st, nil, nil, replay.NewStats(), nil)
 	if st.Send.ThrottledMs.OK {
 		t.Errorf("acks 0 step throttle = %+v, want unknown", st.Send.ThrottledMs)
 	}
@@ -190,7 +190,7 @@ func TestAnalyzeStepCutsHostToTheWindow(t *testing.T) {
 	}
 	st := &Step{WindowStart: t0.Add(10 * time.Second), WindowEnd: t0.Add(12 * time.Second)}
 	e := &engine{cfg: &config.Config{}}
-	e.analyzeStep(st, ticks, nil, replay.NewStats())
+	e.analyzeStep(st, ticks, nil, replay.NewStats(), nil)
 	if !st.Host.Load1.OK || st.Host.Load1.V != 4 {
 		t.Errorf("host load1 = %+v, want 4 (the in-window mean)", st.Host.Load1)
 	}

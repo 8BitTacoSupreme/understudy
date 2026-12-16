@@ -84,3 +84,19 @@ internal/run/keepup.go	snd.ThrottledMs.V >= minThrottledShare*	snd.ThrottledMs.V
 internal/run/keepup.go	minThrottledShare     = 0.05	minThrottledShare     = 0.04	./internal/run/
 internal/run/keepup.go	minThrottledShare     = 0.05	minThrottledShare     = 0.06	./internal/run/
 internal/run/keepup.go	s.WindowEnd.Sub(s.WindowStart).Milliseconds())	s.WindowEnd.Sub(s.Started).Milliseconds())	./internal/run/
+# Consumer lag (approach A): each comparison in grew (equal passes), held back at 5% of the window, the rebalance and unknown branches, a failed step's plain reason, the consumer's throttle named last, and keepUp's rule.
+internal/run/keepup.go	g.V > lag.MaxGrowthPerMin	g.V >= lag.MaxGrowthPerMin	./internal/run/
+internal/run/keepup.go	g.V > lag.MaxGrowthPerMin	true	./internal/run/
+internal/run/keepup.go	c.LagLast.V > c.LagAllowance	c.LagLast.V >= c.LagAllowance	./internal/run/
+internal/run/keepup.go	c.LagLast.V > c.LagAllowance	true	./internal/run/
+internal/run/keepup.go	c.ThrottledMs.V >= minThrottledShare*	c.ThrottledMs.V > minThrottledShare*	./internal/run/
+internal/run/keepup.go	case c.Rebalances > 0:	case false:	./internal/run/
+internal/run/keepup.go	case !g.OK:	case false:	./internal/run/
+internal/run/keepup.go	} else if len(fails) > 0 {	} else if false {	./internal/run/
+internal/run/keepup.go	if v.Status != "pass" && cnote != "" &&	if false && cnote != "" &&	./internal/run/
+internal/run/keepup.go	return strings.Contains(r, cnote) })	return false })	./internal/run/
+internal/run/keepup.go	if c.ThrottledMs.OK && c.ThrottledMs.V > 0 {	if c.ThrottledMs.OK && c.ThrottledMs.V >= 0 {	./internal/run/
+internal/run/keepup.go	if lag.On {	if true {	./internal/run/
+internal/run/keepup.go	Understudy's consumer may be the limit (%s)", reason, hostEvidence(s.Host))	Understudy's consumer may be the limit (%s)", reason, "")	./internal/run/
+internal/run/replaymode.go	lagRule{On: s.group != nil,	lagRule{On: false,	./internal/run/	integration	-run TestLiveConsumerQuota
+internal/run/replaymode.go	MaxGrowthPerMin: *cfg.Thresholds.MaxLagGrowthPerMin}	MaxGrowthPerMin: 1e9}	./internal/run/	integration	-run TestLiveConsumerQuota

@@ -19,8 +19,11 @@ import (
 // they were the worst one-second p99 and max. E2E has p90 too. 4: no_loss.
 // 5: a step's host (steps[].host: load1, understudy_cores, cpus) and send.throttled_ms,
 // a {v, ok, why} value in ms, not ok under acks=0. 6: consumer (mirror mode: Understudy's
-// own consumer group, {group, members, commit_interval_ms}, group "" when off), and each
-// sampled group's committed lag in the time series (source group:<name>, lag_records).
+// own consumer group, {group, members, commit_interval_ms}, group "" when off), each
+// sampled group's committed lag in the time series (source group:<name>, lag_records),
+// steps[].consumer (the own group's lag growth, last sample, allowance, throttle and
+// rebalances in the window), and observed_groups per step (mirror) or for the window
+// (observe).
 const ResultSchemaVersion = 6
 
 // Result is everything a run produced. It is written as run.json, and every other output
@@ -65,6 +68,17 @@ type Result struct {
 	Replay *ReplayInfo `json:"replay,omitempty"`
 	// Consumer is Understudy's own consumer group (mirror mode).
 	Consumer *ConsumerInfo `json:"consumer,omitempty"`
+	// ObservedGroups are the groups in target.observeGroups over the window phase (observe
+	// mode; mirror mode reports them per step), reported, never judged.
+	ObservedGroups []ObservedGroup `json:"observed_groups,omitempty"`
+}
+
+// ObservedGroup is one group in target.observeGroups over a window: its committed lag's
+// growth in records per minute and its last lag sample.
+type ObservedGroup struct {
+	Group           string       `json:"group"`
+	LagGrowthPerMin window.Value `json:"lag_growth_per_min"`
+	LagLast         window.Value `json:"lag_last"`
 }
 
 // ConsumerInfo is Understudy's own consumer group as the run set it up. Group is "" when

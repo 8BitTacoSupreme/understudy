@@ -10,6 +10,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -118,6 +119,25 @@ func TestLiveObserveSamplesObservedGroups(t *testing.T) {
 // replayAs topic and an admin client on the lab.
 func lagMirror(t *testing.T, name string, members int, observe []string) (*config.Config, string, string, *kadm.Client) {
 	t.Helper()
+	return lagMirrorWith(t, mirrorSetup{name: name, members: members, observe: observe, seed: seedWindow, multiples: "[1]"})
+}
+
+// mirrorSetup is what a lagMirrorWith run varies: the config's name, the group's members
+// and commit interval (0: the default), the observed groups, the seeded window's length,
+// and the keep-up ladder (multiples in YAML, refine steps).
+type mirrorSetup struct {
+	name      string
+	members   int
+	commitMs  int
+	observe   []string
+	seed      time.Duration
+	multiples string
+	refine    int
+}
+
+// lagMirrorWith is lagMirror for setup.
+func lagMirrorWith(t *testing.T, setup mirrorSetup) (*config.Config, string, string, *kadm.Client) {
+	t.Helper()
 	boot := os.Getenv("UNDERSTUDY_IT_BOOTSTRAP")
 	if boot == "" {
 		t.Fatal("UNDERSTUDY_IT_BOOTSTRAP is not set (integration tests never skip)")
@@ -144,7 +164,7 @@ func lagMirror(t *testing.T, name string, members int, observe []string) (*confi
 		}
 	})
 	from := time.Now().Add(-time.Hour).Truncate(time.Second)
-	for i := range int(seedWindow.Seconds()) * seedRate {
+	for i := range int(setup.seed.Seconds()) * seedRate {
 		v := make([]byte, seedValueBytes)
 		_, _ = rand.Read(v)
 		cl.Produce(ctx, &kgo.Record{Topic: src, Partition: int32(i % 3), Key: []byte(strconv.Itoa(i)), Value: v,
@@ -158,8 +178,12 @@ func lagMirror(t *testing.T, name string, members int, observe []string) (*confi
 		t.Fatal(err)
 	}
 	groups := ""
-	if len(observe) > 0 {
-		groups = fmt.Sprintf("  observeGroups: [%s]\n", strings.Join(observe, ", "))
+	if len(setup.observe) > 0 {
+		groups = fmt.Sprintf("  observeGroups: [%s]\n", strings.Join(setup.observe, ", "))
+	}
+	commit := ""
+	if setup.commitMs > 0 {
+		commit = fmt.Sprintf("    commitIntervalMs: %d\n", setup.commitMs)
 	}
 	body := fmt.Sprintf(`version: 1
 name: %s
@@ -191,17 +215,18 @@ target:
     compression: none
   consumers:
     members: %d
-%stests:
+%s%stests:
   keepUp:
-    multiples: [1]
-    refineSteps: 0
+    multiples: %s
+    refineSteps: %d
   catchUp:
     enabled: false
   noLoss:
     enabled: false
 thresholds:
   p99Ms: 200
-`, name, src, dst, from.Format(time.RFC3339), from.Add(seedWindow).Format(time.RFC3339), boot, members, groups)
+`, setup.name, src, dst, from.Format(time.RFC3339), from.Add(setup.seed).Format(time.RFC3339), boot, setup.members, commit, groups,
+		setup.multiples, setup.refine)
 	p := filepath.Join(t.TempDir(), "understudy.yaml")
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
@@ -283,9 +308,132 @@ func TestLiveOwnGroupReadsTheReplayAndIsDeleted(t *testing.T) {
 	if n := lagPoints(r, group, st.WindowStart, st.WindowEnd); n == 0 {
 		t.Errorf("no group:%s lag_records points in the step's window (%d points in the series)", group, len(r.Series))
 	}
+	// Unthrottled, the group keeps up with 1x: measured, no rebalance, and nothing about
+	// the consumer in the verdict.
+	t.Logf("1x consumer: %+v", st.Consumer)
+	if c := st.Consumer; c == nil || !c.LagGrowthPerMin.OK || !c.LagLast.OK || !c.ThrottledMs.OK || c.Rebalances != 0 {
+		t.Errorf("consumer = %+v, want growth, last and throttle measured and no rebalance", c)
+	}
+	if st.Verdict.Status != "pass" || slices.ContainsFunc(st.Verdict.Reasons, func(r string) bool { return strings.Contains(r, "consumer") }) {
+		t.Errorf("1x verdict = %s %q, want a pass with no consumer reason", st.Verdict.Status, st.Verdict.Reasons)
+	}
+	method := "Consumer lag: Understudy's own consumer group (" + group + ") reads the replayAs topics"
+	if !slices.ContainsFunc(r.Notes, func(n string) bool { return strings.HasPrefix(n, method) }) ||
+		slices.ContainsFunc(r.Notes, func(n string) bool { return strings.Contains(n, "is not measured yet") }) {
+		t.Errorf("notes %q: want the lag methodology note naming %s, and not the not-measured-yet note", r.Notes, group)
+	}
 	if s := groupState(t, adm, group); s != "Dead" {
 		t.Errorf("after the run, group %s is %q, want Dead (deleted)", group, s)
 	}
+}
+
+// consumerQuota is the known answer's quota on Understudy's consumer, bytes/s: under the
+// 1x replay (200 records/s of about 1 KB) and over 0.63x.
+const consumerQuota = 150_000
+
+// Known answer: a consumer_byte_rate quota on understudy-consumer holds Understudy's group
+// under the 1x replay, so its lag grows by the excess, (R − Q) / b records per second, and
+// the broker's throttle says why: 1x fails on lag. 0.25x is under the quota and passes, and
+// the refine step (0.63x) starts at the topics' end, not in 1x's backlog. The test sets the
+// quota (test setup only) and removes it after.
+func TestLiveConsumerQuotaFailsKeepUpOnLag(t *testing.T) {
+	cfg, p, _, adm := lagMirrorWith(t, mirrorSetup{name: "it-lag-quota", members: 1, commitMs: 1000, seed: 6 * time.Second,
+		multiples: "[0.25, 1]", refine: 1})
+	client := replay.GroupClientID
+	quota := func(ctx context.Context, remove bool) error {
+		res, err := adm.AlterClientQuotas(ctx, []kadm.AlterClientQuotaEntry{{
+			Entity: kadm.ClientQuotaEntity{{Type: "client-id", Name: &client}},
+			Ops:    []kadm.AlterClientQuotaOp{{Key: "consumer_byte_rate", Value: consumerQuota, Remove: remove}},
+		}})
+		if err != nil {
+			return err
+		}
+		for _, r := range res {
+			if r.Err != nil {
+				return r.Err
+			}
+		}
+		return nil
+	}
+	// Registered before the quota is set, so a set that fails halfway is removed too.
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		if err := quota(ctx, true); err != nil {
+			t.Errorf("cleanup: removing the %s quota: %v", client, err)
+		}
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
+	defer cancel()
+	if err := quota(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	r, err := Execute(ctx, Options{Config: cfg, ConfigPath: p, Version: "test", Out: &out, NTPQuery: noNTPQuery,
+		Timing: Timing{Warmup: 5 * time.Second, Step: 30 * time.Second}})
+	t.Logf("run output:\n%s", out.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	group := config.OwnGroupPrefix + r.RunID
+	deleteGroupAfter(t, adm, group)
+	if r.Status != "complete" {
+		t.Fatalf("status %q (%s), want complete", r.Status, r.Reason)
+	}
+	var got []string
+	for _, s := range r.KeepUp.Steps {
+		got = append(got, fmt.Sprintf("%gx %s", s.Multiple, s.Verdict.Status))
+		t.Logf("%gx: %s %q; consumer %+v", s.Multiple, s.Verdict.Status, s.Verdict.Reasons, s.Consumer)
+	}
+	if len(r.KeepUp.Steps) != 3 || got[0] != "0.25x pass" || got[1] != "1x fail" || !r.KeepUp.Steps[2].Refine || r.KeepUp.Steps[2].Multiple != 0.63 {
+		t.Fatalf("steps = %v, want 0.25x pass, 1x fail, then the 0.63x refine step", got)
+	}
+	quarter, one, refine := r.KeepUp.Steps[0], r.KeepUp.Steps[1], r.KeepUp.Steps[2]
+	if slices.ContainsFunc(quarter.Verdict.Reasons, func(r string) bool { return strings.Contains(r, "consumer") }) {
+		t.Errorf("0.25x reasons %q name the consumer", quarter.Verdict.Reasons)
+	}
+	reasons := strings.Join(one.Verdict.Reasons, "\n")
+	if !strings.Contains(reasons, "consumer lag grew") || !strings.Contains(reasons, "to Understudy's consumer: a client quota or a cluster limit") {
+		t.Errorf("1x reasons %q: want the lag reason held back by the broker's throttle", one.Verdict.Reasons)
+	}
+	// The known answer: the group reads Q bytes/s of the R bytes/s landing, b bytes a record.
+	a, z := fullSeconds(one.WindowStart, one.WindowEnd)
+	b := float64(one.E2E.WireBytes) / float64(one.E2E.Records)
+	rBytes := float64(one.E2E.WireBytes) / float64(z-a)
+	want := (rBytes - consumerQuota) / b * 60
+	g := one.Consumer.LagGrowthPerMin
+	t.Logf("1x: lag growth %.0f records/min, expected %.0f ((%.0f B/s - %d B/s) / %.1f B a record × 60), off by %+.1f%%",
+		g.V, want, rBytes, consumerQuota, b, (g.V-want)/want*100)
+	if !g.OK || math.Abs(g.V-want) > 0.3*want {
+		t.Errorf("1x lag growth %+v records/min, want %.0f ± 30%%", g, want)
+	}
+	// The step-start reset: the refine step's first window sample is near one commit
+	// interval's records, not 1x's backlog (R11: the bound is 2x the allowance).
+	first, ok := firstLagPoint(r, group, refine.WindowStart, refine.WindowEnd)
+	t.Logf("%gx: first window lag sample %.0f, allowance %.0f, %d rebalances", refine.Multiple, first, refine.Consumer.LagAllowance, refine.Consumer.Rebalances)
+	if !ok || first >= 2*refine.Consumer.LagAllowance {
+		t.Errorf("%gx: first window lag sample %.0f (found %v), want below 2 × the allowance %.0f: the step didn't start at the topics' end",
+			refine.Multiple, first, ok, refine.Consumer.LagAllowance)
+	}
+	if refine.Consumer.Rebalances != 0 {
+		t.Errorf("%gx: %d rebalances in the window, want 0", refine.Multiple, refine.Consumer.Rebalances)
+	}
+	if s := groupState(t, adm, group); s != "Dead" {
+		t.Errorf("after the run, group %s is %q, want Dead (deleted)", group, s)
+	}
+}
+
+// firstLagPoint is group's earliest lag_records point in [from, to].
+func firstLagPoint(r *Result, group string, from, to time.Time) (float64, bool) {
+	var at time.Time
+	v, ok := 0.0, false
+	for _, pt := range r.Series {
+		t := time.Unix(0, int64(pt.Unix*1e9))
+		if pt.Source == "group:"+group && pt.Metric == "lag_records" && !t.Before(from) && !t.After(to) && (!ok || t.Before(at)) {
+			at, v, ok = t, pt.Value, true
+		}
+	}
+	return v, ok
 }
 
 func TestLiveGroupOffSamplesObservedGroupsReadOnly(t *testing.T) {
@@ -348,8 +496,8 @@ func TestLiveGroupOffSamplesObservedGroupsReadOnly(t *testing.T) {
 		t.Errorf("no group:%s lag_records points (%d points in the series)", observed, len(r.Series))
 	}
 	offNote := "Understudy's consumer group was off (target.consumers.members: 0): consumer lag was not judged."
-	if !slices.Contains(r.Notes, offNote) || slices.ContainsFunc(r.Notes, func(n string) bool { return strings.Contains(n, "is not measured yet") }) {
-		t.Errorf("notes %q: want the group-off note and not the not-measured-yet note", r.Notes)
+	if !slices.Contains(r.Notes, offNote) || slices.ContainsFunc(r.Notes, func(n string) bool { return strings.HasPrefix(n, "Consumer lag: ") }) {
+		t.Errorf("notes %q: want the group-off note and not the lag methodology note", r.Notes)
 	}
 	if after := commits(t, adm, observed); !reflect.DeepEqual(before, after) {
 		t.Errorf("the observed group's commits moved: before %v, after %v", before, after)

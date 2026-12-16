@@ -46,10 +46,33 @@ internal/run/session.go	lag = lagSampleFunc(s.adm.Lag, groups)	lag = nil	./inter
 internal/run/session.go	r.Notes = closeGroup(s.group, r.Notes)	_ = s.group	./internal/run/	integration	-run ^TestLiveOwnGroupReadsTheReplayAndIsDeleted$
 internal/run/session.go	r.Notes = closeGroup(s.group, r.Notes)	_ = s.group	./internal/run/	integration	-run ^TestLiveSignalDuringNoLossAbortsTheRun$
 internal/run/session.go	e.r.Notes = closeGroup(s.group, e.r.Notes)	_ = s.group	./internal/run/	integration	-run ^TestLiveOwnGroupIsDeletedWhenTheSessionCannotOpen$
-internal/run/session.go	return s.group.ResetTo(ctx, ends)	return s.group.ResetTo(ctx, nil)	./internal/run/	integration	-run TestLiveConsumerQuota
+internal/run/session.go	return s.group.ResetTo(ctx, ends)	_ = ends\n\treturn s.group.ResetTo(ctx, nil)	./internal/run/	integration	-run TestLiveConsumerQuota
 internal/run/replaymode.go	Lag: sample, Host: host}	Lag: map[string]lagSample{"x": sample["x"]}, Host: host}	./internal/run/	integration	-run ^TestLiveOwnGroupReadsTheReplayAndIsDeleted$
 internal/run/engine.go	Lag: sample}	Lag: map[string]lagSample{"x": sample["x"]}}	./internal/run/	integration	-run ^TestLiveObserveSamplesObservedGroups$
 internal/run/replaymode.go	Group: ownGroup(e.cfg, r.RunID),	Group: "",	./internal/run/	integration	-run ^TestLiveOwnGroupReadsTheReplayAndIsDeleted$
 internal/run/replaymode.go	Members: *c.Members,	Members: 0,	./internal/run/	integration	-run ^TestLiveOwnGroupReadsTheReplayAndIsDeleted$
 internal/run/replaymode.go	CommitIntervalMs: *c.CommitIntervalMs}	CommitIntervalMs: 0}	./internal/run/	integration	-run ^TestLiveGroupOffSamplesObservedGroupsReadOnly$
 internal/run/replaymode.go	if r.Consumer.Group == "" {	if false {	./internal/run/	integration	-run ^TestLiveGroupOffSamplesObservedGroupsReadOnly$
+# The lag window (Task 4): the slope, last, the allowance from the landed rate, the half rule and the two-sample minimum, the last missing point's why, the window and phase filters, and a step's consumer values: off, throttle and their wiring.
+internal/run/lag.go	V: sxy / sxx * 60, OK: true}	V: sxy / sxx, OK: true}	./internal/run/
+internal/run/lag.go	sxx += (x(p) - mx) * (x(p) - mx)	sxx += x(p) * x(p)	./internal/run/
+internal/run/lag.go	OK: true}, end.Lag,	OK: true}, first.Lag,	./internal/run/
+internal/run/lag.go	rate * commit.Seconds()	rate	./internal/run/
+internal/run/lag.go	float64(end.End-first.End) / x(end)	float64(end.End) / x(end)	./internal/run/
+internal/run/lag.go	2*len(present) < len(points)	2*len(present) <= len(points)	./internal/run/
+internal/run/lag.go	2*len(present) < len(points)	false	./internal/run/
+internal/run/lag.go	len(present) < 2 ||	len(present) < 1 ||	./internal/run/
+internal/run/lag.go	lastMissing, missing = p.Lag.Why, true	missing = true	./internal/run/
+internal/run/lag.go	if keep(t) {	if true {	./internal/run/
+internal/run/engine.go	func(t tick) bool { return t.Phase == "window" })	func(t tick) bool { return true })	./internal/run/
+internal/run/lag.go	if !on {	if false {	./internal/run/
+internal/run/lag.go	V: float64(throttle.Milliseconds()), OK: true}	V: 0, OK: true}	./internal/run/
+internal/run/replaymode.go	st.ObservedGroups = observedGroups(ticks, e.cfg.Target.ObserveGroups, in)	st.ObservedGroups = observedGroups(ticks, e.cfg.Target.ObserveGroups, func(tick) bool { return true })	./internal/run/
+internal/run/replaymode.go	if g == nil {\n\t\tst.Consumer = stepConsumer(false	if true {\n\t\tst.Consumer = stepConsumer(false	./internal/run/	integration	-run ^TestLiveOwnGroupReadsTheReplayAndIsDeleted$
+internal/run/replaymode.go	never judged.", r.Consumer.Group)	never judged.", "x")	./internal/run/	integration	-run ^TestLiveOwnGroupReadsTheReplayAndIsDeleted$
+internal/run/replaymode.go	groupPoints(ticks, g.Name(), in)	groupPoints(ticks, g.Name(), func(tick) bool { return true })	./internal/run/	integration	-run TestLiveConsumerQuota
+internal/run/replaymode.go	g.Throttle(a, z)	g.Throttle(a, a)	./internal/run/	integration	-run TestLiveConsumerQuota
+internal/run/replaymode.go	g.Rebalances(st.WindowStart, st.WindowEnd)	1 + g.Rebalances(st.WindowStart, st.WindowEnd)	./internal/run/	integration	-run TestLiveConsumerQuota
+internal/run/replaymode.go	CommitIntervalMs) * time.Millisecond	CommitIntervalMs) * time.Second	./internal/run/	integration	-run TestLiveConsumerQuota
+# Carried from Task 2's review: the members' broker-throttle hook. Without it the quota's throttle goes unseen: no held-back fail, no throttle note.
+internal/replay/group.go	kgo.WithHooks(throttleHook{g.st}),	kgo.WithHooks(),	./internal/run/	integration	-run TestLiveConsumerQuota
