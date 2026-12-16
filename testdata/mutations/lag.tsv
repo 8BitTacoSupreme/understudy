@@ -21,3 +21,14 @@ internal/replay/group.go	if !slices.ContainsFunc(members,	if false && !slices.Co
 internal/replay/group.go	return unreset(ends, sets...)	return nil	./internal/replay/	integration	-run TestLiveGroup
 internal/replay/group.go	context.WithTimeout(context.WithoutCancel(ctx), groupCleanup)	context.WithTimeout(ctx, groupCleanup)	./internal/replay/	integration	-run TestLiveGroup
 internal/replay/group.go	if errors.Is(cause, ctx.Err()) {	if false {	./internal/replay/	integration	-run TestLiveGroup
+internal/run/lag.go	if !found {	if !found && false {	./internal/run/
+internal/run/lag.go	if err := d.Error(); err != nil {	if err := d.Error(); err != nil && false {	./internal/run/
+internal/run/lag.go	if d.State == "Dead" {	if false {	./internal/run/
+internal/run/lag.go	if m.Lag < 0 {	if false {	./internal/run/
+internal/run/lag.go	if n == 0 {	if false {	./internal/run/
+internal/run/lag.go	lag += m.Lag	lag -= m.Lag	./internal/run/
+internal/run/lag.go	end += m.End.Offset	end -= m.End.Offset	./internal/run/
+internal/run/analyze.go	add(at, "group:"+name, "lag_records", s.Lag)	add(at, "group:"+name, "lag_records", window.Value{V: 0 * s.Lag.V})	./internal/run/
+internal/run/engine.go	e.lagSampler(e.lagGroups())	e.lagSampler(nil)	./internal/run/	integration	-run TestLiveObserveSamples
+internal/run/lag.go	return slices.Clone(e.cfg.Target.ObserveGroups)	return nil	./internal/run/	integration	-run TestLiveObserveSamples
+internal/run/lag.go	sample = lag(lctx)	_ = lag(lctx)	./internal/run/	integration	-run TestLiveObserveSamples

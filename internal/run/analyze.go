@@ -162,6 +162,12 @@ func series(ticks []tick, jmx, node []string, ids map[string]string, secs []cons
 			add(at, "replay", "ack_max_ms", ok(l.Max))
 		}
 	}
+	for _, t := range ticks {
+		at := float64(t.At.UnixNano()) / 1e9
+		for name, s := range t.Lag {
+			add(at, "group:"+name, "lag_records", s.Lag)
+		}
+	}
 	for i, ep := range jmx {
 		var prev *scrape.Snapshot
 		for _, t := range ticks {

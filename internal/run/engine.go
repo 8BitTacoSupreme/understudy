@@ -355,6 +355,12 @@ func (e *engine) scrapeTimeout() time.Duration {
 
 func (e *engine) measure(ctx context.Context) {
 	r := e.r
+	lag, closeLag, lerr := e.lagSampler(e.lagGroups())
+	if lerr != nil {
+		r.Status, r.Reason, r.Finished = "failed", "lag sampler: "+lerr.Error(), time.Now().UTC()
+		return
+	}
+	defer closeLag()
 	obs := consume.NewObserver()
 	cctx, stopConsumer := context.WithCancel(context.Background())
 	var cerr error
@@ -394,7 +400,8 @@ func (e *engine) measure(ctx context.Context) {
 		if !at.Before(warmupEnd) {
 			phase = "window"
 		}
-		ticks = append(ticks, tick{At: at, Phase: phase, Snaps: e.scrapeAll(ctx, endpoints)})
+		snaps, sample := e.sampleTick(ctx, endpoints, lag)
+		ticks = append(ticks, tick{At: at, Phase: phase, Snaps: snaps, Lag: sample})
 		if k%max(1, int(10*time.Second/interval)) == 0 {
 			e.progress(start, phase, ticks, obs)
 		}

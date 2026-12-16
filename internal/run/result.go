@@ -178,5 +178,6 @@ type tick struct {
 	At    time.Time
 	Phase string
 	Snaps []*scrape.Snapshot
-	Host  hostload.Sample // this process's CPU and the host's load when the tick's scrapes began
+	Lag   map[string]lagSample // committed lag of each sampled group, by group name; nil when none are sampled
+	Host  hostload.Sample      // this process's CPU and the host's load when the tick's scrapes began
 }

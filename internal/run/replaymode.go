@@ -365,7 +365,7 @@ type scraper struct {
 	done   chan struct{}
 }
 
-func (e *engine) startScraper(parent context.Context, start time.Time) *scraper {
+func (e *engine) startScraper(parent context.Context, start time.Time, lag func(context.Context) map[string]lagSample) *scraper {
 	ctx, cancel := context.WithCancel(parent)
 	s := &scraper{cancel: cancel, done: make(chan struct{})}
 	endpoints := append(append([]string{}, e.jmx...), e.node...)
@@ -379,9 +379,9 @@ func (e *engine) startScraper(parent context.Context, start time.Time) *scraper 
 			case <-time.After(time.Until(at)):
 			}
 			host := hostload.Read()
-			snaps := e.scrapeAll(ctx, endpoints)
+			snaps, sample := e.sampleTick(ctx, endpoints, lag)
 			s.mu.Lock()
-			s.got = append(s.got, tick{At: at, Snaps: snaps, Host: host})
+			s.got = append(s.got, tick{At: at, Snaps: snaps, Lag: sample, Host: host})
 			s.mu.Unlock()
 		}
 	}()

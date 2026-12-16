@@ -18,13 +18,14 @@ import (
 // replayer and Understudy's producer, the observer that reads back what landed, the joiner
 // that matches sends to reads, and the scraper.
 type session struct {
-	obs   *consume.Observer
-	j     *replay.Joiner
-	stats *replay.Stats
-	prod  *replay.Producer
-	rp    *replay.Replayer
-	sc    *scraper
-	start map[string]map[int32]int64 // where the observer started on each replayAs partition
+	obs      *consume.Observer
+	j        *replay.Joiner
+	stats    *replay.Stats
+	prod     *replay.Producer
+	rp       *replay.Replayer
+	sc       *scraper
+	closeLag func()                     // closes the lag sampler's admin client
+	start    map[string]map[int32]int64 // where the observer started on each replayAs partition
 
 	stopObserver context.CancelFunc
 	owg          sync.WaitGroup
@@ -59,7 +60,15 @@ func (e *engine) openSession(ctx context.Context) (*session, error) {
 		return nil, err
 	}
 	s.rp = &replay.Replayer{Source: p.srcConn, Ranges: p.ranges, Routes: p.approved.Routes(), Window: p.window, Producer: s.prod}
-	s.sc = e.startScraper(ctx, time.Now())
+	lag, closeLag, err := e.lagSampler(e.lagGroups())
+	if err != nil {
+		s.stopObserver()
+		s.owg.Wait()
+		_ = s.prod.Close(10 * time.Second)
+		return nil, err
+	}
+	s.closeLag = closeLag
+	s.sc = e.startScraper(ctx, time.Now(), lag)
 	return s, nil
 }
 
@@ -97,6 +106,7 @@ func listOffsets(ctx context.Context, list func(context.Context, ...string) (kad
 // acked last, stops it, and notes what the joiner couldn't match.
 func (s *session) close(r *Result) {
 	s.sc.stop()
+	s.closeLag()
 	if err := s.prod.Close(10 * time.Second); err != nil {
 		r.Notes = append(r.Notes, "producer close: "+err.Error())
 	}
