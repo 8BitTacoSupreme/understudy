@@ -105,12 +105,17 @@ func quotaApplies(entity kadm.ClientQuotaEntity, user, clientID string) bool {
 // cluster: a broker then throttles a step by policy, and the ladder reports a lower
 // capacity than the hardware has. It only reads.
 func (e *engine) checkQuotas(ctx context.Context,
-	describe func(context.Context) (kadm.DescribedClientQuotas, error), user string, mirror bool) {
+	describe func(context.Context) (kadm.DescribedClientQuotas, error), user string, mirror, group bool) {
 	clients := map[string][]string{consume.ClientID: observerQuotaKeys}
 	names := consume.ClientID
 	if mirror {
 		clients[replay.ClientID] = producerQuotaKeys
 		names = replay.ClientID + " or " + consume.ClientID
+		if group {
+			// The group's members read, so a consumer quota throttles them.
+			clients[replay.GroupClientID] = observerQuotaKeys
+			names = replay.ClientID + ", " + consume.ClientID + " or " + replay.GroupClientID
+		}
 	}
 	qs, err := describe(ctx)
 	if err != nil {

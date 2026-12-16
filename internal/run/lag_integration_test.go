@@ -380,6 +380,16 @@ func TestLiveConsumerQuotaFailsKeepUpOnLag(t *testing.T) {
 	if r.Status != "complete" {
 		t.Fatalf("status %q (%s), want complete", r.Status, r.Reason)
 	}
+	// Preflight sees the quota on the group's members, not just the producer and observer.
+	var quotaCheck Check
+	for _, c := range r.Preflight.Checks {
+		if c.Name == "client quotas" {
+			quotaCheck = c
+		}
+	}
+	if quotaCheck.Status != "warn" || !strings.Contains(quotaCheck.Detail, "{client-id=understudy-consumer} consumer_byte_rate=150000") {
+		t.Errorf("client quotas preflight = %+v, want a warn naming {client-id=understudy-consumer} consumer_byte_rate=150000", quotaCheck)
+	}
 	var got []string
 	for _, s := range r.KeepUp.Steps {
 		got = append(got, fmt.Sprintf("%gx %s", s.Multiple, s.Verdict.Status))

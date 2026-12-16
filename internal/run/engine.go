@@ -196,7 +196,11 @@ func (e *engine) preflight(ctx context.Context) error {
 	}
 	e.checkQuotas(mctx, func(ctx context.Context) (kadm.DescribedClientQuotas, error) {
 		return adm.DescribeClientQuotas(ctx, false, nil)
-	}, user, mirror)
+	}, user, mirror, ownGroup(e.cfg, e.r.RunID) != "")
+	if mirror {
+		e.checkOwnGroup()
+	}
+	e.checkObservedGroups(mctx, adm.DescribeGroups, adm.FetchOffsets)
 	for _, t := range cluster.Topics {
 		e.check("topic "+t.Name, "pass", "%d partitions, RF %d, leaders %v", len(t.Partitions), t.ReplicationFactor, t.Leaders)
 	}

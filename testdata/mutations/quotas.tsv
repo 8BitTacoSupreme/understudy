@@ -16,4 +16,15 @@ internal/run/quotas.go	var observerQuotaKeys = []string{"consumer_byte_rate", "r
 internal/run/quotas.go	clients := map[string][]string{consume.ClientID: observerQuotaKeys}	clients := map[string][]string{consume.ClientID: producerQuotaKeys}	./internal/run/
 internal/run/quotas.go	clients[replay.ClientID] = producerQuotaKeys	clients[replay.ClientID] = observerQuotaKeys	./internal/run/
 internal/run/quotas.go	\t\te.check("client quotas", "warn", "cannot read client quotas: %v", err)\n\t\treturn\n	\t\t_ = err // mutant: the error is ignored\n	./internal/run/
-internal/run/engine.go	e.checkQuotas(mctx, func(ctx context.Context) (kadm.DescribedClientQuotas, error) {\n\t\treturn adm.DescribeClientQuotas(ctx, false, nil)\n\t}, user, mirror)	_, _ = user, mirror // mutant: the engine skips the call	./internal/run/	integration	-run TestLiveKeepUpBracketsABrokerQuota
+internal/run/engine.go	e.checkQuotas(mctx, func(ctx context.Context) (kadm.DescribedClientQuotas, error) {\n\t\treturn adm.DescribeClientQuotas(ctx, false, nil)\n\t}, user, mirror, ownGroup(e.cfg, e.r.RunID) != "")	_, _ = user, mirror // mutant: the engine skips the call	./internal/run/	integration	-run TestLiveKeepUpBracketsABrokerQuota
+internal/run/quotas.go	clients[replay.GroupClientID] = observerQuotaKeys	clients[replay.GroupClientID] = producerQuotaKeys	./internal/run/
+internal/run/quotas.go	names = replay.ClientID + ", " + consume.ClientID + " or " + replay.GroupClientID	names = replay.ClientID + " or " + consume.ClientID	./internal/run/
+internal/run/quotas.go	if group {	if false {	./internal/run/
+internal/run/groups.go	if n == 1 {	if n == 0 {	./internal/run/
+internal/run/groups.go	case errors.Is(d.Err, kerr.GroupAuthorizationFailed):	case errors.Is(d.Err, kerr.GroupAuthorizationFailed) && false:	./internal/run/
+internal/run/groups.go	case d.Err != nil:	case d.Err != nil && false:	./internal/run/
+internal/run/groups.go	case d.State == "Dead":	case d.State == "Dead" && false:	./internal/run/
+internal/run/groups.go	if k == 0 {	if k < 0 {	./internal/run/
+internal/run/groups.go	e.check(name, "warn", "cannot describe it: %v; its lag will read unknown", err)	e.check(name, "pass", "cannot describe it: %v; its lag will read unknown", err)	./internal/run/
+internal/run/groups.go	if len(groups) == 0 {	if len(groups) < 0 {	./internal/run/
+internal/run/groups.go	name := ownGroup(e.cfg, e.r.RunID)	name := ""	./internal/run/

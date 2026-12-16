@@ -111,7 +111,33 @@ func TestCheckQuotas(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			e := &engine{r: &Result{}, o: Options{Out: io.Discard}}
-			e.checkQuotas(context.Background(), func(context.Context) (kadm.DescribedClientQuotas, error) { return c.qs, c.err }, c.user, c.mirror)
+			e.checkQuotas(context.Background(), func(context.Context) (kadm.DescribedClientQuotas, error) { return c.qs, c.err }, c.user, c.mirror, false)
+			want := []Check{{Name: "client quotas", Status: c.status, Detail: c.detail}}
+			if got := e.r.Preflight.Checks; !slices.Equal(got, want) {
+				t.Errorf("checks = %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+// With the own group on, its members' client id is checked too, for a consumer quota.
+func TestCheckQuotasWithOwnGroup(t *testing.T) {
+	cases := []struct {
+		name   string
+		qs     kadm.DescribedClientQuotas
+		status string
+		detail string
+	}{
+		{"none", nil, "pass", "no client quota applies to understudy-replay, understudy-observer or understudy-consumer"},
+		{"a consumer quota on the group's members", kadm.DescribedClientQuotas{described(quotaEntity("client-id", "understudy-consumer"), "consumer_byte_rate", 150000.0)},
+			"warn", "client quotas apply to Understudy's clients, so a broker can throttle a step by policy: {client-id=understudy-consumer} consumer_byte_rate=150000"},
+		{"a producer quota on the group's members is no throttle", kadm.DescribedClientQuotas{described(quotaEntity("client-id", "understudy-consumer"), "producer_byte_rate", 150000.0)},
+			"pass", "no client quota applies to understudy-replay, understudy-observer or understudy-consumer"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := &engine{r: &Result{}, o: Options{Out: io.Discard}}
+			e.checkQuotas(context.Background(), func(context.Context) (kadm.DescribedClientQuotas, error) { return c.qs, nil }, "", true, true)
 			want := []Check{{Name: "client quotas", Status: c.status, Detail: c.detail}}
 			if got := e.r.Preflight.Checks; !slices.Equal(got, want) {
 				t.Errorf("checks = %+v, want %+v", got, want)
