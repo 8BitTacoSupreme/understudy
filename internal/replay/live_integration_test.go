@@ -10,7 +10,9 @@ package replay
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -22,6 +24,7 @@ import (
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kadm"
+	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/8BitTacoSupreme/understudy/internal/config"
@@ -799,5 +802,247 @@ func TestLiveProducerRefusesAnotherCluster(t *testing.T) {
 	if _, err := NewProducer(context.Background(), []kgo.Opt{kgo.SeedBrokers(boot)}, nil, cfg.Target, nil, nil); err == nil ||
 		!strings.Contains(err.Error(), "Guard must pass") {
 		t.Fatalf("NewProducer without approval = %v", err)
+	}
+}
+
+// liveGroupTopic creates a 3-partition topic (liveTopics also makes a partner, unused here)
+// holding 100 records in each partition, and returns it with its end offsets.
+func liveGroupTopic(t *testing.T, ctx context.Context, cl *kgo.Client, adm *kadm.Client) (string, map[string]map[int32]int64) {
+	t.Helper()
+	topic, _ := liveTopics(t, adm, 3)
+	for i := range 300 {
+		cl.Produce(ctx, &kgo.Record{Topic: topic, Partition: int32(i % 3), Value: []byte(strconv.Itoa(i))}, nil)
+	}
+	if err := cl.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	listed, err := adm.ListEndOffsets(ctx, topic)
+	if err == nil {
+		err = listed.Error()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	ends := map[string]map[int32]int64{topic: {}}
+	listed.Each(func(o kadm.ListedOffset) { ends[topic][o.Partition] = o.Offset })
+	if want := map[int32]int64{0: 100, 1: 100, 2: 100}; !maps.Equal(ends[topic], want) {
+		t.Fatalf("setup: end offsets %v, want 100 in each partition", ends[topic])
+	}
+	return topic, ends
+}
+
+func liveGroupName() string {
+	return "understudy-it-group-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+}
+
+// cleanupGroup deletes group name when the test ends; a group already gone is fine.
+func cleanupGroup(t *testing.T, adm *kadm.Client, name string) {
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		rs, err := adm.DeleteGroups(ctx, name)
+		if err == nil {
+			err = rs.Error()
+		}
+		if err != nil && !errors.Is(err, kerr.GroupIDNotFound) {
+			t.Errorf("cleanup: deleting group %s: %v", name, err)
+		}
+	})
+}
+
+// startLiveGroup starts a group of members through conn. When the test ends, it closes the
+// group unless the test did, then deletes it (cleanupGroup).
+func startLiveGroup(t *testing.T, adm *kadm.Client, conn []kgo.Opt, members int, commitInterval time.Duration, start map[string]map[int32]int64) (*Group, func(context.Context) error) {
+	t.Helper()
+	name := liveGroupName()
+	cleanupGroup(t, adm, name)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	g, err := StartGroup(ctx, conn, name, members, commitInterval, start, 30*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := false
+	t.Cleanup(func() {
+		if closed {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := g.Close(ctx); err != nil {
+			t.Errorf("cleanup: closing group %s: %v", name, err)
+		}
+	})
+	return g, func(ctx context.Context) error {
+		closed = true
+		return g.Close(ctx)
+	}
+}
+
+func liveGroupClient(t *testing.T, boot string) (*kgo.Client, *kadm.Client) {
+	t.Helper()
+	cl, err := kgo.NewClient(kgo.SeedBrokers(boot), kgo.RecordPartitioner(kgo.ManualPartitioner()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cl.Close)
+	return cl, kadm.NewClient(cl)
+}
+
+// lateJoiners holds back every member after the first by d (OnNewClient runs inside
+// NewClient, before the client connects), as on a cluster the others reach later.
+type lateJoiners struct {
+	d       time.Duration
+	members atomic.Int32
+}
+
+func (l *lateJoiners) OnNewClient(cl *kgo.Client) {
+	if cl.OptValue(kgo.ConsumerGroup) != "" && l.members.Add(1) == 2 {
+		time.Sleep(l.d)
+	}
+}
+
+// Four members on three partitions, so one has none. The group is ready only once every
+// member has joined, so nothing rebalances after it is. Started together, the four join
+// one generation on the lab in about 100 ms, which would test nothing; so the others start
+// a second after the first, which joins alone and takes every partition, and their joins
+// rebalance the group, cooperatively: a revoke round, then an assign round. The members
+// read the topic to its end and commit it, and Close leaves no group behind.
+func TestLiveGroupReadsCommitsAndIsDeleted(t *testing.T) {
+	boot := liveBootstrap(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cl, adm := liveGroupClient(t, boot)
+	topic, _ := liveGroupTopic(t, ctx, cl, adm)
+	began := time.Now()
+	conn := []kgo.Opt{kgo.SeedBrokers(boot), kgo.WithHooks(&lateJoiners{d: time.Second})}
+	g, closeGroup := startLiveGroup(t, adm, conn, 4, 100*time.Millisecond, map[string]map[int32]int64{topic: {0: 0, 1: 0, 2: 0}})
+	readyAt := time.Now()
+	t.Logf("ready after %v and %d rebalances", readyAt.Sub(began).Round(time.Millisecond), g.Rebalances(began, readyAt))
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		lags, err := adm.Lag(ctx, g.Name())
+		if err == nil {
+			err = lags.Error()
+		}
+		lag := lags[g.Name()].Lag
+		if err == nil && len(lag[topic]) == 3 && lag.Total() == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("after 20 s: lag %d on %d partitions (error %v); want 0 on 3", lag.Total(), len(lag[topic]), err)
+		}
+	}
+	// A member that joins after "ready" makes the others rebalance at their next heartbeat,
+	// every 3 s: watch for two of them.
+	time.Sleep(time.Until(readyAt.Add(6 * time.Second)))
+	if n := g.Rebalances(readyAt, time.Now()); n != 0 {
+		t.Errorf("the group rebalanced %d times in the 6 s after it was ready; want 0", n)
+	}
+	if err := closeGroup(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ds, err := adm.DescribeGroups(ctx, g.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := ds[g.Name()]; d.State != "Dead" {
+		t.Errorf("after Close, group %s is %q (error %v); want Dead", g.Name(), d.State, d.Err)
+	}
+}
+
+// ResetTo moves every member's partitions to the given offsets, so the members read on from
+// there, and commits exactly those offsets, whether or not a member ever polled the
+// partition. Nothing autocommits within the hour, so every commit seen here is ResetTo's.
+func TestLiveGroupResetToCommitsTheGivenOffsets(t *testing.T) {
+	boot := liveBootstrap(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cl, adm := liveGroupClient(t, boot)
+	topic, ends := liveGroupTopic(t, ctx, cl, adm)
+	at := func(o int64) map[string]map[int32]int64 { return map[string]map[int32]int64{topic: {0: o, 1: o, 2: o}} }
+	committed := func(g *Group, want map[string]map[int32]int64) {
+		t.Helper()
+		got, err := adm.FetchOffsets(ctx, g.Name())
+		if err == nil {
+			err = got.Error()
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		for p, o := range want[topic] {
+			if r, ok := got.Lookup(topic, p); !ok || r.At != o {
+				t.Errorf("partition %d: committed %d (found %v); want %d", p, r.At, ok, o)
+			}
+		}
+	}
+	// The members read every record once, so the count says where they read from.
+	readTo := func(g *Group, n int64) {
+		t.Helper()
+		for deadline := time.Now().Add(20 * time.Second); g.read.Load() < n && time.Now().Before(deadline); {
+			time.Sleep(50 * time.Millisecond)
+		}
+		if got := g.read.Load(); got != n {
+			t.Fatalf("the members read %d records; want %d", got, n)
+		}
+	}
+
+	// Polled: the members read all 300 records, move back to 10 and read the last 90 of
+	// each partition again, then move to the end. The second member starts late, so the
+	// first reads everything, then gives a partition up: it commits what it read, or the
+	// second would read that partition again.
+	g, closeGroup := startLiveGroup(t, adm, []kgo.Opt{kgo.SeedBrokers(boot), kgo.WithHooks(&lateJoiners{d: time.Second})}, 2, time.Hour, at(0))
+	readTo(g, 300)
+	if err := g.ResetTo(ctx, at(10)); err != nil {
+		t.Fatal(err)
+	}
+	committed(g, at(10))
+	readTo(g, 300+3*90)
+	if err := g.ResetTo(ctx, ends); err != nil {
+		t.Fatal(err)
+	}
+	committed(g, ends)
+	if err := closeGroup(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Never polled: the members start at the end, so after 2 s they have polled nothing.
+	g, closeGroup = startLiveGroup(t, adm, []kgo.Opt{kgo.SeedBrokers(boot)}, 2, time.Hour, ends)
+	time.Sleep(2 * time.Second)
+	readTo(g, 0)
+	if err := g.ResetTo(ctx, at(50)); err != nil {
+		t.Fatal(err)
+	}
+	committed(g, at(50))
+	readTo(g, 3*50)
+	if err := closeGroup(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A group that isn't ready in time is an error naming the group, what is missing and the
+// ACL it needs, and StartGroup leaves no group behind. The broker refuses every member's
+// join: their session timeout is above its 30-minute maximum. (The lab has no authorizer
+// to refuse them for a missing ACL.) A short wait alone isn't enough: on the lab, two
+// members can join one stable generation before the first readiness check returns.
+func TestLiveGroupNotReadyInTimeIsRemoved(t *testing.T) {
+	boot := liveBootstrap(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cl, adm := liveGroupClient(t, boot)
+	topic, _ := liveGroupTopic(t, ctx, cl, adm)
+	name := liveGroupName()
+	cleanupGroup(t, adm, name)
+	refused := []kgo.Opt{kgo.SeedBrokers(boot), kgo.SessionTimeout(31 * time.Minute)}
+	_, err := StartGroup(ctx, refused, name, 2, time.Second, map[string]map[int32]int64{topic: {0: 0, 1: 0, 2: 0}}, 2*time.Second)
+	want := "consumer group " + name + `: 0 of 3 partitions assigned after 2s: Understudy's own group needs READ on consumer groups prefixed "understudy-"; set target.consumers.members: 0 to run without it`
+	if err == nil || err.Error() != want {
+		t.Fatalf("StartGroup with every join refused: %v; want %s", err, want)
+	}
+	ds, err := adm.DescribeGroups(ctx, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := ds[name]; d.State != "Dead" {
+		t.Errorf("after a failed start, group %s is %q (error %v); want Dead", name, d.State, d.Err)
 	}
 }

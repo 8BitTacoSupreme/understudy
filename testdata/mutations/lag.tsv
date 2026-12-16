@@ -1,0 +1,19 @@
+# Mutations for consumer lag: Understudy's own consumer group and the lag it is judged by.
+# Columns (TAB-separated): file, old, new, package[, tags[, go test args]].
+# Rows tagged integration need the M1 lab and the it-aio env (UNDERSTUDY_IT_BOOTSTRAP=localhost:9092 ...).
+internal/replay/group.go	!e.At.Before(from)	true	./internal/replay/
+internal/replay/group.go	!e.At.After(to)	true	./internal/replay/
+internal/replay/group.go	!e.At.Before(from)	e.At.After(from)	./internal/replay/
+internal/replay/group.go	!e.At.After(to)	e.At.Before(to)	./internal/replay/
+internal/replay/group.go	gens[e.Generation] = true	gens[int32(len(gens))] = true	./internal/replay/
+internal/replay/group.go	if n < m {	if false {	./internal/replay/
+internal/replay/group.go	if joined != members {	if false {	./internal/replay/
+internal/replay/group.go	if joined != members {	if false {	./internal/replay/	integration	-run TestLiveGroup
+internal/replay/group.go	if state != "Stable" {	if false {	./internal/replay/
+internal/replay/group.go	inGroup.Lookup(t, p) && taken.Lookup(t, p)	taken.Lookup(t, p)	./internal/replay/
+internal/replay/group.go	inGroup.Lookup(t, p) && taken.Lookup(t, p)	inGroup.Lookup(t, p)	./internal/replay/
+internal/replay/group.go	m.cl.SetOffsets(set)	_ = set	./internal/replay/	integration	-run TestLiveGroup
+internal/replay/group.go	m.cl.CommitOffsetsSync(ctx, set,	m.cl.CommitOffsetsSync(ctx, nil,	./internal/replay/	integration	-run TestLiveGroup
+internal/replay/group.go	_ = cl.CommitUncommittedOffsets(ctx)	_ = ctx	./internal/replay/	integration	-run TestLiveGroup
+internal/replay/group.go	g.adm.DeleteGroups(ctx, g.name)	g.adm.DeleteGroups(ctx)	./internal/replay/	integration	-run TestLiveGroup
+internal/replay/group.go	if err := g.ready(ctx, start, members, wait); err != nil {\n\t\t_ = g.Close(ctx)	if err := g.ready(ctx, start, members, wait); err != nil {\n\t\t_ = ctx	./internal/replay/	integration	-run TestLiveGroup
