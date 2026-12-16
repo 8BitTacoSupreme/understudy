@@ -179,10 +179,11 @@ type SendSecond struct {
 	// second's acks.
 	Delay hdr.Latency `json:"delay"`
 	Ack   hdr.Latency `json:"ack"`
-	// ThrottleMs is the broker throttle on this client in this second, summed over brokers.
-	ThrottleMs int64 `json:"throttle_ms"`
-	delay      hdr.Hist
-	ack        hdr.Hist
+	delay hdr.Hist
+	ack   hdr.Hist
+	// throttleMs is the throttle each broker returned to this client in this second, in
+	// whole ms, by broker ID.
+	throttleMs map[int32]int64
 }
 
 // SendWindow is what the producer did in a window of whole seconds.
@@ -191,7 +192,8 @@ type SendWindow struct {
 	Bytes                          int64 // key + value bytes sent
 	// Delay and Ack are the distributions of every send and every ack in the window.
 	Delay, Ack hdr.Latency
-	// Throttle is how long the brokers throttled this client in the window, summed over brokers.
+	// Throttle is the most throttle any one broker returned to this client in the window.
+	// Brokers throttle at the same time, so a sum over brokers would overstate the wait.
 	Throttle time.Duration
 }
 
@@ -263,20 +265,24 @@ func (s *Stats) failed(at time.Time, err error) {
 }
 
 // throttled adds a broker's throttle (rounded up to a whole millisecond, so a short one
-// still counts) to the second it was reported in. It is not a send or an ack, so it does
-// not advance newest.
-func (s *Stats) throttled(at time.Time, d time.Duration) {
+// still counts) to that broker's total for the second it was reported in. It is not a
+// send or an ack, so it does not advance newest.
+func (s *Stats) throttled(at time.Time, broker int32, d time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.bucket(at.Unix()).ThrottleMs += int64((d + time.Millisecond - 1) / time.Millisecond)
+	b := s.bucket(at.Unix())
+	if b.throttleMs == nil {
+		b.throttleMs = map[int32]int64{}
+	}
+	b.throttleMs[broker] += int64((d + time.Millisecond - 1) / time.Millisecond)
 }
 
 // throttleHook records every broker throttle franz-go reports. franz-go calls it from its
 // own goroutines; Stats' lock covers that.
 type throttleHook struct{ st *Stats }
 
-func (h throttleHook) OnBrokerThrottle(_ kgo.BrokerMetadata, d time.Duration, _ bool) {
-	h.st.throttled(time.Now(), d)
+func (h throttleHook) OnBrokerThrottle(m kgo.BrokerMetadata, d time.Duration, _ bool) {
+	h.st.throttled(time.Now(), m.NodeID, d)
 }
 
 var _ kgo.HookBrokerThrottle = throttleHook{}
@@ -289,7 +295,7 @@ func (s *Stats) Seconds() []SendSecond {
 	for _, b := range s.secs {
 		c := *b
 		c.Delay, c.Ack = hdr.LatencyOf(b.delay.Read()), hdr.LatencyOf(b.ack.Read())
-		c.delay, c.ack = hdr.Hist{}, hdr.Hist{}
+		c.delay, c.ack, c.throttleMs = hdr.Hist{}, hdr.Hist{}, nil
 		out = append(out, c)
 	}
 	sortSeconds(out)
@@ -304,6 +310,7 @@ func (s *Stats) Window(from, to int64) SendWindow {
 	defer s.mu.Unlock()
 	var w SendWindow
 	var delays, acks []*hdr.Hist
+	throttleMs := map[int32]int64{} // by broker, over the window
 	for _, b := range s.secs {
 		if b.Unix < from || b.Unix >= to {
 			continue
@@ -313,8 +320,13 @@ func (s *Stats) Window(from, to int64) SendWindow {
 		w.Acked += b.Acked
 		w.Failed += b.Failed
 		w.Bytes += b.Bytes
-		w.Throttle += time.Duration(b.ThrottleMs) * time.Millisecond
+		for id, ms := range b.throttleMs {
+			throttleMs[id] += ms
+		}
 		delays, acks = append(delays, &b.delay), append(acks, &b.ack)
+	}
+	for _, ms := range throttleMs {
+		w.Throttle = max(w.Throttle, time.Duration(ms)*time.Millisecond)
 	}
 	w.Delay, w.Ack = hdr.MergedLatency(delays), hdr.MergedLatency(acks)
 	return w
