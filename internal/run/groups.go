@@ -23,7 +23,7 @@ func (e *engine) checkOwnGroup() {
 	if n == 1 {
 		members = "member"
 	}
-	e.check("consumer group", "pass", "%s: %d %s will read %s, committing every %d ms; its READ ACL is proven when the session opens, before any load",
+	e.check("consumer group", "pass", "%s: %d %s will read %s, committing every %d ms; its READ ACL is proven when the session opens, before any load; deleting it when the run ends needs DELETE on understudy- groups",
 		name, n, members, strings.Join(e.topics, ", "), *e.cfg.Target.Consumers.CommitIntervalMs)
 }
 

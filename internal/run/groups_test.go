@@ -24,9 +24,9 @@ func TestCheckOwnGroup(t *testing.T) {
 		detail string
 	}{
 		{"on, one member", cfg(1, 5000),
-			"understudy-R1: 1 member will read bench-a, bench-b, committing every 5000 ms; its READ ACL is proven when the session opens, before any load"},
+			"understudy-R1: 1 member will read bench-a, bench-b, committing every 5000 ms; its READ ACL is proven when the session opens, before any load; deleting it when the run ends needs DELETE on understudy- groups"},
 		{"on, two members", cfg(2, 250),
-			"understudy-R1: 2 members will read bench-a, bench-b, committing every 250 ms; its READ ACL is proven when the session opens, before any load"},
+			"understudy-R1: 2 members will read bench-a, bench-b, committing every 250 ms; its READ ACL is proven when the session opens, before any load; deleting it when the run ends needs DELETE on understudy- groups"},
 		{"off", cfg(0, 5000), "off (target.consumers.members: 0): no group is made, and consumer lag isn't judged"},
 	}
 	for _, tc := range tests {

@@ -952,7 +952,8 @@ func TestLiveGroupReadsCommitsAndIsDeleted(t *testing.T) {
 
 // ResetTo moves every member's partitions to the given offsets, so the members read on from
 // there, and commits exactly those offsets, whether or not a member ever polled the
-// partition. Nothing autocommits within the hour, so every commit seen here is ResetTo's.
+// partition. Nothing autocommits within the hour, so a commit seen here is ResetTo's or the
+// revoke callback's: a member that gives a partition up commits what it read (see below).
 func TestLiveGroupResetToCommitsTheGivenOffsets(t *testing.T) {
 	boot := liveBootstrap(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)

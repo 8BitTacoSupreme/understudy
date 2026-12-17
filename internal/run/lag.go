@@ -165,7 +165,8 @@ type closableGroup interface {
 	Name() string
 }
 
-// groupCloseTimeout bounds closing Understudy's group: members leaving, then the delete.
+// groupCloseTimeout bounds the delete when Understudy's group closes. The members leave
+// first, on their own clients' contexts, which it doesn't bound.
 const groupCloseTimeout = 30 * time.Second
 
 // closeGroup closes g, once, and returns notes with groupLeftNote added if the group

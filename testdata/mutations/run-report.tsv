@@ -68,3 +68,4 @@ internal/report/markdown.go	lagCell, consumerThrottle := "n/a", "n/a"	lagCell, c
 internal/report/markdown.go	p("| %d (%gx) | %s | %s | %s |", s.Index, s.Multiple, esc(g.Group), signed(g.LagGrowthPerMin), v(g.LagLast, "", 1, 0))	p("| %d (%gx) | %s | %s | %s |", s.Index, s.Multiple, esc(g.Group), signed(g.LagGrowthPerMin), v(g.LagGrowthPerMin, "", 1, 0))	./internal/report/
 internal/report/report.go	num(lagGrowth), num(lagLast), num(consumerThrottled),	num(lagLast), num(lagGrowth), num(consumerThrottled),	./internal/report/
 internal/report/report.go	"lag_growth_per_min", "lag_last", "consumer_throttled_ms")	"lag_last", "lag_growth_per_min", "consumer_throttled_ms")	./internal/report/
+internal/report/markdown.go	if !x.OK {\n\t\t\treturn v(x, "", 1, 0)	if false {\n\t\t\treturn v(x, "", 1, 0)	./internal/report/

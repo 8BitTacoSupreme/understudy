@@ -1,11 +1,12 @@
 # M2 with Understudy's own consumer group off (target.consumers.members: 0), so lag isn't
-# judged; the load-skew gate runs it. Otherwise m2-keepup.yaml: keep-up in mirror mode. Replays a recorded window of the lab's Datagen topic at 1x,
-# 2x, 3x and 5x its recorded rate, judges each step, and narrows the range once.
+# judged; the load-skew gate runs it. Otherwise it is m2-keepup.yaml: keep-up in mirror
+# mode. Replays a recorded window of the lab's Datagen topic at 1x, 2x, 3x and 5x its
+# recorded rate, judges each step, and narrows the range once.
 #
 #   bash lab/aio/up.sh          # Datagen writes understudy.m1.datagen; up.sh creates understudy.m2.replay
 #   # after a few minutes of Datagen, pick a window inside them:
 #   export UNDERSTUDY_WINDOW_FROM=$(date -u -v-4M +%Y-%m-%dT%H:%M:%SZ) UNDERSTUDY_WINDOW_TO=$(date -u -v-1M +%Y-%m-%dT%H:%M:%SZ)
-#   bash scripts/observe.sh -c lab/m2-keepup.yaml
+#   bash scripts/observe.sh -c lab/m2-keepup-nogroup.yaml
 #
 # The source is always the laptop lab, so `--cluster linode` replays the very same records
 # into the Linode: the same test, with the source read load off the cluster under test.

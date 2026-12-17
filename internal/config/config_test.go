@@ -409,7 +409,7 @@ func TestReplayKeepsTheNameAcrossClusters(t *testing.T) {
 	}
 }
 
-// Hash is the test identity: "where" never changes it, "what" always does.
+// members: 0 turns Understudy's own consumer group off: it loads as 0, not the default.
 func TestOwnGroupCanBeTurnedOff(t *testing.T) {
 	c := mustLoad(t, edit(t, validMirror, "  allowClusterIds", "  consumers:\n    members: 0\n  allowClusterIds"), benchEnv)
 	if c.Target.Consumers.Members == nil || *c.Target.Consumers.Members != 0 {
@@ -417,6 +417,7 @@ func TestOwnGroupCanBeTurnedOff(t *testing.T) {
 	}
 }
 
+// Hash is the test identity: "where" never changes it, "what" always does.
 func TestHashIsTheTestIdentity(t *testing.T) {
 	base := mustLoad(t, validMirror, benchEnv).Hash()
 	same := map[string]string{

@@ -36,3 +36,5 @@ internal/run/groups.go	case k == 0 && err != nil:	case false:	./internal/run/
 # The engine runs both preflight group checks: only a live run proves it.
 internal/run/engine.go	e.checkOwnGroup()	// mutant: checkOwnGroup deleted	./internal/run/	integration	-run ^TestLiveOwnGroupReadsTheReplayAndIsDeleted$
 internal/run/engine.go	e.checkObservedGroups(mctx, adm.DescribeGroups, adm.FetchOffsets)	// mutant: checkObservedGroups deleted	./internal/run/	integration	-run ^TestLiveGroupOffSamplesObservedGroupsReadOnly$
+# R31: the consumer group pass names the DELETE ACL the run's end needs.
+internal/run/groups.go	; deleting it when the run ends needs DELETE on understudy- groups",	",	./internal/run/
