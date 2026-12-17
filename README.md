@@ -47,7 +47,7 @@ Understudy never makes up data. Pick one:
 - **`shadow`** — tail a live production topic read-only and replay it to your test cluster as it happens.
 - **`observe`** — produce nothing; measure traffic from your own apps or any generator: ShadowTraffic, the Datagen connector, JMeter, or OpenMessaging Benchmark.
 
-In observe mode, Understudy produces nothing, so the verdict rests on broker metrics; the lag of the groups you name in `target.observeGroups` is reported, never judged. End-to-end latency is always reported. It counts toward the verdict only when the generator runs on the same host as Understudy, so both timestamps come from one clock. In mirror and shadow mode, Understudy is the producer, so end-to-end latency always counts.
+In observe mode, Understudy produces nothing and gives no verdict: it measures and reports broker metrics, end-to-end latency, and the lag of the groups you name in `target.observeGroups`. Its end-to-end latency comes from one clock only when the generator runs on the same host as Understudy; otherwise preflight warns. In mirror and shadow mode, Understudy is the producer, so end-to-end latency always comes from one clock and counts toward the verdict.
 
 Records pass through as opaque bytes. **Payloads are never written to disk, logs or reports.**
 
