@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kadm"
@@ -22,16 +23,8 @@ type lagSample struct {
 	End int64
 }
 
-// lagSamples turns one kadm.Lag answer into a sample per group in groups. A group that
-// can't be read gets a missing Lag, with the reason.
-func lagSamples(l kadm.DescribedGroupLags, groups []string) map[string]lagSample {
-	out := make(map[string]lagSample, len(groups))
-	for _, g := range groups {
-		out[g] = lagSampleOf(l, g)
-	}
-	return out
-}
-
+// lagSampleOf turns a kadm.Lag answer into group g's sample. A group that can't be read
+// gets a missing Lag, with the reason.
 func lagSampleOf(l kadm.DescribedGroupLags, g string) lagSample {
 	d, found := l[g]
 	if !found {
@@ -211,7 +204,7 @@ func (e *engine) lagClient(groups []string) (*kadm.Client, error) {
 
 // lagSampler opens the admin client the lag samples go through and returns the function
 // that takes one sample, and the one that closes the client. With no groups it returns a
-// nil function. A failed call marks every group missing, with the error.
+// nil function.
 func (e *engine) lagSampler(groups []string) (func(context.Context) map[string]lagSample, func(), error) {
 	adm, err := e.lagClient(groups)
 	if adm == nil {
@@ -223,19 +216,30 @@ func (e *engine) lagSampler(groups []string) (func(context.Context) map[string]l
 // lagCall is the one kadm call the sampler makes; tests give it a fake.
 type lagCall func(ctx context.Context, groups ...string) (kadm.DescribedGroupLags, error)
 
-// lagSampleFunc takes one sample of groups per call. A failed call marks every group
-// missing, with the error.
+// lagSampleFunc takes one sample of groups per call: one kadm call per group, all at once.
+// kadm fails a whole call when any group or topic in it is unauthorized, so one call per
+// group keeps each group's error its own. A failed call marks its group missing, with the
+// error.
 func lagSampleFunc(call lagCall, groups []string) func(context.Context) map[string]lagSample {
 	return func(ctx context.Context) map[string]lagSample {
-		l, err := call(ctx, groups...)
-		if err != nil {
-			out := make(map[string]lagSample, len(groups))
-			for _, g := range groups {
-				out[g] = lagSample{Lag: window.Value{Why: err.Error()}}
-			}
-			return out
+		samples := make([]lagSample, len(groups))
+		var wg sync.WaitGroup
+		for i, g := range groups {
+			wg.Go(func() {
+				l, err := call(ctx, g)
+				if err != nil {
+					samples[i] = lagSample{Lag: window.Value{Why: err.Error()}}
+					return
+				}
+				samples[i] = lagSampleOf(l, g)
+			})
 		}
-		return lagSamples(l, groups)
+		wg.Wait()
+		out := make(map[string]lagSample, len(groups))
+		for i, g := range groups {
+			out[g] = samples[i]
+		}
+		return out
 	}
 }
 

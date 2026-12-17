@@ -56,6 +56,19 @@ func TestCheckObservedGroups(t *testing.T) {
 			return out, nil
 		}
 	}
+	// fetched answers with these offsets, each with its own error or none.
+	fetched := func(os ...kadm.OffsetResponse) func(context.Context, string) (kadm.OffsetResponses, error) {
+		return func(context.Context, string) (kadm.OffsetResponses, error) {
+			out := kadm.OffsetResponses{}
+			for _, o := range os {
+				out.Add(o)
+			}
+			return out, nil
+		}
+	}
+	at := func(p int32, err error) kadm.OffsetResponse {
+		return kadm.OffsetResponse{Offset: kadm.Offset{Topic: "orders", Partition: p, At: 7}, Err: err}
+	}
 	stable := kadm.DescribedGroup{Group: "app", State: "Stable", Members: make([]kadm.DescribedGroupMember, 3)}
 	tests := []struct {
 		name     string
@@ -66,8 +79,10 @@ func TestCheckObservedGroups(t *testing.T) {
 	}{
 		{"describe call fails", func(context.Context, ...string) (kadm.DescribedGroups, error) { return nil, errors.New("broker down") },
 			committed(0), "warn", "cannot describe it: broker down; its lag will read unknown"},
-		{"not authorized", described(kadm.DescribedGroup{Group: "app", Err: kerr.GroupAuthorizationFailed}),
-			committed(0), "warn", "not authorized to describe it: Understudy needs DESCRIBE on group app; its lag will read unknown"},
+		// kadm fails the whole call with *AuthError; it never puts the denial in the group's Err.
+		{"not authorized", func(context.Context, ...string) (kadm.DescribedGroups, error) {
+			return nil, &kadm.AuthError{Err: kerr.GroupAuthorizationFailed}
+		}, committed(0), "warn", "not authorized to describe it: Understudy needs DESCRIBE on group app; its lag will read unknown"},
 		{"another group error", described(kadm.DescribedGroup{Group: "app", Err: kerr.CoordinatorNotAvailable}),
 			committed(0), "warn", "cannot describe it: COORDINATOR_NOT_AVAILABLE: The coordinator is not available.; its lag will read unknown"},
 		{"offsets fetch fails", described(stable),
@@ -79,6 +94,10 @@ func TestCheckObservedGroups(t *testing.T) {
 			"warn", "has no committed offsets; its lag will read unknown"},
 		{"stable, committing on two partitions", described(stable), committed(0, 1),
 			"pass", "Stable, 3 members, commits on 2 partitions; reported, never judged"},
+		{"one partition's offset has an error", described(stable), fetched(at(0, nil), at(1, nil), at(2, kerr.UnstableOffsetCommit)),
+			"pass", "Stable, 3 members, commits on 2 partitions; reported, never judged"},
+		{"every partition's offset has an error", described(stable), fetched(at(1, kerr.UnknownTopicOrPartition), at(0, kerr.UnstableOffsetCommit)),
+			"warn", "cannot read its committed offsets: UNSTABLE_OFFSET_COMMIT: There are unstable offsets that need to be cleared.; its lag will read unknown"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -89,6 +108,37 @@ func TestCheckObservedGroups(t *testing.T) {
 				t.Errorf("checks = %+v, want %+v", got, want)
 			}
 		})
+	}
+}
+
+// kadm fails a whole DescribeGroups call when any group in it is denied, so each group is
+// described alone: one denied group doesn't make the others warn.
+func TestCheckObservedGroupsDescribesEachGroupAlone(t *testing.T) {
+	describe := func(_ context.Context, groups ...string) (kadm.DescribedGroups, error) {
+		if slices.Contains(groups, "denied") {
+			return nil, &kadm.AuthError{Err: kerr.GroupAuthorizationFailed}
+		}
+		out := kadm.DescribedGroups{}
+		for _, g := range groups {
+			out[g] = kadm.DescribedGroup{Group: g, State: "Stable", Members: make([]kadm.DescribedGroupMember, 3)}
+		}
+		return out, nil
+	}
+	fetch := func(context.Context, string) (kadm.OffsetResponses, error) {
+		out := kadm.OffsetResponses{}
+		for p := range int32(2) {
+			out.Add(kadm.OffsetResponse{Offset: kadm.Offset{Topic: "orders", Partition: p, At: 7}})
+		}
+		return out, nil
+	}
+	e := &engine{r: &Result{}, cfg: &config.Config{Target: config.Target{ObserveGroups: []string{"denied", "app"}}}, o: Options{Out: io.Discard}}
+	e.checkObservedGroups(context.Background(), describe, fetch)
+	want := []Check{
+		{Name: "observed group denied", Status: "warn", Detail: "not authorized to describe it: Understudy needs DESCRIBE on group denied; its lag will read unknown"},
+		{Name: "observed group app", Status: "pass", Detail: "Stable, 3 members, commits on 2 partitions; reported, never judged"},
+	}
+	if got := e.r.Preflight.Checks; !slices.Equal(got, want) {
+		t.Errorf("checks = %+v, want %+v", got, want)
 	}
 }
 

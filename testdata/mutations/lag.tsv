@@ -33,7 +33,8 @@ internal/run/engine.go	e.lagSampler(e.lagGroups())	e.lagSampler(nil)	./internal/
 internal/run/lag.go	groups := slices.Clone(e.cfg.Target.ObserveGroups)	groups := []string(nil)	./internal/run/	integration	-run TestLiveObserveSamples
 internal/run/lag.go	sample = lag(lctx)	_ = lag(lctx)	./internal/run/	integration	-run TestLiveObserveSamples
 internal/run/lag.go	if len(groups) == 0 {	if len(groups) < 0 {	./internal/run/
-internal/run/lag.go	out[g] = lagSample{Lag: window.Value{Why: err.Error()}}	out[g] = lagSample{}	./internal/run/
+internal/run/lag.go	samples[i] = lagSample{Lag: window.Value{Why: err.Error()}}	samples[i] = lagSample{}	./internal/run/
+internal/run/lag.go	l, err := call(ctx, g)	l, err := call(ctx, groups...)	./internal/run/
 internal/run/lag.go	if lag == nil {	if false {	./internal/run/
 internal/run/lag.go	cfg.Source.Mode != "mirror" || *cfg.Target.Consumers.Members <= 0	*cfg.Target.Consumers.Members <= 0	./internal/run/
 internal/run/lag.go	cfg.Source.Mode != "mirror" || *cfg.Target.Consumers.Members <= 0	cfg.Source.Mode != "mirror"	./internal/run/

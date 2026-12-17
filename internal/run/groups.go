@@ -29,25 +29,21 @@ func (e *engine) checkOwnGroup() {
 
 // checkObservedGroups reads each target.observeGroups group once, read-only, and says
 // whether its lag will be readable. It never fails a run: an unreadable group's lag reads
-// unknown, with the reason.
+// unknown, with the reason. Each group is described alone: kadm fails a whole
+// DescribeGroups call with *AuthError when any group in it is denied.
 func (e *engine) checkObservedGroups(ctx context.Context,
 	describe func(context.Context, ...string) (kadm.DescribedGroups, error),
 	fetch func(context.Context, string) (kadm.OffsetResponses, error)) {
-	groups := e.cfg.Target.ObserveGroups
-	if len(groups) == 0 {
-		return
-	}
-	described, err := describe(ctx, groups...)
-	for _, g := range groups {
+	for _, g := range e.cfg.Target.ObserveGroups {
 		name := "observed group " + g
-		if err != nil {
-			e.check(name, "warn", "cannot describe it: %v; its lag will read unknown", err)
-			continue
-		}
+		described, err := describe(ctx, g)
 		d := described[g]
 		switch {
-		case errors.Is(d.Err, kerr.GroupAuthorizationFailed):
+		case errors.Is(err, kerr.GroupAuthorizationFailed):
 			e.check(name, "warn", "not authorized to describe it: Understudy needs DESCRIBE on group %s; its lag will read unknown", g)
+			continue
+		case err != nil:
+			e.check(name, "warn", "cannot describe it: %v; its lag will read unknown", err)
 			continue
 		case d.Err != nil:
 			e.check(name, "warn", "cannot describe it: %v; its lag will read unknown", d.Err)
@@ -56,19 +52,25 @@ func (e *engine) checkObservedGroups(ctx context.Context,
 			e.check(name, "warn", "doesn't exist on the target cluster; its lag will read unknown")
 			continue
 		}
+		// Only a partition with no error counts. With none, the fetch's error, or else the
+		// first partition's, says why.
 		offsets, err := fetch(ctx, g)
-		if err != nil {
-			e.check(name, "warn", "cannot read its committed offsets: %v; its lag will read unknown", err)
-			continue
-		}
 		k := 0
-		for _, parts := range offsets {
-			k += len(parts)
+		for _, o := range offsets.Sorted() {
+			switch {
+			case o.Err == nil:
+				k++
+			case err == nil:
+				err = o.Err
+			}
 		}
-		if k == 0 {
+		switch {
+		case k == 0 && err != nil:
+			e.check(name, "warn", "cannot read its committed offsets: %v; its lag will read unknown", err)
+		case k == 0:
 			e.check(name, "warn", "has no committed offsets; its lag will read unknown")
-			continue
+		default:
+			e.check(name, "pass", "%s, %d members, commits on %d partitions; reported, never judged", d.State, len(d.Members), k)
 		}
-		e.check(name, "pass", "%s, %d members, commits on %d partitions; reported, never judged", d.State, len(d.Members), k)
 	}
 }

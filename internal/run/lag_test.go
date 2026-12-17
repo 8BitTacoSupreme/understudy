@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kadm"
+	"github.com/twmb/franz-go/pkg/kerr"
 
 	"github.com/8BitTacoSupreme/understudy/internal/config"
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
@@ -55,7 +57,7 @@ func TestLagSamples(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := lagSamples(tc.l, []string{"g"})["g"]
+			got := lagSampleOf(tc.l, "g")
 			if got.Lag != tc.want || got.End != tc.wantEnd {
 				t.Errorf("sample = %+v (end %d), want %+v (end %d)", got.Lag, got.End, tc.want, tc.wantEnd)
 			}
@@ -100,6 +102,30 @@ func TestLagSampleFuncFailedCallMarksEveryGroupMissing(t *testing.T) {
 		if got[g].Lag.OK || got[g].Lag.Why != "broker down" {
 			t.Errorf("group %s = %+v, want missing with Why %q", g, got[g].Lag, "broker down")
 		}
+	}
+}
+
+// kadm fails a whole Lag call when any group in it is unauthorized (DescribeGroups returns
+// *AuthError for the call, never in the group's Err), so one call per group keeps a denied
+// observed group from blanking Understudy's own group.
+func TestLagSampleFuncKeepsEachGroupsErrorItsOwn(t *testing.T) {
+	call := func(_ context.Context, groups ...string) (kadm.DescribedGroupLags, error) {
+		if slices.Contains(groups, "denied") {
+			return nil, &kadm.AuthError{Err: kerr.GroupAuthorizationFailed}
+		}
+		out := kadm.DescribedGroupLags{}
+		for _, g := range groups {
+			out[g] = kadm.DescribedGroupLag{Group: g, State: "Stable", Lag: lagOf(partLag("t", 0, 5, 100, nil))}
+		}
+		return out, nil
+	}
+	got := lagSampleFunc(call, []string{"denied", "understudy-R1"})(context.Background())
+	want := map[string]lagSample{
+		"denied":        {Lag: window.Value{Why: "GROUP_AUTHORIZATION_FAILED: Not authorized to access group: Group authorization failed."}},
+		"understudy-R1": {Lag: window.Value{V: 5, OK: true}, End: 100},
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("samples = %+v, want %+v", got, want)
 	}
 }
 

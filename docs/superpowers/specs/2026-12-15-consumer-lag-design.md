@@ -199,8 +199,9 @@ target:
 
 ### Lag sampling
 
-- **Each tick:** one `kadm.Lag` call for the own group plus every observed group, on the
-  target cluster.
+- **Each tick:** one `kadm.Lag` call per group (the own group and each observed group), run
+  concurrently, on the target cluster. kadm fails a whole call when any group or topic in it
+  is unauthorized, so one call per group keeps each group's error its own.
   - It uses its own admin client, `ClientID("understudy-lag")`, opened with the session (or,
     in observe mode, with the measurement).
   - It's bounded by `scrapeTimeout()`.
