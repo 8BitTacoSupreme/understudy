@@ -43,14 +43,27 @@ internal/report/markdown.go	return v(h.Load1, "", 1, 1) + " / " + v(h.Cores, "",
 internal/report/markdown.go	return v(h.Load1, "", 1, 1) + " / " + v(h.Cores, "", 1, 1)	return v(h.Load1, "", 1, 1) + " / " + map[bool]string{true: v(h.Cores, "", 1, 1)}[h.Cores.OK]	./internal/report/
 internal/report/markdown.go	return v(h.Load1, "", 1, 1) + " / " + v(h.Cores, "", 1, 1)	return map[bool]string{true: v(h.Load1, "", 1, 1)}[h.Load1.OK] + " / " + v(h.Cores, "", 1, 1)	./internal/report/
 internal/report/markdown.go	return v(h.Load1, "", 1, 1) + " / " + v(h.Cores, "", 1, 1)	return fmt.Sprintf("%.1f", h.Load1.V) + " / " + v(h.Cores, "", 1, 1)	./internal/report/
-internal/report/markdown.go	hostCell(s.Host), v(s.Send.ThrottledMs, "", 0.001, 1),\n\t\t\tesc(	"", v(s.Send.ThrottledMs, "", 0.001, 1),\n\t\t\tesc(	./internal/report/
+internal/report/markdown.go	hostCell(s.Host), v(s.Send.ThrottledMs, "", 0.001, 1), lagCell,	"", v(s.Send.ThrottledMs, "", 0.001, 1), lagCell,	./internal/report/
 internal/report/report.go	num(s.Host.Load1), num(s.Host.Cores), cpus,	num(s.Host.Load1), num(s.Host.Cores), cpus[:0],	./internal/report/
 internal/report/report.go	num(s.Host.Load1), num(s.Host.Cores), cpus,	num(s.Host.Cores), num(s.Host.Load1), cpus,	./internal/report/
 internal/report/report.go	if s.Host.CPUs > 0 {	if true {	./internal/report/
-internal/report/report.go	"host_load1", "understudy_cores", "cpus", "throttled_ms")	"understudy_cores", "host_load1", "cpus", "throttled_ms")	./internal/report/
-internal/report/report.go	"cpus", "throttled_ms")	"cpus", "throttled")	./internal/report/
+internal/report/report.go	"host_load1", "understudy_cores", "cpus", "throttled_ms", "lag_growth	"understudy_cores", "host_load1", "cpus", "throttled_ms", "lag_growth	./internal/report/
+internal/report/report.go	"cpus", "throttled_ms", "lag_growth	"cpus", "throttled", "lag_growth	./internal/report/
 internal/report/report.go	cpus, num(s.Send.ThrottledMs),	cpus, "0",	./internal/report/
 internal/report/report.go	cpus, num(s.Send.ThrottledMs),	cpus, f(s.Send.ThrottledMs.V),	./internal/report/
 internal/report/markdown.go	hostCell(s.Host), v(s.Send.ThrottledMs, "", 0.001, 1),	hostCell(s.Host), fmt.Sprintf("%.1f", s.Send.ThrottledMs.V/1000),	./internal/report/
 internal/report/markdown.go	hostCell(s.Host), v(s.Send.ThrottledMs, "", 0.001, 1),	hostCell(s.Host), "0.0",	./internal/report/
-internal/report/markdown.go	Host load / Understudy cores | Throttled s | Reasons |")	Host load / Understudy cores | Reasons |")	./internal/report/
+internal/report/markdown.go	Host load / Understudy cores | Throttled s | Lag growth /min (end)	Host load / Understudy cores | Lag growth /min (end)	./internal/report/
+internal/report/markdown.go	case c.Members == 1:	case c.Members == 2:	./internal/report/
+internal/report/markdown.go	case c.Members == 0:	case c.Members == 99:	./internal/report/
+internal/report/markdown.go	lagCell, consumerThrottle = lagGrowthCell(c.LagGrowthPerMin, c.LagLast), v(c.ThrottledMs, "", 0.001, 1)	lagCell, consumerThrottle = lagGrowthCell(c.LagGrowthPerMin, c.LagLast), "0.0"	./internal/report/
+internal/report/markdown.go	return fmt.Sprintf("%+.0f (%s)", growth.V, v(last, "", 1, 0))	return fmt.Sprintf("%.0f (%s)", growth.V, v(last, "", 1, 0))	./internal/report/
+internal/report/markdown.go	if !growth.OK {\n\t\treturn v(growth, "", 1, 0)	if false {\n\t\treturn v(growth, "", 1, 0)	./internal/report/
+internal/report/markdown.go	if len(r.Config.Target.ObserveGroups) == 0 {	if false {	./internal/report/
+internal/report/markdown.go	if r.KeepUp != nil {\n\t\tp("| Step | Group	if false {\n\t\tp("| Step | Group	./internal/report/
+internal/report/markdown.go	return fmt.Sprintf("%+.0f", x.V)	return fmt.Sprintf("%.0f", x.V)	./internal/report/
+internal/report/markdown.go	observedGroupsMarkdown(p, r)\n\n\tp("## Preflight")	p("## Preflight")	./internal/report/
+internal/report/markdown.go	lagCell, consumerThrottle := "n/a", "n/a"	lagCell, consumerThrottle := "0", "0"	./internal/report/
+internal/report/markdown.go	p("| %d (%gx) | %s | %s | %s |", s.Index, s.Multiple, esc(g.Group), signed(g.LagGrowthPerMin), v(g.LagLast, "", 1, 0))	p("| %d (%gx) | %s | %s | %s |", s.Index, s.Multiple, esc(g.Group), signed(g.LagGrowthPerMin), v(g.LagGrowthPerMin, "", 1, 0))	./internal/report/
+internal/report/report.go	num(lagGrowth), num(lagLast), num(consumerThrottled),	num(lagLast), num(lagGrowth), num(consumerThrottled),	./internal/report/
+internal/report/report.go	"lag_growth_per_min", "lag_last", "consumer_throttled_ms")	"lag_last", "lag_growth_per_min", "consumer_throttled_ms")	./internal/report/
