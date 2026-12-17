@@ -35,7 +35,7 @@ internal/run/noloss.go	if max(at[t][p], start[t][p]) < w {	if max(at[t][p], star
 internal/run/noloss.go	for end := time.Now().Add(bound); ; {	for end := time.Now(); ; {	./internal/run/
 internal/run/noloss.go	if was := a[t][p]; was != off {	if was := a[t][p]; was != off && false {	./internal/run/
 internal/run/result.go	v = append(v, r.NoLoss.Verdict)	// no-loss verdict not listed	./internal/run/
-internal/run/result.go	const ResultSchemaVersion = 5	const ResultSchemaVersion = 4	./internal/run/
+internal/run/result.go	const ResultSchemaVersion = 6	const ResultSchemaVersion = 5	./internal/run/
 internal/run/noloss.go	`json:"unsent_at_step_end"`	`json:"due_past_step_end"`	./internal/run/
 # The engine: preflight refuses a moving target; the tests end with the no-loss count.
 internal/run/replaymode.go	if *cfg.Tests.NoLoss.Enabled {\n\t\tif err := e.checkTargetStill(ctx, adm); err != nil {	if false {\n\t\tif err := e.checkTargetStill(ctx, adm); err != nil {	./internal/run/	integration	-run ^TestLiveProductionTargetNeedsConfirmation$
@@ -80,7 +80,7 @@ internal/replay/producer.go	n += b.Failed	n += 0 * b.Failed	./internal/replay/
 internal/run/replaymode.go	if !noLoss {\n\t\tj.Sweep	if true {\n\t\tj.Sweep	./internal/run/
 internal/run/replaymode.go	if !noLoss {\n\t\tj.Sweep	if false {\n\t\tj.Sweep	./internal/run/
 # A mirror run that can't open its session still reports as keep-up.
-internal/run/replaymode.go	r.KeepUp = &KeepUp{WarmupSeconds: tm.Warmup.Seconds(), StepSeconds: tm.Step.Seconds()}\n\ts, err	_ = tm\n\ts, err	./internal/run/
+internal/run/replaymode.go	r.KeepUp = &KeepUp{WarmupSeconds: tm.Warmup.Seconds(), StepSeconds: tm.Step.Seconds()}\n\tc := e.cfg	_ = tm\n\tc := e.cfg	./internal/run/
 # A signal during no-loss aborts the run, and its verdict is inconclusive.
 internal/run/replaymode.go	noLossStopped = ctx.Err() != nil	noLossStopped = false	./internal/run/	integration	-run ^TestLiveSignalDuringNoLossAbortsTheRun$
 internal/run/replaymode.go	r.NoLoss.Status, r.NoLoss.Verdict = "inconclusive", "⚠️ No-loss: stopped by signal before the check finished."	// verdict kept	./internal/run/	integration	-run ^TestLiveSignalDuringNoLossAbortsTheRun$

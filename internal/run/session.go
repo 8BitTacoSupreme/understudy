@@ -3,6 +3,7 @@ package run
 import (
 	"context"
 	"fmt"
+	"io"
 	"slices"
 	"sync"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
 
+	"github.com/8BitTacoSupreme/understudy/internal/config"
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
 	"github.com/8BitTacoSupreme/understudy/internal/replay"
 )
@@ -24,15 +26,28 @@ type session struct {
 	prod  *replay.Producer
 	rp    *replay.Replayer
 	sc    *scraper
+	adm   *kadm.Client               // understudy-lag: the lag samples and each step's end offsets; nil when no group is sampled
+	group *replay.Group              // Understudy's own consumer group; nil when it is off
 	start map[string]map[int32]int64 // where the observer started on each replayAs partition
+
+	cluster *config.Cluster // the target: the delete command a group left behind names
+	out     io.Writer       // the run's progress output: where that note is also printed
 
 	stopObserver context.CancelFunc
 	owg          sync.WaitGroup
 	oerr         error
 }
 
+// newProducer makes the session's producer: a test replaces it to make openSession fail
+// after the group started.
+var newProducer = replay.NewProducer
+
+// groupStartWait bounds StartGroup: every replayAs partition assigned, every member joined.
+const groupStartWait = 60 * time.Second
+
 // openSession starts the observer at the replayAs topics' current end, before anything is
-// sent, then the producer, the replayer and the scraper.
+// sent, with Understudy's consumer group committed at that same end, then the producer, the
+// replayer and the scraper.
 func (e *engine) openSession(ctx context.Context) (*session, error) {
 	p := e.replay
 	kc, err := kgo.NewClient(slices.Concat(e.conn, []kgo.Opt{kgo.ClientID("understudy-preflight")})...)
@@ -44,7 +59,26 @@ func (e *engine) openSession(ctx context.Context) (*session, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &session{start: start}
+	s := &session{start: start, cluster: e.cluster, out: e.o.Out}
+	if name := ownGroup(e.cfg, e.r.RunID); name != "" {
+		c := e.cfg.Target.Consumers
+		s.group, err = replay.StartGroup(ctx, e.conn, name, *c.Members, time.Duration(*c.CommitIntervalMs)*time.Millisecond, start, groupStartWait)
+		if err != nil {
+			return nil, err
+		}
+	}
+	// fail stops what openSession started, the group last, and returns err.
+	fail := func(err error) (*session, error) {
+		s.stopObserver()
+		s.owg.Wait()
+		if s.prod != nil {
+			_ = s.prod.Close(10 * time.Second)
+		}
+		if s.group != nil {
+			e.r.Notes = closeGroup(s.group, e.r.Notes, e.cluster, e.o.Out)
+		}
+		return nil, err
+	}
 	s.obs = consume.NewKeyedObserver(func(t string, part int32, off int64, at time.Time) { s.j.Read(t, part, off, at) })
 	s.j = replay.NewJoiner(s.obs.RecordE2E)
 	var octx context.Context
@@ -52,15 +86,34 @@ func (e *engine) openSession(ctx context.Context) (*session, error) {
 	s.owg.Add(1)
 	go func() { defer s.owg.Done(); s.oerr = consume.RunFrom(octx, e.conn, start, s.obs) }()
 	s.stats = replay.NewStats()
-	s.prod, err = replay.NewProducer(ctx, e.conn, p.approved, e.cfg.Target, s.j, s.stats)
+	s.prod, err = newProducer(ctx, e.conn, p.approved, e.cfg.Target, s.j, s.stats)
 	if err != nil {
-		s.stopObserver()
-		s.owg.Wait()
-		return nil, err
+		return fail(err)
 	}
 	s.rp = &replay.Replayer{Source: p.srcConn, Ranges: p.ranges, Routes: p.approved.Routes(), Window: p.window, Producer: s.prod}
-	s.sc = e.startScraper(ctx, time.Now())
+	groups := e.lagGroups()
+	if s.adm, err = e.lagClient(groups); err != nil {
+		return fail(err)
+	}
+	var lag func(context.Context) map[string]lagSample
+	if s.adm != nil {
+		lag = lagSampleFunc(s.adm.Lag, groups)
+	}
+	s.sc = e.startScraper(ctx, time.Now(), lag)
 	return s, nil
+}
+
+// resetGroup moves Understudy's group, when it is on, to topics' current end, so a backlog
+// a failed step left doesn't carry into the next step.
+func (s *session) resetGroup(ctx context.Context, topics []string) error {
+	if s.group == nil {
+		return nil
+	}
+	ends, err := endOffsets(ctx, s.adm, topics)
+	if err != nil {
+		return err
+	}
+	return s.group.ResetTo(ctx, ends)
 }
 
 // endOffsets lists each partition's end offset (high watermark) of topics.
@@ -94,9 +147,13 @@ func listOffsets(ctx context.Context, list func(context.Context, ...string) (kad
 }
 
 // close stops the scraper and the producer, gives the observer a moment to read what was
-// acked last, stops it, and notes what the joiner couldn't match.
+// acked last, stops it, notes what the joiner couldn't match, and last closes Understudy's
+// group (members leave, then it is deleted).
 func (s *session) close(r *Result) {
 	s.sc.stop()
+	if s.adm != nil {
+		s.adm.Close()
+	}
 	if err := s.prod.Close(10 * time.Second); err != nil {
 		r.Notes = append(r.Notes, "producer close: "+err.Error())
 	}
@@ -118,5 +175,8 @@ func (s *session) close(r *Result) {
 	}
 	if s.oerr != nil {
 		r.Notes = append(r.Notes, "observer stopped with error: "+s.oerr.Error())
+	}
+	if s.group != nil {
+		r.Notes = closeGroup(s.group, r.Notes, s.cluster, s.out)
 	}
 }

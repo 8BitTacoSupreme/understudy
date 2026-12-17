@@ -95,3 +95,13 @@ internal/config/config.go	orDefault(&c.Tests.CatchUp.BacklogMinutes, 60)	orDefau
 schema/understudy.schema.json	"ntpServer": {	"ntpServerX": {	./internal/config/	unit	-run TestSchemaAndStructHaveTheSameFields
 schema/understudy.schema.json	"observer-host",	"observer-hosts",	./internal/config/	unit	-run TestSchemaAndStructHaveTheSameEnums
 schema/understudy.schema.json	"default": "time.cloudflare.com",	"default": "pool.ntp.org",	./internal/config/	unit	-run TestSchemaDefaultsAreTheLoadDefaults
+internal/config/config.go	*t.Consumers.Members < 0	*t.Consumers.Members < -1	./internal/config/	unit	-run TestLoadRejects
+internal/config/config.go	*t.Consumers.CommitIntervalMs < 100	*t.Consumers.CommitIntervalMs < 50	./internal/config/	unit	-run TestLoadRejects
+internal/config/config.go	case g == "":	case g == "x":	./internal/config/	unit	-run TestLoadRejects
+internal/config/config.go	case seen[g]:	case false && seen[g]:	./internal/config/	unit	-run TestLoadRejects
+internal/config/config.go	case strings.HasPrefix(g, OwnGroupPrefix):	case false && strings.HasPrefix(g, OwnGroupPrefix):	./internal/config/	unit	-run TestLoadRejects
+internal/config/config.go	id.Target.ObserveGroups = nil	// id.Target.ObserveGroups = nil	./internal/config/	unit	-run TestHashIsTheTestIdentity
+internal/config/config.go	id.Target.ObserveGroups = nil	id.Target.ObserveGroups = nil; id.Target.Consumers = Consumers{}	./internal/config/	unit	-run TestHashIsTheTestIdentity
+internal/config/config.go	orDefault(&c.Target.Consumers.Members, 1)	orDefault(&c.Target.Consumers.Members, 2)	./internal/config/	unit	-run TestSchemaDefaultsAreTheLoadDefaults
+internal/config/config.go	orDefault(&c.Target.Consumers.CommitIntervalMs, 5000)	orDefault(&c.Target.Consumers.CommitIntervalMs, 4999)	./internal/config/	unit	-run TestSchemaDefaultsAreTheLoadDefaults
+internal/config/config.go	orDefault(&c.Target.Consumers.Members, 1)	if m := c.Target.Consumers.Members; m == nil || *m == 0 { c.Target.Consumers.Members = ptr(1) }	./internal/config/	unit	-run TestOwnGroupCanBeTurnedOff

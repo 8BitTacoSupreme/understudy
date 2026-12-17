@@ -10,6 +10,7 @@ import (
 
 	"github.com/twmb/franz-go/pkg/kgo"
 
+	"github.com/8BitTacoSupreme/understudy/internal/config"
 	"github.com/8BitTacoSupreme/understudy/internal/replay"
 )
 
@@ -137,7 +138,9 @@ func TestMirrorReportsKeepUpWhenTheSessionFails(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	r := &Result{}
-	e := &engine{o: Options{Timing: Timing{Warmup: 2 * time.Second, Step: 5 * time.Second}}, r: r,
+	members, commitMs := 1, 5000 // the config defaults: mirror reads them before the session opens
+	cfg := &config.Config{Target: config.Target{Consumers: config.Consumers{Members: &members, CommitIntervalMs: &commitMs}}}
+	e := &engine{o: Options{Timing: Timing{Warmup: 2 * time.Second, Step: 5 * time.Second}}, r: r, cfg: cfg,
 		conn: []kgo.Opt{kgo.SeedBrokers("127.0.0.1:1")}, topics: []string{"t"}}
 	e.mirror(ctx)
 	if r.Status != "failed" || r.KeepUp == nil {

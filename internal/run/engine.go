@@ -196,7 +196,11 @@ func (e *engine) preflight(ctx context.Context) error {
 	}
 	e.checkQuotas(mctx, func(ctx context.Context) (kadm.DescribedClientQuotas, error) {
 		return adm.DescribeClientQuotas(ctx, false, nil)
-	}, user, mirror)
+	}, user, mirror, ownGroup(e.cfg, e.r.RunID) != "")
+	if mirror {
+		e.checkOwnGroup()
+	}
+	e.checkObservedGroups(mctx, adm.DescribeGroups, adm.FetchOffsets)
 	for _, t := range cluster.Topics {
 		e.check("topic "+t.Name, "pass", "%d partitions, RF %d, leaders %v", len(t.Partitions), t.ReplicationFactor, t.Leaders)
 	}
@@ -355,6 +359,12 @@ func (e *engine) scrapeTimeout() time.Duration {
 
 func (e *engine) measure(ctx context.Context) {
 	r := e.r
+	lag, closeLag, lerr := e.lagSampler(e.lagGroups())
+	if lerr != nil {
+		r.Status, r.Reason, r.Finished = "failed", "lag sampler: "+lerr.Error(), time.Now().UTC()
+		return
+	}
+	defer closeLag()
 	obs := consume.NewObserver()
 	cctx, stopConsumer := context.WithCancel(context.Background())
 	var cerr error
@@ -394,7 +404,8 @@ func (e *engine) measure(ctx context.Context) {
 		if !at.Before(warmupEnd) {
 			phase = "window"
 		}
-		ticks = append(ticks, tick{At: at, Phase: phase, Snaps: e.scrapeAll(ctx, endpoints)})
+		snaps, sample := e.sampleTick(ctx, endpoints, lag)
+		ticks = append(ticks, tick{At: at, Phase: phase, Snaps: snaps, Lag: sample})
 		if k%max(1, int(10*time.Second/interval)) == 0 {
 			e.progress(start, phase, ticks, obs)
 		}
@@ -491,6 +502,7 @@ func (e *engine) finalize(ticks []tick, obs *consume.Observer, warmupEnd time.Ti
 	} else {
 		r.Reconcile = Reconciliation{Detail: "no window"}
 	}
+	r.ObservedGroups = observedGroups(ticks, e.cfg.Target.ObserveGroups, func(t tick) bool { return t.Phase == "window" })
 
 	ids := r.Preflight.JMXBroker
 	r.Series = series(ticks, e.jmx, e.node, ids, secs, nil, warmupThen(warmupEnd), e.topics)

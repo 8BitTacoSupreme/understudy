@@ -16,4 +16,25 @@ internal/run/quotas.go	var observerQuotaKeys = []string{"consumer_byte_rate", "r
 internal/run/quotas.go	clients := map[string][]string{consume.ClientID: observerQuotaKeys}	clients := map[string][]string{consume.ClientID: producerQuotaKeys}	./internal/run/
 internal/run/quotas.go	clients[replay.ClientID] = producerQuotaKeys	clients[replay.ClientID] = observerQuotaKeys	./internal/run/
 internal/run/quotas.go	\t\te.check("client quotas", "warn", "cannot read client quotas: %v", err)\n\t\treturn\n	\t\t_ = err // mutant: the error is ignored\n	./internal/run/
-internal/run/engine.go	e.checkQuotas(mctx, func(ctx context.Context) (kadm.DescribedClientQuotas, error) {\n\t\treturn adm.DescribeClientQuotas(ctx, false, nil)\n\t}, user, mirror)	_, _ = user, mirror // mutant: the engine skips the call	./internal/run/	integration	-run TestLiveKeepUpBracketsABrokerQuota
+internal/run/engine.go	e.checkQuotas(mctx, func(ctx context.Context) (kadm.DescribedClientQuotas, error) {\n\t\treturn adm.DescribeClientQuotas(ctx, false, nil)\n\t}, user, mirror, ownGroup(e.cfg, e.r.RunID) != "")	_, _ = user, mirror // mutant: the engine skips the call	./internal/run/	integration	-run TestLiveKeepUpBracketsABrokerQuota
+internal/run/quotas.go	clients[replay.GroupClientID] = observerQuotaKeys	clients[replay.GroupClientID] = producerQuotaKeys	./internal/run/
+internal/run/quotas.go	names = replay.ClientID + ", " + consume.ClientID + " or " + replay.GroupClientID	names = replay.ClientID + " or " + consume.ClientID	./internal/run/
+internal/run/quotas.go	if group {	if false {	./internal/run/
+internal/run/groups.go	if n == 1 {	if n == 0 {	./internal/run/
+internal/run/groups.go	case errors.Is(err, kerr.GroupAuthorizationFailed):	case errors.Is(err, kerr.GroupAuthorizationFailed) && false:	./internal/run/
+internal/run/groups.go	case d.Err != nil:	case d.Err != nil && false:	./internal/run/
+internal/run/groups.go	case d.State == "Dead":	case d.State == "Dead" && false:	./internal/run/
+internal/run/groups.go	case k == 0:	case k < 0:	./internal/run/
+internal/run/groups.go	e.check(name, "warn", "cannot describe it: %v; its lag will read unknown", err)	e.check(name, "pass", "cannot describe it: %v; its lag will read unknown", err)	./internal/run/
+internal/run/groups.go	for _, g := range e.cfg.Target.ObserveGroups {	for _, g := range append(e.cfg.Target.ObserveGroups, "x") {	./internal/run/
+internal/run/groups.go	name := ownGroup(e.cfg, e.r.RunID)	name := ""	./internal/run/
+# Each observed group described alone (one denied group can't make the others warn); only error-free partitions count, and all errored warns with the first error.
+internal/run/groups.go	described, err := describe(ctx, g)	described, err := describe(ctx, e.cfg.Target.ObserveGroups...)	./internal/run/
+internal/run/groups.go	case o.Err == nil:	case true:	./internal/run/
+internal/run/groups.go	case err == nil:	case false:	./internal/run/
+internal/run/groups.go	case k == 0 && err != nil:	case false:	./internal/run/
+# The engine runs both preflight group checks: only a live run proves it.
+internal/run/engine.go	e.checkOwnGroup()	// mutant: checkOwnGroup deleted	./internal/run/	integration	-run ^TestLiveOwnGroupReadsTheReplayAndIsDeleted$
+internal/run/engine.go	e.checkObservedGroups(mctx, adm.DescribeGroups, adm.FetchOffsets)	// mutant: checkObservedGroups deleted	./internal/run/	integration	-run ^TestLiveGroupOffSamplesObservedGroupsReadOnly$
+# R31: the consumer group pass names the DELETE ACL the run's end needs.
+internal/run/groups.go	; deleting it when the run ends needs DELETE on understudy- groups",	",	./internal/run/

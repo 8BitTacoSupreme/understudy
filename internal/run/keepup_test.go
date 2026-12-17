@@ -1,6 +1,7 @@
 package run
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -131,7 +132,7 @@ func TestJudgeStep(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			s := healthy(2)
 			c.edit(&s)
-			v := judge(s, 100)
+			v := judge(s, 100, lagRule{})
 			if v.Status != c.status {
 				t.Errorf("status = %s, want %s (reasons %q)", v.Status, c.status, v.Reasons)
 			}
@@ -164,7 +165,7 @@ func TestJudgeStepNamesThrottleOnAnyNonPass(t *testing.T) {
 	s := healthy(2)
 	s.E2E.E2E.P99 = 150
 	s.Send.ThrottledMs = val(15000)
-	v := judge(s, 100)
+	v := judge(s, 100, lagRule{})
 	want := []string{"E2E p99 150.0 ms is over the 100 ms threshold", note}
 	if v.Status != "fail" || !slices.Equal(v.Reasons, want) {
 		t.Errorf("verdict = %s %q, want fail %q", v.Status, v.Reasons, want)
@@ -173,9 +174,82 @@ func TestJudgeStepNamesThrottleOnAnyNonPass(t *testing.T) {
 	s = healthy(2)
 	s.Nodes[0].Window.CPUSteal = val(0.08)
 	s.Send.ThrottledMs = val(15000)
-	v = judge(s, 100)
+	v = judge(s, 100, lagRule{})
 	if v.Status != "inconclusive" || len(v.Reasons) != 2 || v.Reasons[1] != note {
 		t.Errorf("verdict = %s %q, want inconclusive ending in the throttle note", v.Status, v.Reasons)
+	}
+}
+
+// Approach A: Understudy's own group's lag over a step's window. The base is a healthy
+// step whose consumer kept up (growth 0, 100 behind, one commit interval explains 1000),
+// judged with the group on and a growth limit of 0.
+func TestJudgeStepLag(t *testing.T) {
+	const (
+		grew   = "consumer lag grew 120 records/min (limit 0), 3400 behind at the window's end (one commit interval explains 1000)"
+		mayBe  = ": the cluster showed no sign of saturation, so Understudy's consumer may be the limit (its host's 1-minute load averaged 12.3 on 10 CPUs; Understudy used 3.1 cores)"
+		cnote  = "a broker returned 3.0 s of throttle time to Understudy's consumer: a client quota or a cluster limit"
+		e2e    = "E2E p99 150.0 ms is over the 100 ms threshold"
+		rebal  = "Understudy's consumer group rebalanced 2 times in the window"
+		lagged = "consumer lag unknown (6 of 13 samples in the window; last: coordinator unavailable)"
+	)
+	growing := func(s *Step) { s.Consumer.LagGrowthPerMin, s.Consumer.LagLast = val(120), val(3400) }
+	unknown := window.Value{Why: "6 of 13 samples in the window; last: coordinator unavailable"}
+	cases := []struct {
+		name    string
+		edit    func(*Step, *lagRule)
+		status  string
+		reasons []string
+	}{
+		{"kept up", func(*Step, *lagRule) {}, "pass", nil},
+		// Lag grew and the cluster showed nothing: Understudy's consumer may be the limit.
+		{"grew, cluster healthy", func(s *Step, _ *lagRule) { growing(s) }, "inconclusive", []string{grew + mayBe}},
+		// Equal to the limit passes, on both comparisons (R9: each row isolates one).
+		{"growth at the limit", func(s *Step, r *lagRule) { growing(s); r.MaxGrowthPerMin = 120 }, "pass", nil},
+		{"last at the allowance", func(s *Step, _ *lagRule) { growing(s); s.Consumer.LagLast = val(1000) }, "pass", nil},
+		// A broker throttled the consumer for 5% of the 60 s window: held back, so it fails.
+		{"held back at 5% of the window", func(s *Step, _ *lagRule) { growing(s); s.Consumer.ThrottledMs = val(3000) }, "fail",
+			[]string{grew + ": " + cnote}},
+		// Under 5% the throttle doesn't explain the lag: named last, the status unchanged.
+		{"throttled under 5% of the window", func(s *Step, _ *lagRule) { growing(s); s.Consumer.ThrottledMs = val(2999) }, "inconclusive",
+			[]string{grew + mayBe, cnote}},
+		// Something else failed the step: the lag reason is plain, after it.
+		{"grew and E2E failed", func(s *Step, _ *lagRule) { growing(s); s.E2E.E2E.P99 = 150 }, "fail", []string{e2e, grew}},
+		{"lag unknown", func(s *Step, _ *lagRule) { s.Consumer.LagGrowthPerMin, s.Consumer.LagLast = unknown, unknown }, "inconclusive",
+			[]string{lagged}},
+		// Draining a backlog: the slope is negative, so lag didn't grow.
+		{"draining", func(s *Step, _ *lagRule) { s.Consumer.LagGrowthPerMin, s.Consumer.LagLast = val(-500), val(5000) }, "pass", nil},
+		// A measured 0 is no throttle: a step inconclusive for another reason names none.
+		{"steal, consumer throttle 0", func(s *Step, _ *lagRule) { s.Nodes[0].Window.CPUSteal = val(0.10) }, "inconclusive",
+			[]string{"host steal 10.0% on n: the host was contended, so this step says nothing about the platform"}},
+		{"rebalanced", func(s *Step, _ *lagRule) { s.Consumer.Rebalances = 2 }, "inconclusive", []string{rebal}},
+		// A rebalance stops the lag check: the growth isn't judged.
+		{"rebalanced while growing", func(s *Step, _ *lagRule) { growing(s); s.Consumer.Rebalances = 2 }, "inconclusive", []string{rebal}},
+		{"rebalanced, E2E failed", func(s *Step, _ *lagRule) { s.Consumer.Rebalances = 2; s.E2E.E2E.P99 = 150 }, "fail", []string{e2e, rebal}},
+		// acks=0: the producer's throttle is unknown; the consumer's check doesn't read it.
+		{"acks 0", func(s *Step, _ *lagRule) {
+			growing(s)
+			s.Send.ThrottledMs = window.Value{Why: "acks=0: no produce response carries a throttle"}
+		}, "inconclusive", []string{grew + mayBe}},
+		// The group is off: no lag check, and no consumer throttle named.
+		{"rule off, growing", func(s *Step, r *lagRule) { growing(s); *r = lagRule{} }, "pass", nil},
+		{"rule off, E2E failed, consumer throttled", func(s *Step, r *lagRule) {
+			growing(s)
+			s.Consumer.ThrottledMs = val(3000)
+			s.E2E.E2E.P99 = 150
+			*r = lagRule{}
+		}, "fail", []string{e2e}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s := healthy(1)
+			s.Consumer = &StepConsumer{LagGrowthPerMin: val(0), LagLast: val(100), LagAllowance: 1000, ThrottledMs: val(0)}
+			rule := lagRule{On: true, MaxGrowthPerMin: 0}
+			c.edit(&s, &rule)
+			v := judge(s, 100, rule)
+			if v.Status != c.status || !slices.Equal(v.Reasons, c.reasons) {
+				t.Errorf("verdict = %s %q\nwant %s %q", v.Status, v.Reasons, c.status, c.reasons)
+			}
+		})
 	}
 }
 
@@ -184,6 +258,32 @@ func TestThrottleAmount(t *testing.T) {
 		if got := throttleAmount(ms); got != want {
 			t.Errorf("throttleAmount(%v) = %q, want %q", ms, got, want)
 		}
+	}
+}
+
+// A replay error, then a failed reset of Understudy's group, makes a step inconclusive
+// with the exact reason; with neither, the step gets the judge's verdict.
+func TestStepVerdict(t *testing.T) {
+	judged := StepVerdict{Status: "fail", Reasons: []string{"E2E p99 250.0 ms is over the 200 ms threshold"}}
+	serr, rerr := errors.New("source fetch failed"), errors.New("end offsets of [bench-a]: broker down")
+	tests := []struct {
+		name       string
+		serr, rerr error
+		want       StepVerdict
+	}{
+		{"replay error, before the reset's", serr, rerr,
+			StepVerdict{Status: "inconclusive", Reasons: []string{"replay error: source fetch failed"}}},
+		{"reset failed", nil, rerr,
+			StepVerdict{Status: "inconclusive", Reasons: []string{"Understudy's consumer group couldn't start the step at the topics' end: end offsets of [bench-a]: broker down"}}},
+		{"neither: judged", nil, nil, judged},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := stepVerdict(tc.serr, tc.rerr, judged)
+			if got.Status != tc.want.Status || !slices.Equal(got.Reasons, tc.want.Reasons) {
+				t.Errorf("verdict = %+v, want %+v", got, tc.want)
+			}
+		})
 	}
 }
 

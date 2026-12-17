@@ -319,6 +319,11 @@ func TestLoadRejects(t *testing.T) {
 		{"lingerMs", m, "  allowClusterIds", "  producer:\n    lingerMs: -1\n  allowClusterIds", "target.producer.lingerMs: -1 is below the minimum of 0"},
 		{"batchBytes", m, "  allowClusterIds", "  producer:\n    batchBytes: 512\n  allowClusterIds", "target.producer.batchBytes: 512 is below the minimum of 1024"},
 		{"timestamps", m, "  allowClusterIds", "  timestamps: broker\n  allowClusterIds", `target.timestamps: "broker" is not one of`},
+		{"members below 0", m, "  allowClusterIds", "  consumers:\n    members: -1\n  allowClusterIds", "target.consumers.members: -1 is below the minimum of 0"},
+		{"commit interval", m, "  allowClusterIds", "  consumers:\n    commitIntervalMs: 50\n  allowClusterIds", "target.consumers.commitIntervalMs: 50 is below the minimum of 100"},
+		{"empty group", m, "  allowClusterIds", "  observeGroups: [\"\"]\n  allowClusterIds", "target.observeGroups[0]: empty"},
+		{"duplicate group", m, "  allowClusterIds", "  observeGroups: [a, a]\n  allowClusterIds", `target.observeGroups[1]: "a" is listed twice`},
+		{"own prefix", m, "  allowClusterIds", "  observeGroups: [understudy-x]\n  allowClusterIds", `target.observeGroups[0]: "understudy-x" starts with "understudy-", the prefix of Understudy's own groups`},
 		{"flink jobs", m, "target:\n", "flink:\n  rest: http://flink:8081\n  jobs: []\ntarget:\n", "flink.jobs: at least one job"},
 		{"flink rest", m, "target:\n", "flink:\n  jobs: [a]\ntarget:\n", "flink.rest: required"},
 		{"multiples empty", m, "target:\n", "tests:\n  keepUp:\n    multiples: []\ntarget:\n", "tests.keepUp.multiples: at least one multiple"},
@@ -404,6 +409,14 @@ func TestReplayKeepsTheNameAcrossClusters(t *testing.T) {
 	}
 }
 
+// members: 0 turns Understudy's own consumer group off: it loads as 0, not the default.
+func TestOwnGroupCanBeTurnedOff(t *testing.T) {
+	c := mustLoad(t, edit(t, validMirror, "  allowClusterIds", "  consumers:\n    members: 0\n  allowClusterIds"), benchEnv)
+	if c.Target.Consumers.Members == nil || *c.Target.Consumers.Members != 0 {
+		t.Errorf("members: 0 did not load as 0: %v", c.Target.Consumers.Members)
+	}
+}
+
 // Hash is the test identity: "where" never changes it, "what" always does.
 func TestHashIsTheTestIdentity(t *testing.T) {
 	base := mustLoad(t, validMirror, benchEnv).Hash()
@@ -416,6 +429,7 @@ func TestHashIsTheTestIdentity(t *testing.T) {
 		"other target cluster":     edit(t, edit(t, validMirror, "  cluster: bench\n  allowClusterIds", "  cluster: other\n  allowClusterIds"), "  mode: mirror\n", "  mode: mirror\n  cluster: other\n"),
 		"other cluster IDs":        edit(t, validMirror, `["MkU3OEVBNTcwNTJENDM2Qk"]`, `["abc", "def"]`),
 		"output":                   edit(t, validMirror, "target:\n", "output:\n  dir: elsewhere\n  formats: [md]\ntarget:\n"),
+		"observed groups":          edit(t, validMirror, "  allowClusterIds", "  observeGroups: [payments-enricher]\n  allowClusterIds"),
 	}
 	for name, body := range same {
 		if got := mustLoad(t, body, benchEnv).Hash(); got != base {
@@ -429,14 +443,16 @@ func TestHashIsTheTestIdentity(t *testing.T) {
 		t.Errorf("flink.rest or flink.tokenEnv changed the hash")
 	}
 	differ := map[string]string{
-		"multiples":  edit(t, validMirror, "target:\n", "tests:\n  keepUp:\n    multiples: [1, 2]\ntarget:\n"),
-		"lingerMs":   edit(t, validMirror, "  allowClusterIds", "  producer:\n    lingerMs: 20\n  allowClusterIds"),
-		"timestamps": edit(t, validMirror, "  allowClusterIds", "  timestamps: source\n  allowClusterIds"),
-		"window":     edit(t, validMirror, `to: "2026-11-01T01:00:00Z"`, `to: "2026-11-01T02:00:00Z"`),
-		"topic":      edit(t, validMirror, "replayAs: bench.payments.cdc.v1", "replayAs: bench.payments.cdc.v2"),
-		"threshold":  edit(t, validMirror, "target:\n", "thresholds:\n  p99Ms: 50\ntarget:\n"),
-		"name":       edit(t, validMirror, "name: payments-month-end", "name: payments-month-end-2"),
-		"flink job":  withFlink("http://a:8081", "A"),
+		"multiples":       edit(t, validMirror, "target:\n", "tests:\n  keepUp:\n    multiples: [1, 2]\ntarget:\n"),
+		"lingerMs":        edit(t, validMirror, "  allowClusterIds", "  producer:\n    lingerMs: 20\n  allowClusterIds"),
+		"timestamps":      edit(t, validMirror, "  allowClusterIds", "  timestamps: source\n  allowClusterIds"),
+		"window":          edit(t, validMirror, `to: "2026-11-01T01:00:00Z"`, `to: "2026-11-01T02:00:00Z"`),
+		"topic":           edit(t, validMirror, "replayAs: bench.payments.cdc.v1", "replayAs: bench.payments.cdc.v2"),
+		"threshold":       edit(t, validMirror, "target:\n", "thresholds:\n  p99Ms: 50\ntarget:\n"),
+		"name":            edit(t, validMirror, "name: payments-month-end", "name: payments-month-end-2"),
+		"flink job":       withFlink("http://a:8081", "A"),
+		"members":         edit(t, validMirror, "  allowClusterIds", "  consumers:\n    members: 2\n  allowClusterIds"),
+		"commit interval": edit(t, validMirror, "  allowClusterIds", "  consumers:\n    commitIntervalMs: 1000\n  allowClusterIds"),
 	}
 	for name, body := range differ {
 		if got := mustLoad(t, body, benchEnv).Hash(); got == base {

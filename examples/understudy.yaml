@@ -50,6 +50,10 @@ target:
     compression: zstd
     lingerMs: 5
     batchBytes: 131072
+  consumers:                    # Understudy's own group reads the replay so lag can be judged (mirror mode)
+    members: 1                  # each member is its own client; 0 turns the group off and lag isn't judged
+    commitIntervalMs: 5000      # how often members commit (Java's auto.commit.interval.ms default)
+  observeGroups: ["payments-enricher"]   # read-only: lag reported, never judged
 
 flink:
   rest: https://flink-bench.example.internal:8081
@@ -69,7 +73,7 @@ tests:
 
 thresholds:
   p99Ms: 100
-  maxLagGrowthPerMin: 0         # lag must stay flat
+  maxLagGrowthPerMin: 0         # records/min; 0: lag may not grow beyond one commit interval
   recoverySeconds: 120
 
 output:

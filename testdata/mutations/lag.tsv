@@ -1,0 +1,87 @@
+# Mutations for consumer lag: Understudy's own consumer group and the lag it is judged by.
+# Columns (TAB-separated): file, old, new, package[, tags[, go test args]].
+# Rows tagged integration need the M1 lab and the it-aio env (UNDERSTUDY_IT_BOOTSTRAP=localhost:9092 ...).
+internal/replay/group.go	!e.At.Before(from)	true	./internal/replay/
+internal/replay/group.go	!e.At.After(to)	true	./internal/replay/
+internal/replay/group.go	!e.At.Before(from)	e.At.After(from)	./internal/replay/
+internal/replay/group.go	!e.At.After(to)	e.At.Before(to)	./internal/replay/
+internal/replay/group.go	gens[e.Generation] = true	gens[int32(len(gens))] = true	./internal/replay/
+internal/replay/group.go	if n < m {	if false {	./internal/replay/
+internal/replay/group.go	if joined != members {	if false {	./internal/replay/
+internal/replay/group.go	if joined != members {	if false {	./internal/replay/	integration	-run TestLiveGroup
+internal/replay/group.go	if state != "Stable" {	if false {	./internal/replay/
+internal/replay/group.go	inGroup.Lookup(t, p) && taken.Lookup(t, p)	taken.Lookup(t, p)	./internal/replay/
+internal/replay/group.go	inGroup.Lookup(t, p) && taken.Lookup(t, p)	inGroup.Lookup(t, p)	./internal/replay/
+internal/replay/group.go	m.cl.SetOffsets(set)	_ = set	./internal/replay/	integration	-run TestLiveGroup
+internal/replay/group.go	m.cl.CommitOffsetsSync(ctx, set,	m.cl.CommitOffsetsSync(ctx, nil,	./internal/replay/	integration	-run TestLiveGroup
+internal/replay/group.go	_ = cl.CommitUncommittedOffsets(ctx)	_ = ctx	./internal/replay/	integration	-run TestLiveGroup
+internal/replay/group.go	g.adm.DeleteGroups(ctx, g.name)	g.adm.DeleteGroups(ctx)	./internal/replay/	integration	-run TestLiveGroup
+internal/replay/group.go	if err := g.ready(ctx, start, members, wait); err != nil {\n\t\treturn nil, abort(err)	if err := g.ready(ctx, start, members, wait); err != nil {\n\t\treturn nil, fail(err)	./internal/replay/	integration	-run TestLiveGroup
+internal/replay/group.go	if !slices.ContainsFunc(members,	if false && !slices.ContainsFunc(members,	./internal/replay/
+internal/replay/group.go	return unreset(ends, sets...)	return nil	./internal/replay/	integration	-run TestLiveGroup
+internal/replay/group.go	context.WithTimeout(context.WithoutCancel(ctx), groupCleanup)	context.WithTimeout(ctx, groupCleanup)	./internal/replay/	integration	-run TestLiveGroup
+internal/replay/group.go	if errors.Is(cause, ctx.Err()) {	if false {	./internal/replay/	integration	-run TestLiveGroup
+internal/run/lag.go	if !found {	if !found && false {	./internal/run/
+internal/run/lag.go	if err := d.Error(); err != nil {	if err := d.Error(); err != nil && false {	./internal/run/
+internal/run/lag.go	if d.State == "Dead" {	if false {	./internal/run/
+internal/run/lag.go	if m.Lag < 0 {	if false {	./internal/run/
+internal/run/lag.go	if n == 0 {	if false {	./internal/run/
+internal/run/lag.go	lag += m.Lag	lag -= m.Lag	./internal/run/
+internal/run/lag.go	end += m.End.Offset	end -= m.End.Offset	./internal/run/
+internal/run/analyze.go	add(at, "group:"+name, "lag_records", s.Lag)	add(at, "group:"+name, "lag_records", window.Value{V: 0 * s.Lag.V})	./internal/run/
+internal/run/engine.go	e.lagSampler(e.lagGroups())	e.lagSampler(nil)	./internal/run/	integration	-run TestLiveObserveSamples
+internal/run/lag.go	groups := slices.Clone(e.cfg.Target.ObserveGroups)	groups := []string(nil)	./internal/run/	integration	-run TestLiveObserveSamples
+internal/run/lag.go	sample = lag(lctx)	_ = lag(lctx)	./internal/run/	integration	-run TestLiveObserveSamples
+internal/run/lag.go	if len(groups) == 0 {	if len(groups) < 0 {	./internal/run/
+internal/run/lag.go	samples[i] = lagSample{Lag: window.Value{Why: err.Error()}}	samples[i] = lagSample{}	./internal/run/
+internal/run/lag.go	l, err := call(ctx, g)	l, err := call(ctx, groups...)	./internal/run/
+internal/run/lag.go	if lag == nil {	if false {	./internal/run/
+internal/run/lag.go	cfg.Source.Mode != "mirror" || *cfg.Target.Consumers.Members <= 0	*cfg.Target.Consumers.Members <= 0	./internal/run/
+internal/run/lag.go	cfg.Source.Mode != "mirror" || *cfg.Target.Consumers.Members <= 0	cfg.Source.Mode != "mirror"	./internal/run/
+internal/run/lag.go	note += " --delete --group " + name	note += " --delete " + name	./internal/run/
+internal/run/lag.go	return append(notes, note)	return notes	./internal/run/
+internal/run/lag.go	fmt.Fprintln(w, note)	_ = w	./internal/run/
+internal/run/lag.go	if errors.Is(err, kerr.GroupAuthorizationFailed) {	if !errors.Is(err, kerr.GroupAuthorizationFailed) {	./internal/run/
+internal/run/lag.go	secured := cl.Security.Protocol != "PLAINTEXT"	secured := cl.Security.Protocol == "PLAINTEXT"	./internal/run/
+internal/run/lag.go	strings.Join(cl.Brokers, ",")	strings.Join([]string{"<bootstrap>"}, ",")	./internal/run/
+internal/run/lag.go	context.WithTimeout(context.Background(), groupCloseTimeout)	context.WithCancel(context.Background())	./internal/run/
+internal/run/lag.go	groups = append(groups, g)	groups = append(groups, g+"-x")	./internal/run/	integration	-run ^TestLiveOwnGroupReadsTheReplayAndIsDeleted$
+internal/run/session.go	if name := ownGroup(e.cfg, e.r.RunID); name != "" {	if name := ownGroup(e.cfg, e.r.RunID); false {	./internal/run/	integration	-run ^TestLiveOwnGroupReadsTheReplayAndIsDeleted$
+internal/run/session.go	lag = lagSampleFunc(s.adm.Lag, groups)	lag = nil	./internal/run/	integration	-run ^TestLiveOwnGroupReadsTheReplayAndIsDeleted$
+internal/run/session.go	r.Notes = closeGroup(s.group, r.Notes, s.cluster, s.out)	_ = s.group	./internal/run/	integration	-run ^TestLiveOwnGroupReadsTheReplayAndIsDeleted$
+internal/run/session.go	r.Notes = closeGroup(s.group, r.Notes, s.cluster, s.out)	_ = s.group	./internal/run/	integration	-run ^TestLiveSignalDuringNoLossAbortsTheRun$
+internal/run/session.go	e.r.Notes = closeGroup(s.group, e.r.Notes, e.cluster, e.o.Out)	_ = s.group	./internal/run/	integration	-run ^TestLiveOwnGroupIsDeletedWhenTheSessionCannotOpen$
+internal/run/session.go	return s.group.ResetTo(ctx, ends)	_ = ends\n\treturn s.group.ResetTo(ctx, nil)	./internal/run/	integration	-run TestLiveConsumerQuota
+internal/run/replaymode.go	Lag: sample, Host: host}	Lag: map[string]lagSample{"x": sample["x"]}, Host: host}	./internal/run/	integration	-run ^TestLiveOwnGroupReadsTheReplayAndIsDeleted$
+internal/run/engine.go	Lag: sample}	Lag: map[string]lagSample{"x": sample["x"]}}	./internal/run/	integration	-run ^TestLiveObserveSamplesObservedGroups$
+internal/run/replaymode.go	Group: ownGroup(e.cfg, r.RunID),	Group: "",	./internal/run/	integration	-run ^TestLiveOwnGroupReadsTheReplayAndIsDeleted$
+internal/run/replaymode.go	Members: *c.Members,	Members: 0,	./internal/run/	integration	-run ^TestLiveOwnGroupReadsTheReplayAndIsDeleted$
+internal/run/replaymode.go	CommitIntervalMs: *c.CommitIntervalMs}	CommitIntervalMs: 0}	./internal/run/	integration	-run ^TestLiveGroupOffSamplesObservedGroupsReadOnly$
+internal/run/replaymode.go	if r.Consumer.Group == "" {	if false {	./internal/run/	integration	-run ^TestLiveGroupOffSamplesObservedGroupsReadOnly$
+# The lag window (Task 4): the slope, last, the allowance from the landed rate, the half rule and the two-sample minimum, the last missing point's why, the window and phase filters, and a step's consumer values: off, throttle and their wiring.
+internal/run/lag.go	V: sxy / sxx * 60, OK: true}	V: sxy / sxx, OK: true}	./internal/run/
+internal/run/lag.go	sxx += (x(p) - mx) * (x(p) - mx)	sxx += x(p) * x(p)	./internal/run/
+internal/run/lag.go	OK: true}, end.Lag,	OK: true}, first.Lag,	./internal/run/
+internal/run/lag.go	rate * commit.Seconds()	rate	./internal/run/
+internal/run/lag.go	float64(end.End-first.End) / x(end)	float64(end.End) / x(end)	./internal/run/
+internal/run/lag.go	2*len(present) < len(points)	2*len(present) <= len(points)	./internal/run/
+internal/run/lag.go	2*len(present) < len(points)	false	./internal/run/
+internal/run/lag.go	len(present) < 2 ||	len(present) < 1 ||	./internal/run/
+internal/run/lag.go	lastMissing, missing = p.Lag.Why, true	missing = true	./internal/run/
+internal/run/lag.go	if keep(t) {	if true {	./internal/run/
+internal/run/engine.go	func(t tick) bool { return t.Phase == "window" })	func(t tick) bool { return true })	./internal/run/
+internal/run/lag.go	if !on {	if false {	./internal/run/
+internal/run/lag.go	V: float64(throttle.Milliseconds()), OK: true}	V: 0, OK: true}	./internal/run/
+internal/run/replaymode.go	st.ObservedGroups = observedGroups(ticks, e.cfg.Target.ObserveGroups, in)	st.ObservedGroups = observedGroups(ticks, e.cfg.Target.ObserveGroups, func(tick) bool { return true })	./internal/run/
+internal/run/replaymode.go	if g == nil {\n\t\tst.Consumer = stepConsumer(false	if true {\n\t\tst.Consumer = stepConsumer(false	./internal/run/	integration	-run ^TestLiveOwnGroupReadsTheReplayAndIsDeleted$
+internal/run/replaymode.go	never judged.", r.Consumer.Group)	never judged.", "x")	./internal/run/	integration	-run ^TestLiveOwnGroupReadsTheReplayAndIsDeleted$
+internal/run/replaymode.go	groupPoints(ticks, g.Name(), in)	groupPoints(ticks, g.Name(), func(tick) bool { return true })	./internal/run/	integration	-run TestLiveConsumerQuota
+internal/run/replaymode.go	g.Throttle(a, z)	g.Throttle(a, a)	./internal/run/	integration	-run TestLiveConsumerQuota
+internal/run/replaymode.go	g.Rebalances(st.WindowStart, st.WindowEnd)	1 + g.Rebalances(st.WindowStart, st.WindowEnd)	./internal/run/	integration	-run TestLiveConsumerQuota
+internal/run/replaymode.go	CommitIntervalMs) * time.Millisecond	CommitIntervalMs) * time.Second	./internal/run/	integration	-run TestLiveConsumerQuota
+# Carried from Task 2's review: the members' broker-throttle hook. Without it the quota's throttle goes unseen: no held-back fail, no throttle note.
+internal/replay/group.go	kgo.WithHooks(throttleHook{g.st}),	kgo.WithHooks(),	./internal/run/	integration	-run TestLiveConsumerQuota
+# The live tests hardened in the final fix wave: the known answer fails on no records (not NaN), one reason holds the lag growth and the consumer's throttle, and with the group off no step reason names the consumer or the observed group.
+internal/run/replaymode.go	st.E2E = consume.Summarize(secs, a, z)	st.E2E = consume.Summarize(secs, a, z)\n\tst.E2E.Records, st.E2E.WireBytes = 0, 0	./internal/run/	integration	-run ^TestLiveConsumerQuotaFailsKeepUpOnLag$
+internal/run/keepup.go	f("%s: %s", reason, cnote)	f("%s", reason)	./internal/run/	integration	-run ^TestLiveConsumerQuotaFailsKeepUpOnLag$
+internal/run/replaymode.go	lagRule{On: s.group != nil	lagRule{On: true	./internal/run/	integration	-run ^TestLiveGroupOffSamplesObservedGroupsReadOnly$

@@ -58,6 +58,17 @@ func Markdown(r *run.Result) string {
 		p("")
 		p("> %s", r.Reason)
 	}
+	if c := r.Consumer; c != nil {
+		p("")
+		switch {
+		case c.Members == 0:
+			p("**Understudy's consumer group:** off (target.consumers.members: 0)")
+		case c.Members == 1:
+			p("**Understudy's consumer group:** %s, 1 member, commits every %d ms", c.Group, c.CommitIntervalMs)
+		default:
+			p("**Understudy's consumer group:** %s, %d members, commits every %d ms", c.Group, c.Members, c.CommitIntervalMs)
+		}
+	}
 	p("")
 	p("| | |")
 	p("|---|---|")
@@ -94,6 +105,7 @@ func Markdown(r *run.Result) string {
 	} else {
 		headline(p, r)
 	}
+	observedGroupsMarkdown(p, r)
 
 	p("## Preflight")
 	p("")
@@ -252,8 +264,8 @@ func keepUpMarkdown(p func(string, ...any), r *run.Result) {
 	}
 	// Landed is what the broker acknowledged; sent only means Understudy's producer took it.
 	// Each distribution is of every value in the step's window (steps.csv has p95 and p99.9).
-	p("| Step | Multiple | Result | Landed / sent / scheduled | Sent B/s | Send delay p50 / p90 / p99 / max | Time to ack p50 / p90 / p99 / max | E2E p50 / p90 / p99 / max | RH idle (worst) | Produce ms (worst) | Host load / Understudy cores | Throttled s | Reasons |")
-	p("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+	p("| Step | Multiple | Result | Landed / sent / scheduled | Sent B/s | Send delay p50 / p90 / p99 / max | Time to ack p50 / p90 / p99 / max | E2E p50 / p90 / p99 / max | RH idle (worst) | Produce ms (worst) | Host load / Understudy cores | Throttled s | Lag growth /min (end) | Consumer throttled s | Reasons |")
+	p("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
 	for _, s := range ku.Steps {
 		status := s.Verdict.Status
 		if status != "pass" {
@@ -263,13 +275,59 @@ func keepUpMarkdown(p func(string, ...any), r *run.Result) {
 		if s.Refine {
 			mult += " (refine)"
 		}
-		p("| %d | %s | %s | %d / %d / %d | %.0f | %s | %s | %s | %s | %s | %s | %s | %s |", s.Index, mult, status,
+		lagCell, consumerThrottle := "n/a", "n/a"
+		if c := s.Consumer; c != nil {
+			lagCell, consumerThrottle = lagGrowthCell(c.LagGrowthPerMin, c.LagLast), v(c.ThrottledMs, "", 0.001, 1)
+		}
+		p("| %d | %s | %s | %d / %d / %d | %.0f | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |", s.Index, mult, status,
 			s.Send.Acked, s.Send.Sent, s.Send.Scheduled,
 			s.Send.BytesPerSec, dist(s.Send.Delay, 1), dist(s.Send.Ack, 1), dist(s.E2E.E2E, 2),
 			pct(worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.RequestHandlerIdle }, true)),
 			v(worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.ProduceTotalTimeMs }, false), " ms", 1, 3),
-			hostCell(s.Host), v(s.Send.ThrottledMs, "", 0.001, 1),
+			hostCell(s.Host), v(s.Send.ThrottledMs, "", 0.001, 1), lagCell, consumerThrottle,
 			esc(strings.Join(s.Verdict.Reasons, "; ")))
+	}
+	p("")
+}
+
+// lagGrowthCell is "+120 (3400)": the lag's growth per minute and, in brackets, the lag
+// at the end. Unknown growth reads "n/a (why)"; an unknown last lag with known growth
+// reads "+120 (n/a (why))" so neither half is ever shown as 0. No thousands separators.
+func lagGrowthCell(growth, last window.Value) string {
+	if !growth.OK {
+		return v(growth, "", 1, 0)
+	}
+	return fmt.Sprintf("%+.0f (%s)", growth.V, v(last, "", 1, 0))
+}
+
+// observedGroupsMarkdown is the observed groups' lag, reported and never judged. It
+// appears only when target.observeGroups names groups.
+func observedGroupsMarkdown(p func(string, ...any), r *run.Result) {
+	if len(r.Config.Target.ObserveGroups) == 0 {
+		return
+	}
+	signed := func(x window.Value) string {
+		if !x.OK {
+			return v(x, "", 1, 0)
+		}
+		return fmt.Sprintf("%+.0f", x.V)
+	}
+	p("## Observed groups (reported, not judged)")
+	p("")
+	if r.KeepUp != nil {
+		p("| Step | Group | Lag growth /min | Lag at the end |")
+		p("|---|---|---|---|")
+		for _, s := range r.KeepUp.Steps {
+			for _, g := range s.ObservedGroups {
+				p("| %d (%gx) | %s | %s | %s |", s.Index, s.Multiple, esc(g.Group), signed(g.LagGrowthPerMin), v(g.LagLast, "", 1, 0))
+			}
+		}
+	} else {
+		p("| Group | Lag growth /min | Lag at the end |")
+		p("|---|---|---|")
+		for _, g := range r.ObservedGroups {
+			p("| %s | %s | %s |", esc(g.Group), signed(g.LagGrowthPerMin), v(g.LagLast, "", 1, 0))
+		}
 	}
 	p("")
 }

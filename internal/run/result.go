@@ -18,8 +18,13 @@ import (
 // (send.delay, send.ack) are distributions of every send and ack in its window, with p90;
 // they were the worst one-second p99 and max. E2E has p90 too. 4: no_loss.
 // 5: a step's host (steps[].host: load1, understudy_cores, cpus) and send.throttled_ms,
-// a {v, ok, why} value in ms, not ok under acks=0.
-const ResultSchemaVersion = 5
+// a {v, ok, why} value in ms, not ok under acks=0. 6: consumer (mirror mode: Understudy's
+// own consumer group, {group, members, commit_interval_ms}, group "" when off), each
+// sampled group's committed lag in the time series (source group:<name>, lag_records),
+// steps[].consumer (the own group's lag growth, last sample, allowance, throttle and
+// rebalances in the window), and observed_groups per step (mirror) or for the window
+// (observe).
+const ResultSchemaVersion = 6
 
 // Result is everything a run produced. It is written as run.json, and every other output
 // file is derived from it.
@@ -61,6 +66,27 @@ type Result struct {
 	KeepUp *KeepUp     `json:"keep_up,omitempty"`
 	NoLoss *NoLoss     `json:"no_loss,omitempty"`
 	Replay *ReplayInfo `json:"replay,omitempty"`
+	// Consumer is Understudy's own consumer group (mirror mode).
+	Consumer *ConsumerInfo `json:"consumer,omitempty"`
+	// ObservedGroups are the groups in target.observeGroups over the window phase (observe
+	// mode; mirror mode reports them per step), reported, never judged.
+	ObservedGroups []ObservedGroup `json:"observed_groups,omitempty"`
+}
+
+// ObservedGroup is one group in target.observeGroups over a window: its committed lag's
+// growth in records per minute and its last lag sample.
+type ObservedGroup struct {
+	Group           string       `json:"group"`
+	LagGrowthPerMin window.Value `json:"lag_growth_per_min"`
+	LagLast         window.Value `json:"lag_last"`
+}
+
+// ConsumerInfo is Understudy's own consumer group as the run set it up. Group is "" when
+// it is off (target.consumers.members: 0).
+type ConsumerInfo struct {
+	Group            string `json:"group"`
+	Members          int    `json:"members"`
+	CommitIntervalMs int    `json:"commit_interval_ms"`
 }
 
 // Verdicts is the README's verdict block: one line per test that ran, in the order
@@ -178,5 +204,6 @@ type tick struct {
 	At    time.Time
 	Phase string
 	Snaps []*scrape.Snapshot
-	Host  hostload.Sample // this process's CPU and the host's load when the tick's scrapes began
+	Lag   map[string]lagSample // committed lag of each sampled group, by group name; nil when none are sampled
+	Host  hostload.Sample      // this process's CPU and the host's load when the tick's scrapes began
 }

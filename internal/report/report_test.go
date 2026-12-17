@@ -246,11 +246,11 @@ func keepUpSample() *run.Result {
 func TestMeasuredZeroThrottleIsZero(t *testing.T) {
 	r := keepUpSample()
 	r.KeepUp.Steps[1].Send.ThrottledMs = ok(0)
-	if md := Markdown(r); !strings.Contains(md, " | 0.0 | E2E p99 900.0 ms") {
+	if md := Markdown(r); !strings.Contains(md, " | 0.0 | n/a | n/a | E2E p99 900.0 ms") {
 		t.Errorf("report.md has no measured 0.0 throttle cell")
 	}
 	rows := steps(r)
-	last := rows[2][len(rows[2])-1]
+	last := rows[2][len(rows[2])-4] // throttled_ms, before the three lag columns
 	if last != "0" {
 		t.Errorf("steps.csv step 1 throttled_ms = %q, want a measured 0", last)
 	}
@@ -267,10 +267,10 @@ func TestKeepUpOutputs(t *testing.T) {
 		"The source topics are on the target cluster",
 		"| Step | Multiple | Result | Landed / sent / scheduled |",
 		"| Send delay p50 / p90 / p99 / max | Time to ack p50 / p90 / p99 / max | E2E p50 / p90 / p99 / max |",
-		"| 0 | 1x | pass | 4000 / 4000 / 4000 | 200000 | 0.5 / 1.0 / 1.5 / 3.0 ms | 2.0 / 3.0 / 4.0 / 8.0 ms | 5.00 / 6.00 / 7.50 / 12.00 ms | 95.0% | 0.400 ms | 12.3 / 3.1 | 4.2 |  |",
-		"| Produce ms (worst) | Host load / Understudy cores | Throttled s | Reasons |",
+		"| 0 | 1x | pass | 4000 / 4000 / 4000 | 200000 | 0.5 / 1.0 / 1.5 / 3.0 ms | 2.0 / 3.0 / 4.0 / 8.0 ms | 5.00 / 6.00 / 7.50 / 12.00 ms | 95.0% | 0.400 ms | 12.3 / 3.1 | 4.2 | n/a | n/a |  |",
+		"| Produce ms (worst) | Host load / Understudy cores | Throttled s | Lag growth /min (end) | Consumer throttled s | Reasons |",
 		// Step 1 has no host evidence: n/a with the reasons, never "0.0 / 0.0" and never blank.
-		"| 1 | 2x | **fail** | 5900 / 6000 / 8000 | 300000 | 900.0 / 1500.0 / 1800.0 / 2500.0 ms | 700.0 / 1200.0 / 1500.0 / 2400.0 ms | 300.00 / 600.00 / 900.00 / 1500.00 ms | 10.0% | 9.000 ms | n/a (no samples in the window) / n/a (fewer than two samples in the window) | n/a (acks=0: no produce response carries a throttle) | E2E p99 900.0 ms is over the 100 ms threshold; request handlers 10% idle on broker 1 (below 20%) |",
+		"| 1 | 2x | **fail** | 5900 / 6000 / 8000 | 300000 | 900.0 / 1500.0 / 1800.0 / 2500.0 ms | 700.0 / 1200.0 / 1500.0 / 2400.0 ms | 300.00 / 600.00 / 900.00 / 1500.00 ms | 10.0% | 9.000 ms | n/a (no samples in the window) / n/a (fewer than two samples in the window) | n/a (acks=0: no produce response carries a throttle) | n/a | n/a | E2E p99 900.0 ms is over the 100 ms threshold; request handlers 10% idle on broker 1 (below 20%) |",
 		"| 1 (2x) | 1 | 4/5 |", // per-step broker row
 		"- 21:01:10Z step 1 http://b1/metrics: timeout",
 		"| producer | understudy-replay | linger.ms | 5 (ProducerLinger) |",
@@ -307,8 +307,9 @@ func TestKeepUpOutputs(t *testing.T) {
 		}
 	}
 	// Step 0 has host evidence and a throttle: the CSV row ends with its columns, appended after reader_connections.
-	if row, n := rows[1], len(rows[1]); n < 5 || row[n-5] != "2" || row[n-4] != "12.3" || row[n-3] != "3.1" || row[n-2] != "10" || row[n-1] != "4200" {
-		t.Errorf("steps.csv step 0 ends %q, want ...,reader_connections 2, 12.3, 3.1, 10, throttled_ms 4200", row[max(0, n-5):])
+	// The three lag columns follow it.
+	if row, n := rows[1], len(rows[1]); n < 8 || row[n-8] != "2" || row[n-7] != "12.3" || row[n-6] != "3.1" || row[n-5] != "10" || row[n-4] != "4200" {
+		t.Errorf("steps.csv step 0 ends %q, want ...,reader_connections 2, 12.3, 3.1, 10, throttled_ms 4200, three lag cells", row[max(0, n-8):])
 	}
 	// Step 1 ran with acks=0, so no response carried a throttle: an empty cell, never 0.
 	if i, ok := col["throttled_ms"]; !ok || rows[2][i] != "" {
@@ -424,5 +425,127 @@ func TestWriteProducesEveryFile(t *testing.T) {
 	// consumer settings
 	if want := 1 + 2 + 1 + 1 + len(consume.Settings); len(rows) != want {
 		t.Errorf("tunings.csv has %d rows, want %d", len(rows), want)
+	}
+}
+
+func unknown(why string) window.Value { return window.Value{Why: why} }
+
+func TestMarkdownLabelsTheOwnGroup(t *testing.T) {
+	members := func(n int) *int { return &n }
+	for _, tc := range []struct {
+		name string
+		info *run.ConsumerInfo
+		want string
+	}{
+		{"one member", &run.ConsumerInfo{Group: "understudy-r1", Members: 1, CommitIntervalMs: 5000},
+			"**Understudy's consumer group:** understudy-r1, 1 member, commits every 5000 ms"},
+		{"three members", &run.ConsumerInfo{Group: "understudy-r1", Members: 3, CommitIntervalMs: 5000},
+			"**Understudy's consumer group:** understudy-r1, 3 members, commits every 5000 ms"},
+		{"off", &run.ConsumerInfo{Members: 0},
+			"**Understudy's consumer group:** off (target.consumers.members: 0)"},
+	} {
+		r := keepUpSample()
+		r.Config.Target.Consumers.Members = members(tc.info.Members)
+		r.Consumer = tc.info
+		r.Reason = "a reason"
+		md := Markdown(r)
+		if !strings.Contains(md, "\n"+tc.want+"\n") {
+			t.Errorf("%s: report.md has no line %q", tc.name, tc.want)
+		}
+		// On its own line after the Status line and the Reason.
+		if s, g, rs := strings.Index(md, "**Status:**"), strings.Index(md, tc.want), strings.Index(md, "> a reason"); !(s < rs && rs < g) {
+			t.Errorf("%s: label at %d, status at %d, reason at %d: want status < reason < label", tc.name, g, s, rs)
+		}
+	}
+	if md := Markdown(sample()); strings.Contains(md, "consumer group:**") {
+		t.Error("observe mode has no own group, so no label")
+	}
+}
+
+func TestMarkdownStepLagColumns(t *testing.T) {
+	r := keepUpSample()
+	r.Consumer = &run.ConsumerInfo{Group: "understudy-r1", Members: 1, CommitIntervalMs: 5000}
+	r.KeepUp.Steps[0].Consumer = &run.StepConsumer{LagGrowthPerMin: ok(120), LagLast: ok(3400), ThrottledMs: ok(1500)}
+	r.KeepUp.Steps[1].Consumer = &run.StepConsumer{LagGrowthPerMin: unknown("2 of 12 samples in the window"), LagLast: unknown("2 of 12 samples in the window"), ThrottledMs: ok(0)}
+	md := Markdown(r)
+	for _, want := range []string{
+		"| 4.2 | +120 (3400) | 1.5 |  |",
+		"carries a throttle) | n/a (2 of 12 samples in the window) | 0.0 | E2E p99",
+	} {
+		if !strings.Contains(md, want) {
+			t.Errorf("report.md is missing %q", want)
+		}
+	}
+	if strings.Contains(md, "3,400") {
+		t.Error("the step table has no thousands separators")
+	}
+	// Known growth with an unknown last lag: the unknown half says why, never 0.
+	r.KeepUp.Steps[1].Consumer = &run.StepConsumer{LagGrowthPerMin: ok(120), LagLast: unknown("x"), ThrottledMs: ok(0)}
+	if md := Markdown(r); !strings.Contains(md, "| +120 (n/a (x)) | 0.0 |") {
+		t.Errorf("report.md is missing %q for known growth with an unknown last lag", "+120 (n/a (x))")
+	}
+}
+
+func TestMarkdownObservedGroups(t *testing.T) {
+	const title = "## Observed groups (reported, not judged)"
+	if md := Markdown(keepUpSample()); strings.Contains(md, title) {
+		t.Error("no observeGroups configured: no section")
+	}
+
+	r := keepUpSample()
+	r.Config.Target.ObserveGroups = []string{"billing"}
+	r.KeepUp.Steps[0].ObservedGroups = []run.ObservedGroup{{Group: "billing", LagGrowthPerMin: ok(-30), LagLast: ok(900)}}
+	r.KeepUp.Steps[1].ObservedGroups = []run.ObservedGroup{{Group: "billing", LagGrowthPerMin: unknown("group not found"), LagLast: unknown("group not found")}}
+	md := Markdown(r)
+	for _, want := range []string{
+		title + "\n\n| Step | Group | Lag growth /min | Lag at the end |",
+		"| 0 (1x) | billing | -30 | 900 |",
+		"| 1 (2x) | billing | n/a (group not found) | n/a (group not found) |",
+	} {
+		if !strings.Contains(md, want) {
+			t.Errorf("mirror report.md is missing %q", want)
+		}
+	}
+	if i, j, k := strings.Index(md, "## Keep-up"), strings.Index(md, title), strings.Index(md, "## Preflight"); !(i < j && j < k) {
+		t.Errorf("section order: keep-up %d, observed %d, preflight %d", i, j, k)
+	}
+
+	o := sample()
+	o.Config.Target.ObserveGroups = []string{"billing"}
+	o.ObservedGroups = []run.ObservedGroup{{Group: "billing", LagGrowthPerMin: ok(5), LagLast: unknown("no commits")}}
+	md = Markdown(o)
+	for _, want := range []string{
+		title + "\n\n| Group | Lag growth /min | Lag at the end |",
+		"| billing | +5 | n/a (no commits) |",
+	} {
+		if !strings.Contains(md, want) {
+			t.Errorf("observe report.md is missing %q", want)
+		}
+	}
+	if i, j, k := strings.Index(md, "## Headline"), strings.Index(md, title), strings.Index(md, "## Preflight"); !(i < j && j < k) {
+		t.Errorf("section order: headline %d, observed %d, preflight %d", i, j, k)
+	}
+}
+
+func TestStepsCSVLagColumns(t *testing.T) {
+	r := keepUpSample()
+	r.KeepUp.Steps[0].Consumer = &run.StepConsumer{LagGrowthPerMin: ok(120), LagLast: ok(3400), ThrottledMs: ok(1500)}
+	r.KeepUp.Steps[1].Consumer = &run.StepConsumer{LagGrowthPerMin: unknown("few samples"), LagLast: unknown("few samples"), ThrottledMs: unknown("no members")}
+	rows := steps(r)
+	head, n := rows[0], len(rows[0])
+	if got := strings.Join(head[n-3:], ","); got != "lag_growth_per_min,lag_last,consumer_throttled_ms" {
+		t.Fatalf("steps.csv ends with columns %q", got)
+	}
+	if got := strings.Join(rows[1][n-3:], ","); got != "120,3400,1500" {
+		t.Errorf("step 0 lag cells = %q, want 120,3400,1500", got)
+	}
+	if got := strings.Join(rows[2][n-3:], ","); got != ",," {
+		t.Errorf("step 1 (unknown) lag cells = %q, want three empty cells", got)
+	}
+	// A schema-5 step has no Consumer: empty cells, and the row is as wide as the header.
+	r.KeepUp.Steps[0].Consumer = nil
+	rows = steps(r)
+	if len(rows[1]) != n || strings.Join(rows[1][n-3:], ",") != ",," {
+		t.Errorf("schema-5 step: %d cells (header %d), tail %q, want three empty cells", len(rows[1]), n, rows[1][n-3:])
 	}
 }

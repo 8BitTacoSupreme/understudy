@@ -337,7 +337,7 @@ func steps(r *run.Result) [][]string {
 	head = append(append(append(append(head, distributionHead("send_delay")...), distributionHead("ack")...), "e2e_n"), distributionHead("e2e")...)
 	head = append(head, "rh_idle_min", "produce_total_time_ms_max",
 		"under_replicated_max", "isr_shrinks", "node_cpu_busy_max", "node_cpu_steal_max", "reconciliation_diff_pct", "reader_connections",
-		"host_load1", "understudy_cores", "cpus", "throttled_ms")
+		"host_load1", "understudy_cores", "cpus", "throttled_ms", "lag_growth_per_min", "lag_last", "consumer_throttled_ms")
 	rows := [][]string{head}
 	if r.KeepUp == nil {
 		return rows
@@ -355,6 +355,11 @@ func steps(r *run.Result) [][]string {
 			s.WindowStart.Format(time.RFC3339), f(s.WindowEnd.Sub(s.WindowStart).Seconds()),
 			i64(s.Send.Scheduled), i64(s.Send.Sent), i64(s.Send.Acked), i64(s.Send.Failed), f(s.Send.BytesPerSec)}
 		row = append(append(append(append(row, distributionRow(s.Send.Delay)...), distributionRow(s.Send.Ack)...), i64(e.N)), distributionRow(e)...)
+		// No Consumer (a schema-5 step, or the group off): three empty cells, never 0.
+		var lagGrowth, lagLast, consumerThrottled window.Value
+		if c := s.Consumer; c != nil {
+			lagGrowth, lagLast, consumerThrottled = c.LagGrowthPerMin, c.LagLast, c.ThrottledMs
+		}
 		rows = append(rows, append(row,
 			num(worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.RequestHandlerIdle }, true)),
 			num(worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.ProduceTotalTimeMs }, false)),
@@ -364,6 +369,7 @@ func steps(r *run.Result) [][]string {
 			num(worstNode(s.Nodes, func(n window.Node) window.Value { return n.CPUSteal })),
 			num(s.Reconcile.DiffPct), i64(s.ReaderConnections),
 			num(s.Host.Load1), num(s.Host.Cores), cpus, num(s.Send.ThrottledMs),
+			num(lagGrowth), num(lagLast), num(consumerThrottled),
 		))
 	}
 	return rows

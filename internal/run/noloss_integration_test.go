@@ -192,7 +192,7 @@ func TestLiveNoLossCountsWhatRetentionDeletedAsExpired(t *testing.T) {
 func TestLiveSignalDuringNoLossAbortsTheRun(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	_, _, p, cfg, _ := liveNoLossLab(t, ctx)
+	adm, _, p, cfg, _ := liveNoLossLab(t, ctx)
 	rctx, stop := context.WithCancel(ctx)
 	defer stop()
 	out := &cancelOn{re: regexp.MustCompile(`step 0: 1x (pass|fail|inconclusive),`), cancel: stop}
@@ -204,6 +204,15 @@ func TestLiveSignalDuringNoLossAbortsTheRun(t *testing.T) {
 	}
 	if !out.fired() {
 		t.Fatal("keep-up's step line never printed, so no signal was sent")
+	}
+	// Review Focus 2: the signal still closes Understudy's group, which runs through no-loss.
+	group := config.OwnGroupPrefix + r.RunID
+	deleteGroupAfter(t, adm, group)
+	if r.Consumer == nil || r.Consumer.Group != group {
+		t.Errorf("consumer = %+v, want the group %s on", r.Consumer, group)
+	}
+	if s := groupState(t, adm, group); s != "Dead" {
+		t.Errorf("after the aborted run, group %s is %q, want Dead (deleted)", group, s)
 	}
 	want := "⚠️ No-loss: stopped by signal before the check finished."
 	if r.Status != "aborted" || !strings.Contains(r.Reason, "during no-loss") || r.NoLoss == nil ||
