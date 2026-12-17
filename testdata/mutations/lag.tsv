@@ -77,3 +77,7 @@ internal/run/replaymode.go	g.Rebalances(st.WindowStart, st.WindowEnd)	1 + g.Reba
 internal/run/replaymode.go	CommitIntervalMs) * time.Millisecond	CommitIntervalMs) * time.Second	./internal/run/	integration	-run TestLiveConsumerQuota
 # Carried from Task 2's review: the members' broker-throttle hook. Without it the quota's throttle goes unseen: no held-back fail, no throttle note.
 internal/replay/group.go	kgo.WithHooks(throttleHook{g.st}),	kgo.WithHooks(),	./internal/run/	integration	-run TestLiveConsumerQuota
+# The live tests hardened in the final fix wave: the known answer fails on no records (not NaN), one reason holds the lag growth and the consumer's throttle, and with the group off no step reason names the consumer or the observed group.
+internal/run/replaymode.go	st.E2E = consume.Summarize(secs, a, z)	st.E2E = consume.Summarize(secs, a, z)\n\tst.E2E.Records, st.E2E.WireBytes = 0, 0	./internal/run/	integration	-run ^TestLiveConsumerQuotaFailsKeepUpOnLag$
+internal/run/keepup.go	f("%s: %s", reason, cnote)	f("%s", reason)	./internal/run/	integration	-run ^TestLiveConsumerQuotaFailsKeepUpOnLag$
+internal/run/replaymode.go	lagRule{On: s.group != nil	lagRule{On: true	./internal/run/	integration	-run ^TestLiveGroupOffSamplesObservedGroupsReadOnly$

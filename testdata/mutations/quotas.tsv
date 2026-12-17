@@ -33,3 +33,6 @@ internal/run/groups.go	described, err := describe(ctx, g)	described, err := desc
 internal/run/groups.go	case o.Err == nil:	case true:	./internal/run/
 internal/run/groups.go	case err == nil:	case false:	./internal/run/
 internal/run/groups.go	case k == 0 && err != nil:	case false:	./internal/run/
+# The engine runs both preflight group checks: only a live run proves it.
+internal/run/engine.go	e.checkOwnGroup()	// mutant: checkOwnGroup deleted	./internal/run/	integration	-run ^TestLiveOwnGroupReadsTheReplayAndIsDeleted$
+internal/run/engine.go	e.checkObservedGroups(mctx, adm.DescribeGroups, adm.FetchOffsets)	// mutant: checkObservedGroups deleted	./internal/run/	integration	-run ^TestLiveGroupOffSamplesObservedGroupsReadOnly$

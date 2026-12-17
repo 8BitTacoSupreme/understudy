@@ -278,7 +278,7 @@ func lagPoints(r *Result, group string, from, to time.Time) int {
 }
 
 func TestLiveOwnGroupReadsTheReplayAndIsDeleted(t *testing.T) {
-	cfg, p, _, adm := lagMirror(t, "it-lag-own", 1, nil)
+	cfg, p, dst, adm := lagMirror(t, "it-lag-own", 1, nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	var out strings.Builder
@@ -295,6 +295,11 @@ func TestLiveOwnGroupReadsTheReplayAndIsDeleted(t *testing.T) {
 	}
 	if want := (ConsumerInfo{Group: group, Members: 1, CommitIntervalMs: 5000}); r.Consumer == nil || *r.Consumer != want {
 		t.Errorf("consumer = %+v, want %+v", r.Consumer, want)
+	}
+	if !slices.ContainsFunc(r.Preflight.Checks, func(c Check) bool {
+		return c.Name == "consumer group" && c.Status == "pass" && strings.HasPrefix(c.Detail, group+": 1 member will read "+dst+",")
+	}) {
+		t.Errorf("preflight checks %+v: want a consumer group pass saying %s's 1 member will read %s", r.Preflight.Checks, group, dst)
 	}
 	if len(r.KeepUp.Steps) != 1 {
 		t.Fatalf("%d steps, want 1", len(r.KeepUp.Steps))
@@ -402,19 +407,26 @@ func TestLiveConsumerQuotaFailsKeepUpOnLag(t *testing.T) {
 	if slices.ContainsFunc(quarter.Verdict.Reasons, func(r string) bool { return strings.Contains(r, "consumer") }) {
 		t.Errorf("0.25x reasons %q name the consumer", quarter.Verdict.Reasons)
 	}
-	reasons := strings.Join(one.Verdict.Reasons, "\n")
-	if !strings.Contains(reasons, "consumer lag grew") || !strings.Contains(reasons, "to Understudy's consumer: a client quota or a cluster limit") {
-		t.Errorf("1x reasons %q: want the lag reason held back by the broker's throttle", one.Verdict.Reasons)
+	// One reason: the lag grew, held back by the throttle the broker gave the consumer.
+	if !slices.ContainsFunc(one.Verdict.Reasons, func(r string) bool {
+		return strings.Contains(r, "consumer lag grew") && strings.Contains(r, ": a broker returned") &&
+			strings.Contains(r, "to Understudy's consumer: a client quota or a cluster limit")
+	}) {
+		t.Errorf("1x reasons %q: want one reason saying the consumer lag grew, held back by the broker's throttle", one.Verdict.Reasons)
 	}
 	// The known answer: the group reads Q bytes/s of the R bytes/s landing, b bytes a record.
 	a, z := fullSeconds(one.WindowStart, one.WindowEnd)
+	if one.E2E.Records == 0 || z <= a {
+		t.Fatalf("1x: %d records read over seconds [%d, %d): no known answer to compare the lag growth with", one.E2E.Records, a, z)
+	}
 	b := float64(one.E2E.WireBytes) / float64(one.E2E.Records)
 	rBytes := float64(one.E2E.WireBytes) / float64(z-a)
 	want := (rBytes - consumerQuota) / b * 60
 	g := one.Consumer.LagGrowthPerMin
 	t.Logf("1x: lag growth %.0f records/min, expected %.0f ((%.0f B/s - %d B/s) / %.1f B a record × 60), off by %+.1f%%",
 		g.V, want, rBytes, consumerQuota, b, (g.V-want)/want*100)
-	if !g.OK || math.Abs(g.V-want) > 0.3*want {
+	// Written so a NaN fails.
+	if !g.OK || !(math.Abs(g.V-want) <= 0.3*want) {
 		t.Errorf("1x lag growth %+v records/min, want %.0f ± 30%%", g, want)
 	}
 	// The step-start reset: the refine step's first window sample is near one commit
@@ -504,6 +516,19 @@ func TestLiveGroupOffSamplesObservedGroupsReadOnly(t *testing.T) {
 	}
 	if n := lagPoints(r, observed, r.Started, r.Finished); n == 0 {
 		t.Errorf("no group:%s lag_records points (%d points in the series)", observed, len(r.Series))
+	}
+	wantCheck := Check{Name: "observed group " + observed, Status: "pass", Detail: "Empty, 0 members, commits on 3 partitions; reported, never judged"}
+	if !slices.Contains(r.Preflight.Checks, wantCheck) {
+		t.Errorf("preflight checks %+v: want %+v", r.Preflight.Checks, wantCheck)
+	}
+	// The group off and the observed group reported, never judged: no step reason names
+	// either.
+	for _, s := range r.KeepUp.Steps {
+		for _, why := range s.Verdict.Reasons {
+			if strings.Contains(why, "consumer") || strings.Contains(why, observed) {
+				t.Errorf("step %d reason %q names the consumer or the observed group", s.Index, why)
+			}
+		}
 	}
 	offNote := "Understudy's consumer group was off (target.consumers.members: 0): consumer lag was not judged."
 	if !slices.Contains(r.Notes, offNote) || slices.ContainsFunc(r.Notes, func(n string) bool { return strings.HasPrefix(n, "Consumer lag: ") }) {
