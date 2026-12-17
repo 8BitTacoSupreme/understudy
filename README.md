@@ -160,6 +160,8 @@ Understudy shares no code with these projects, but its design owes them a lot:
 - [ducktape](https://github.com/confluentinc/ducktape): keeping the service separate from the test, SSH-driven service control, automatic log collection, isolation by default.
 - [OpenMessaging Benchmark](https://openmessaging.cloud/docs/benchmarks/): pub delay as the load-generator health signal, named workload libraries, the driver/worker split.
 
+How Understudy compares with these tools, Trogdor and Kafka's own perf tools, question by question, and where they do more: [docs/comparison.md](docs/comparison.md).
+
 ## Status
 
 Early (0.x). The config format may change before 1.0.
