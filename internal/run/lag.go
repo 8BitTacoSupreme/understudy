@@ -2,13 +2,17 @@ package run
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kadm"
+	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/8BitTacoSupreme/understudy/internal/config"
@@ -155,8 +159,21 @@ func ownGroup(cfg *config.Config, runID string) string {
 }
 
 // groupLeftNote is the run's note when Understudy's group couldn't be deleted.
-func groupLeftNote(name string, err error) string {
-	return fmt.Sprintf("consumer group %s was not deleted (%v): delete it with kafka-consumer-groups --bootstrap-server <bootstrap> --delete --group %s", name, err, name)
+func groupLeftNote(name string, err error, cl *config.Cluster) string {
+	note := fmt.Sprintf("consumer group %s was not deleted (%v)", name, err)
+	if errors.Is(err, kerr.GroupAuthorizationFailed) {
+		note += ": Understudy needs DELETE on groups prefixed " + config.OwnGroupPrefix
+	}
+	secured := cl.Security.Protocol != "PLAINTEXT"
+	note += ". Delete it with: kafka-consumer-groups --bootstrap-server " + strings.Join(cl.Brokers, ",")
+	if secured {
+		note += " --command-config <client.properties>"
+	}
+	note += " --delete --group " + name
+	if secured {
+		note += " (<client.properties>: a properties file with the cluster's security settings)"
+	}
+	return note
 }
 
 // closableGroup is what closeGroup needs of Understudy's group (*replay.Group).
@@ -171,11 +188,13 @@ const groupCloseTimeout = 30 * time.Second
 
 // closeGroup closes g, once, and returns notes with groupLeftNote added if the group
 // couldn't be deleted: a run never leaves its group behind without saying so.
-func closeGroup(g closableGroup, notes []string) []string {
+func closeGroup(g closableGroup, notes []string, cl *config.Cluster, w io.Writer) []string {
 	ctx, cancel := context.WithTimeout(context.Background(), groupCloseTimeout)
 	defer cancel()
 	if err := g.Close(ctx); err != nil {
-		return append(notes, groupLeftNote(g.Name(), err))
+		note := groupLeftNote(g.Name(), err, cl)
+		fmt.Fprintln(w, note)
+		return append(notes, note)
 	}
 	return notes
 }

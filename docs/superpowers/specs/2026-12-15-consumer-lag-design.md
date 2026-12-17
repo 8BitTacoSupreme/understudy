@@ -193,7 +193,7 @@ target:
   - The count goes into `run.json` (`steps[].consumer.rebalances`).
 - **Close, in `session.close`:**
   - Members leave, then `kadm.DeleteGroups`.
-  - If the delete fails, add a note naming the group and the command to delete it by hand.
+  - If the delete fails, add a note naming the group, the missing DELETE ACL when that is the cause, and the command to delete it by hand (the target's brokers, and `--command-config` when the cluster isn't PLAINTEXT), and print it on the terminal.
   - A crashed run leaves an empty group, which Kafka expires after
     `offsets.retention.minutes`. The README says so.
 

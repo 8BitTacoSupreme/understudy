@@ -1,6 +1,7 @@
 package run
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -297,10 +298,29 @@ func TestFinalizeObservedGroupsAreTheWindowPhase(t *testing.T) {
 }
 
 func TestGroupLeftNote(t *testing.T) {
-	got := groupLeftNote("understudy-r1", errors.New("GROUP_AUTHORIZATION_FAILED"))
-	want := "consumer group understudy-r1 was not deleted (GROUP_AUTHORIZATION_FAILED): delete it with kafka-consumer-groups --bootstrap-server <bootstrap> --delete --group understudy-r1"
-	if got != want {
-		t.Errorf("groupLeftNote =\n %q\nwant\n %q", got, want)
+	clusterOf := func(protocol string, brokers ...string) *config.Cluster {
+		return &config.Cluster{Brokers: brokers, Security: config.Security{Protocol: protocol}}
+	}
+	const secured = " --command-config <client.properties>"
+	const securedNote = " (<client.properties>: a properties file with the cluster's security settings)"
+	for _, c := range []struct {
+		name string
+		err  error
+		cl   *config.Cluster
+		want string
+	}{
+		{"auth error, PLAINTEXT, two brokers", kerr.GroupAuthorizationFailed, clusterOf("PLAINTEXT", "b1:9092", "b2:9092"),
+			"consumer group understudy-r1 was not deleted (GROUP_AUTHORIZATION_FAILED: Not authorized to access group: Group authorization failed.): Understudy needs DELETE on groups prefixed understudy-. Delete it with: kafka-consumer-groups --bootstrap-server b1:9092,b2:9092 --delete --group understudy-r1"},
+		{"other error, SASL_SSL", context.DeadlineExceeded, clusterOf("SASL_SSL", "b1:9095"),
+			"consumer group understudy-r1 was not deleted (context deadline exceeded). Delete it with: kafka-consumer-groups --bootstrap-server b1:9095" + secured + " --delete --group understudy-r1" + securedNote},
+		{"wrapped auth error, SSL", fmt.Errorf("delete: %w", kerr.GroupAuthorizationFailed), clusterOf("SSL", "b1:9094"),
+			"consumer group understudy-r1 was not deleted (delete: GROUP_AUTHORIZATION_FAILED: Not authorized to access group: Group authorization failed.): Understudy needs DELETE on groups prefixed understudy-. Delete it with: kafka-consumer-groups --bootstrap-server b1:9094" + secured + " --delete --group understudy-r1" + securedNote},
+		{"other error, PLAINTEXT", errors.New("boom"), clusterOf("PLAINTEXT", "b1:9092"),
+			"consumer group understudy-r1 was not deleted (boom). Delete it with: kafka-consumer-groups --bootstrap-server b1:9092 --delete --group understudy-r1"},
+	} {
+		if got := groupLeftNote("understudy-r1", c.err, c.cl); got != c.want {
+			t.Errorf("%s: groupLeftNote =\n %q\nwant\n %q", c.name, got, c.want)
+		}
 	}
 }
 
@@ -321,13 +341,20 @@ func (g *fakeGroup) Name() string { return "understudy-r1" }
 
 func TestCloseGroupNotesAGroupLeftBehind(t *testing.T) {
 	failing := &fakeGroup{err: errors.New("GROUP_AUTHORIZATION_FAILED")}
-	got := closeGroup(failing, []string{"earlier"})
-	want := []string{"earlier", groupLeftNote("understudy-r1", failing.err)}
+	cl := &config.Cluster{Brokers: []string{"b1:9092"}, Security: config.Security{Protocol: "PLAINTEXT"}}
+	var out bytes.Buffer
+	got := closeGroup(failing, []string{"earlier"}, cl, &out)
+	note := groupLeftNote("understudy-r1", failing.err, cl)
+	want := []string{"earlier", note}
 	if !slices.Equal(got, want) || failing.closed != 1 || !failing.hasDeadline {
 		t.Errorf("failing close: notes %q, closed %d times, deadline %v; want %q, once, with a deadline", got, failing.closed, failing.hasDeadline, want)
 	}
+	if out.String() != note+"\n" {
+		t.Errorf("failing close printed %q, want the note and a newline %q", out.String(), note+"\n")
+	}
 	ok := &fakeGroup{}
-	if got := closeGroup(ok, []string{"earlier"}); !slices.Equal(got, []string{"earlier"}) || ok.closed != 1 {
-		t.Errorf("succeeding close: notes %q, closed %d times; want only the earlier note, once", got, ok.closed)
+	out.Reset()
+	if got := closeGroup(ok, []string{"earlier"}, cl, &out); !slices.Equal(got, []string{"earlier"}) || ok.closed != 1 || out.Len() != 0 {
+		t.Errorf("succeeding close: notes %q, closed %d times, printed %q; want only the earlier note, once, nothing printed", got, ok.closed, out.String())
 	}
 }

@@ -3,6 +3,7 @@ package run
 import (
 	"context"
 	"fmt"
+	"io"
 	"slices"
 	"sync"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
 
+	"github.com/8BitTacoSupreme/understudy/internal/config"
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
 	"github.com/8BitTacoSupreme/understudy/internal/replay"
 )
@@ -27,6 +29,9 @@ type session struct {
 	adm   *kadm.Client               // understudy-lag: the lag samples and each step's end offsets; nil when no group is sampled
 	group *replay.Group              // Understudy's own consumer group; nil when it is off
 	start map[string]map[int32]int64 // where the observer started on each replayAs partition
+
+	cluster *config.Cluster // the target: the delete command a group left behind names
+	out     io.Writer       // the run's progress output: where that note is also printed
 
 	stopObserver context.CancelFunc
 	owg          sync.WaitGroup
@@ -54,7 +59,7 @@ func (e *engine) openSession(ctx context.Context) (*session, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &session{start: start}
+	s := &session{start: start, cluster: e.cluster, out: e.o.Out}
 	if name := ownGroup(e.cfg, e.r.RunID); name != "" {
 		c := e.cfg.Target.Consumers
 		s.group, err = replay.StartGroup(ctx, e.conn, name, *c.Members, time.Duration(*c.CommitIntervalMs)*time.Millisecond, start, groupStartWait)
@@ -70,7 +75,7 @@ func (e *engine) openSession(ctx context.Context) (*session, error) {
 			_ = s.prod.Close(10 * time.Second)
 		}
 		if s.group != nil {
-			e.r.Notes = closeGroup(s.group, e.r.Notes)
+			e.r.Notes = closeGroup(s.group, e.r.Notes, e.cluster, e.o.Out)
 		}
 		return nil, err
 	}
@@ -172,6 +177,6 @@ func (s *session) close(r *Result) {
 		r.Notes = append(r.Notes, "observer stopped with error: "+s.oerr.Error())
 	}
 	if s.group != nil {
-		r.Notes = closeGroup(s.group, r.Notes)
+		r.Notes = closeGroup(s.group, r.Notes, s.cluster, s.out)
 	}
 }

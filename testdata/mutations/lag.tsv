@@ -38,15 +38,19 @@ internal/run/lag.go	l, err := call(ctx, g)	l, err := call(ctx, groups...)	./inte
 internal/run/lag.go	if lag == nil {	if false {	./internal/run/
 internal/run/lag.go	cfg.Source.Mode != "mirror" || *cfg.Target.Consumers.Members <= 0	*cfg.Target.Consumers.Members <= 0	./internal/run/
 internal/run/lag.go	cfg.Source.Mode != "mirror" || *cfg.Target.Consumers.Members <= 0	cfg.Source.Mode != "mirror"	./internal/run/
-internal/run/lag.go	--delete --group %s	--delete %s	./internal/run/
-internal/run/lag.go	return append(notes, groupLeftNote(g.Name(), err))	return notes	./internal/run/
+internal/run/lag.go	note += " --delete --group " + name	note += " --delete " + name	./internal/run/
+internal/run/lag.go	return append(notes, note)	return notes	./internal/run/
+internal/run/lag.go	fmt.Fprintln(w, note)	_ = w	./internal/run/
+internal/run/lag.go	if errors.Is(err, kerr.GroupAuthorizationFailed) {	if !errors.Is(err, kerr.GroupAuthorizationFailed) {	./internal/run/
+internal/run/lag.go	secured := cl.Security.Protocol != "PLAINTEXT"	secured := cl.Security.Protocol == "PLAINTEXT"	./internal/run/
+internal/run/lag.go	strings.Join(cl.Brokers, ",")	strings.Join([]string{"<bootstrap>"}, ",")	./internal/run/
 internal/run/lag.go	context.WithTimeout(context.Background(), groupCloseTimeout)	context.WithCancel(context.Background())	./internal/run/
 internal/run/lag.go	groups = append(groups, g)	groups = append(groups, g+"-x")	./internal/run/	integration	-run ^TestLiveOwnGroupReadsTheReplayAndIsDeleted$
 internal/run/session.go	if name := ownGroup(e.cfg, e.r.RunID); name != "" {	if name := ownGroup(e.cfg, e.r.RunID); false {	./internal/run/	integration	-run ^TestLiveOwnGroupReadsTheReplayAndIsDeleted$
 internal/run/session.go	lag = lagSampleFunc(s.adm.Lag, groups)	lag = nil	./internal/run/	integration	-run ^TestLiveOwnGroupReadsTheReplayAndIsDeleted$
-internal/run/session.go	r.Notes = closeGroup(s.group, r.Notes)	_ = s.group	./internal/run/	integration	-run ^TestLiveOwnGroupReadsTheReplayAndIsDeleted$
-internal/run/session.go	r.Notes = closeGroup(s.group, r.Notes)	_ = s.group	./internal/run/	integration	-run ^TestLiveSignalDuringNoLossAbortsTheRun$
-internal/run/session.go	e.r.Notes = closeGroup(s.group, e.r.Notes)	_ = s.group	./internal/run/	integration	-run ^TestLiveOwnGroupIsDeletedWhenTheSessionCannotOpen$
+internal/run/session.go	r.Notes = closeGroup(s.group, r.Notes, s.cluster, s.out)	_ = s.group	./internal/run/	integration	-run ^TestLiveOwnGroupReadsTheReplayAndIsDeleted$
+internal/run/session.go	r.Notes = closeGroup(s.group, r.Notes, s.cluster, s.out)	_ = s.group	./internal/run/	integration	-run ^TestLiveSignalDuringNoLossAbortsTheRun$
+internal/run/session.go	e.r.Notes = closeGroup(s.group, e.r.Notes, e.cluster, e.o.Out)	_ = s.group	./internal/run/	integration	-run ^TestLiveOwnGroupIsDeletedWhenTheSessionCannotOpen$
 internal/run/session.go	return s.group.ResetTo(ctx, ends)	_ = ends\n\treturn s.group.ResetTo(ctx, nil)	./internal/run/	integration	-run TestLiveConsumerQuota
 internal/run/replaymode.go	Lag: sample, Host: host}	Lag: map[string]lagSample{"x": sample["x"]}, Host: host}	./internal/run/	integration	-run ^TestLiveOwnGroupReadsTheReplayAndIsDeleted$
 internal/run/engine.go	Lag: sample}	Lag: map[string]lagSample{"x": sample["x"]}}	./internal/run/	integration	-run ^TestLiveObserveSamplesObservedGroups$
