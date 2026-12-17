@@ -479,6 +479,11 @@ func TestMarkdownStepLagColumns(t *testing.T) {
 	if strings.Contains(md, "3,400") {
 		t.Error("the step table has no thousands separators")
 	}
+	// Known growth with an unknown last lag: the unknown half says why, never 0.
+	r.KeepUp.Steps[1].Consumer = &run.StepConsumer{LagGrowthPerMin: ok(120), LagLast: unknown("x"), ThrottledMs: ok(0)}
+	if md := Markdown(r); !strings.Contains(md, "| +120 (n/a (x)) | 0.0 |") {
+		t.Errorf("report.md is missing %q for known growth with an unknown last lag", "+120 (n/a (x))")
+	}
 }
 
 func TestMarkdownObservedGroups(t *testing.T) {

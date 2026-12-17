@@ -55,6 +55,7 @@ internal/report/markdown.go	hostCell(s.Host), v(s.Send.ThrottledMs, "", 0.001, 1
 internal/report/markdown.go	hostCell(s.Host), v(s.Send.ThrottledMs, "", 0.001, 1),	hostCell(s.Host), "0.0",	./internal/report/
 internal/report/markdown.go	Host load / Understudy cores | Throttled s | Lag growth /min (end)	Host load / Understudy cores | Lag growth /min (end)	./internal/report/
 internal/report/markdown.go	case c.Members == 1:	case c.Members == 2:	./internal/report/
+internal/report/markdown.go	return fmt.Sprintf("%+.0f (%s)", growth.V, v(last, "", 1, 0))	return fmt.Sprintf("%+.0f (%s)", growth.V, fmt.Sprintf("%.0f", last.V))	./internal/report/
 internal/report/markdown.go	case c.Members == 0:	case c.Members == 99:	./internal/report/
 internal/report/markdown.go	lagCell, consumerThrottle = lagGrowthCell(c.LagGrowthPerMin, c.LagLast), v(c.ThrottledMs, "", 0.001, 1)	lagCell, consumerThrottle = lagGrowthCell(c.LagGrowthPerMin, c.LagLast), "0.0"	./internal/report/
 internal/report/markdown.go	return fmt.Sprintf("%+.0f (%s)", growth.V, v(last, "", 1, 0))	return fmt.Sprintf("%.0f (%s)", growth.V, v(last, "", 1, 0))	./internal/report/
