@@ -100,3 +100,5 @@ internal/run/keepup.go	if lag.On {	if true {	./internal/run/
 internal/run/keepup.go	Understudy's consumer may be the limit (%s)", reason, hostEvidence(s.Host))	Understudy's consumer may be the limit (%s)", reason, "")	./internal/run/
 internal/run/replaymode.go	lagRule{On: s.group != nil,	lagRule{On: false,	./internal/run/	integration	-run TestLiveConsumerQuota
 internal/run/replaymode.go	MaxGrowthPerMin: *cfg.Thresholds.MaxLagGrowthPerMin}	MaxGrowthPerMin: 1e9}	./internal/run/	integration	-run TestLiveConsumerQuota
+# R30: a failed reset of Understudy's group makes the step inconclusive, after a replay error, with the exact reason.
+internal/run/replaymode.go	case rerr != nil:	case false:	./internal/run/

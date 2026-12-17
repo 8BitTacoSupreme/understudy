@@ -1,6 +1,7 @@
 package run
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -257,6 +258,32 @@ func TestThrottleAmount(t *testing.T) {
 		if got := throttleAmount(ms); got != want {
 			t.Errorf("throttleAmount(%v) = %q, want %q", ms, got, want)
 		}
+	}
+}
+
+// A replay error, then a failed reset of Understudy's group, makes a step inconclusive
+// with the exact reason; with neither, the step gets the judge's verdict.
+func TestStepVerdict(t *testing.T) {
+	judged := StepVerdict{Status: "fail", Reasons: []string{"E2E p99 250.0 ms is over the 200 ms threshold"}}
+	serr, rerr := errors.New("source fetch failed"), errors.New("end offsets of [bench-a]: broker down")
+	tests := []struct {
+		name       string
+		serr, rerr error
+		want       StepVerdict
+	}{
+		{"replay error, before the reset's", serr, rerr,
+			StepVerdict{Status: "inconclusive", Reasons: []string{"replay error: source fetch failed"}}},
+		{"reset failed", nil, rerr,
+			StepVerdict{Status: "inconclusive", Reasons: []string{"Understudy's consumer group couldn't start the step at the topics' end: end offsets of [bench-a]: broker down"}}},
+		{"neither: judged", nil, nil, judged},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := stepVerdict(tc.serr, tc.rerr, judged)
+			if got.Status != tc.want.Status || !slices.Equal(got.Reasons, tc.want.Reasons) {
+				t.Errorf("verdict = %+v, want %+v", got, tc.want)
+			}
+		})
 	}
 }
 

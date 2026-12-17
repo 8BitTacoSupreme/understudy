@@ -264,13 +264,7 @@ func (e *engine) keepUp(ctx context.Context, s *session) (aborted bool) {
 		}
 		stepSweep(s.j, *cfg.Tests.NoLoss.Enabled)
 		e.analyzeStep(&st, s.sc.ticks(), s.obs.Seconds(), s.stats, s.group)
-		if serr != nil {
-			st.Verdict = StepVerdict{Status: "inconclusive", Reasons: []string{"replay error: " + serr.Error()}}
-		} else if rerr != nil {
-			st.Verdict = StepVerdict{Status: "inconclusive", Reasons: []string{"Understudy's consumer group couldn't start the step at the topics' end: " + rerr.Error()}}
-		} else {
-			st.Verdict = judge(st, *cfg.Thresholds.P99Ms, lagRule{On: s.group != nil, MaxGrowthPerMin: *cfg.Thresholds.MaxLagGrowthPerMin})
-		}
+		st.Verdict = stepVerdict(serr, rerr, judge(st, *cfg.Thresholds.P99Ms, lagRule{On: s.group != nil, MaxGrowthPerMin: *cfg.Thresholds.MaxLagGrowthPerMin}))
 		r.KeepUp.Steps = append(r.KeepUp.Steps, st)
 		e.logf("  step %d: %gx %s, landed %d / sent %d / scheduled %d, ack p99 %.1f ms, E2E p99 %s%s", i, m, st.Verdict.Status,
 			st.Send.Acked, st.Send.Sent, st.Send.Scheduled, st.Send.Ack.P99, p99String(st.E2E.E2E), reasonsString(st.Verdict.Reasons))
@@ -282,6 +276,19 @@ func (e *engine) keepUp(ctx context.Context, s *session) (aborted bool) {
 		r.WindowStart, r.WindowEnd = steps[0].WindowStart, steps[len(steps)-1].WindowEnd
 	}
 	return aborted
+}
+
+// stepVerdict is a step's verdict. A replay error (serr) makes it inconclusive; so, after
+// that, does a failed reset of Understudy's group (rerr), as the step may have started in
+// the last one's backlog. With neither, it is the judge's verdict, judged.
+func stepVerdict(serr, rerr error, judged StepVerdict) StepVerdict {
+	switch {
+	case serr != nil:
+		return StepVerdict{Status: "inconclusive", Reasons: []string{"replay error: " + serr.Error()}}
+	case rerr != nil:
+		return StepVerdict{Status: "inconclusive", Reasons: []string{"Understudy's consumer group couldn't start the step at the topics' end: " + rerr.Error()}}
+	}
+	return judged
 }
 
 // analyzeStep fills a step's measurements from its window [WindowStart, WindowEnd]. g is
