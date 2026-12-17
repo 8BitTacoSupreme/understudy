@@ -106,7 +106,7 @@ Prefer no TUI? `understudy run --headless` does the same for scripts and CI.
 
 ## What you get
 
-Every run writes `results/<timestamp>-<name>/`:
+Every run writes `results/<timestamp>-<name>-<cluster>/`:
 
 | File | Use it for |
 | --- | --- |
@@ -147,10 +147,12 @@ Reading your existing exporter setup as-is is on the roadmap: built-in mappings 
 | Command | What it does |
 | --- | --- |
 | `understudy init` | Discovery wizard; writes `understudy.yaml` |
+| `understudy validate` | Checks the config file without connecting: prints its test hash and lists anything it asks for that this build can't run |
 | `understudy preflight` | Checks connectivity, ACLs, disk, retention, quotas and safety; warns when a broker client quota applies to Understudy's producer or observer, since it would cap a step's rate by policy (read-only) |
 | `understudy run [test…]` | Runs all tests, or the ones named |
 | `understudy rerun results/<run>/` | Repeats a past run exactly, here or against another cluster |
 | `understudy report <dir>` | Rebuilds the report from a results folder |
+| `understudy version` | Prints the version, VCS revision, Go version and platform |
 
 ## Inspired by
 
@@ -175,7 +177,7 @@ Early (0.x). The config format may change before 1.0.
 - Effective broker and topic configs come from the Admin API, with where each value came from.
 - Output is `report.md`, `run.json` and CSVs for the summary, keep-up steps, time series, hardware and tunings.
 - Linux (amd64, arm64, s390x) and macOS (Apple silicon and Intel) builds, with unit tests also run under s390x emulation and, for Intel Macs, under Rosetta. Each `v*` tag publishes the five binaries and their `SHA256SUMS` as a GitHub release (`make release TAG=vX.Y.Z` builds the same locally).
-- A local lab (cp-all-in-one 8.4.1 plus Datagen) and scripts for a Linode cluster.
+- Two local labs ([`lab/`](lab/README.md)): cp-all-in-one 8.4.1 with Datagen, or ShadowTraffic with your own licence, and a 3-broker cluster for the integration tests; plus scripts for a Linode cluster.
 
 This build runs `observe` and `mirror` mode. `understudy validate` lists anything else a file asks for
 that isn't built yet, and `run` refuses such a file.
@@ -183,7 +185,7 @@ that isn't built yet, and `run` refuses such a file.
 **Not built yet:**
 - `shadow` replay, and traffic conditions other than `loop`;
 - `catch-up` and `broker-loss`, and consumer-lag thresholds;
-- `init`, `rerun` and `report`;
+- `init`, `rerun` and `report`, and naming tests on `understudy run`;
 - the HTML report and the TUI;
 - Flink and Jolokia, and the OAUTHBEARER and GSSAPI (Kerberos) SASL mechanisms.
 
