@@ -254,6 +254,9 @@ func (g *Group) Stop() { g.leave() }
 // or wait has passed. If it fails, the new members are stopped. Their sends and reads
 // count with the earlier ones.
 func (g *Group) Rejoin(ctx context.Context, wait time.Duration) error {
+	if len(g.members) > 0 { // not leave(): those members are the caller's, to Stop or Close
+		return fmt.Errorf("consumer group %s: rejoin: members still running", g.name)
+	}
 	if err := g.join(ctx, kgo.NewOffset().AtStart(), wait); err != nil {
 		g.leave() // the members join started
 		return fmt.Errorf("consumer group %s: rejoin: %w", g.name, err)

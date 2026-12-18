@@ -1177,7 +1177,7 @@ func TestLiveGroupStopAndRejoinResumeFromTheCommits(t *testing.T) {
 	g.Stop()
 	g.Stop() // twice is safe
 	if d := groupState(t, ctx, adm, g.Name()); d.State != "Empty" {
-		t.Errorf("after Stop, group %s is %q (error %v); want Empty", g.Name(), d.State, d.Err)
+		t.Fatalf("after Stop, group %s is %q (error %v); want Empty", g.Name(), d.State, d.Err)
 	}
 	if sum := committedSum(t, ctx, adm, g.Name(), topic, 3); sum != 300 {
 		t.Errorf("after Stop, the commits sum to %d; want 300", sum)
@@ -1315,6 +1315,7 @@ func TestLiveStepUntilEndsWhenUntilEnds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer prod.Close(10 * time.Second)
 	rp := &Replayer{Source: []kgo.Opt{kgo.SeedBrokers(boot)}, Ranges: ranges, Routes: a.Routes(),
 		Window: Schedule{From: from, Length: to.Sub(from), Loop: true}, Producer: prod}
 	// The step's own ctx is the producer's; if StepUntil never ends, cancelling it frees the test.

@@ -6,3 +6,4 @@ internal/replay/step.go	defer context.AfterFunc(until, cancel)()	// no AfterFunc
 internal/replay/group.go	func (g *Group) Stop() { g.leave() }	func (g *Group) Stop() {}	./internal/replay/	integration	-run TestLiveGroupStopAndRejoinResumeFromTheCommits
 internal/replay/group.go	g.leave() // the members join started	// no leave	./internal/replay/	integration	-run TestLiveGroupRejoinTimeoutStopsItsMembers
 internal/replay/group.go	func (g *Group) Read() int64 { return g.read.Load() }	func (g *Group) Read() int64 { return 0 }	./internal/replay/	integration	-run TestLiveGroupStopAndRejoinResumeFromTheCommits
+internal/replay/group.go	if len(g.members) > 0 {	if false {	./internal/replay/	integration	-run TestRejoinRefusesWhileMembersStillRun -timeout 60s

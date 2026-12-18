@@ -103,3 +103,17 @@ func TestGroupIsReadyOnceEveryPartitionAndMemberIs(t *testing.T) {
 		}
 	}
 }
+
+// Rejoin on a group whose members still run would start more beside them, and its failure
+// path would block on the old poll loops. It refuses, and leaves the running members to
+// their owner (Stop, Close). The group here has no client: the guard must come first.
+func TestRejoinRefusesWhileMembersStillRun(t *testing.T) {
+	g := &Group{name: "understudy-x", members: []*member{{}}}
+	err := g.Rejoin(t.Context(), time.Second)
+	if want := "consumer group understudy-x: rejoin: members still running"; err == nil || err.Error() != want {
+		t.Errorf("Rejoin with a member running: %v; want %q", err, want)
+	}
+	if len(g.members) != 1 {
+		t.Errorf("Rejoin left %d members; want the caller's 1 untouched", len(g.members))
+	}
+}
