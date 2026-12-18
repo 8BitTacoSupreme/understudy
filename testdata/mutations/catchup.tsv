@@ -7,3 +7,51 @@ internal/replay/group.go	func (g *Group) Stop() { g.leave() }	func (g *Group) St
 internal/replay/group.go	g.leave() // the members join started	// no leave	./internal/replay/	integration	-run TestLiveGroupRejoinTimeoutStopsItsMembers
 internal/replay/group.go	func (g *Group) Read() int64 { return g.read.Load() }	func (g *Group) Read() int64 { return 0 }	./internal/replay/	integration	-run TestLiveGroupStopAndRejoinResumeFromTheCommits
 internal/replay/group.go	if len(g.members) > 0 {	if false {	./internal/replay/	integration	-run TestRejoinRefusesWhileMembersStillRun -timeout 60s
+internal/run/lag.go	m.Start.Err == nil && m.Commit.At >= 0 && m.Start.Offset > m.Commit.At	m.Commit.At >= 0 && m.Start.Offset > m.Commit.At	./internal/run/	unit	-run TestLagSamplesDeletedUnread
+internal/run/lag.go	m.Start.Err == nil && m.Commit.At >= 0 && m.Start.Offset > m.Commit.At	m.Start.Err == nil && m.Start.Offset > m.Commit.At	./internal/run/	unit	-run TestLagSamplesDeletedUnread
+internal/run/lag.go	End: end, DeletedUnread: deleted}	End: end}	./internal/run/	unit	-run TestLagSamplesDeletedUnread
+internal/run/catchup.go	if capacityLow < 1 {	if capacityLow <= 1 {	./internal/run/	unit	-run TestCatchUpGate
+internal/run/catchup.go	if len(rs) == 0 {	if false {	./internal/run/	unit	-run TestCatchUpGate
+internal/run/catchup.go	if !r.Known || r.Bytes < 0 {	if r.Bytes < 0 {	./internal/run/	unit	-run TestCatchUpGate
+internal/run/catchup.go	if !r.Known || r.Bytes < 0 {	if !r.Known {	./internal/run/	unit	-run TestCatchUpGate
+internal/run/catchup.go	if total < backlogBytes {	if total <= backlogBytes {	./internal/run/	unit	-run TestCatchUpGate
+internal/run/catchup.go	if !found || p.Lag.V > highest {	if !found || p.Lag.V < highest {	./internal/run/	unit	-run TestBaselineLag
+internal/run/catchup.go	math.Max(highest, allowance)	allowance	./internal/run/	unit	-run TestBaselineLag
+internal/run/catchup.go	math.Max(highest, allowance)	math.Max(highest, 0*allowance)	./internal/run/	unit	-run TestBaselineLag
+internal/run/catchup.go	if lastWhy != "" {	if false {	./internal/run/	unit	-run TestBaselineLag
+internal/run/catchup.go	if p.Lag.OK && p.Lag.V <= baseline {	if p.Lag.OK && p.Lag.V < baseline {	./internal/run/	unit	-run TestDrainEnd
+internal/run/catchup.go	if p.Lag.OK && p.Lag.V <= baseline {	if p.Lag.V <= baseline {	./internal/run/	unit	-run TestDrainEnd
+internal/run/catchup.go	if !p.At.Before(cut) {	if p.At.After(cut) {	./internal/run/	unit	-run TestDrainTrend
+internal/run/catchup.go	if !p.At.Before(cut) {	if !p.At.Before(cut) || true {	./internal/run/	unit	-run TestDrainTrend
+internal/run/catchup.go	drainTrendWindow = 5 * time.Minute	drainTrendWindow = 10 * time.Minute	./internal/run/	unit	-run TestDrainTrend
+internal/run/catchup.go	if backlog >= buildShortShare*target {	if backlog > buildShortShare*target {	./internal/run/	unit	-run TestBuildShortReason
+internal/run/catchup.go	buildShortShare  = 0.9	buildShortShare  = 0.95	./internal/run/	unit	-run TestBuildShortReason
+internal/run/catchup.go	case s >= 3600:	case s > 3600:	./internal/run/	unit	-run TestSpan
+internal/run/catchup.go	case s >= 60:	case s > 60:	./internal/run/	unit	-run TestSpan
+internal/run/catchup.go	m != 0 {	m == 0 {	./internal/run/	unit	-run TestSpan
+internal/run/catchup.go	sec != 0 {	sec == 0 {	./internal/run/	unit	-run TestSpan
+internal/run/catchup.go	case m >= 1 && m%60 == 0:	case m >= 1 && m%60 != 0:	./internal/run/	unit	-run TestBacklogSpan
+internal/run/catchup.go	if m == 60 {	if m == 61 {	./internal/run/	unit	-run TestBacklogSpan
+internal/run/catchup.go	case m >= 1:	case m > 1:	./internal/run/	unit	-run TestBacklogSpan
+internal/run/catchup.go	math.RoundToEven(	math.Round(	./internal/run/	unit	-run TestBacklogSpan
+internal/run/catchup.go	i > 0 && (len(s)-i)%3 == 0	i >= 0 && (len(s)-i)%3 == 0	./internal/run/	unit	-run TestThousands
+internal/run/catchup.go	(len(s)-i)%3 == 0	(len(s)-i)%3 != 0	./internal/run/	unit	-run TestThousands
+internal/run/catchup.go	if neg {	if neg && false {	./internal/run/	unit	-run TestThousands
+internal/run/catchup.go	case f.Signal:	case false:	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	case f.Err != "":	case false:	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	case !f.Baseline.OK:	case false:	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	case !f.Backlog.OK:	case false:	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	case f.DeletedUnread > 0:	case f.DeletedUnread > 100000:	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	case f.DeletedUnread > 0:	case f.DeletedUnread >= 0:	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	case f.Drained:	case false:	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	if f.Drain <= f.Resolution {	if f.Drain < f.Resolution {	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	f.ThrottledMs >= minThrottledShare*float64(f.Drain.Milliseconds())	f.ThrottledMs > minThrottledShare*float64(f.Drain.Milliseconds())	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	case !f.Last.OK:	case false:	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	heldBack := f.ThrottledMs >= minThrottledShare*limitMs	heldBack := f.ThrottledMs > minThrottledShare*limitMs	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	if !heldBack && f.Multiple < failMultiple {	if f.Multiple < failMultiple {	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	if !heldBack && f.Multiple < failMultiple {	if !heldBack && f.Multiple <= failMultiple {	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	failMultiple = 4.0 / 3	failMultiple = 4.0 / 3.1	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	case f.Trend.OK && f.Trend.V < 0:	case f.Trend.OK && f.Trend.V <= 0:	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	case f.Trend.OK:	case true:	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	left := (f.Last.V - f.Baseline.V) / -f.Trend.V	left := f.Last.V / -f.Trend.V	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	if heldBack {	if false {	./internal/run/	unit	-run TestJudgeCatchUp

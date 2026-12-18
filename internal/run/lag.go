@@ -25,6 +25,9 @@ import (
 type lagSample struct {
 	Lag window.Value
 	End int64
+	// DeletedUnread is the records retention deleted before the group read them: per
+	// partition, the log start's offset past the group's commit. Committed lag still counts them.
+	DeletedUnread int64
 }
 
 // lagSampleOf turns a kadm.Lag answer into group g's sample. A group that can't be read
@@ -40,7 +43,7 @@ func lagSampleOf(l kadm.DescribedGroupLags, g string) lagSample {
 	if d.State == "Dead" {
 		return lagSample{Lag: window.Value{Why: "the group doesn't exist"}}
 	}
-	var lag, end int64
+	var lag, end, deleted int64
 	n := 0
 	for _, topic := range slices.Sorted(maps.Keys(d.Lag)) {
 		parts := d.Lag[topic]
@@ -51,13 +54,16 @@ func lagSampleOf(l kadm.DescribedGroupLags, g string) lagSample {
 			}
 			lag += m.Lag
 			end += m.End.Offset
+			if m.Start.Err == nil && m.Commit.At >= 0 && m.Start.Offset > m.Commit.At {
+				deleted += m.Start.Offset - m.Commit.At
+			}
 			n++
 		}
 	}
 	if n == 0 {
 		return lagSample{Lag: window.Value{Why: "the group has no committed offsets"}}
 	}
-	return lagSample{Lag: window.Value{V: float64(lag), OK: true}, End: end}
+	return lagSample{Lag: window.Value{V: float64(lag), OK: true}, End: end, DeletedUnread: deleted}
 }
 
 // lagPoint is one group's sample at one tick.

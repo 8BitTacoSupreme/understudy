@@ -358,3 +358,31 @@ func TestCloseGroupNotesAGroupLeftBehind(t *testing.T) {
 		t.Errorf("succeeding close: notes %q, closed %d times, printed %q; want only the earlier note, once, nothing printed", got, ok.closed, out.String())
 	}
 }
+
+func TestLagSamplesDeletedUnread(t *testing.T) {
+	part := func(p int32, commitAt, start int64, startErr error) kadm.GroupMemberLag {
+		m := partLag("t", p, 10, 500, nil)
+		m.Commit = kadm.Offset{At: commitAt}
+		m.Start = kadm.ListedOffset{Offset: start, Err: startErr}
+		return m
+	}
+	tests := []struct {
+		name  string
+		parts []kadm.GroupMemberLag
+		want  int64
+	}{
+		{"log start past the commit", []kadm.GroupMemberLag{part(0, 100, 150, nil)}, 50},
+		{"equal", []kadm.GroupMemberLag{part(0, 100, 100, nil)}, 0},
+		{"start error ignored", []kadm.GroupMemberLag{part(0, 100, 150, errors.New("x"))}, 0},
+		{"no commit ignored", []kadm.GroupMemberLag{part(0, -1, 150, nil)}, 0},
+		{"summed", []kadm.GroupMemberLag{part(0, 100, 150, nil), part(1, 10, 40, nil), part(2, 90, 80, nil)}, 80},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := lagSampleOf(kadm.DescribedGroupLags{"g": {State: "Stable", Lag: lagOf(tc.parts...)}}, "g")
+			if got.DeletedUnread != tc.want {
+				t.Errorf("DeletedUnread = %d, want %d", got.DeletedUnread, tc.want)
+			}
+		})
+	}
+}
