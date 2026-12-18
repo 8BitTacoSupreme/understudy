@@ -320,6 +320,8 @@ func TestLoadRejects(t *testing.T) {
 		{"batchBytes", m, "  allowClusterIds", "  producer:\n    batchBytes: 512\n  allowClusterIds", "target.producer.batchBytes: 512 is below the minimum of 1024"},
 		{"timestamps", m, "  allowClusterIds", "  timestamps: broker\n  allowClusterIds", `target.timestamps: "broker" is not one of`},
 		{"members below 0", m, "  allowClusterIds", "  consumers:\n    members: -1\n  allowClusterIds", "target.consumers.members: -1 is below the minimum of 0"},
+		{"catch-up without the group", m, "  allowClusterIds", "  consumers:\n    members: 0\n  allowClusterIds",
+			"tests.catchUp: needs Understudy's own consumer group, which target.consumers.members: 0 turns off: set members to 1 or more, or set tests.catchUp.enabled: false"},
 		{"commit interval", m, "  allowClusterIds", "  consumers:\n    commitIntervalMs: 50\n  allowClusterIds", "target.consumers.commitIntervalMs: 50 is below the minimum of 100"},
 		{"empty group", m, "  allowClusterIds", "  observeGroups: [\"\"]\n  allowClusterIds", "target.observeGroups[0]: empty"},
 		{"duplicate group", m, "  allowClusterIds", "  observeGroups: [a, a]\n  allowClusterIds", `target.observeGroups[1]: "a" is listed twice`},
@@ -411,9 +413,21 @@ func TestReplayKeepsTheNameAcrossClusters(t *testing.T) {
 
 // members: 0 turns Understudy's own consumer group off: it loads as 0, not the default.
 func TestOwnGroupCanBeTurnedOff(t *testing.T) {
-	c := mustLoad(t, edit(t, validMirror, "  allowClusterIds", "  consumers:\n    members: 0\n  allowClusterIds"), benchEnv)
+	noGroup := edit(t, validMirror, "  allowClusterIds", "  consumers:\n    members: 0\n  allowClusterIds")
+	// Catch-up needs the group, so it is turned off here or Load refuses the config.
+	c := mustLoad(t, edit(t, noGroup, "target:\n", "tests:\n  catchUp:\n    enabled: false\ntarget:\n"), benchEnv)
 	if c.Target.Consumers.Members == nil || *c.Target.Consumers.Members != 0 {
 		t.Errorf("members: 0 did not load as 0: %v", c.Target.Consumers.Members)
+	}
+}
+
+// Observe mode ignores members, so members: 0 with catch-up on is no reason to refuse.
+func TestObserveIgnoresMembersForCatchUp(t *testing.T) {
+	body := edit(t, edit(t, validObserve, "  catchUp:\n    enabled: false\n", "  catchUp:\n    enabled: true\n"),
+		"  allowClusterIds", "  consumers:\n    members: 0\n  allowClusterIds")
+	c := mustLoad(t, body, nil)
+	if !*c.Tests.CatchUp.Enabled || *c.Target.Consumers.Members != 0 {
+		t.Errorf("want catch-up on and members 0, got %v and %v", *c.Tests.CatchUp.Enabled, *c.Target.Consumers.Members)
 	}
 }
 
@@ -601,8 +615,14 @@ func TestUnsupported(t *testing.T) {
 	off := edit(t, validObserve, "    stepMinutes: 5\n", "    stepMinutes: 5\n    enabled: false\n")
 	// No-loss is built too, but it counts what the keep-up ladder sends, so it can't run alone.
 	if got := strings.Join(mustLoad(t, off, nil).Unsupported(), "\n"); !strings.Contains(got,
-		"tests.keepUp: disabled, and the other built test, no-loss, counts what its ladder sends, so there is nothing to run") {
+		"tests.keepUp: disabled, and the other built tests need its ladder (no-loss counts what it sends; catch-up builds its backlog at its highest passing multiple), so there is nothing to run") {
 		t.Errorf("disabling keep-up should be unsupported, and say why; got %q", got)
+	}
+	// Observe mode has no group of Understudy's to stop.
+	obsCatch := edit(t, validObserve, "  catchUp:\n    enabled: false\n", "  catchUp:\n    enabled: true\n")
+	if got := strings.Join(mustLoad(t, obsCatch, nil).Unsupported(), "\n"); !strings.Contains(got,
+		"tests.catchUp: observe mode has no consumer group of Understudy's to stop (set enabled: false)") {
+		t.Errorf("catch-up in observe mode should be unsupported; got %q", got)
 	}
 	src := edit(t, validObserve, "  allowClusterIds", "  timestamps: source\n  allowClusterIds")
 	if got := strings.Join(mustLoad(t, src, nil).Unsupported(), "\n"); !strings.Contains(got, "target.timestamps: source is not built yet") {
