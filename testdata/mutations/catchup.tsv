@@ -30,10 +30,11 @@ internal/run/catchup.go	case s >= 3600:	case s > 3600:	./internal/run/	unit	-run
 internal/run/catchup.go	case s >= 60:	case s > 60:	./internal/run/	unit	-run TestSpan
 internal/run/catchup.go	m != 0 {	m == 0 {	./internal/run/	unit	-run TestSpan
 internal/run/catchup.go	sec != 0 {	sec == 0 {	./internal/run/	unit	-run TestSpan
-internal/run/catchup.go	case m >= 1 && m%60 == 0:	case m >= 1 && m%60 != 0:	./internal/run/	unit	-run TestBacklogSpan
+internal/run/catchup.go	if m%60 == 0 {	if m%60 != 0 {	./internal/run/	unit	-run TestBacklogSpan
 internal/run/catchup.go	if m == 60 {	if m == 61 {	./internal/run/	unit	-run TestBacklogSpan
-internal/run/catchup.go	case m >= 1:	case m > 1:	./internal/run/	unit	-run TestBacklogSpan
-internal/run/catchup.go	math.RoundToEven(	math.Round(	./internal/run/	unit	-run TestBacklogSpan
+internal/run/catchup.go	if secs < 60 {	if secs <= 60 {	./internal/run/	unit	-run TestBacklogSpan
+internal/run/catchup.go	math.Round(secs / 60)	math.Floor(secs / 60)	./internal/run/	unit	-run TestBacklogSpan
+internal/run/catchup.go	f.Drain > 0 && f.ThrottledMs	true && f.ThrottledMs	./internal/run/	unit	-run TestJudgeCatchUp
 internal/run/catchup.go	i > 0 && (len(s)-i)%3 == 0	i >= 0 && (len(s)-i)%3 == 0	./internal/run/	unit	-run TestThousands
 internal/run/catchup.go	(len(s)-i)%3 == 0	(len(s)-i)%3 != 0	./internal/run/	unit	-run TestThousands
 internal/run/catchup.go	if neg {	if neg && false {	./internal/run/	unit	-run TestThousands

@@ -193,18 +193,18 @@ func Span(d time.Duration) string {
 // BacklogSpan is how much traffic records are at rate per second: "1 hour", "2 hours",
 // "45 min", "30 s".
 func BacklogSpan(records, rate float64) string {
-	// RoundToEven, so exactly half a minute stays "30 s".
-	m := int64(math.RoundToEven(records / rate / 60))
-	switch {
-	case m >= 1 && m%60 == 0:
+	secs := records / rate
+	if secs < 60 {
+		return fmt.Sprintf("%.0f s", secs)
+	}
+	m := int64(math.Round(secs / 60))
+	if m%60 == 0 {
 		if m == 60 {
 			return "1 hour"
 		}
 		return fmt.Sprintf("%d hours", m/60)
-	case m >= 1:
-		return fmt.Sprintf("%d min", m)
 	}
-	return fmt.Sprintf("%.0f s", records/rate)
+	return fmt.Sprintf("%d min", m)
 }
 
 // Thousands is n with commas: 1,234,567.

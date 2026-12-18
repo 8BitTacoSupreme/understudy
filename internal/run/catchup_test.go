@@ -167,6 +167,7 @@ func TestBacklogSpan(t *testing.T) {
 		want    string
 	}{
 		{720000, "1 hour"}, {1440000, "2 hours"}, {12000, "1 min"}, {6000, "30 s"}, {600000, "50 min"},
+		{9000, "45 s"}, {30000, "3 min"},
 	}
 	for _, tc := range tests {
 		if got := BacklogSpan(tc.records, 200); got != tc.want {
@@ -216,6 +217,8 @@ func TestJudgeCatchUp(t *testing.T) {
 		want       string
 	}{
 		{"pass", base, "pass", "✅ Clears 1 hour of peak backlog in 6 min 10 s."},
+		{"pass with a zero drain", func() catchUpFacts { f := base; f.Drain = 0; return f }(), "pass",
+			"✅ Clears 1 hour of peak backlog in under 10 s."},
 		{"pass at resolution", func() catchUpFacts { f := base; f.Drain = 10 * time.Second; return f }(), "pass",
 			"✅ Clears 1 hour of peak backlog in under 10 s."},
 		{"pass past resolution", func() catchUpFacts { f := base; f.Drain = 11 * time.Second; return f }(), "pass",
