@@ -225,6 +225,10 @@ func (e *engine) preflight(ctx context.Context) error {
 	} else {
 		e.check("configs", "pass", "%d effective broker and topic configs with source", len(e.r.Tunings))
 	}
+	if mirror && *e.cfg.Tests.CatchUp.Enabled {
+		st, d := catchUpRetention(e.r.Tunings, e.topics, *e.cfg.Tests.CatchUp.BacklogMinutes, err == nil)
+		e.check("catch-up retention", st, "%s", d)
+	}
 	for _, t := range e.r.Tunings {
 		if t.Scope == "topic" && t.Key == "message.timestamp.type" && t.Value == "LogAppendTime" {
 			e.check("timestamps "+t.Resource, "warn", "topic uses LogAppendTime: records carry broker append time, so no producer E2E")

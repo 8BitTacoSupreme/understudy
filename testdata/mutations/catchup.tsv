@@ -28,6 +28,11 @@ internal/run/catchup.go	if backlog >= buildShortShare*target {	if backlog > buil
 internal/run/catchup.go	buildShortShare  = 0.9	buildShortShare  = 0.95	./internal/run/	unit	-run TestBuildShortReason
 internal/run/catchup.go	case s >= 3600:	case s > 3600:	./internal/run/	unit	-run TestSpan
 internal/run/catchup.go	case s >= 60:	case s > 60:	./internal/run/	unit	-run TestSpan
+internal/run/catchup.go	if ms != -1 && time.Duration(ms)*time.Millisecond < limit {	if time.Duration(ms)*time.Millisecond < limit {	./internal/run/	unit	-run TestCatchUpRetention
+internal/run/catchup.go	if ms != -1 && time.Duration(ms)*time.Millisecond < limit {	if ms != -1 && time.Duration(ms)*time.Millisecond <= limit {	./internal/run/	unit	-run TestCatchUpRetention
+internal/run/catchup.go	if !known {	if false {	./internal/run/	unit	-run TestCatchUpRetention
+internal/run/catchup.go	if !haveRetention {	if !haveRetention && false {	./internal/run/	unit	-run TestCatchUpRetention
+internal/run/catchup.go	v, err := strconv.ParseInt(tu.Value, 10, 64)	v, err := strconv.ParseInt("0", 10, 64)	./internal/run/	unit	-run TestCatchUpRetention
 internal/run/catchup.go	m != 0 {	m == 0 {	./internal/run/	unit	-run TestSpan
 internal/run/catchup.go	sec != 0 {	sec == 0 {	./internal/run/	unit	-run TestSpan
 internal/run/catchup.go	if m%60 == 0 {	if m%60 != 0 {	./internal/run/	unit	-run TestBacklogSpan

@@ -161,6 +161,40 @@ func TestSpan(t *testing.T) {
 	}
 }
 
+func TestCatchUpRetention(t *testing.T) {
+	const unknown = "topic configs are unknown, so retention can't be checked against catch-up's backlog; the run says so if retention deletes it unread"
+	const pass = "retention.ms covers 4 × tests.catchUp.backlogMinutes (40 min) on every replayAs topic"
+	tests := []struct {
+		name       string
+		tunings    []kadmin.Tuning
+		topics     []string
+		known      bool
+		wantStatus string
+		wantDetail string
+	}{
+		{"unknown", []kadmin.Tuning{tune("a", "retention.ms", "-1")}, []string{"a"}, false, "warn", unknown},
+		{"unlimited", []kadmin.Tuning{tune("a", "retention.ms", "-1")}, []string{"a"}, true, "pass", pass},
+		{"exactly 4B", []kadmin.Tuning{tune("a", "retention.ms", "2400000")}, []string{"a"}, true, "pass", pass},
+		{"4B less 1 ms", []kadmin.Tuning{tune("a", "retention.ms", "2399999")}, []string{"a"}, true, "warn",
+			"a keeps records 40 min (retention.ms), under 4 × tests.catchUp.backlogMinutes (40 min): retention may delete the backlog before it is read; the run says so if it does"},
+		{"two topics, one short", []kadmin.Tuning{tune("a", "retention.ms", "-1"), tune("b", "retention.ms", "60000"), tune("c", "retention.ms", "120000")},
+			[]string{"a", "b", "c"}, true, "warn",
+			"b keeps records 1 min (retention.ms), under 4 × tests.catchUp.backlogMinutes (40 min): retention may delete the backlog before it is read; the run says so if it does; " +
+				"c keeps records 2 min (retention.ms), under 4 × tests.catchUp.backlogMinutes (40 min): retention may delete the backlog before it is read; the run says so if it does"},
+		{"missing tuning", []kadmin.Tuning{tune("a", "retention.ms", "-1")}, []string{"a", "b"}, true, "warn", unknown},
+		{"other key only", []kadmin.Tuning{tune("a", "retention.bytes", "-1")}, []string{"a"}, true, "warn", unknown},
+		{"unparsable", []kadmin.Tuning{tune("a", "retention.ms", "lots")}, []string{"a"}, true, "warn", unknown},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			st, d := catchUpRetention(tc.tunings, tc.topics, 10, tc.known)
+			if st != tc.wantStatus || d != tc.wantDetail {
+				t.Errorf("catchUpRetention = %q, %q\nwant %q, %q", st, d, tc.wantStatus, tc.wantDetail)
+			}
+		})
+	}
+}
+
 func TestBacklogSpan(t *testing.T) {
 	tests := []struct {
 		records float64

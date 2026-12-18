@@ -172,6 +172,43 @@ func buildShortReason(backlog, target, rate float64, b int, sent, scheduled int6
 		BacklogSpan(backlog, rate), b, Thousands(sent), Thousands(scheduled))
 }
 
+// catchUpRetention checks that retention outlasts catch-up's backlog by 4 x backlogMinutes on
+// every replayAs topic. known is whether the topic configs could be read at all; a topic with no
+// readable retention.ms counts as unknown, which is a warn, never a pass.
+func catchUpRetention(tunings []kadmin.Tuning, topics []string, backlogMinutes int, known bool) (status, detail string) {
+	const unknown = "topic configs are unknown, so retention can't be checked against catch-up's backlog; the run says so if retention deletes it unread"
+	if !known {
+		return "warn", unknown
+	}
+	limit := 4 * time.Duration(backlogMinutes) * time.Minute
+	var short []string
+	for _, t := range topics {
+		var ms int64
+		haveRetention := false
+		for _, tu := range tunings {
+			if tu.Scope == "topic" && tu.Resource == t && tu.Key == "retention.ms" {
+				v, err := strconv.ParseInt(tu.Value, 10, 64)
+				if err != nil {
+					return "warn", unknown
+				}
+				ms, haveRetention = v, true
+				break
+			}
+		}
+		if !haveRetention {
+			return "warn", unknown
+		}
+		if ms != -1 && time.Duration(ms)*time.Millisecond < limit {
+			short = append(short, fmt.Sprintf("%s keeps records %s (retention.ms), under 4 × tests.catchUp.backlogMinutes (%s): retention may delete the backlog before it is read; the run says so if it does",
+				t, Span(time.Duration(ms)*time.Millisecond), Span(limit)))
+		}
+	}
+	if len(short) > 0 {
+		return "warn", strings.Join(short, "; ")
+	}
+	return "pass", fmt.Sprintf("retention.ms covers 4 × tests.catchUp.backlogMinutes (%s) on every replayAs topic", Span(limit))
+}
+
 // Span is d to the second: "3 h", "1 h 5 min", "6 min 10 s", "10 s".
 func Span(d time.Duration) string {
 	s := int64(d.Round(time.Second) / time.Second)
