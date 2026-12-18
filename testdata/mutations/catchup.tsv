@@ -1,0 +1,8 @@
+# Mutations for catch-up: Understudy's own group stops and rejoins, and a step ends early.
+# Columns (TAB-separated): file, old, new, package[, tags[, go test args]].
+# Rows tagged integration need the M1 lab and the it-aio env (UNDERSTUDY_IT_BOOTSTRAP=localhost:9092 ...).
+internal/replay/group.go	g.join(ctx, kgo.NewOffset().AtStart(), wait)	g.join(ctx, kgo.NewOffset().AtEnd(), wait)	./internal/replay/	integration	-run TestLiveGroupRejoinReadsFromTheLogStart
+internal/replay/step.go	defer context.AfterFunc(until, cancel)()	// no AfterFunc	./internal/replay/	integration	-run TestLiveStepUntilEndsWhenUntilEnds
+internal/replay/group.go	func (g *Group) Stop() { g.leave() }	func (g *Group) Stop() {}	./internal/replay/	integration	-run TestLiveGroupStopAndRejoinResumeFromTheCommits
+internal/replay/group.go	g.leave() // the members join started	// no leave	./internal/replay/	integration	-run TestLiveGroupRejoinTimeoutStopsItsMembers
+internal/replay/group.go	func (g *Group) Read() int64 { return g.read.Load() }	func (g *Group) Read() int64 { return 0 }	./internal/replay/	integration	-run TestLiveGroupStopAndRejoinResumeFromTheCommits

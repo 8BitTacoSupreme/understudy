@@ -39,6 +39,13 @@ type Group struct {
 	st      *Stats       // the broker throttle the members were given
 	read    atomic.Int64 // records the members polled
 
+	// What a rejoin needs to start members again.
+	conn           []kgo.Opt
+	topics         []string
+	nmembers       int
+	commitInterval time.Duration
+	start          map[string]map[int32]int64 // the partitions readiness checks
+
 	stop context.CancelFunc // the members' poll loops
 	wg   sync.WaitGroup
 
@@ -179,17 +186,29 @@ func StartGroup(ctx context.Context, conn []kgo.Opt, name string, members int, c
 		admCl.Close()
 		return nil, fail(err)
 	}
+	g.conn, g.topics, g.nmembers, g.commitInterval, g.start = conn, topics, members, commitInterval, start
+	if err := g.join(ctx, kgo.NewOffset().AtEnd(), wait); err != nil {
+		return nil, abort(err)
+	}
+	return g, nil
+}
+
+// join starts the group's members, which read from resetTo where the group has no commit
+// (or its commit is out of range), and returns once every partition in start is assigned
+// and every member has joined, or wait has passed. On an error the members it started are
+// still running: the caller stops them.
+func (g *Group) join(ctx context.Context, resetTo kgo.Offset, wait time.Duration) error {
 	pctx, stop := context.WithCancel(context.Background())
 	g.stop = stop
-	for range members {
+	for range g.nmembers {
 		m := &member{resets: make(chan reset)}
-		cl, err := kgo.NewClient(slices.Concat(conn, []kgo.Opt{
+		cl, err := kgo.NewClient(slices.Concat(g.conn, []kgo.Opt{
 			kgo.ClientID(GroupClientID),
-			kgo.ConsumerGroup(name),
-			kgo.ConsumeTopics(topics...),
-			kgo.AutoCommitInterval(commitInterval),
+			kgo.ConsumerGroup(g.name),
+			kgo.ConsumeTopics(g.topics...),
+			kgo.AutoCommitInterval(g.commitInterval),
 			kgo.BlockRebalanceOnPoll(),
-			kgo.ConsumeResetOffset(kgo.NewOffset().AtEnd()),
+			kgo.ConsumeResetOffset(resetTo),
 			kgo.OnPartitionsAssigned(func(_ context.Context, cl *kgo.Client, ps map[string][]int32) { g.moved(cl, m, ps, true) }),
 			kgo.OnPartitionsRevoked(func(ctx context.Context, cl *kgo.Client, ps map[string][]int32) {
 				g.moved(cl, m, ps, false)
@@ -202,17 +221,48 @@ func StartGroup(ctx context.Context, conn []kgo.Opt, name string, members int, c
 			kgo.WithHooks(throttleHook{g.st}),
 		})...)
 		if err != nil {
-			return nil, abort(err)
+			return err
 		}
 		m.cl = cl
 		g.members = append(g.members, m)
 		g.wg.Go(func() { g.poll(pctx, m) })
 	}
-	if err := g.ready(ctx, start, members, wait); err != nil {
-		return nil, abort(err)
-	}
-	return g, nil
+	return g.ready(ctx, g.start, g.nmembers, wait)
 }
+
+// leave stops the members' poll loops, then has every member commit what it read and
+// leave the group. The group and its commits stay.
+func (g *Group) leave() {
+	if g.stop != nil {
+		g.stop()
+	}
+	g.wg.Wait()
+	var left sync.WaitGroup
+	for _, m := range g.members {
+		left.Go(m.cl.CloseAllowingRebalance)
+	}
+	left.Wait()
+	g.members = nil
+}
+
+// Stop makes the members leave the group, each committing what it read first. The group
+// stays, with its commits, so lag still builds against them. Calling it twice is safe.
+func (g *Group) Stop() { g.leave() }
+
+// Rejoin starts new members, which resume from the group's commits (from the log's start
+// where a commit is gone: retention deleted past it), and returns once the group is ready,
+// or wait has passed. If it fails, the new members are stopped. Their sends and reads
+// count with the earlier ones.
+func (g *Group) Rejoin(ctx context.Context, wait time.Duration) error {
+	if err := g.join(ctx, kgo.NewOffset().AtStart(), wait); err != nil {
+		g.leave() // the members join started
+		return fmt.Errorf("consumer group %s: rejoin: %w", g.name, err)
+	}
+	return nil
+}
+
+// Read is how many records the members have polled so far.
+func (g *Group) Read() int64 { return g.read.Load() }
 
 // ready checks every 100 ms until notReady says the group is ready. Once wait has passed,
 // the last check's answer is the error.
@@ -377,13 +427,7 @@ func (g *Group) Name() string { return g.name }
 // Close closes every member (each commits and leaves the group), then deletes the group.
 // It returns the delete's error.
 func (g *Group) Close(ctx context.Context) error {
-	g.stop()
-	g.wg.Wait()
-	var left sync.WaitGroup
-	for _, m := range g.members {
-		left.Go(m.cl.CloseAllowingRebalance)
-	}
-	left.Wait()
+	g.leave()
 	defer g.admCl.Close()
 	rs, err := g.adm.DeleteGroups(ctx, g.name)
 	if err == nil {
