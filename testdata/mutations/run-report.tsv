@@ -68,7 +68,8 @@ internal/report/markdown.go	lagCell, consumerThrottle := "n/a", "n/a"	lagCell, c
 internal/report/markdown.go	p("| %d (%gx) | %s | %s | %s |", s.Index, s.Multiple, esc(g.Group), signed(g.LagGrowthPerMin), v(g.LagLast, "", 1, 0))	p("| %d (%gx) | %s | %s | %s |", s.Index, s.Multiple, esc(g.Group), signed(g.LagGrowthPerMin), v(g.LagGrowthPerMin, "", 1, 0))	./internal/report/
 internal/report/report.go	num(lagGrowth), num(lagLast), num(consumerThrottled),	num(lagLast), num(lagGrowth), num(consumerThrottled),	./internal/report/
 internal/report/report.go	"lag_growth_per_min", "lag_last", "consumer_throttled_ms")	"lag_last", "lag_growth_per_min", "consumer_throttled_ms")	./internal/report/
-internal/report/markdown.go	if !x.OK {\n\t\t\treturn v(x, "", 1, 0)	if false {\n\t\t\treturn v(x, "", 1, 0)	./internal/report/
+internal/report/markdown.go	signed := func(x window.Value) string {\n\t\tif !x.OK {	signed := func(x window.Value) string {\n\t\tif false {	./internal/report/
+internal/report/markdown.go	records := func(x window.Value) string {\n\t\tif !x.OK {	records := func(x window.Value) string {\n\t\tif false {	./internal/report/
 internal/report/markdown.go	\t\tkeepUpMarkdown(p, r)\n\t\tcatchUpMarkdown(p, r)	\t\tkeepUpMarkdown(p, r)	./internal/report/
 internal/report/markdown.go	if cu == nil {\n\t\treturn\n\t}\n\tp("## Catch-up")	if false {\n\t\treturn\n\t}\n\tp("## Catch-up")	./internal/report/
 internal/report/markdown.go	if cu.Status == "not run" {\n\t\treturn	if false {\n\t\treturn	./internal/report/
