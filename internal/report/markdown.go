@@ -324,15 +324,48 @@ func catchUpMarkdown(p func(string, ...any), r *run.Result) {
 		}
 		return run.Thousands(int64(math.Round(x.V))) + " records"
 	}
+	// A catch-up that stopped early leaves what it never reached at zero, and zero isn't a
+	// measure: those rows name the phase that didn't run. The rejoin's lag sample and the
+	// measures over the drain phase exist once the group was called back (Rejoined); the
+	// rejoin's time and the drain's end once it was back (Ready).
+	na := func(why string) string { return "n/a (" + why + ")" }
+	notSampled, notJoined := "", ""
+	if cu.Rejoined.IsZero() {
+		notSampled, notJoined = "the drain didn't start", "the drain didn't start"
+	} else if cu.Ready.IsZero() {
+		notJoined = "the rejoin didn't finish"
+	}
+	baselineLag := records(cu.BaselineLag)
+	if !cu.BaselineLag.OK && cu.BaselineLag.Why == "" {
+		baselineLag = na("the baseline didn't finish")
+	}
 	asked := fmt.Sprintf("%d min asked, built at %gx", cu.BacklogMinutes, cu.BuildMultiple)
 	backlog := records(cu.BacklogRecords) + " (" + asked + ")"
 	if cu.BacklogRecords.OK {
 		backlog = fmt.Sprintf("%s (%s at the peak; %s)", records(cu.BacklogRecords), run.BacklogSpan(cu.BacklogRecords.V, cu.PeakRate), asked)
 	}
+	rejoin := fmt.Sprintf("%.1f s; %d rebalances after ready", cu.RejoinSeconds, cu.Rebalances)
+	if notJoined != "" {
+		rejoin = na(notJoined)
+	}
 	drain := v(cu.DrainSeconds, "", 1, 0)
 	if cu.DrainSeconds.OK {
 		drain = seconds(cu.DrainSeconds.V)
+		// As the verdict line: never finer than the sampling can resolve.
+		if cu.DrainSeconds.V <= cu.ResolutionSeconds {
+			drain = "under " + seconds(cu.ResolutionSeconds)
+		}
+	} else if notJoined != "" {
+		drain = na(notJoined)
 	}
+	readRate := fmt.Sprintf("%.0f records/s", cu.ReadPerSec)
+	// Deletions show at the rejoin's sample (past it the members commit from the log start),
+	// so without that sample a 0 isn't a measure; a drain tick that saw some still is.
+	deleted := run.Thousands(cu.DeletedUnread) + " records"
+	if !cu.BacklogRecords.OK && cu.DeletedUnread == 0 {
+		deleted = v(cu.BacklogRecords, "", 1, 0)
+	}
+	host := hostCell(cu.Host)
 	// The throttle is a share of the drain when it finished, else of the interval it was
 	// measured over: the rejoin to the end.
 	throttled := v(cu.ThrottledMs, "", 1, 0)
@@ -349,17 +382,21 @@ func catchUpMarkdown(p func(string, ...any), r *run.Result) {
 			throttled = fmt.Sprintf("%.0f%% of the drain (busiest broker)", cu.ThrottledMs.V/over*100)
 		}
 	}
+	if notSampled != "" {
+		backlog = na(notSampled) + " (" + asked + ")"
+		readRate, throttled, deleted, host = na(notSampled), na(notSampled), na(notSampled), na(notSampled)
+	}
 	p("| Measure | Value |")
 	p("|---|---|")
 	p("| Status | %s |", esc(cu.Status))
 	p("| Backlog | %s |", esc(backlog))
-	p("| Baseline lag | %s |", esc(records(cu.BaselineLag)))
-	p("| Rejoin | %.1f s; %d rebalances after ready |", cu.RejoinSeconds, cu.Rebalances)
+	p("| Baseline lag | %s |", esc(baselineLag))
+	p("| Rejoin | %s |", esc(rejoin))
 	p("| Drain | %s (limit %s; resolution %s) |", esc(drain), seconds(cu.LimitSeconds), seconds(cu.ResolutionSeconds))
-	p("| Read rate | %.0f records/s |", cu.ReadPerSec)
+	p("| Read rate | %s |", esc(readRate))
 	p("| Consumer throttled | %s |", esc(throttled))
-	p("| Deleted unread | %s records |", run.Thousands(cu.DeletedUnread))
-	p("| Host | %s |", esc(hostCell(cu.Host)))
+	p("| Deleted unread | %s |", esc(deleted))
+	p("| Host | %s |", esc(host))
 	p("")
 	for _, reason := range cu.Reasons {
 		p("- %s", reason)

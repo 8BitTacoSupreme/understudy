@@ -503,6 +503,131 @@ func TestMarkdownCatchUpThrottledDenominator(t *testing.T) {
 	}
 }
 
+// catchUpSection is the report's catch-up section, its heading up to the next one.
+func catchUpSection(md string) string {
+	i := strings.Index(md, "## Catch-up\n")
+	if i < 0 {
+		return ""
+	}
+	sec := md[i:]
+	if j := strings.Index(sec, "\n## "); j >= 0 {
+		sec = sec[:j+1]
+	}
+	return sec
+}
+
+// catchUpRow is the catch-up section's table row named name.
+func catchUpRow(md, name string) string {
+	for _, l := range strings.Split(catchUpSection(md), "\n") {
+		if strings.HasPrefix(l, "| "+name+" |") {
+			return l
+		}
+	}
+	return "(no " + name + " row)"
+}
+
+// The Drain row is never finer than the sampling, as the verdict line above it isn't: a
+// drain at or under one resolution reads "under" it (anti-goal 2).
+func TestMarkdownCatchUpDrainNeverFinerThanTheResolution(t *testing.T) {
+	for _, c := range []struct {
+		drain float64
+		want  string
+	}{
+		{1.37, "| Drain | under 6 s (limit 1 h; resolution 6 s) |"},
+		{6, "| Drain | under 6 s (limit 1 h; resolution 6 s) |"},
+		{7, "| Drain | 7 s (limit 1 h; resolution 6 s) |"},
+	} {
+		r := keepUpSample()
+		r.CatchUp = catchUpSample()
+		r.CatchUp.DrainSeconds, r.CatchUp.ResolutionSeconds = ok(c.drain), 6
+		if got := catchUpRow(Markdown(r), "Drain"); got != c.want {
+			t.Errorf("drain %v s: %q, want %q", c.drain, got, c.want)
+		}
+	}
+}
+
+// A catch-up that stopped early leaves what it never reached at zero. The table prints no
+// number for any of it, and every n/a says why: the phase that didn't run, or the value's
+// own reason. Each fixture is what engine.catchUp leaves on one early way out.
+func TestMarkdownCatchUpSaysWhatWasntMeasured(t *testing.T) {
+	// Stopped in the baseline (a reset or replay error, or a signal): only what catch-up sets
+	// before its phases, the baseline's start and the end.
+	early := func(mod func(*run.CatchUp)) *run.CatchUp {
+		c := &run.CatchUp{Status: "inconclusive", Verdict: "⚠️ Catch-up: replay error during the baseline: boom.",
+			BacklogMinutes: 20, BuildMultiple: 2, PeakRate: 1000, BacklogTargetRecords: 1_200_000,
+			BaselineStarted: t0, Ended: t0.Add(10 * time.Second),
+			DrainSeconds: unknown("not drained"), LimitSeconds: 3600, ResolutionSeconds: 35}
+		if mod != nil {
+			mod(c)
+		}
+		return c
+	}
+	const noDrain = "n/a (the drain didn't start)"
+	beforeTheRejoin := map[string]string{
+		"Backlog":            noDrain + " (20 min asked, built at 2x)",
+		"Rejoin":             noDrain,
+		"Drain":              noDrain + " (limit 1 h; resolution 35 s)",
+		"Read rate":          noDrain,
+		"Consumer throttled": noDrain,
+		"Deleted unread":     noDrain,
+		"Host":               noDrain,
+	}
+	with := func(base map[string]string, more map[string]string) map[string]string {
+		out := maps.Clone(base)
+		maps.Copy(out, more)
+		return out
+	}
+	for _, c := range []struct {
+		name string
+		cu   *run.CatchUp
+		want map[string]string // row: value
+	}{
+		{"stopped in the baseline", early(nil),
+			with(beforeTheRejoin, map[string]string{"Baseline lag": "n/a (the baseline didn't finish)"})},
+		{"baseline unreadable", early(func(c *run.CatchUp) { c.BaselineLag = unknown("no lag sample in the baseline minute") }),
+			with(beforeTheRejoin, map[string]string{"Baseline lag": "n/a (no lag sample in the baseline minute)"})},
+		{"stopped in the build", early(func(c *run.CatchUp) { c.BaselineLag, c.Stopped = ok(150), t0.Add(5*time.Second) }),
+			with(beforeTheRejoin, map[string]string{"Baseline lag": "150 records"})},
+		// The rejoin's sample was taken and the drain phase's window measured, but the group
+		// never came back: no rejoin time, no drain.
+		{"rejoin failed", early(func(c *run.CatchUp) {
+			c.BaselineLag, c.Stopped, c.Rejoined, c.Ended = ok(150), t0.Add(5*time.Second), t0.Add(65*time.Second), t0.Add(95*time.Second)
+			c.BacklogRecords, c.ThrottledMs, c.ReadPerSec = ok(1_200_000), ok(0), 12
+			c.Host = window.HostWindow{Load1: ok(3.5), Cores: ok(1.5), CPUs: 10}
+		}), map[string]string{
+			"Backlog":            "1,200,000 records (20 min at the peak; 20 min asked, built at 2x)",
+			"Baseline lag":       "150 records",
+			"Rejoin":             "n/a (the rejoin didn't finish)",
+			"Drain":              "n/a (the rejoin didn't finish) (limit 1 h; resolution 35 s)",
+			"Read rate":          "12 records/s",
+			"Consumer throttled": "0% of the drain (busiest broker)",
+			"Deleted unread":     "0 records",
+			"Host":               "3.5 / 1.5",
+		}},
+		// The rejoin's sample is the one that sees deletions (past it the members commit from the
+		// log start), so without it a 0 isn't a measure. A drain tick that saw some still is.
+		{"rejoin sample unreadable", func() *run.CatchUp { c := catchUpSample(); c.BacklogRecords = unknown("timed out"); return c }(),
+			map[string]string{"Backlog": "n/a (timed out) (20 min asked, built at 2x)", "Deleted unread": "n/a (timed out)"}},
+		{"rejoin sample unreadable, a drain tick saw deletions", func() *run.CatchUp {
+			c := catchUpSample()
+			c.BacklogRecords, c.DeletedUnread = unknown("timed out"), 7
+			return c
+		}(), map[string]string{"Deleted unread": "7 records"}},
+	} {
+		r := keepUpSample()
+		r.CatchUp = c.cu
+		md := Markdown(r)
+		for row, want := range c.want {
+			if got, want := catchUpRow(md, row), "| "+row+" | "+want+" |"; got != want {
+				t.Errorf("%s: %q, want %q", c.name, got, want)
+			}
+		}
+		if sec := catchUpSection(md); sec == "" || strings.Contains(sec, "n/a ()") {
+			t.Errorf("%s: no section, or an n/a without its reason:\n%s", c.name, sec)
+		}
+	}
+}
+
 func TestSummaryCSVCatchUpColumns(t *testing.T) {
 	cells := func(r *run.Result) (head []string, last map[string]string) {
 		rows := summary(r)
@@ -517,11 +642,18 @@ func TestSummaryCSVCatchUpColumns(t *testing.T) {
 	r.CatchUp = catchUpSample()
 	head, got := cells(r)
 	n := len(head)
-	if g := strings.Join(head[n-2:], ","); g != "catch_up_status,catch_up_drain_seconds" {
+	// The drain stays raw, as in run.json, with the resolution beside it: a spreadsheet's 1.37
+	// must not stand alone when the sampling can't resolve under 6 s (R11).
+	if g := strings.Join(head[n-3:], ","); g != "catch_up_status,catch_up_drain_seconds,catch_up_resolution_seconds" {
 		t.Fatalf("summary.csv ends with columns %q", g)
 	}
-	if got["catch_up_status"] != "pass" || got["catch_up_drain_seconds"] != "120" {
-		t.Errorf("catch-up cells = %q, %q", got["catch_up_status"], got["catch_up_drain_seconds"])
+	if got["catch_up_status"] != "pass" || got["catch_up_drain_seconds"] != "120" || got["catch_up_resolution_seconds"] != "35" {
+		t.Errorf("catch-up cells = %q, %q, %q", got["catch_up_status"], got["catch_up_drain_seconds"], got["catch_up_resolution_seconds"])
+	}
+
+	r.CatchUp.DrainSeconds, r.CatchUp.ResolutionSeconds = ok(1.37), 6
+	if _, got = cells(r); got["catch_up_drain_seconds"] != "1.37" || got["catch_up_resolution_seconds"] != "6" {
+		t.Errorf("a drain under the resolution: cells %q, %q; want it raw beside the resolution", got["catch_up_drain_seconds"], got["catch_up_resolution_seconds"])
 	}
 
 	r.CatchUp.DrainSeconds = unknown("did not drain")
@@ -530,8 +662,9 @@ func TestSummaryCSVCatchUpColumns(t *testing.T) {
 	}
 
 	r.CatchUp = nil
-	if head, got = cells(r); len(head) != n || got["catch_up_status"] != "" || got["catch_up_drain_seconds"] != "" {
-		t.Errorf("no catch-up: %d columns (want %d), cells %q, %q; want empty", len(head), n, got["catch_up_status"], got["catch_up_drain_seconds"])
+	if head, got = cells(r); len(head) != n || got["catch_up_status"] != "" || got["catch_up_drain_seconds"] != "" || got["catch_up_resolution_seconds"] != "" {
+		t.Errorf("no catch-up: %d columns (want %d), cells %q, %q, %q; want empty", len(head), n,
+			got["catch_up_status"], got["catch_up_drain_seconds"], got["catch_up_resolution_seconds"])
 	}
 }
 

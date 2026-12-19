@@ -84,3 +84,22 @@ internal/report/report.go	cuStatus, cuDrain = cu.Status, num(cu.DrainSeconds)	cu
 internal/report/report.go	{"catch_up_status", cuStatus},\n\t\t{"catch_up_drain_seconds", cuDrain},	{"catch_up_drain_seconds", cuDrain},\n\t\t{"catch_up_status", cuStatus},	./internal/report/
 internal/report/report.go	if cu := r.CatchUp; cu != nil {\n\t\tcuStatus	if cu := r.CatchUp; true {\n\t\tcuStatus	./internal/report/
 internal/run/result.go	if r.CatchUp != nil {\n\t\tv = append(v, r.CatchUp.Verdict)\n\t}	if r.CatchUp != nil {\n\t}	./internal/report/
+internal/report/markdown.go	if cu.DrainSeconds.V <= cu.ResolutionSeconds {	if cu.DrainSeconds.V < cu.ResolutionSeconds {	./internal/report/
+internal/report/markdown.go	if cu.DrainSeconds.V <= cu.ResolutionSeconds {	if false {	./internal/report/
+internal/report/report.go	cuResolution = f(cu.ResolutionSeconds)	cuResolution = ""	./internal/report/
+internal/report/report.go	cuResolution = f(cu.ResolutionSeconds)	cuResolution = f(cu.LimitSeconds)	./internal/report/
+internal/report/report.go	{"catch_up_drain_seconds", cuDrain},\n\t\t{"catch_up_resolution_seconds", cuResolution},	{"catch_up_resolution_seconds", cuResolution},\n\t\t{"catch_up_drain_seconds", cuDrain},	./internal/report/
+internal/report/markdown.go	if cu.Rejoined.IsZero() {\n\t\tnotSampled, notJoined	if false {\n\t\tnotSampled, notJoined	./internal/report/
+internal/report/markdown.go	notSampled, notJoined = "the drain didn't start", "the drain didn't start"	notSampled, notJoined = "the drain didn't start", ""	./internal/report/
+internal/report/markdown.go	} else if cu.Ready.IsZero() {	} else if false {	./internal/report/
+internal/report/markdown.go	if !cu.BaselineLag.OK && cu.BaselineLag.Why == "" {	if false {	./internal/report/
+internal/report/markdown.go	if !cu.BaselineLag.OK && cu.BaselineLag.Why == "" {	if !cu.BaselineLag.OK {	./internal/report/
+internal/report/markdown.go	if notJoined != "" {\n\t\trejoin = na(notJoined)	if false {\n\t\trejoin = na(notJoined)	./internal/report/
+internal/report/markdown.go	} else if notJoined != "" {\n\t\tdrain = na(notJoined)	} else if false {\n\t\tdrain = na(notJoined)	./internal/report/
+internal/report/markdown.go	if !cu.BacklogRecords.OK && cu.DeletedUnread == 0 {	if false {	./internal/report/
+internal/report/markdown.go	if !cu.BacklogRecords.OK && cu.DeletedUnread == 0 {	if !cu.BacklogRecords.OK {	./internal/report/
+internal/report/markdown.go	backlog = na(notSampled) + " (" + asked + ")"	backlog += ""	./internal/report/
+internal/report/markdown.go	readRate, throttled, deleted, host = na(notSampled), na(notSampled), na(notSampled), na(notSampled)	readRate, throttled, deleted, host = readRate, na(notSampled), na(notSampled), na(notSampled)	./internal/report/
+internal/report/markdown.go	readRate, throttled, deleted, host = na(notSampled), na(notSampled), na(notSampled), na(notSampled)	readRate, throttled, deleted, host = na(notSampled), throttled, na(notSampled), na(notSampled)	./internal/report/
+internal/report/markdown.go	readRate, throttled, deleted, host = na(notSampled), na(notSampled), na(notSampled), na(notSampled)	readRate, throttled, deleted, host = na(notSampled), na(notSampled), deleted, na(notSampled)	./internal/report/
+internal/report/markdown.go	readRate, throttled, deleted, host = na(notSampled), na(notSampled), na(notSampled), na(notSampled)	readRate, throttled, deleted, host = na(notSampled), na(notSampled), na(notSampled), host	./internal/report/
