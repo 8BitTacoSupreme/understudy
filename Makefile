@@ -104,11 +104,13 @@ it-s390x: it-seed
 # M1 lab (bash lab/aio/up.sh): metadata, configs, RTT and the known-offset E2E test, and
 # (M3) the SASL_SSL listener on 9095 with the lab's CA and password (lab/aio/certs.sh).
 # The password is read from its file at run time; make prints the command, not the value.
+# internal/run's live tests take about 15 minutes with catch-up's; go test's default 10 min
+# timeout panics, which skips t.Cleanup and leaves a test's quota set on the lab.
 it-aio:
 	UNDERSTUDY_IT_BOOTSTRAP=localhost:9092 \
 	  UNDERSTUDY_IT_SASL_BOOTSTRAP=localhost:9095 UNDERSTUDY_IT_SASL_CA=$(CURDIR)/lab/aio/secrets/ca.pem \
 	  UNDERSTUDY_IT_SASL_PASSWORD="$$(cat lab/aio/secrets/sasl.password)" \
-	  bash scripts/gotest-count.sh -tags integration -run TestLive ./internal/...
+	  bash scripts/gotest-count.sh -tags integration -run TestLive -timeout 30m ./internal/...
 
 s390x-kit:
 	mkdir -p $(KIT)
