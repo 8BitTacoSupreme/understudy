@@ -2,7 +2,9 @@ package report
 
 import (
 	"fmt"
+	"math"
 	"strings"
+	"time"
 
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
 	"github.com/8BitTacoSupreme/understudy/internal/run"
@@ -102,6 +104,7 @@ func Markdown(r *run.Result) string {
 	}
 	if r.KeepUp != nil {
 		keepUpMarkdown(p, r)
+		catchUpMarkdown(p, r)
 	} else {
 		headline(p, r)
 	}
@@ -300,6 +303,74 @@ func lagGrowthCell(growth, last window.Value) string {
 	return fmt.Sprintf("%+.0f (%s)", growth.V, v(last, "", 1, 0))
 }
 
+// catchUpMarkdown is the catch-up section, after keep-up's: the verdict line, and unless the
+// test didn't run, what was built and how the drain went.
+func catchUpMarkdown(p func(string, ...any), r *run.Result) {
+	cu := r.CatchUp
+	if cu == nil {
+		return
+	}
+	p("## Catch-up")
+	p("")
+	p("**%s**", cu.Verdict)
+	p("")
+	if cu.Status == "not run" {
+		return
+	}
+	seconds := func(s float64) string { return run.Span(time.Duration(s * float64(time.Second))) }
+	records := func(x window.Value) string {
+		if !x.OK {
+			return v(x, "", 1, 0)
+		}
+		return run.Thousands(int64(math.Round(x.V))) + " records"
+	}
+	asked := fmt.Sprintf("%d min asked, built at %gx", cu.BacklogMinutes, cu.BuildMultiple)
+	backlog := records(cu.BacklogRecords) + " (" + asked + ")"
+	if cu.BacklogRecords.OK {
+		backlog = fmt.Sprintf("%s (%s at the peak; %s)", records(cu.BacklogRecords), run.BacklogSpan(cu.BacklogRecords.V, cu.PeakRate), asked)
+	}
+	drain := v(cu.DrainSeconds, "", 1, 0)
+	if cu.DrainSeconds.OK {
+		drain = seconds(cu.DrainSeconds.V)
+	}
+	// The throttle is a share of the drain when it finished, else of the interval it was
+	// measured over: the rejoin to the end.
+	throttled := v(cu.ThrottledMs, "", 1, 0)
+	if cu.ThrottledMs.OK {
+		var over float64 // ms
+		switch {
+		case cu.DrainSeconds.OK:
+			over = cu.DrainSeconds.V * 1000
+		case !cu.Rejoined.IsZero() && !cu.Ended.IsZero():
+			over = float64(cu.Ended.Sub(cu.Rejoined).Milliseconds())
+		}
+		throttled = "n/a (the drain interval is unknown)"
+		if over > 0 {
+			throttled = fmt.Sprintf("%.0f%% of the drain (busiest broker)", cu.ThrottledMs.V/over*100)
+		}
+	}
+	p("| Measure | Value |")
+	p("|---|---|")
+	p("| Status | %s |", esc(cu.Status))
+	p("| Backlog | %s |", esc(backlog))
+	p("| Baseline lag | %s |", esc(records(cu.BaselineLag)))
+	p("| Rejoin | %.1f s; %d rebalances after ready |", cu.RejoinSeconds, cu.Rebalances)
+	p("| Drain | %s (limit %s; resolution %s) |", esc(drain), seconds(cu.LimitSeconds), seconds(cu.ResolutionSeconds))
+	p("| Read rate | %.0f records/s |", cu.ReadPerSec)
+	p("| Consumer throttled | %s |", esc(throttled))
+	p("| Deleted unread | %s records |", run.Thousands(cu.DeletedUnread))
+	p("| Host | %s |", esc(hostCell(cu.Host)))
+	p("")
+	for _, reason := range cu.Reasons {
+		p("- %s", reason)
+	}
+	if len(cu.Reasons) > 0 {
+		p("")
+	}
+	p("Understudy's consumer group drops what it reads, so the drain time is how fast the cluster hands a backlog to a consumer that does no work: a best case for a real application, which also processes what it reads.")
+	p("")
+}
+
 // observedGroupsMarkdown is the observed groups' lag, reported and never judged. It
 // appears only when target.observeGroups names groups.
 func observedGroupsMarkdown(p func(string, ...any), r *run.Result) {
@@ -320,6 +391,11 @@ func observedGroupsMarkdown(p func(string, ...any), r *run.Result) {
 		for _, s := range r.KeepUp.Steps {
 			for _, g := range s.ObservedGroups {
 				p("| %d (%gx) | %s | %s | %s |", s.Index, s.Multiple, esc(g.Group), signed(g.LagGrowthPerMin), v(g.LagLast, "", 1, 0))
+			}
+		}
+		if cu := r.CatchUp; cu != nil && cu.Status != "not run" {
+			for _, g := range cu.ObservedGroups {
+				p("| catch-up drain | %s | %s | %s |", esc(g.Group), signed(g.LagGrowthPerMin), v(g.LagLast, "", 1, 0))
 			}
 		}
 	} else {

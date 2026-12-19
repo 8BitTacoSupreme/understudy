@@ -360,6 +360,179 @@ func TestMarkdownOpensWithTheVerdicts(t *testing.T) {
 	if strings.Contains(Markdown(sample()), "## Verdict") {
 		t.Error("an observe report has a verdict block")
 	}
+
+	r := keepUpSample()
+	r.CatchUp = catchUpSample()
+	r.NoLoss = &run.NoLoss{Verdict: "✅ No loss: every record landed."}
+	md = Markdown(r)
+	want := "```\n" + r.KeepUp.Verdict + "\n" + r.CatchUp.Verdict + "\n" + r.NoLoss.Verdict + "\n```\n"
+	if !strings.Contains(md, want) {
+		t.Errorf("verdict block should read keep-up, catch-up, no-loss; report.md:\n%s", clip(md))
+	}
+}
+
+// catchUpSample is a catch-up that passed: a 20 minute backlog built at 2x, drained in 2 min.
+func catchUpSample() *run.CatchUp {
+	return &run.CatchUp{
+		Status: "pass", Verdict: "✅ Catch-up: drained a 20 min backlog in 2 min.",
+		BacklogMinutes: 20, BuildMultiple: 2, PeakRate: 1000,
+		BacklogRecords: ok(1200000), BaselineLag: ok(150),
+		Rejoined: t0, Ready: t0.Add(4200 * time.Millisecond), Ended: t0.Add(200 * time.Second),
+		RejoinSeconds: 4.2, Rebalances: 1,
+		DrainSeconds: ok(120), LimitSeconds: 3600, ResolutionSeconds: 35,
+		ReadPerSec: 10000, ThrottledMs: ok(6000), DeletedUnread: 0,
+		Host: window.HostWindow{Load1: ok(3.5), Cores: ok(1.5), CPUs: 10},
+	}
+}
+
+// clip is the start of a report, enough to see what a failing assertion was looking at.
+func clip(md string) string {
+	if len(md) > 1200 {
+		return md[:1200] + "\n..."
+	}
+	return md
+}
+
+const catchUpNote = "Understudy's consumer group drops what it reads, so the drain time is how fast the cluster hands a backlog to a consumer that does no work: a best case for a real application, which also processes what it reads."
+
+func TestMarkdownCatchUp(t *testing.T) {
+	r := keepUpSample()
+	if strings.Contains(Markdown(r), "## Catch-up") {
+		t.Error("no catch-up result: no section")
+	}
+
+	r.CatchUp = catchUpSample()
+	r.CatchUp.Reasons = []string{"a broker throttled it"}
+	md := Markdown(r)
+	for _, want := range []string{
+		"## Catch-up\n\n**" + r.CatchUp.Verdict + "**\n\n| Measure | Value |\n|---|---|\n",
+		"| Status | pass |",
+		"| Backlog | 1,200,000 records (20 min at the peak; 20 min asked, built at 2x) |",
+		"| Baseline lag | 150 records |",
+		"| Rejoin | 4.2 s; 1 rebalances after ready |",
+		"| Drain | 2 min (limit 1 h; resolution 35 s) |",
+		"| Read rate | 10000 records/s |",
+		"| Consumer throttled | 5% of the drain (busiest broker) |",
+		"| Deleted unread | 0 records |",
+		"| Host | 3.5 / 1.5 |",
+		"\n- a broker throttled it\n",
+		"\n" + catchUpNote + "\n",
+	} {
+		if !strings.Contains(md, want) {
+			t.Errorf("report.md is missing %q:\n%s", want, clip(md))
+		}
+	}
+	if i, j, k := strings.Index(md, "## Keep-up"), strings.Index(md, "## Catch-up"), strings.Index(md, "## Preflight"); !(i < j && j < k) {
+		t.Errorf("section order: keep-up %d, catch-up %d, preflight %d", i, j, k)
+	}
+}
+
+func TestMarkdownCatchUpNotRun(t *testing.T) {
+	r := keepUpSample()
+	r.CatchUp = &run.CatchUp{Status: "not run", Verdict: "⚠️ Catch-up: not run: keep-up never passed.", Reasons: []string{"keep-up never passed"}}
+	md := Markdown(r)
+	if !strings.Contains(md, "## Catch-up\n\n**⚠️ Catch-up: not run: keep-up never passed.**\n\n") {
+		t.Errorf("not run: the section should hold the verdict line:\n%s", clip(md))
+	}
+	for _, not := range []string{"| Backlog |", "| Drain |", "- keep-up never passed", catchUpNote} {
+		if strings.Contains(md, not) {
+			t.Errorf("not run: report.md has %q", not)
+		}
+	}
+}
+
+func TestMarkdownCatchUpUnknowns(t *testing.T) {
+	r := keepUpSample()
+	r.CatchUp = catchUpSample()
+	r.CatchUp.Status = "inconclusive"
+	r.CatchUp.DrainSeconds = unknown("the lag never fell to the baseline")
+	r.CatchUp.BacklogRecords = unknown("lag couldn't be read")
+	r.CatchUp.BaselineLag = unknown("no samples")
+	r.CatchUp.Host = window.HostWindow{Load1: unknown("no samples"), Cores: unknown("few samples")}
+	md := Markdown(r)
+	for _, want := range []string{
+		"| Drain | n/a (the lag never fell to the baseline) (limit 1 h; resolution 35 s) |",
+		"| Baseline lag | n/a (no samples) |",
+		"| Backlog | n/a (lag couldn't be read) (20 min asked, built at 2x) |",
+		"| Host | n/a (no samples) / n/a (few samples) |",
+	} {
+		if !strings.Contains(md, want) {
+			t.Errorf("report.md is missing %q:\n%s", want, clip(md))
+		}
+	}
+}
+
+// Consumer throttled is a share of the drain when it finished, and of the interval the
+// throttle was measured over (rejoin to end) when it didn't.
+func TestMarkdownCatchUpThrottledDenominator(t *testing.T) {
+	row := func(c *run.CatchUp) string {
+		r := keepUpSample()
+		r.CatchUp = c
+		for _, l := range strings.Split(Markdown(r), "\n") {
+			if strings.HasPrefix(l, "| Consumer throttled |") {
+				return l
+			}
+		}
+		return "(no row)"
+	}
+
+	c := catchUpSample() // 6000 ms over a 120 s drain: 5%
+	c.Ended = t0.Add(600 * time.Second)
+	if got, want := row(c), "| Consumer throttled | 5% of the drain (busiest broker) |"; got != want {
+		t.Errorf("drained: %q, want %q", got, want)
+	}
+
+	c = catchUpSample() // no drain: 10000 ms over rejoin to end (200 s) is 5%
+	c.DrainSeconds = unknown("did not drain")
+	c.ThrottledMs = ok(10000)
+	if got, want := row(c), "| Consumer throttled | 5% of the drain (busiest broker) |"; got != want {
+		t.Errorf("undrained: %q, want %q", got, want)
+	}
+
+	c = catchUpSample()
+	c.DrainSeconds = unknown("did not drain")
+	c.Ended = time.Time{}
+	if got, want := row(c), "| Consumer throttled | n/a (the drain interval is unknown) |"; got != want {
+		t.Errorf("no interval: %q, want %q", got, want)
+	}
+
+	c = catchUpSample()
+	c.ThrottledMs = unknown("no members")
+	if got, want := row(c), "| Consumer throttled | n/a (no members) |"; got != want {
+		t.Errorf("unknown throttle: %q, want %q", got, want)
+	}
+}
+
+func TestSummaryCSVCatchUpColumns(t *testing.T) {
+	cells := func(r *run.Result) (head []string, last map[string]string) {
+		rows := summary(r)
+		last = map[string]string{}
+		for i, k := range rows[0] {
+			last[k] = rows[1][i]
+		}
+		return rows[0], last
+	}
+
+	r := keepUpSample()
+	r.CatchUp = catchUpSample()
+	head, got := cells(r)
+	n := len(head)
+	if g := strings.Join(head[n-2:], ","); g != "catch_up_status,catch_up_drain_seconds" {
+		t.Fatalf("summary.csv ends with columns %q", g)
+	}
+	if got["catch_up_status"] != "pass" || got["catch_up_drain_seconds"] != "120" {
+		t.Errorf("catch-up cells = %q, %q", got["catch_up_status"], got["catch_up_drain_seconds"])
+	}
+
+	r.CatchUp.DrainSeconds = unknown("did not drain")
+	if _, got = cells(r); got["catch_up_status"] != "pass" || got["catch_up_drain_seconds"] != "" {
+		t.Errorf("unknown drain: cells = %q, %q; want pass and empty", got["catch_up_status"], got["catch_up_drain_seconds"])
+	}
+
+	r.CatchUp = nil
+	if head, got = cells(r); len(head) != n || got["catch_up_status"] != "" || got["catch_up_drain_seconds"] != "" {
+		t.Errorf("no catch-up: %d columns (want %d), cells %q, %q; want empty", len(head), n, got["catch_up_status"], got["catch_up_drain_seconds"])
+	}
 }
 
 // A result built from uncommitted code can't be traced to a commit, so it says so.
@@ -508,6 +681,21 @@ func TestMarkdownObservedGroups(t *testing.T) {
 	}
 	if i, j, k := strings.Index(md, "## Keep-up"), strings.Index(md, title), strings.Index(md, "## Preflight"); !(i < j && j < k) {
 		t.Errorf("section order: keep-up %d, observed %d, preflight %d", i, j, k)
+	}
+	if strings.Contains(md, "catch-up drain") {
+		t.Error("no catch-up: no drain row")
+	}
+
+	r.CatchUp = catchUpSample()
+	r.CatchUp.ObservedGroups = []run.ObservedGroup{{Group: "billing", LagGrowthPerMin: ok(-4000), LagLast: ok(77)}}
+	md = Markdown(r)
+	if want := "| 1 (2x) | billing | n/a (group not found) | n/a (group not found) |\n| catch-up drain | billing | -4000 | 77 |\n"; !strings.Contains(md, want) {
+		t.Errorf("the drain row should follow the steps' rows; missing %q:\n%s", want, clip(md))
+	}
+	r.CatchUp = &run.CatchUp{Status: "not run", Verdict: "⚠️ Catch-up: not run: x.",
+		ObservedGroups: []run.ObservedGroup{{Group: "billing", LagGrowthPerMin: ok(1), LagLast: ok(2)}}}
+	if strings.Contains(Markdown(r), "catch-up drain") {
+		t.Error("catch-up not run: no drain row")
 	}
 
 	o := sample()
