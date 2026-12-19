@@ -818,11 +818,8 @@ func (c *Config) Unsupported() []string {
 	if !*c.Tests.KeepUp.Enabled {
 		add("tests.keepUp: disabled, and the other built tests need its ladder (no-loss counts what it sends; catch-up builds its backlog at its highest passing multiple), so there is nothing to run")
 	}
-	if *c.Tests.CatchUp.Enabled {
-		add("tests.catchUp: not built yet (set enabled: false)")
-		if c.Source.Mode == "observe" {
-			add("tests.catchUp: observe mode has no consumer group of Understudy's to stop (set enabled: false)")
-		}
+	if *c.Tests.CatchUp.Enabled && c.Source.Mode == "observe" {
+		add("tests.catchUp: observe mode has no consumer group of Understudy's to stop (set enabled: false)")
 	}
 	if *c.Tests.BrokerLoss.Enabled {
 		add("tests.brokerLoss: not built yet (set enabled: false)")

@@ -1,0 +1,243 @@
+//go:build integration
+
+package run
+
+// Catch-up against the M1 lab (make it-aio): Understudy's own group stops while a backlog
+// builds at keep-up's highest passing multiple, rejoins with 1x still flowing, and times its
+// committed lag back to the baseline.
+
+import (
+	"context"
+	"math"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/twmb/franz-go/pkg/kadm"
+
+	"github.com/8BitTacoSupreme/understudy/internal/config"
+	"github.com/8BitTacoSupreme/understudy/internal/replay"
+)
+
+// catchUpQuota is the known answer's quota on Understudy's consumer, bytes/s: between the
+// 1x replay's R (200 records/s of about 1 KB) and 2R, so keep-up's 1x passes and the group
+// drains the backlog at Q − R.
+const catchUpQuota = 350_000
+
+// catchUpSetup is the catch-up tests' lab: one member committing every second, a 6 s window
+// replayed at 1x only, and a 1-minute backlog.
+func catchUpSetup(name string, noLoss bool) mirrorSetup {
+	return mirrorSetup{name: name, members: 1, commitMs: 1000, seed: 6 * time.Second, multiples: "[1]", refine: 0, backlog: 1, noLoss: noLoss}
+}
+
+// catchUpTiming keeps keep-up's step and catch-up's baseline short.
+var catchUpTiming = Timing{Warmup: 5 * time.Second, Step: 20 * time.Second, Baseline: 20 * time.Second}
+
+// setConsumerQuota sets consumer_byte_rate q on Understudy's consumer (client-id
+// understudy-consumer), test setup only, and removes it in t.Cleanup, registered before the
+// set so a set that fails halfway is removed too.
+func setConsumerQuota(t *testing.T, adm *kadm.Client, q float64) {
+	t.Helper()
+	client := replay.GroupClientID
+	quota := func(ctx context.Context, remove bool) error {
+		res, err := adm.AlterClientQuotas(ctx, []kadm.AlterClientQuotaEntry{{
+			Entity: kadm.ClientQuotaEntity{{Type: "client-id", Name: &client}},
+			Ops:    []kadm.AlterClientQuotaOp{{Key: "consumer_byte_rate", Value: q, Remove: remove}},
+		}})
+		if err != nil {
+			return err
+		}
+		for _, r := range res {
+			if r.Err != nil {
+				return r.Err
+			}
+		}
+		return nil
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		if err := quota(ctx, true); err != nil {
+			t.Errorf("cleanup: removing the %s quota: %v", client, err)
+		}
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := quota(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Known answer: a consumer_byte_rate quota Q on understudy-consumer, between the 1x replay's
+// R and 2R bytes/s, lets keep-up's 1x pass and holds the drain to Q: past the rejoin the
+// group reads Q bytes/s while R keeps landing, so the backlog drains in BacklogRecords × b ÷
+// (Q − R) seconds, and the verdict names the throttle.
+func TestLiveCatchUpDrainMatchesAConsumerQuota(t *testing.T) {
+	cfg, p, _, adm := lagMirrorWith(t, catchUpSetup("it-cu-quota", false))
+	setConsumerQuota(t, adm, catchUpQuota)
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
+	defer cancel()
+	var out strings.Builder
+	r, err := Execute(ctx, Options{Config: cfg, ConfigPath: p, Version: "test", Out: &out, NTPQuery: noNTPQuery, Timing: catchUpTiming})
+	t.Logf("run output:\n%s", out.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	group := config.OwnGroupPrefix + r.RunID
+	deleteGroupAfter(t, adm, group)
+	if r.Status != "complete" {
+		t.Fatalf("status %q (%s), want complete", r.Status, r.Reason)
+	}
+	if !slices.ContainsFunc(r.Preflight.Checks, func(c Check) bool { return c.Name == "catch-up retention" && c.Status == "pass" }) {
+		t.Errorf("preflight checks %+v: want catch-up retention to pass", r.Preflight.Checks)
+	}
+	cu := r.CatchUp
+	if cu == nil || len(r.KeepUp.Steps) != 1 {
+		t.Fatalf("catch_up %+v after %d keep-up steps: want catch-up after the one", cu, len(r.KeepUp.Steps))
+	}
+	t.Logf("catch-up: %s %q, reasons %q", cu.Status, cu.Verdict, cu.Reasons)
+	if cu.Status != "pass" || !strings.HasPrefix(cu.Verdict, "✅ Clears ") ||
+		!strings.Contains(cu.Verdict, "while a broker throttled Understudy's consumer for") {
+		t.Errorf("catch-up %s %q: want a pass that names the throttle", cu.Status, cu.Verdict)
+	}
+	// 60 s of backlog at 200 records/s. Written so a NaN fails.
+	if !cu.BacklogRecords.OK || !(math.Abs(cu.BacklogRecords.V-12_000) <= 1_200) {
+		t.Errorf("backlog %+v records, want 12,000 ± 10%%", cu.BacklogRecords)
+	}
+	// As in 4.3, b and R_bytes come from what the observer read in keep-up's 1x window.
+	one := r.KeepUp.Steps[0]
+	a, z := fullSeconds(one.WindowStart, one.WindowEnd)
+	if one.E2E.Records == 0 || z <= a {
+		t.Fatalf("1x: %d records read over seconds [%d, %d): no known answer to compare the drain with", one.E2E.Records, a, z)
+	}
+	b := float64(one.E2E.WireBytes) / float64(one.E2E.Records)
+	rBytes := float64(one.E2E.WireBytes) / float64(z-a)
+	want := cu.RejoinSeconds + cu.BacklogRecords.V*b/(catchUpQuota-rBytes)
+	tol := 0.3*(want-cu.RejoinSeconds) + cu.ResolutionSeconds
+	t.Logf("known answer: b %.1f B, R_bytes %.0f B/s, backlog %.0f records, rejoin %.1f s: drain %+v s, expected %.1f s (± %.1f s), off by %+.1f s",
+		b, rBytes, cu.BacklogRecords.V, cu.RejoinSeconds, cu.DrainSeconds, want, tol, cu.DrainSeconds.V-want)
+	if !cu.DrainSeconds.OK || !(math.Abs(cu.DrainSeconds.V-want) <= tol) {
+		t.Errorf("drain %+v s, want %.1f ± %.1f s", cu.DrainSeconds, want, tol)
+	}
+	if s := groupState(t, adm, group); s != "Dead" {
+		t.Errorf("after the run, group %s is %q, want Dead (deleted)", group, s)
+	}
+}
+
+// Unthrottled, the backlog drains within two resolutions of the rejoin. The phases come in
+// order and label the time series, catch-up adds no keep-up step, and the drain step stops
+// with the drain, not at its limit.
+func TestLiveCatchUpWithoutAQuota(t *testing.T) {
+	cfg, p, _, adm := lagMirrorWith(t, catchUpSetup("it-cu-free", false))
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
+	defer cancel()
+	var out strings.Builder
+	r, err := Execute(ctx, Options{Config: cfg, ConfigPath: p, Version: "test", Out: &out, NTPQuery: noNTPQuery, Timing: catchUpTiming})
+	t.Logf("run output:\n%s", out.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	group := config.OwnGroupPrefix + r.RunID
+	deleteGroupAfter(t, adm, group)
+	if r.Status != "complete" {
+		t.Fatalf("status %q (%s), want complete", r.Status, r.Reason)
+	}
+	if len(r.KeepUp.Steps) != 1 {
+		t.Errorf("%d keep-up steps, want 1: catch-up writes none", len(r.KeepUp.Steps))
+	}
+	cu := r.CatchUp
+	if cu == nil {
+		t.Fatal("no catch_up")
+	}
+	t.Logf("catch-up: %s %q; rejoin %.1f s, drain %+v s, resolution %.0f s, ended %.1f s after the rejoin",
+		cu.Status, cu.Verdict, cu.RejoinSeconds, cu.DrainSeconds, cu.ResolutionSeconds, cu.Ended.Sub(cu.Rejoined).Seconds())
+	if cu.Status != "pass" || !cu.DrainSeconds.OK || !(cu.DrainSeconds.V <= cu.RejoinSeconds+2*cu.ResolutionSeconds) {
+		t.Errorf("catch-up %s %q, drain %+v s: want a pass within rejoin %.1f s + 2 × %.0f s",
+			cu.Status, cu.Verdict, cu.DrainSeconds, cu.RejoinSeconds, cu.ResolutionSeconds)
+	}
+	if !cu.Stopped.Before(cu.Rejoined) || cu.Ready.Before(cu.Rejoined) {
+		t.Errorf("stopped %v, rejoined %v, ready %v: want stopped < rejoined <= ready", cu.Stopped, cu.Rejoined, cu.Ready)
+	}
+	// The drain step ends with the drain: a step left to its limit would end minutes later.
+	if over := cu.Ended.Sub(cu.Rejoined).Seconds() - cu.DrainSeconds.V; !(over <= 15) {
+		t.Errorf("catch-up ended %.1f s after the drain did, want at most 15 s", over)
+	}
+	seen := map[string]bool{}
+	for _, pt := range r.Series {
+		seen[pt.Phase] = true
+	}
+	for _, l := range []string{"catch-up:baseline", "catch-up:build", "catch-up:drain"} {
+		if !seen[l] {
+			t.Errorf("no %s point in the %d-point time series", l, len(r.Series))
+		}
+	}
+	if s := groupState(t, adm, group); s != "Dead" {
+		t.Errorf("after the run, group %s is %q, want Dead (deleted)", group, s)
+	}
+}
+
+// A signal once the group has rejoined: the run is aborted, catch-up is inconclusive,
+// no-loss doesn't run, and the session still deletes the group (Review Focus 1).
+func TestLiveSignalDuringCatchUpAbortsTheRun(t *testing.T) {
+	cfg, p, _, adm := lagMirrorWith(t, catchUpSetup("it-cu-signal", true))
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
+	defer cancel()
+	rctx, stop := context.WithCancel(ctx)
+	defer stop()
+	out := &cancelOn{re: regexp.MustCompile(`catch-up: rejoined`), cancel: stop}
+	r, err := Execute(rctx, Options{Config: cfg, ConfigPath: p, Version: "test", Out: out, NTPQuery: noNTPQuery, Timing: catchUpTiming})
+	t.Logf("run output:\n%s", out.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	group := config.OwnGroupPrefix + r.RunID
+	deleteGroupAfter(t, adm, group)
+	if !out.fired() {
+		t.Fatal("the rejoin line never printed, so no signal was sent")
+	}
+	if want := "stopped by signal during catch-up; its verdict is not judged"; r.Status != "aborted" || r.Reason != want {
+		t.Errorf("status %q (%s), want aborted (%s)", r.Status, r.Reason, want)
+	}
+	want := "⚠️ Catch-up: stopped by signal before the drain finished."
+	if cu := r.CatchUp; cu == nil || cu.Status != "inconclusive" || cu.Verdict != want {
+		t.Errorf("catch_up %+v, want inconclusive: %q", cu, want)
+	}
+	if r.NoLoss != nil {
+		t.Errorf("no-loss ran after the signal: %+v", r.NoLoss)
+	}
+	if s := groupState(t, adm, group); s != "Dead" {
+		t.Errorf("after the aborted run, group %s is %q, want Dead (deleted)", group, s)
+	}
+}
+
+// A signal during keep-up's step aborts the run as before: catch-up doesn't start.
+func TestLiveSignalDuringKeepUpSkipsCatchUp(t *testing.T) {
+	cfg, p, _, adm := lagMirrorWith(t, catchUpSetup("it-cu-ku-signal", false))
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	rctx, stop := context.WithCancel(ctx)
+	defer stop()
+	// The step's start line, not its verdict line: the signal lands inside the step.
+	out := &cancelOn{re: regexp.MustCompile(`step 0: 1x\n`), cancel: stop}
+	r, err := Execute(rctx, Options{Config: cfg, ConfigPath: p, Version: "test", Out: out, NTPQuery: noNTPQuery, Timing: catchUpTiming})
+	t.Logf("run output:\n%s", out.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	group := config.OwnGroupPrefix + r.RunID
+	deleteGroupAfter(t, adm, group)
+	if !out.fired() {
+		t.Fatal("the step's start line never printed, so no signal was sent")
+	}
+	if want := "stopped by signal; the last step is not judged"; r.Status != "aborted" || r.Reason != want {
+		t.Errorf("status %q (%s), want aborted (%s)", r.Status, r.Reason, want)
+	}
+	if r.CatchUp != nil {
+		t.Errorf("catch-up ran after keep-up was stopped: %+v", r.CatchUp)
+	}
+	if s := groupState(t, adm, group); s != "Dead" {
+		t.Errorf("after the aborted run, group %s is %q, want Dead (deleted)", group, s)
+	}
+}

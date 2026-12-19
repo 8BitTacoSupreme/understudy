@@ -1,10 +1,15 @@
 package run
 
 import (
+	"context"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/8BitTacoSupreme/understudy/internal/config"
 	"github.com/8BitTacoSupreme/understudy/internal/kadmin"
+	"github.com/8BitTacoSupreme/understudy/internal/replay"
 	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
 
@@ -119,6 +124,94 @@ func TestDrainEnd(t *testing.T) {
 	}
 	if _, found := drainEnd(lagPoints(-1, -1), 100); found {
 		t.Error("unknown samples ended the drain")
+	}
+}
+
+// The drain loop's decision: over at the first sample back at the baseline (drained), once
+// retention deleted records unread (at the rejoin or since), or at the limit.
+func TestDrainOver(t *testing.T) {
+	limit := 3 * time.Minute
+	falling := lagPoints(5000, 3000)
+	if _, drained, deleted, over := drainOver(falling, 400, 0, 10*time.Second, limit); drained || deleted != 0 || over {
+		t.Errorf("lag still above the baseline: drained %v, deleted %d, over %v; want it to go on", drained, deleted, over)
+	}
+	if end, drained, _, over := drainOver(lagPoints(5000, 300, 200), 400, 0, 10*time.Second, limit); !drained || !over || end.Lag.V != 300 {
+		t.Errorf("back at the baseline: end %+v, drained %v, over %v; want drained at the 300 sample", end.Lag, drained, over)
+	}
+	if _, drained, _, over := drainOver(falling, 400, 0, limit-time.Millisecond, limit); drained || over {
+		t.Errorf("just under the limit: drained %v, over %v; want it to go on", drained, over)
+	}
+	if _, drained, _, over := drainOver(falling, 400, 0, limit, limit); drained || !over {
+		t.Errorf("at the limit: drained %v, over %v; want over, not drained", drained, over)
+	}
+	if _, drained, deleted, over := drainOver(falling, 400, 5, 10*time.Second, limit); drained || deleted != 5 || !over {
+		t.Errorf("deleted at the rejoin: drained %v, deleted %d, over %v; want over with 5 deleted", drained, deleted, over)
+	}
+	gone := lagPoints(5000, 3000, 2000)
+	gone[1].DeletedUnread = 7
+	if _, _, deleted, over := drainOver(gone, 400, 2, 10*time.Second, limit); deleted != 7 || !over {
+		t.Errorf("deleted at a drain tick: deleted %d, over %v; want over with the most, 7", deleted, over)
+	}
+}
+
+// The verdict's "still behind" is the drain's last readable sample; with none readable it
+// says why the last one wasn't.
+func TestLastLag(t *testing.T) {
+	if got := lastLag(lagPoints(5000, 3000, -1)); got != okv(3000) {
+		t.Errorf("last readable = %+v, want 3000", got)
+	}
+	if got := lastLag(lagPoints(-1, -1)); got.OK || got.Why != "gone" {
+		t.Errorf("none readable = %+v, want the last one's why", got)
+	}
+	if got := lastLag(nil); got.OK || got.Why != "no lag sample in the drain" {
+		t.Errorf("no samples = %+v", got)
+	}
+}
+
+// engine.catchUp's gate runs before it touches the session: a gated catch-up is "not run",
+// says why, and returns. The backlog's bytes are B × 60 × the last keep-up step at M's send
+// rate ÷ M; the retention comes from preflight's topic configs and partitions.
+func TestCatchUpNotRunWhenGated(t *testing.T) {
+	backlog, commit := 1, 1000
+	cfg := &config.Config{}
+	cfg.Tests.CatchUp.BacklogMinutes = &backlog
+	cfg.Target.Consumers.CommitIntervalMs = &commit
+	for _, c := range []struct {
+		name string
+		low  float64
+		want string
+	}{
+		{"no pass at 1x", 0.5, "⚠️ Catch-up: not run: no keep-up step at 1× or above passed."},
+		// 1 min × 60 × 400,000 B/s ÷ 2 = 12 MB, against 1 MB on each of 3 partitions.
+		{"retention.bytes", 2, "⚠️ Catch-up: not run: the backlog's 12.0 MB won't fit in the replayAs topics' retention.bytes (3.0 MB in all), so retention would delete it unread."},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var out strings.Builder
+			r := &Result{
+				KeepUp: &KeepUp{CapacityLow: c.low, Steps: []Step{
+					{Multiple: 2, Send: SendSummary{BytesPerSec: 900_000}},
+					{Multiple: 1, Send: SendSummary{BytesPerSec: 200_000}},
+					{Multiple: 2, Send: SendSummary{BytesPerSec: 400_000}},
+				}},
+				Replay:    &ReplayInfo{WindowRecords: 1200},
+				Tunings:   []kadmin.Tuning{tune("dst", "retention.bytes", "1000000")},
+				Preflight: Preflight{Cluster: &kadmin.Cluster{Topics: []kadmin.Topic{{Name: "dst", Partitions: []int32{0, 1, 2}}}}},
+			}
+			e := &engine{o: Options{Out: &out}, r: r, cfg: cfg, topics: []string{"dst"},
+				replay: &replayPlan{window: replay.Schedule{Length: 6 * time.Second}}}
+			if stopped := e.catchUp(context.Background(), nil); stopped {
+				t.Error("a gated catch-up says a signal stopped it")
+			}
+			// R = 1200 records over 6 s; the limit is 3 × B; the resolution a scrape plus a commit.
+			want := &CatchUp{Status: "not run", Verdict: c.want, BacklogMinutes: 1, BuildMultiple: c.low, PeakRate: 200,
+				BacklogTargetRecords: 12_000, LimitSeconds: 180, ResolutionSeconds: 6}
+			if !reflect.DeepEqual(r.CatchUp, want) {
+				t.Errorf("catch_up = %+v\nwant %+v", r.CatchUp, want)
+			}
+			if !strings.Contains(out.String(), "catch-up: "+c.want+"\n") {
+				t.Errorf("output %q doesn't log the verdict", out.String())
+			}
+		})
 	}
 }
 

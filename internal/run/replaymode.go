@@ -1,6 +1,7 @@
 package run
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -174,8 +175,8 @@ func (e *engine) preflightReplay(ctx context.Context, adm *kadm.Client, dst *kad
 	return nil
 }
 
-// mirror runs the enabled tests in order on one session: keep-up, then catch-up and
-// broker-loss once they are built.
+// mirror runs the enabled tests in order on one session: keep-up, catch-up, then no-loss
+// (broker-loss once it is built).
 func (e *engine) mirror(ctx context.Context) {
 	r := e.r
 	r.E2E.Clock = r.Preflight.Clock
@@ -190,8 +191,12 @@ func (e *engine) mirror(ctx context.Context) {
 		return
 	}
 	aborted := e.keepUp(ctx, s)
+	cuStopped := false
+	if !aborted && *e.cfg.Tests.CatchUp.Enabled {
+		cuStopped = e.catchUp(ctx, s)
+	}
 	noLossStopped := false
-	if !aborted && *e.cfg.Tests.NoLoss.Enabled {
+	if !aborted && !cuStopped && *e.cfg.Tests.NoLoss.Enabled {
 		r.NoLoss = e.noLoss(ctx, s)
 		noLossStopped = ctx.Err() != nil
 	}
@@ -202,11 +207,13 @@ func (e *engine) mirror(ctx context.Context) {
 	switch {
 	case aborted:
 		r.Status, r.Reason = "aborted", "stopped by signal; the last step is not judged"
+	case cuStopped:
+		r.Status, r.Reason = "aborted", "stopped by signal during catch-up; its verdict is not judged"
 	case noLossStopped:
 		r.Status, r.Reason = "aborted", "stopped by signal during no-loss; its verdict is not judged"
 		r.NoLoss.Status, r.NoLoss.Verdict = "inconclusive", "⚠️ No-loss: stopped by signal before the check finished."
 	}
-	r.Series = series(s.sc.ticks(), e.jmx, e.node, r.Preflight.JMXBroker, s.obs.Seconds(), s.stats.Seconds(), stepPhase(r.KeepUp.Steps), e.topics)
+	r.Series = series(s.sc.ticks(), e.jmx, e.node, r.Preflight.JMXBroker, s.obs.Seconds(), s.stats.Seconds(), stepPhase(r.KeepUp.Steps, r.CatchUp), e.topics)
 	lagNote := fmt.Sprintf("Consumer lag: Understudy's own consumer group (%s) reads the replayAs topics through every step and drops what it reads, committing every target.consumers.commitIntervalMs, so it measures how well the cluster serves fetches, not how fast an application processes. Each scrape tick samples its committed lag (end offset minus commit, summed over partitions). A step's lag grew when the least-squares slope over the window is above thresholds.maxLagGrowthPerMin (records per minute) and the last sample is above what one commit interval explains (the landed rate times the commit interval). That fails the step when another check failed or a broker throttled Understudy's consumer for at least 5%% of the window; otherwise the step is inconclusive, since Understudy's consumer may be the limit. Each step starts the group at the topics' end; a rebalance in the window makes the lag check inconclusive. Groups in target.observeGroups are sampled the same way and reported, never judged.", r.Consumer.Group)
 	if r.Consumer.Group == "" {
 		lagNote = "Understudy's consumer group was off (target.consumers.members: 0): consumer lag was not judged."
@@ -352,8 +359,11 @@ func sendSummary(w replay.SendWindow, seconds int64, lastErr, acks string) SendS
 	return s
 }
 
-// stepPhase labels a time by the step it falls in: "step 2 warmup", "step 2 window".
-func stepPhase(steps []Step) func(at float64) string {
+// stepPhase labels a time by the step it falls in ("step 2 warmup", "step 2 window"), or
+// after the steps by catch-up's phase: catch-up:baseline from its start to the stop,
+// catch-up:build to the rejoin, catch-up:drain to the end. A phase an error or a signal cut
+// short ends at Ended; one that never started labels nothing.
+func stepPhase(steps []Step, cu *CatchUp) func(at float64) string {
 	return func(at float64) string {
 		t := time.Unix(0, int64(at*1e9))
 		for _, s := range steps {
@@ -362,6 +372,16 @@ func stepPhase(steps []Step) func(at float64) string {
 				return fmt.Sprintf("step %d warmup", s.Index)
 			case !t.Before(s.WindowStart) && !t.After(s.WindowEnd):
 				return fmt.Sprintf("step %d window", s.Index)
+			}
+		}
+		if cu != nil {
+			switch {
+			case !cu.BaselineStarted.IsZero() && !t.Before(cu.BaselineStarted) && t.Before(cmp.Or(cu.Stopped, cu.Ended)):
+				return "catch-up:baseline"
+			case !cu.Stopped.IsZero() && !t.Before(cu.Stopped) && t.Before(cmp.Or(cu.Rejoined, cu.Ended)):
+				return "catch-up:build"
+			case !cu.Rejoined.IsZero() && !t.Before(cu.Rejoined) && !t.After(cu.Ended):
+				return "catch-up:drain"
 			}
 		}
 		return "between steps"

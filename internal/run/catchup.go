@@ -1,13 +1,17 @@
 package run
 
 import (
+	"context"
 	"fmt"
 	"math"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/8BitTacoSupreme/understudy/internal/hostload"
 	"github.com/8BitTacoSupreme/understudy/internal/kadmin"
+	"github.com/8BitTacoSupreme/understudy/internal/replay"
 	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
 
@@ -161,6 +165,225 @@ func drainTrend(points []lagPoint) window.Value {
 	}
 	growth, _, _ := lagWindow(tail, 0)
 	return growth
+}
+
+// drainOver says whether the drain is over, from the own group's samples since the rejoin
+// and the time since it: lag back at the baseline (drained, at end), retention having
+// deleted records unread (deleted is the most yet: seed, the rejoin's sample, or a point's),
+// or the limit reached.
+func drainOver(points []lagPoint, baseline float64, seed int64, since, limit time.Duration) (end lagPoint, drained bool, deleted int64, over bool) {
+	deleted = seed
+	for _, p := range points {
+		deleted = max(deleted, p.DeletedUnread)
+	}
+	end, drained = drainEnd(points, baseline)
+	return end, drained, deleted, drained || deleted > 0 || since >= limit
+}
+
+// lastLag is the last readable lag in points or, when none is, why the last one isn't.
+func lastLag(points []lagPoint) window.Value {
+	v := window.Value{Why: "no lag sample in the drain"}
+	for _, p := range points {
+		if p.Lag.OK || !v.OK {
+			v = p.Lag
+		}
+	}
+	return v
+}
+
+// drainPoll is how often the drain looks at the own group's newest lag samples.
+const drainPoll = 500 * time.Millisecond
+
+// catchUpRun is what catch-up's phases leave for its verdict.
+type catchUpRun struct {
+	build  replay.SendWindow // the build step's sends, over its whole seconds
+	points []lagPoint        // the own group's samples after the rejoin, as the drain last saw them
+	end    lagPoint          // the sample back at the baseline, when drained
+	readAt int64             // the group's reads at the rejoin
+}
+
+// catchUp runs catch-up on keep-up's session and fills e.r.CatchUp: a baseline at 1x, then
+// Understudy's group stopped while M× builds B minutes of backlog, then the group rejoined
+// with 1x flowing and its committed lag timed back to the baseline. stopped is true when a
+// signal ended it.
+func (e *engine) catchUp(ctx context.Context, s *session) (stopped bool) {
+	r, cfg := e.r, e.cfg
+	b := *cfg.Tests.CatchUp.BacklogMinutes
+	m := r.KeepUp.CapacityLow
+	rate := float64(r.Replay.WindowRecords) / e.replay.window.Length.Seconds()
+	commit := time.Duration(*cfg.Target.Consumers.CommitIntervalMs) * time.Millisecond
+	f := catchUpFacts{Multiple: m, Rate: rate, Limit: 3 * time.Duration(b) * time.Minute, Resolution: e.interval() + commit}
+	cu := &CatchUp{BacklogMinutes: b, BuildMultiple: m, PeakRate: rate, BacklogTargetRecords: int64(float64(b) * 60 * rate),
+		LimitSeconds: f.Limit.Seconds(), ResolutionSeconds: f.Resolution.Seconds()}
+	r.CatchUp = cu
+	var perSec float64 // bytes per second keep-up's last step at m sent
+	for _, st := range r.KeepUp.Steps {
+		if st.Multiple == m {
+			perSec = st.Send.BytesPerSec
+		}
+	}
+	var topics []kadmin.Topic
+	if c := r.Preflight.Cluster; c != nil {
+		topics = c.Topics
+	}
+	why := catchUpGate(m, float64(b)*60*perSec/m, topicRetentions(r.Tunings, topics, e.topics))
+	if why != "" {
+		cu.Status, cu.Verdict = "not run", "⚠️ Catch-up: not run: "+why+"."
+		e.logf("catch-up: %s", cu.Verdict)
+		return false
+	}
+
+	run := e.catchUpPhases(ctx, s, cu, &f, commit)
+	cu.Ended = time.Now().UTC()
+	f.Drain = run.end.At.Sub(cu.Rejoined)
+	f.Last, f.Trend = lastLag(run.points), drainTrend(run.points)
+	if !cu.Rejoined.IsZero() {
+		ticks := s.sc.ticks()
+		in := func(t tick) bool { return !t.At.Before(cu.Rejoined) && !t.At.After(cu.Ended) }
+		var host []hostload.Sample
+		for _, t := range ticks {
+			if in(t) {
+				host = append(host, t.Host)
+			}
+		}
+		cu.Host = window.Host(host, runtime.NumCPU())
+		cu.ObservedGroups = observedGroups(ticks, cfg.Target.ObserveGroups, in)
+		f.ThrottledMs = float64(s.group.Throttle(fullSeconds(cu.Rejoined, cu.Ended)).Milliseconds())
+		cu.ThrottledMs = window.Value{V: f.ThrottledMs, OK: true}
+		// Over the drain phase, rejoin to end.
+		cu.ReadPerSec = float64(s.group.Read()-run.readAt) / cu.Ended.Sub(cu.Rejoined).Seconds()
+	}
+	if !cu.Ready.IsZero() {
+		cu.RejoinSeconds = cu.Ready.Sub(cu.Rejoined).Seconds()
+		cu.Rebalances = s.group.Rebalances(cu.Ready, cu.Ended)
+	}
+	cu.Status, cu.Verdict = judgeCatchUp(f)
+	cu.BacklogRecords, cu.BaselineLag, cu.DeletedUnread = f.Backlog, f.Baseline, f.DeletedUnread
+	cu.DrainSeconds = window.Value{Why: "not drained"}
+	if f.Drained {
+		cu.DrainSeconds = window.Value{V: f.Drain.Seconds(), OK: true}
+	}
+	cu.LagLeft, cu.LagSlopePerMin, cu.LagFalling = f.Last, f.Trend, f.Trend.OK && f.Trend.V < 0
+	if f.Backlog.OK { // the build ran
+		if why := buildShortReason(f.Backlog.V, float64(cu.BacklogTargetRecords), rate, b, run.build.Sent, run.build.Scheduled); why != "" {
+			cu.Reasons = append(cu.Reasons, why)
+		}
+	}
+	if cu.Rebalances > 0 {
+		cu.Reasons = append(cu.Reasons, fmt.Sprintf("%d rebalances after the group was ready; reported, not judged", cu.Rebalances))
+	}
+	e.logf("catch-up: %s", cu.Verdict)
+	return f.Signal
+}
+
+// catchUpPhases runs catch-up's baseline, build and drain, setting cu's phase times and f's
+// baseline, backlog, drain end and deleted count. An error sets f.Err and a signal f.Signal,
+// and either ends the phases.
+func (e *engine) catchUpPhases(ctx context.Context, s *session, cu *CatchUp, f *catchUpFacts, commit time.Duration) (run catchUpRun) {
+	group := s.group.Name()
+	stop := func(err error, why string) {
+		if ctx.Err() != nil {
+			f.Signal = true
+		} else if err != nil {
+			f.Err = why + err.Error()
+		}
+	}
+
+	// Baseline: 1x from the topics' end, its lag over the last baseline().
+	length := e.timing().Warmup + e.baseline()
+	cu.BaselineStarted = time.Now().UTC()
+	e.logf("catch-up: baseline at 1x for %s", Span(length))
+	if err := s.resetGroup(ctx, e.topics); err != nil || ctx.Err() != nil {
+		stop(err, "Understudy's consumer group couldn't start at the topics' end: ")
+		return run
+	}
+	start := time.Now()
+	if err := s.rp.Step(ctx, 1, length); err != nil || ctx.Err() != nil {
+		stop(err, "replay error during the baseline: ")
+		return run
+	}
+	end := start.Add(length)
+	// Let the baseline's last scrape land, as keep-up waits out a step's.
+	select {
+	case <-ctx.Done():
+	case <-time.After(time.Until(end.Add(e.scrapeTimeout() + 200*time.Millisecond))):
+	}
+	if ctx.Err() != nil {
+		f.Signal = true
+		return run
+	}
+	from := end.Add(-e.baseline())
+	f.Baseline = baselineLag(groupPoints(s.sc.ticks(), group, func(t tick) bool { return !t.At.Before(from) && !t.At.After(end) }), commit)
+	if !f.Baseline.OK {
+		return run // inconclusive whatever the drain shows: B/M + 3 × B minutes saved
+	}
+
+	// Build: the members leave, and M× sends B minutes of peak traffic.
+	build := time.Duration(float64(cu.BacklogMinutes) / cu.BuildMultiple * float64(time.Minute))
+	cu.Stopped = time.Now().UTC()
+	s.group.Stop()
+	e.logf("catch-up: group stopped; building %d min of backlog at %gx for %s", cu.BacklogMinutes, cu.BuildMultiple, Span(build))
+	start = time.Now()
+	err := s.rp.Step(ctx, cu.BuildMultiple, build)
+	run.build = s.stats.Window(fullSeconds(start, start.Add(build)))
+	if err != nil || ctx.Err() != nil {
+		stop(err, "replay error during the build: ")
+		return run
+	}
+
+	// Drain: 1x first, so traffic flows when the members come back.
+	until, endStep := context.WithCancel(context.Background())
+	stepDone := make(chan error, 1)
+	go func() { stepDone <- s.rp.StepUntil(ctx, until, 1, f.Limit+groupStartWait) }()
+	// Every way out from here ends the step and waits for it, so its 1x never runs on into
+	// the verdict or no-loss.
+	defer func() {
+		endStep()
+		if err := <-stepDone; err != nil && ctx.Err() == nil && f.Err == "" {
+			f.Err = "replay error during the drain: " + err.Error()
+		}
+	}()
+	lctx, cancel := context.WithTimeout(ctx, e.scrapeTimeout())
+	at := lagSampleFunc(s.adm.Lag, []string{group})(lctx)[group]
+	cancel()
+	f.Backlog, f.DeletedUnread = at.Lag, at.DeletedUnread
+	cu.Rejoined = time.Now().UTC()
+	run.readAt = s.group.Read()
+	if err := s.group.Rejoin(ctx, groupStartWait); err != nil {
+		stop(err, "Understudy's consumer group couldn't rejoin: ")
+		return run
+	}
+	cu.Ready = time.Now().UTC()
+	e.logf("catch-up: rejoined in %.1f s; draining %s records (limit %s)",
+		cu.Ready.Sub(cu.Rejoined).Seconds(), Thousands(int64(f.Backlog.V)), Span(f.Limit))
+	poll := time.NewTicker(drainPoll)
+	defer poll.Stop()
+	logged, read := cu.Rejoined, run.readAt
+	for {
+		select {
+		case <-ctx.Done():
+			f.Signal = true
+			return run
+		case <-poll.C:
+		}
+		run.points = groupPoints(s.sc.ticks(), group, func(t tick) bool { return t.At.After(cu.Rejoined) })
+		since := time.Since(cu.Rejoined)
+		var over bool
+		run.end, f.Drained, f.DeletedUnread, over = drainOver(run.points, f.Baseline.V, at.DeletedUnread, since, f.Limit)
+		if over {
+			return run
+		}
+		if now := time.Now(); now.Sub(logged) >= time.Minute {
+			lag := "unknown"
+			if l := lastLag(run.points); l.OK {
+				lag = Thousands(int64(l.V))
+			}
+			n := s.group.Read()
+			e.logf("catch-up: drain %s: lag %s, reading %.0f records/s, %s left to the limit",
+				Span(since), lag, float64(n-read)/now.Sub(logged).Seconds(), Span(f.Limit-since))
+			logged, read = now, n
+		}
+	}
 }
 
 // buildShortReason is "" when the backlog reached 90% of its target, else why it fell short.

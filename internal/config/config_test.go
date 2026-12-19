@@ -550,13 +550,16 @@ func TestUnsupported(t *testing.T) {
 	for _, want := range []string{
 		"source.conditions: only loop is built (jitterMs and events are not)",
 		"flink: not built yet",
-		"tests.catchUp: not built yet",
 		"tests.brokerLoss: not built yet",
 		"output.formats: html is not built yet",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Unsupported() is missing %q; got:\n%s", want, got)
 		}
+	}
+	// Catch-up is built for mirror mode, which the example is.
+	if strings.Contains(got, "catchUp") {
+		t.Errorf("catch-up is built for mirror mode; got %q", got)
 	}
 	// no-loss is built for mirror mode. Observe mode sends nothing to check, and acks 0
 	// returns no offsets to count by.

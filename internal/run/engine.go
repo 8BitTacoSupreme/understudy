@@ -3,6 +3,7 @@
 package run
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -102,8 +103,9 @@ func Execute(ctx context.Context, o Options) (*Result, error) {
 	return r, nil
 }
 
-// Timing is a warmup and a step length.
-type Timing struct{ Warmup, Step time.Duration }
+// Timing is a warmup and a step length, and how long catch-up's baseline measures after
+// its warmup (0: a minute).
+type Timing struct{ Warmup, Step, Baseline time.Duration }
 
 // timing is Options.Timing when set, else the config's minutes.
 func (e *engine) timing() Timing {
@@ -113,6 +115,10 @@ func (e *engine) timing() Timing {
 	ku := e.cfg.Tests.KeepUp
 	return Timing{Warmup: time.Duration(*ku.WarmupMinutes) * time.Minute, Step: time.Duration(*ku.StepMinutes) * time.Minute}
 }
+
+// baseline is how long catch-up's baseline measures after its warmup: timing's Baseline
+// when set, else a minute.
+func (e *engine) baseline() time.Duration { return cmp.Or(e.timing().Baseline, time.Minute) }
 
 type engine struct {
 	o       Options

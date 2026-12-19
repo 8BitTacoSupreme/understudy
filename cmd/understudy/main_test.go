@@ -109,6 +109,24 @@ func TestRunExitsOneWhenNoLossFails(t *testing.T) {
 	t.Cleanup(func() { execute = zrun.Execute })
 }
 
+// A catch-up failure is a capacity verdict, as a keep-up failure is: it exits 0. Only
+// no-loss exits 1.
+func TestRunExitsZeroWhenCatchUpFails(t *testing.T) {
+	execute = func(_ context.Context, o zrun.Options) (*zrun.Result, error) {
+		o.Config.Output.Dir = t.TempDir()
+		return &zrun.Result{RunID: "r1", Status: "complete", Config: o.Config,
+			CatchUp: &zrun.CatchUp{Status: "fail", Verdict: "❌ Catch-up: 1,000 records still behind after 3 min; lag had stopped falling."},
+			NoLoss:  &zrun.NoLoss{Status: "pass", Verdict: "v"}}, nil
+	}
+	t.Cleanup(func() { execute = zrun.Execute })
+	t.Setenv("UNDERSTUDY_WINDOW_FROM", "2026-12-05T10:00:00Z")
+	t.Setenv("UNDERSTUDY_WINDOW_TO", "2026-12-05T10:03:00Z")
+	var out, errOut bytes.Buffer
+	if code := run([]string{"run", "-c", "../../lab/m2-keepup.yaml"}, &out, &errOut); code != 0 {
+		t.Errorf("catch-up fail, no-loss pass: exit %d, want 0 (stderr %q)", code, errOut.String())
+	}
+}
+
 // The prompt asks only on a terminal: a file or a pipe on stdin (a script, CI) gives no
 // prompt, so a production target needs --confirm-target there.
 func TestTerminalIsNilForFilesAndPipes(t *testing.T) {
