@@ -8,6 +8,8 @@ package run
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"math"
 	"regexp"
 	"slices"
@@ -130,6 +132,21 @@ func TestLiveCatchUpDrainMatchesAConsumerQuota(t *testing.T) {
 	if !cu.DrainSeconds.OK || !(math.Abs(cu.DrainSeconds.V-want) <= tol) {
 		t.Errorf("drain %+v s, want %.1f ± %.1f s", cu.DrainSeconds, want, tol)
 	}
+	// Whatever the quota model, the group read the backlog down to the baseline, plus what
+	// landed while it drained: (BacklogRecords − BaselineLag) + R × DrainSeconds over
+	// [Rejoined, Ended]. Reads run ahead of commits by up to one fetch (franz-go's 1 MiB per
+	// partition, on 3 partitions), and the reads after the drain end add R × (Ended − drain
+	// end). A drain end declared early reads too few.
+	span := cu.Ended.Sub(cu.Rejoined).Seconds()
+	reads := cu.ReadPerSec * span
+	wantReads := cu.BacklogRecords.V - cu.BaselineLag.V + cu.PeakRate*cu.DrainSeconds.V
+	fetch := 3 << 20 / b
+	readsTol := fetch + cu.PeakRate*(span-cu.DrainSeconds.V)
+	t.Logf("reads over [rejoined, ended] (%.1f s): %.0f records, expected %.0f ± %.0f (one fetch %.0f + R %.0f/s × %.1f s after the drain end), off by %+.0f",
+		span, reads, wantReads, readsTol, fetch, cu.PeakRate, span-cu.DrainSeconds.V, reads-wantReads)
+	if !(math.Abs(reads-wantReads) <= readsTol) {
+		t.Errorf("read %.0f records over the drain, want %.0f ± %.0f: the drain end doesn't match what the group read", reads, wantReads, readsTol)
+	}
 	if s := groupState(t, adm, group); s != "Dead" {
 		t.Errorf("after the run, group %s is %q, want Dead (deleted)", group, s)
 	}
@@ -190,6 +207,146 @@ func TestLiveCatchUpWithoutAQuota(t *testing.T) {
 	if s := groupState(t, adm, group); s != "Dead" {
 		t.Errorf("after the run, group %s is %q, want Dead (deleted)", group, s)
 	}
+}
+
+// Retention deleting backlog the group hasn't read makes catch-up inconclusive, never a fast
+// pass (anti-goal 1). While the group is stopped and the build is landing, DeleteRecords
+// moves every partition's log start past the group's commit, as retention would. The
+// rejoin's lag sample must count those records before the members, which reset to the log
+// start, commit past them: once they have, no sample shows the gap.
+func TestLiveCatchUpRetentionDeletingTheBacklogIsInconclusive(t *testing.T) {
+	cfg, p, dst, adm := lagMirrorWith(t, catchUpSetup("it-cu-retention", false))
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
+	defer cancel()
+	deleted := make(chan backlogDeletion, 1)
+	var out *cancelOn
+	// After "group stopped", not before: the group has committed and left, so its commits
+	// hold still through the build, and records that land from here on are unread.
+	out = &cancelOn{re: regexp.MustCompile(`catch-up: group stopped`), cancel: func() {
+		go func() { deleted <- deleteBuiltBacklog(adm, dst, out.String()) }()
+	}}
+	r, err := Execute(ctx, Options{Config: cfg, ConfigPath: p, Version: "test", Out: out, NTPQuery: noNTPQuery, Timing: catchUpTiming})
+	t.Logf("run output:\n%s", out.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	group := config.OwnGroupPrefix + r.RunID
+	deleteGroupAfter(t, adm, group)
+	if !out.fired() {
+		t.Fatal("the group-stopped line never printed, so nothing was deleted")
+	}
+	d := <-deleted
+	if d.err != nil {
+		t.Fatalf("deleting the backlog: %v", d.err)
+	}
+	if d.group != group {
+		t.Fatalf("deleted against group %s's commits, but the run's group is %s", d.group, group)
+	}
+	cu := r.CatchUp
+	if cu == nil {
+		t.Fatal("no catch_up")
+	}
+	t.Logf("deleted %d records unread (%d landed after the stop); catch-up: %s %q, deleted unread %d, backlog %+v",
+		d.unread, d.sinceStop, cu.Status, cu.Verdict, cu.DeletedUnread, cu.BacklogRecords)
+	if r.Status != "complete" {
+		t.Errorf("status %q (%s), want complete", r.Status, r.Reason)
+	}
+	if d.unread < d.sinceStop || d.sinceStop < 1000 {
+		t.Fatalf("deleted %d unread with %d landed after the stop: the deletion didn't reach past the commits", d.unread, d.sinceStop)
+	}
+	// The group stayed stopped and nothing else moved the log start, so the rejoin's sample
+	// sees exactly the records deleted past its commits.
+	want := fmt.Sprintf("⚠️ Catch-up: retention deleted %s records of the backlog before Understudy's consumer read them.", Thousands(d.unread))
+	if cu.Status != "inconclusive" || cu.Verdict != want || cu.DeletedUnread != d.unread {
+		t.Errorf("catch-up %s %q, deleted unread %d; want inconclusive %q", cu.Status, cu.Verdict, cu.DeletedUnread, want)
+	}
+	if s := groupState(t, adm, group); s != "Dead" {
+		t.Errorf("after the run, group %s is %q, want Dead (deleted)", group, s)
+	}
+}
+
+// backlogDeletion is what deleteBuiltBacklog did to the backlog of group: the records it
+// deleted that the group hadn't read, and those of them that landed after the stop.
+type backlogDeletion struct {
+	group             string
+	unread, sinceStop int64
+	err               error
+}
+
+// deleteBuiltBacklog plays retention on the build's backlog, with the group (named in the
+// run's output) stopped. It waits for at least 1,000 records to land on dst after the
+// stop, some on every partition, then moves each partition's log start to its end offset
+// then. A partition's end at the stop is at or past the group's commit, so every
+// partition loses records the group never read.
+func deleteBuiltBacklog(adm *kadm.Client, dst, output string) (d backlogDeletion) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	m := regexp.MustCompile(`consumer group\s+(\S+):`).FindStringSubmatch(output)
+	if m == nil {
+		d.err = errors.New("no consumer group in the run's output")
+		return d
+	}
+	d.group = m[1]
+	ends := func() (kadm.ListedOffsets, error) {
+		l, err := adm.ListEndOffsets(ctx, dst)
+		if err == nil {
+			err = l.Error()
+		}
+		return l, err
+	}
+	stopped, err := ends()
+	if err != nil {
+		d.err = err
+		return d
+	}
+	commits, err := adm.FetchOffsets(ctx, d.group)
+	if err == nil {
+		err = commits.Error()
+	}
+	if err != nil {
+		d.err = err
+		return d
+	}
+	var now kadm.ListedOffsets
+	for {
+		if now, err = ends(); err != nil {
+			d.err = err
+			return d
+		}
+		var landed int64
+		every := true
+		now.Each(func(o kadm.ListedOffset) {
+			was, _ := stopped.Lookup(dst, o.Partition)
+			landed += o.Offset - was.Offset
+			every = every && o.Offset > was.Offset
+		})
+		if every && landed >= 1000 {
+			d.sinceStop = landed
+			break
+		}
+		select {
+		case <-ctx.Done():
+			d.err = fmt.Errorf("only %d records landed after the stop: %w", landed, ctx.Err())
+			return d
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+	// The observer keeps up: give it a second to read past these offsets, so only the
+	// stopped group is left behind them.
+	time.Sleep(time.Second)
+	var del kadm.Offsets
+	now.Each(func(o kadm.ListedOffset) {
+		del.AddOffset(dst, o.Partition, o.Offset, -1)
+		if c, ok := commits.Lookup(dst, o.Partition); ok && o.Offset > c.At {
+			d.unread += o.Offset - c.At
+		}
+	})
+	res, err := adm.DeleteRecords(ctx, del)
+	if err == nil {
+		err = res.Error()
+	}
+	d.err = err
+	return d
 }
 
 // A signal once the group has rejoined: the run is aborted, catch-up is inconclusive,

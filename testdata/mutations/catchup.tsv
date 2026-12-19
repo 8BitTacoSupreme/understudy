@@ -49,7 +49,7 @@ internal/run/catchup.go	case !f.Baseline.OK:	case false:	./internal/run/	unit	-r
 internal/run/catchup.go	case !f.Backlog.OK:	case false:	./internal/run/	unit	-run TestJudgeCatchUp
 internal/run/catchup.go	case f.DeletedUnread > 0:	case f.DeletedUnread > 100000:	./internal/run/	unit	-run TestJudgeCatchUp
 internal/run/catchup.go	case f.DeletedUnread > 0:	case f.DeletedUnread >= 0:	./internal/run/	unit	-run TestJudgeCatchUp
-internal/run/catchup.go	case f.Drained:	case false:	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	case f.Drained && f.Drain <= f.Limit:	case false:	./internal/run/	unit	-run TestJudgeCatchUp
 internal/run/catchup.go	if f.Drain <= f.Resolution {	if f.Drain < f.Resolution {	./internal/run/	unit	-run TestJudgeCatchUp
 internal/run/catchup.go	f.ThrottledMs >= minThrottledShare*float64(f.Drain.Milliseconds())	f.ThrottledMs > minThrottledShare*float64(f.Drain.Milliseconds())	./internal/run/	unit	-run TestJudgeCatchUp
 internal/run/catchup.go	case !f.Last.OK:	case false:	./internal/run/	unit	-run TestJudgeCatchUp
@@ -115,3 +115,10 @@ internal/run/result.go	v = append(v, r.CatchUp.Verdict)	_ = r.CatchUp // no line
 internal/run/result.go	const ResultSchemaVersion = 7	const ResultSchemaVersion = 6	./internal/run/	unit	-run TestResultSchemaVersionIs7
 internal/config/config.go	if *c.Tests.CatchUp.Enabled && c.Source.Mode == "observe" {	if *c.Tests.CatchUp.Enabled {\n\t\tadd("tests.catchUp: not built yet (set enabled: false)")\n\t}\n\tif *c.Tests.CatchUp.Enabled && c.Source.Mode == "observe" {	./internal/config/	unit	-run TestUnsupported
 cmd/understudy/main.go	case r.NoLoss != nil && r.NoLoss.Status == "fail":	case r.CatchUp != nil && r.CatchUp.Status == "fail", r.NoLoss != nil && r.NoLoss.Status == "fail":	./cmd/understudy/	unit	-run TestRunExitsZeroWhenCatchUpFails
+internal/run/catchup.go	case f.Drained && f.Drain <= f.Limit:	case f.Drained:	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	case f.Drained && f.Drain <= f.Limit:	case f.Drained && f.Drain < f.Limit:	./internal/run/	unit	-run TestJudgeCatchUp
+# Retention deleting the backlog, live. The rejoin's sample is what sees records deleted unread: the drain's first tick
+# lands about 1.4 s after the rejoin, after the members' first commit (about 1 s, commitMs 1000) has moved past the gap.
+# Moving the sample after Rejoin isn't a row: at about 0.1 s it still lands before that commit, so it survives.
+internal/run/catchup.go	f.Backlog, f.DeletedUnread = at.Lag, at.DeletedUnread	f.Backlog = at.Lag	./internal/run/	integration	-run TestLiveCatchUpRetentionDeletingTheBacklogIsInconclusive -timeout 30m
+internal/run/lag.go	deleted += m.Start.Offset - m.Commit.At	deleted += 0	./internal/run/	integration	-run TestLiveCatchUpRetentionDeletingTheBacklogIsInconclusive -timeout 30m

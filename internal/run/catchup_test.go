@@ -509,6 +509,14 @@ func TestJudgeCatchUp(t *testing.T) {
 			"⚠️ Catch-up: lag couldn't be read at the rejoin (coordinator down)."},
 		{"no last", atLimit(func(f *catchUpFacts) { f.Last = window.Value{Why: "all missing"} }), "inconclusive",
 			"⚠️ Catch-up: lag couldn't be read during the drain (all missing)."},
+		// A drain that ended after the limit didn't clear within it: the limit's rows judge it,
+		// as if it hadn't drained (R12), never a pass. One that ends at the limit is within it.
+		{"pass at exactly the limit", func() catchUpFacts { f := base; f.Drain = f.Limit; return f }(), "pass",
+			"✅ Clears 1 hour of peak backlog in 3 h."},
+		{"drained past the limit fails", atLimit(func(f *catchUpFacts) { f.Drained, f.Drain = true, f.Limit+time.Minute }), "fail",
+			"❌ Catch-up: 1,234,567 records still behind after 3 h; lag was still falling (about 40 min more at the last rate)."},
+		{"drained past the limit, low multiple", atLimit(func(f *catchUpFacts) { f.Drained, f.Drain, f.Multiple = true, f.Limit+time.Millisecond, 1.2 }), "inconclusive",
+			"⚠️ Catch-up: 1,234,567 records still behind after 3 h; keep-up only showed Understudy's consumer reading at 1.2× the peak, so it may be the limit."},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

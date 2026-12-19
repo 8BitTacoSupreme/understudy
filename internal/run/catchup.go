@@ -559,7 +559,9 @@ func judgeCatchUp(f catchUpFacts) (status, verdict string) {
 	case f.DeletedUnread > 0:
 		return inconclusive, fmt.Sprintf("⚠️ Catch-up: retention deleted %s records of the backlog before Understudy's consumer read them.",
 			Thousands(f.DeletedUnread))
-	case f.Drained:
+	// A drain that ended after the limit didn't clear within it, whatever let it run on: the
+	// limit's rows below judge it.
+	case f.Drained && f.Drain <= f.Limit:
 		took := Span(f.Drain)
 		if f.Drain <= f.Resolution {
 			took = "under " + Span(f.Resolution)
