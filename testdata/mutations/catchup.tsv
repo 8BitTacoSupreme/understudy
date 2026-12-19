@@ -69,11 +69,36 @@ internal/run/catchup.go	if st.Multiple == m {	if st.Multiple != m {	./internal/r
 internal/run/catchup.go	return !t.At.Before(from) && !t.At.After(end) })	return t.At.Before(from) && t.At.After(end) })	./internal/run/	integration	-run TestLiveCatchUpWithoutAQuota -timeout 12m
 internal/run/catchup.go	s.group.Stop()	// no Stop	./internal/run/	integration	-run TestLiveCatchUpWithoutAQuota -timeout 12m
 internal/run/catchup.go	if err := s.group.Rejoin(ctx, groupStartWait); err != nil {	if err := error(nil); err != nil {	./internal/run/	integration	-run TestLiveCatchUpWithoutAQuota -timeout 12m
-internal/run/catchup.go	end, drained = drainEnd(points, baseline)	end, drained = drainEnd(nil, baseline)	./internal/run/	unit	-run TestDrainOver
-internal/run/catchup.go	since >= limit	since > limit	./internal/run/	unit	-run TestDrainOver
-internal/run/catchup.go	|| since >= limit	|| false	./internal/run/	unit	-run TestDrainOver
-internal/run/catchup.go	deleted > 0 ||	false ||	./internal/run/	unit	-run TestDrainOver
-internal/run/catchup.go	deleted = max(deleted, p.DeletedUnread)	deleted = max(deleted, 0*p.DeletedUnread)	./internal/run/	unit	-run TestDrainOver
+internal/run/catchup.go	end, f.Drained = drainEnd(points, f.Baseline.V)	end, f.Drained = drainEnd(nil, f.Baseline.V)	./internal/run/	unit	-run TestDrainOver
+internal/run/catchup.go	end, f.Drained = drainEnd(points, f.Baseline.V)	end, f.Drained = drainEnd(points, 0)	./internal/run/	unit	-run TestDrainOver
+internal/run/catchup.go	since >= f.Limit	since > f.Limit	./internal/run/	unit	-run TestDrainOver
+internal/run/catchup.go	since >= f.Limit	since >= 2*f.Limit	./internal/run/	unit	-run TestDrainOver
+internal/run/catchup.go	|| since >= f.Limit	|| false	./internal/run/	unit	-run TestDrainOver
+internal/run/catchup.go	f.DeletedUnread > 0 ||	false ||	./internal/run/	unit	-run TestDrainOver
+internal/run/catchup.go	f.DeletedUnread = max(f.DeletedUnread, p.DeletedUnread)	f.DeletedUnread = max(f.DeletedUnread, 0*p.DeletedUnread)	./internal/run/	unit	-run TestDrainOver
+internal/run/catchup.go	f.DeletedUnread = max(f.DeletedUnread, p.DeletedUnread)	f.DeletedUnread = max(0, p.DeletedUnread)	./internal/run/	unit	-run TestDrainOver
+internal/run/catchup.go	f.Backlog, f.DeletedUnread = at.Lag, at.DeletedUnread	f.Backlog, f.DeletedUnread = at.Lag, 0	./internal/run/	unit	-run TestDrainOver
+internal/run/catchup.go	f.rejoinSample(lagSampleFunc(s.adm.Lag, []string{group})(lctx)[group])	f.rejoinSample(lagSample{}); _ = lctx	./internal/run/	integration	-run TestLiveCatchUpWithoutAQuota -timeout 12m
+internal/run/catchup.go	return !t.At.Before(from) && !t.At.After(end) })	return !from.IsZero() && !t.At.After(end) })	./internal/run/	unit	-run TestBaselineOver
+internal/run/catchup.go	return !t.At.Before(from) && !t.At.After(end) })	return !t.At.Before(from) })	./internal/run/	unit	-run TestBaselineOver
+internal/run/catchup.go	return !t.At.Before(from) && !t.At.After(end) })	return t.At.After(from) && !t.At.After(end) })	./internal/run/	unit	-run TestBaselineOver
+internal/run/catchup.go	return !t.At.Before(from) && !t.At.After(end) })	return !t.At.Before(from) && t.At.Before(end) })	./internal/run/	unit	-run TestBaselineOver
+internal/run/catchup.go	if signalled {\n\t\tf.Signal = true	if signalled {\n\t\t_ = f.Signal	./internal/run/	unit	-run TestPhaseStop
+internal/run/catchup.go	if signalled {\n\t\tf.Signal = true	if signalled {\n\t\t_ = f.Signal	./internal/run/	integration	-run TestLiveSignalDuringTheBuildAbortsTheRun -timeout 10m
+internal/run/catchup.go	f.Err = phaseFailed[p] + err.Error()	_ = p	./internal/run/	unit	-run TestPhaseStop
+internal/run/catchup.go	phaseReset:    "Understudy's consumer group couldn't start at the topics' end: ",	phaseReset:    "Understudy's consumer group couldn't start: ",	./internal/run/	unit	-run TestPhaseStop
+internal/run/catchup.go	phaseBaseline: "replay error during the baseline: ",	phaseBaseline: "replay error: ",	./internal/run/	unit	-run TestPhaseStop
+internal/run/catchup.go	phaseBuild:    "replay error during the build: ",	phaseBuild:    "replay error: ",	./internal/run/	unit	-run TestPhaseStop
+internal/run/catchup.go	phaseRejoin:   "Understudy's consumer group couldn't rejoin: ",	phaseRejoin:   "Understudy's consumer group couldn't start: ",	./internal/run/	unit	-run TestPhaseStop
+internal/run/catchup.go	phaseDrain:    "replay error during the drain: ",	phaseDrain:    "replay error: ",	./internal/run/	unit	-run TestDrainStepEnded
+internal/run/catchup.go	f.Err = phaseFailed[phaseDrain] + err.Error()	_ = err	./internal/run/	unit	-run TestDrainStepEnded
+internal/run/catchup.go	err != nil && !signalled && f.Err == ""	err != nil && f.Err == ""	./internal/run/	unit	-run TestDrainStepEnded
+internal/run/catchup.go	err != nil && !signalled && f.Err == ""	err != nil && !signalled	./internal/run/	unit	-run TestDrainStepEnded
+internal/run/catchup.go	if cu.BacklogRecords.OK {	if true {	./internal/run/	unit	-run TestCatchUpReasons
+internal/run/catchup.go	cu.BacklogMinutes, build.Sent, build.Scheduled)	cu.BacklogMinutes, build.Scheduled, build.Sent)	./internal/run/	unit	-run TestCatchUpReasons
+internal/run/catchup.go	if cu.Rebalances > 0 {	if false {	./internal/run/	unit	-run TestCatchUpReasons
+internal/run/catchup.go	cu.Rebalances = s.group.Rebalances(cu.Ready, cu.Ended)	cu.Rebalances = s.group.Rebalances(cu.Rejoined, cu.Ended)	./internal/run/	integration	-run TestLiveCatchUpWithoutAQuota -timeout 12m
+internal/run/catchup.go	f.Drain = run.end.At.Sub(cu.Rejoined)	f.Drain = 2 * run.end.At.Sub(cu.Rejoined)	./internal/run/	integration	-run TestLiveCatchUpDrainMatchesAConsumerQuota -timeout 12m
 internal/run/catchup.go	if p.Lag.OK || !v.OK {	if p.Lag.OK {	./internal/run/	unit	-run TestLastLag
 internal/run/catchup.go	s.rp.StepUntil(ctx, until, 1,	s.rp.StepUntil(ctx, context.WithoutCancel(until), 1,	./internal/run/	integration	-run TestLiveCatchUpWithoutAQuota -timeout 12m
 internal/run/catchup.go	f.ThrottledMs = float64(s.group.Throttle(	f.ThrottledMs = 0 * float64(s.group.Throttle(	./internal/run/	integration	-run TestLiveCatchUpDrainMatchesAConsumerQuota -timeout 12m

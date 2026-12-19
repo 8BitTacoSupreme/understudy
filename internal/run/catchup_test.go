@@ -2,6 +2,7 @@ package run
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -127,30 +128,148 @@ func TestDrainEnd(t *testing.T) {
 	}
 }
 
-// The drain loop's decision: over at the first sample back at the baseline (drained), once
-// retention deleted records unread (at the rejoin or since), or at the limit.
+// The drain loop's decision, from the facts' baseline and limit: over at the first sample
+// back at the baseline (drained), once retention deleted records unread (at the rejoin or
+// since), or at the limit.
 func TestDrainOver(t *testing.T) {
 	limit := 3 * time.Minute
 	falling := lagPoints(5000, 3000)
-	if _, drained, deleted, over := drainOver(falling, 400, 0, 10*time.Second, limit); drained || deleted != 0 || over {
-		t.Errorf("lag still above the baseline: drained %v, deleted %d, over %v; want it to go on", drained, deleted, over)
+	facts := func() catchUpFacts { return catchUpFacts{Baseline: okv(400), Limit: limit} }
+	f := facts()
+	if _, over := f.drainOver(falling, 10*time.Second); f.Drained || f.DeletedUnread != 0 || over {
+		t.Errorf("lag still above the baseline: drained %v, deleted %d, over %v; want it to go on", f.Drained, f.DeletedUnread, over)
 	}
-	if end, drained, _, over := drainOver(lagPoints(5000, 300, 200), 400, 0, 10*time.Second, limit); !drained || !over || end.Lag.V != 300 {
-		t.Errorf("back at the baseline: end %+v, drained %v, over %v; want drained at the 300 sample", end.Lag, drained, over)
+	f = facts()
+	if end, over := f.drainOver(lagPoints(5000, 300, 200), 10*time.Second); !f.Drained || !over || end.Lag.V != 300 {
+		t.Errorf("back at the baseline: end %+v, drained %v, over %v; want drained at the 300 sample", end.Lag, f.Drained, over)
 	}
-	if _, drained, _, over := drainOver(falling, 400, 0, limit-time.Millisecond, limit); drained || over {
-		t.Errorf("just under the limit: drained %v, over %v; want it to go on", drained, over)
+	f = facts()
+	if _, over := f.drainOver(falling, limit-time.Millisecond); f.Drained || over {
+		t.Errorf("just under the limit: drained %v, over %v; want it to go on", f.Drained, over)
 	}
-	if _, drained, _, over := drainOver(falling, 400, 0, limit, limit); drained || !over {
-		t.Errorf("at the limit: drained %v, over %v; want over, not drained", drained, over)
+	f = facts()
+	if _, over := f.drainOver(falling, limit); f.Drained || !over {
+		t.Errorf("at the limit: drained %v, over %v; want over, not drained", f.Drained, over)
 	}
-	if _, drained, deleted, over := drainOver(falling, 400, 5, 10*time.Second, limit); drained || deleted != 5 || !over {
-		t.Errorf("deleted at the rejoin: drained %v, deleted %d, over %v; want over with 5 deleted", drained, deleted, over)
+	// The rejoin's sample is usually the only sign of records deleted unread: past it the
+	// members start at the log start and commit past it, so the drain's samples read 0.
+	f = facts()
+	f.rejoinSample(lagSample{Lag: okv(12_000), DeletedUnread: 50})
+	if f.Backlog != okv(12_000) {
+		t.Errorf("backlog %+v, want the rejoin sample's 12,000", f.Backlog)
+	}
+	if _, over := f.drainOver(falling, 10*time.Second); f.Drained || f.DeletedUnread != 50 || !over {
+		t.Errorf("deleted at the rejoin, 0 since: drained %v, deleted %d, over %v; want over with the rejoin's 50", f.Drained, f.DeletedUnread, over)
 	}
 	gone := lagPoints(5000, 3000, 2000)
 	gone[1].DeletedUnread = 7
-	if _, _, deleted, over := drainOver(gone, 400, 2, 10*time.Second, limit); deleted != 7 || !over {
-		t.Errorf("deleted at a drain tick: deleted %d, over %v; want over with the most, 7", deleted, over)
+	f = facts()
+	f.rejoinSample(lagSample{Lag: okv(12_000), DeletedUnread: 2})
+	if _, over := f.drainOver(gone, 10*time.Second); f.DeletedUnread != 7 || !over {
+		t.Errorf("deleted at a drain tick: deleted %d, over %v; want over with the most, 7", f.DeletedUnread, over)
+	}
+}
+
+// A phase that ends early stops catch-up with the signal, which wins over its error, or with
+// its error, named for the phase. A cancelled step returns nil: the signal alone stops it.
+func TestPhaseStop(t *testing.T) {
+	boom := errors.New("boom")
+	for p, want := range map[catchUpPhase]string{
+		phaseReset:    "Understudy's consumer group couldn't start at the topics' end: boom",
+		phaseBaseline: "replay error during the baseline: boom",
+		phaseBuild:    "replay error during the build: boom",
+		phaseRejoin:   "Understudy's consumer group couldn't rejoin: boom",
+	} {
+		var f catchUpFacts
+		f.phaseStop(p, false, boom)
+		if f.Err != want || f.Signal {
+			t.Errorf("phase %d error: err %q, signal %v; want %q", p, f.Err, f.Signal, want)
+		}
+		f = catchUpFacts{}
+		f.phaseStop(p, true, boom)
+		if !f.Signal || f.Err != "" {
+			t.Errorf("phase %d signalled: err %q, signal %v; want the signal alone", p, f.Err, f.Signal)
+		}
+	}
+	var f catchUpFacts
+	f.phaseStop(phaseBuild, true, nil)
+	if !f.Signal || f.Err != "" {
+		t.Errorf("cancelled step: err %q, signal %v; want the signal", f.Err, f.Signal)
+	}
+}
+
+// The drain's 1x step's error stops catch-up, unless a signal ended the step (the drain loop
+// records it) or an earlier error, a failed rejoin, stands.
+func TestDrainStepEnded(t *testing.T) {
+	boom := errors.New("boom")
+	var f catchUpFacts
+	if f.drainStepEnded(boom, false); f.Err != "replay error during the drain: boom" {
+		t.Errorf("step error: err %q, want the drain's", f.Err)
+	}
+	f = catchUpFacts{}
+	if f.drainStepEnded(boom, true); f.Err != "" || f.Signal {
+		t.Errorf("step error after a signal: err %q, signal %v; want neither", f.Err, f.Signal)
+	}
+	rejoin := "Understudy's consumer group couldn't rejoin: x"
+	f = catchUpFacts{Err: rejoin}
+	if f.drainStepEnded(boom, false); f.Err != rejoin {
+		t.Errorf("step error after a failed rejoin: err %q, want the rejoin's to stand", f.Err)
+	}
+	f = catchUpFacts{}
+	if f.drainStepEnded(nil, false); f.Err != "" {
+		t.Errorf("no step error: err %q", f.Err)
+	}
+}
+
+// lagTick is a tick at at with group g's lag.
+func lagTick(at time.Time, lag float64) tick {
+	return tick{At: at, Lag: map[string]lagSample{"g": {Lag: okv(lag)}}}
+}
+
+// The baseline is the group's lag over span up to end, both ends in: the lag a failed ladder
+// step left just before it, or the build's just after, must not raise it.
+func TestBaselineOver(t *testing.T) {
+	end := t0.Add(time.Minute)
+	from := end.Add(-20 * time.Second)
+	ticks := []tick{
+		lagTick(from.Add(-time.Second), 50_000),
+		lagTick(from, 300),
+		lagTick(from.Add(10*time.Second), 200),
+		lagTick(end, 250),
+		lagTick(end.Add(time.Second), 90_000),
+	}
+	if got := baselineOver(ticks, "g", end, 20*time.Second, 0); got != okv(300) {
+		t.Errorf("baseline %+v, want 300: the window's highest, its first tick included", got)
+	}
+	ticks[3] = lagTick(end, 400)
+	if got := baselineOver(ticks, "g", end, 20*time.Second, 0); got != okv(400) {
+		t.Errorf("baseline %+v, want 400: the tick at end included", got)
+	}
+}
+
+// Catch-up's notes beside its verdict: a short build only once the backlog was read (so the
+// build ran), and rebalances after the group was ready.
+func TestCatchUpReasons(t *testing.T) {
+	cu := func(backlog window.Value, rebalances int) *CatchUp {
+		return &CatchUp{BacklogMinutes: 1, PeakRate: 200, BacklogTargetRecords: 12_000, BacklogRecords: backlog, Rebalances: rebalances}
+	}
+	build := replay.SendWindow{Scheduled: 12_000, Sent: 6_000}
+	short := "the build fell short: 30 s of backlog against 1 min asked (it sent 6,000 of 12,000 scheduled records)"
+	moved := "2 rebalances after the group was ready; reported, not judged"
+	for _, c := range []struct {
+		name string
+		cu   *CatchUp
+		want []string
+	}{
+		{"full", cu(okv(12_000), 0), nil},
+		{"short", cu(okv(6_000), 0), []string{short}},
+		{"backlog unread", cu(window.Value{Why: "timed out"}, 0), nil},
+		{"rebalances", cu(okv(12_000), 2), []string{moved}},
+		{"both", cu(okv(6_000), 2), []string{short, moved}},
+	} {
+		if got := catchUpReasons(c.cu, build); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: reasons %q, want %q", c.name, got, c.want)
+		}
 	}
 }
 

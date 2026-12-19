@@ -167,17 +167,80 @@ func drainTrend(points []lagPoint) window.Value {
 	return growth
 }
 
-// drainOver says whether the drain is over, from the own group's samples since the rejoin
-// and the time since it: lag back at the baseline (drained, at end), retention having
-// deleted records unread (deleted is the most yet: seed, the rejoin's sample, or a point's),
-// or the limit reached.
-func drainOver(points []lagPoint, baseline float64, seed int64, since, limit time.Duration) (end lagPoint, drained bool, deleted int64, over bool) {
-	deleted = seed
+// baselineOver is group's baseline lag in ticks over span up to end, both ends in.
+func baselineOver(ticks []tick, group string, end time.Time, span, commit time.Duration) window.Value {
+	from := end.Add(-span)
+	return baselineLag(groupPoints(ticks, group, func(t tick) bool { return !t.At.Before(from) && !t.At.After(end) }), commit)
+}
+
+// rejoinSample records the own group's sample at the rejoin: the backlog, and any records
+// retention already deleted unread.
+func (f *catchUpFacts) rejoinSample(at lagSample) {
+	f.Backlog, f.DeletedUnread = at.Lag, at.DeletedUnread
+}
+
+// drainOver folds the own group's samples since the rejoin into f and says whether the drain
+// is over: lag back at the baseline (Drained, at end), retention having deleted records
+// unread (DeletedUnread is the most yet: the rejoin's sample's or a point's), or since at
+// the limit.
+func (f *catchUpFacts) drainOver(points []lagPoint, since time.Duration) (end lagPoint, over bool) {
 	for _, p := range points {
-		deleted = max(deleted, p.DeletedUnread)
+		f.DeletedUnread = max(f.DeletedUnread, p.DeletedUnread)
 	}
-	end, drained = drainEnd(points, baseline)
-	return end, drained, deleted, drained || deleted > 0 || since >= limit
+	end, f.Drained = drainEnd(points, f.Baseline.V)
+	return end, f.Drained || f.DeletedUnread > 0 || since >= f.Limit
+}
+
+// catchUpPhase is a step of catch-up that can end it early.
+type catchUpPhase int
+
+const (
+	phaseReset catchUpPhase = iota
+	phaseBaseline
+	phaseBuild
+	phaseRejoin
+	phaseDrain
+)
+
+// phaseFailed starts f.Err for an error in each phase.
+var phaseFailed = [...]string{
+	phaseReset:    "Understudy's consumer group couldn't start at the topics' end: ",
+	phaseBaseline: "replay error during the baseline: ",
+	phaseBuild:    "replay error during the build: ",
+	phaseRejoin:   "Understudy's consumer group couldn't rejoin: ",
+	phaseDrain:    "replay error during the drain: ",
+}
+
+// phaseStop records why phase p ended early: a signal, else err.
+func (f *catchUpFacts) phaseStop(p catchUpPhase, signalled bool, err error) {
+	if signalled {
+		f.Signal = true
+	} else if err != nil {
+		f.Err = phaseFailed[p] + err.Error()
+	}
+}
+
+// drainStepEnded records the drain's 1x step's error, unless a signal ended the step or an
+// earlier error stands.
+func (f *catchUpFacts) drainStepEnded(err error, signalled bool) {
+	if err != nil && !signalled && f.Err == "" {
+		f.Err = phaseFailed[phaseDrain] + err.Error()
+	}
+}
+
+// catchUpReasons are catch-up's notes beside its verdict: a build that fell short, once the
+// backlog was read (so the build ran), and rebalances after the group was ready.
+func catchUpReasons(cu *CatchUp, build replay.SendWindow) []string {
+	var out []string
+	if cu.BacklogRecords.OK {
+		if why := buildShortReason(cu.BacklogRecords.V, float64(cu.BacklogTargetRecords), cu.PeakRate, cu.BacklogMinutes, build.Sent, build.Scheduled); why != "" {
+			out = append(out, why)
+		}
+	}
+	if cu.Rebalances > 0 {
+		out = append(out, fmt.Sprintf("%d rebalances after the group was ready; reported, not judged", cu.Rebalances))
+	}
+	return out
 }
 
 // lastLag is the last readable lag in points or, when none is, why the last one isn't.
@@ -264,14 +327,7 @@ func (e *engine) catchUp(ctx context.Context, s *session) (stopped bool) {
 		cu.DrainSeconds = window.Value{V: f.Drain.Seconds(), OK: true}
 	}
 	cu.LagLeft, cu.LagSlopePerMin, cu.LagFalling = f.Last, f.Trend, f.Trend.OK && f.Trend.V < 0
-	if f.Backlog.OK { // the build ran
-		if why := buildShortReason(f.Backlog.V, float64(cu.BacklogTargetRecords), rate, b, run.build.Sent, run.build.Scheduled); why != "" {
-			cu.Reasons = append(cu.Reasons, why)
-		}
-	}
-	if cu.Rebalances > 0 {
-		cu.Reasons = append(cu.Reasons, fmt.Sprintf("%d rebalances after the group was ready; reported, not judged", cu.Rebalances))
-	}
+	cu.Reasons = catchUpReasons(cu, run.build)
 	e.logf("catch-up: %s", cu.Verdict)
 	return f.Signal
 }
@@ -281,25 +337,19 @@ func (e *engine) catchUp(ctx context.Context, s *session) (stopped bool) {
 // and either ends the phases.
 func (e *engine) catchUpPhases(ctx context.Context, s *session, cu *CatchUp, f *catchUpFacts, commit time.Duration) (run catchUpRun) {
 	group := s.group.Name()
-	stop := func(err error, why string) {
-		if ctx.Err() != nil {
-			f.Signal = true
-		} else if err != nil {
-			f.Err = why + err.Error()
-		}
-	}
+	stop := func(p catchUpPhase, err error) { f.phaseStop(p, ctx.Err() != nil, err) }
 
 	// Baseline: 1x from the topics' end, its lag over the last baseline().
 	length := e.timing().Warmup + e.baseline()
 	cu.BaselineStarted = time.Now().UTC()
 	e.logf("catch-up: baseline at 1x for %s", Span(length))
 	if err := s.resetGroup(ctx, e.topics); err != nil || ctx.Err() != nil {
-		stop(err, "Understudy's consumer group couldn't start at the topics' end: ")
+		stop(phaseReset, err)
 		return run
 	}
 	start := time.Now()
 	if err := s.rp.Step(ctx, 1, length); err != nil || ctx.Err() != nil {
-		stop(err, "replay error during the baseline: ")
+		stop(phaseBaseline, err)
 		return run
 	}
 	end := start.Add(length)
@@ -312,8 +362,7 @@ func (e *engine) catchUpPhases(ctx context.Context, s *session, cu *CatchUp, f *
 		f.Signal = true
 		return run
 	}
-	from := end.Add(-e.baseline())
-	f.Baseline = baselineLag(groupPoints(s.sc.ticks(), group, func(t tick) bool { return !t.At.Before(from) && !t.At.After(end) }), commit)
+	f.Baseline = baselineOver(s.sc.ticks(), group, end, e.baseline(), commit)
 	if !f.Baseline.OK {
 		return run // inconclusive whatever the drain shows: B/M + 3 × B minutes saved
 	}
@@ -327,7 +376,7 @@ func (e *engine) catchUpPhases(ctx context.Context, s *session, cu *CatchUp, f *
 	err := s.rp.Step(ctx, cu.BuildMultiple, build)
 	run.build = s.stats.Window(fullSeconds(start, start.Add(build)))
 	if err != nil || ctx.Err() != nil {
-		stop(err, "replay error during the build: ")
+		stop(phaseBuild, err)
 		return run
 	}
 
@@ -339,18 +388,15 @@ func (e *engine) catchUpPhases(ctx context.Context, s *session, cu *CatchUp, f *
 	// the verdict or no-loss.
 	defer func() {
 		endStep()
-		if err := <-stepDone; err != nil && ctx.Err() == nil && f.Err == "" {
-			f.Err = "replay error during the drain: " + err.Error()
-		}
+		f.drainStepEnded(<-stepDone, ctx.Err() != nil)
 	}()
 	lctx, cancel := context.WithTimeout(ctx, e.scrapeTimeout())
-	at := lagSampleFunc(s.adm.Lag, []string{group})(lctx)[group]
+	f.rejoinSample(lagSampleFunc(s.adm.Lag, []string{group})(lctx)[group])
 	cancel()
-	f.Backlog, f.DeletedUnread = at.Lag, at.DeletedUnread
 	cu.Rejoined = time.Now().UTC()
 	run.readAt = s.group.Read()
 	if err := s.group.Rejoin(ctx, groupStartWait); err != nil {
-		stop(err, "Understudy's consumer group couldn't rejoin: ")
+		stop(phaseRejoin, err)
 		return run
 	}
 	cu.Ready = time.Now().UTC()
@@ -369,8 +415,7 @@ func (e *engine) catchUpPhases(ctx context.Context, s *session, cu *CatchUp, f *
 		run.points = groupPoints(s.sc.ticks(), group, func(t tick) bool { return t.At.After(cu.Rejoined) })
 		since := time.Since(cu.Rejoined)
 		var over bool
-		run.end, f.Drained, f.DeletedUnread, over = drainOver(run.points, f.Baseline.V, at.DeletedUnread, since, f.Limit)
-		if over {
+		if run.end, over = f.drainOver(run.points, since); over {
 			return run
 		}
 		if now := time.Now(); now.Sub(logged) >= time.Minute {
