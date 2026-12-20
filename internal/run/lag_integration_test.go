@@ -124,7 +124,8 @@ func lagMirror(t *testing.T, name string, members int, observe []string) (*confi
 
 // mirrorSetup is what a lagMirrorWith run varies: the config's name, the group's members
 // and commit interval (0: the default), the observed groups, the seeded window's length,
-// and the keep-up ladder (multiples in YAML, refine steps).
+// the keep-up ladder (multiples in YAML, refine steps), catch-up's backlogMinutes (0 turns
+// catch-up off) and whether no-loss runs.
 type mirrorSetup struct {
 	name      string
 	members   int
@@ -133,6 +134,8 @@ type mirrorSetup struct {
 	seed      time.Duration
 	multiples string
 	refine    int
+	backlog   int
+	noLoss    bool
 }
 
 // lagMirrorWith is lagMirror for setup.
@@ -185,6 +188,10 @@ func lagMirrorWith(t *testing.T, setup mirrorSetup) (*config.Config, string, str
 	if setup.commitMs > 0 {
 		commit = fmt.Sprintf("    commitIntervalMs: %d\n", setup.commitMs)
 	}
+	catchUp := "    enabled: false\n"
+	if setup.backlog > 0 {
+		catchUp = fmt.Sprintf("    enabled: true\n    backlogMinutes: %d\n", setup.backlog)
+	}
 	body := fmt.Sprintf(`version: 1
 name: %s
 source:
@@ -220,13 +227,12 @@ target:
     multiples: %s
     refineSteps: %d
   catchUp:
-    enabled: false
-  noLoss:
-    enabled: false
+%s  noLoss:
+    enabled: %v
 thresholds:
   p99Ms: 200
 `, setup.name, src, dst, from.Format(time.RFC3339), from.Add(setup.seed).Format(time.RFC3339), boot, setup.members, commit, groups,
-		setup.multiples, setup.refine)
+		setup.multiples, setup.refine, catchUp, setup.noLoss)
 	p := filepath.Join(t.TempDir(), "understudy.yaml")
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
@@ -266,7 +272,7 @@ func deleteGroupAfter(t *testing.T, adm *kadm.Client, group string) {
 	})
 }
 
-func lagPoints(r *Result, group string, from, to time.Time) int {
+func countLagPoints(r *Result, group string, from, to time.Time) int {
 	n := 0
 	for _, pt := range r.Series {
 		at := time.Unix(0, int64(pt.Unix*1e9))
@@ -310,7 +316,7 @@ func TestLiveOwnGroupReadsTheReplayAndIsDeleted(t *testing.T) {
 			t.Errorf("step reason %q: the group's step-start reset failed", why)
 		}
 	}
-	if n := lagPoints(r, group, st.WindowStart, st.WindowEnd); n == 0 {
+	if n := countLagPoints(r, group, st.WindowStart, st.WindowEnd); n == 0 {
 		t.Errorf("no group:%s lag_records points in the step's window (%d points in the series)", group, len(r.Series))
 	}
 	// Unthrottled, the group keeps up with 1x: measured, no rebalance, and nothing about
@@ -514,7 +520,7 @@ func TestLiveGroupOffSamplesObservedGroupsReadOnly(t *testing.T) {
 	if want := (ConsumerInfo{Members: 0, CommitIntervalMs: 5000}); r.Consumer == nil || *r.Consumer != want {
 		t.Errorf("consumer = %+v, want %+v", r.Consumer, want)
 	}
-	if n := lagPoints(r, observed, r.Started, r.Finished); n == 0 {
+	if n := countLagPoints(r, observed, r.Started, r.Finished); n == 0 {
 		t.Errorf("no group:%s lag_records points (%d points in the series)", observed, len(r.Series))
 	}
 	wantCheck := Check{Name: "observed group " + observed, Status: "pass", Detail: "Empty, 0 members, commits on 3 partitions; reported, never judged"}

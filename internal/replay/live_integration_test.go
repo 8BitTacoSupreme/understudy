@@ -1083,3 +1083,281 @@ func TestLiveGroupCancelledStartIsRemovedAndBlamesNoACL(t *testing.T) {
 		t.Errorf("after a cancelled start, group %s is %q (error %v); want Dead", name, d.State, d.Err)
 	}
 }
+
+// produceTo writes n records to topic, round-robin over its first parts partitions.
+func produceTo(t *testing.T, ctx context.Context, cl *kgo.Client, topic string, parts, n int) {
+	t.Helper()
+	for i := range n {
+		cl.Produce(ctx, &kgo.Record{Topic: topic, Partition: int32(i % parts), Value: []byte(strconv.Itoa(i))}, nil)
+	}
+	if err := cl.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// lagReaches0 waits up to within for the group's lag on topic to be 0 over parts partitions.
+func lagReaches0(t *testing.T, ctx context.Context, adm *kadm.Client, name, topic string, parts int, within time.Duration) {
+	t.Helper()
+	var total int64
+	var seen int
+	var err error
+	for deadline := time.Now().Add(within); ; time.Sleep(100 * time.Millisecond) {
+		var lags kadm.DescribedGroupLags
+		lags, err = adm.Lag(ctx, name)
+		if err == nil {
+			err = lags.Error()
+		}
+		lag := lags[name].Lag
+		total, seen = lag.Total(), len(lag[topic])
+		if err == nil && seen == parts && total == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("after %v: lag %d on %d partitions (error %v); want 0 on %d", within, total, seen, err, parts)
+		}
+	}
+}
+
+func groupState(t *testing.T, ctx context.Context, adm *kadm.Client, name string) kadm.DescribedGroup {
+	t.Helper()
+	ds, err := adm.DescribeGroups(ctx, name)
+	if err == nil {
+		err = ds.Error()
+	}
+	if err != nil && !errors.Is(err, kerr.GroupIDNotFound) {
+		t.Fatal(err)
+	}
+	return ds[name]
+}
+
+func committedSum(t *testing.T, ctx context.Context, adm *kadm.Client, name, topic string, parts int) int64 {
+	t.Helper()
+	got, err := adm.FetchOffsets(ctx, name)
+	if err == nil {
+		err = got.Error()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sum int64
+	for p := range int32(parts) {
+		o, ok := got.Lookup(topic, p)
+		if !ok {
+			t.Fatalf("partition %d has no commit", p)
+		}
+		sum += o.At
+	}
+	return sum
+}
+
+// readRises waits up to 20 s for g.Read() to be base+n, then holds 1 s to see it stay.
+func readRises(t *testing.T, g *Group, base, n int64) {
+	t.Helper()
+	for deadline := time.Now().Add(20 * time.Second); g.Read() < base+n && time.Now().Before(deadline); {
+		time.Sleep(50 * time.Millisecond)
+	}
+	time.Sleep(time.Second)
+	if got := g.Read() - base; got != n {
+		t.Fatalf("the members read %d more records; want exactly %d", got, n)
+	}
+}
+
+// Stop makes every member commit what it read and leave, so the group is Empty with its
+// commits; Rejoin starts new members from those commits, so they read exactly what came
+// after, and the count carries on. Close then deletes the group.
+func TestLiveGroupStopAndRejoinResumeFromTheCommits(t *testing.T) {
+	boot := liveBootstrap(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cl, adm := liveGroupClient(t, boot)
+	topic, _ := liveTopics(t, adm, 3)
+	produceTo(t, ctx, cl, topic, 3, 300)
+	g, closeGroup := startLiveGroup(t, adm, []kgo.Opt{kgo.SeedBrokers(boot)}, 2, 100*time.Millisecond, map[string]map[int32]int64{topic: {0: 0, 1: 0, 2: 0}})
+	lagReaches0(t, ctx, adm, g.Name(), topic, 3, 20*time.Second)
+	g.Stop()
+	g.Stop() // twice is safe
+	if d := groupState(t, ctx, adm, g.Name()); d.State != "Empty" {
+		t.Fatalf("after Stop, group %s is %q (error %v); want Empty", g.Name(), d.State, d.Err)
+	}
+	if sum := committedSum(t, ctx, adm, g.Name(), topic, 3); sum != 300 {
+		t.Errorf("after Stop, the commits sum to %d; want 300", sum)
+	}
+	base := g.Read()
+	produceTo(t, ctx, cl, topic, 3, 300)
+	if err := g.Rejoin(ctx, 30*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	lagReaches0(t, ctx, adm, g.Name(), topic, 3, 20*time.Second)
+	readRises(t, g, base, 300)
+	if err := closeGroup(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if d := groupState(t, ctx, adm, g.Name()); d.State != "Dead" {
+		t.Errorf("after Close, group %s is %q (error %v); want Dead", g.Name(), d.State, d.Err)
+	}
+}
+
+// A commit that retention has deleted past is out of range, and the rejoining members must
+// start from the log's start (AtStart), not its end: they read what is left.
+func TestLiveGroupRejoinReadsFromTheLogStartWhenTheCommitIsGone(t *testing.T) {
+	boot := liveBootstrap(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cl, adm := liveGroupClient(t, boot)
+	topic, _ := liveTopics(t, adm, 1)
+	produceTo(t, ctx, cl, topic, 1, 100)
+	g, _ := startLiveGroup(t, adm, []kgo.Opt{kgo.SeedBrokers(boot)}, 1, 100*time.Millisecond, map[string]map[int32]int64{topic: {0: 0}})
+	lagReaches0(t, ctx, adm, g.Name(), topic, 1, 20*time.Second)
+	g.Stop()
+	if sum := committedSum(t, ctx, adm, g.Name(), topic, 1); sum != 100 {
+		t.Fatalf("after Stop, the commit is %d; want 100", sum)
+	}
+	produceTo(t, ctx, cl, topic, 1, 100)
+	var del kadm.Offsets
+	del.AddOffset(topic, 0, 150, -1)
+	rs, err := adm.DeleteRecords(ctx, del)
+	if err == nil {
+		err = rs.Error()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := g.Read()
+	if err := g.Rejoin(ctx, 30*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	readRises(t, g, base, 50)
+}
+
+// A signal while the group is stopped still ends in Close, which removes the group.
+func TestLiveGroupCloseAfterStopDeletesTheGroup(t *testing.T) {
+	boot := liveBootstrap(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cl, adm := liveGroupClient(t, boot)
+	topic, _ := liveGroupTopic(t, ctx, cl, adm)
+	g, closeGroup := startLiveGroup(t, adm, []kgo.Opt{kgo.SeedBrokers(boot)}, 2, 100*time.Millisecond, map[string]map[int32]int64{topic: {0: 0, 1: 0, 2: 0}})
+	g.Stop()
+	if err := closeGroup(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if d := groupState(t, ctx, adm, g.Name()); d.State != "Dead" {
+		t.Errorf("after Stop and Close, group %s is %q (error %v); want Dead", g.Name(), d.State, d.Err)
+	}
+}
+
+// A rejoin that isn't ready in time is an error, and it stops the members it started, so
+// they don't hold the group; Close then removes it.
+func TestLiveGroupRejoinTimeoutStopsItsMembers(t *testing.T) {
+	boot := liveBootstrap(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cl, adm := liveGroupClient(t, boot)
+	topic, _ := liveGroupTopic(t, ctx, cl, adm)
+	g, closeGroup := startLiveGroup(t, adm, []kgo.Opt{kgo.SeedBrokers(boot)}, 2, 100*time.Millisecond, map[string]map[int32]int64{topic: {0: 0, 1: 0, 2: 0}})
+	g.Stop()
+	// On the lab a rejoin is ready within ~100 ms, so a short wait alone doesn't time out.
+	// A fourth partition, which the topic lacks, is never assigned: the new members join
+	// (so they are there to be stopped) but the group is never ready.
+	g.start = map[string]map[int32]int64{topic: {0: 0, 1: 0, 2: 0, 3: 0}}
+	err := g.Rejoin(ctx, time.Millisecond)
+	time.Sleep(3 * time.Second) // long enough for members that weren't stopped to join
+	if err == nil || !strings.Contains(err.Error(), "rejoin:") || !strings.Contains(err.Error(), "partitions assigned after") {
+		t.Fatalf("Rejoin with a 1 ms wait: %v; want an error with %q and %q", err, "rejoin:", "partitions assigned after")
+	}
+	var members int
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		members = len(groupState(t, ctx, adm, g.Name()).Members)
+		if members == 0 || time.Now().After(deadline) {
+			break
+		}
+	}
+	if members != 0 {
+		t.Errorf("10 s after a failed Rejoin the group has %d members; want 0", members)
+	}
+	if err := closeGroup(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if d := groupState(t, ctx, adm, g.Name()); d.State != "Dead" {
+		t.Errorf("after Close, group %s is %q (error %v); want Dead", g.Name(), d.State, d.Err)
+	}
+}
+
+// StepUntil ends its step when until ends: the senders stop scheduling, and the step
+// returns nil, well before its 60 s are up.
+func TestLiveStepUntilEndsWhenUntilEnds(t *testing.T) {
+	boot := liveBootstrap(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cl, err := kgo.NewClient(kgo.SeedBrokers(boot), kgo.RecordPartitioner(kgo.ManualPartitioner()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cl.Close)
+	adm := kadm.NewClient(cl)
+	src, dst := liveTopics(t, adm, 3)
+	from, to, _ := seedWindow(t, ctx, cl, src)
+	cfg := liveConfig(t, boot, src, dst, from, to)
+	desc, err := kadmin.Describe(ctx, adm, []string{src, dst})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := Guard(cfg, desc, desc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ranges, _, err := WindowOffsets(ctx, adm, []string{src}, from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stats := NewStats()
+	prod, err := NewProducer(ctx, []kgo.Opt{kgo.SeedBrokers(boot)}, a, cfg.Target, NewJoiner(func(time.Time, time.Duration) {}), stats)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer prod.Close(10 * time.Second)
+	rp := &Replayer{Source: []kgo.Opt{kgo.SeedBrokers(boot)}, Ranges: ranges, Routes: a.Routes(),
+		Window: Schedule{From: from, Length: to.Sub(from), Loop: true}, Producer: prod}
+	// The step's own ctx is the producer's; if StepUntil never ends, cancelling it frees the test.
+	sctx, scancel := context.WithCancel(ctx)
+	defer scancel()
+	until, ucancel := context.WithCancel(ctx)
+	defer ucancel()
+	done := make(chan error, 1)
+	go func() { done <- rp.StepUntil(sctx, until, 1, 60*time.Second) }()
+	time.Sleep(3 * time.Second)
+	cancelledAt := time.Now()
+	ucancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("StepUntil: %v", err)
+		}
+		if took := time.Since(cancelledAt); took > 2*time.Second {
+			t.Errorf("StepUntil returned %v after until ended; want within 2 s", took)
+		}
+	case <-time.After(10 * time.Second):
+		scancel()
+		<-done
+		t.Fatal("StepUntil still running 10 s after until ended; want it back within 2 s")
+	}
+	time.Sleep(2 * time.Second) // let any wrongly scheduled record show in a later second
+	if err := prod.Close(10 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	var before, after int64
+	for _, s := range stats.Seconds() {
+		if time.Unix(s.Unix, 0).Before(cancelledAt) {
+			before += s.Scheduled
+		}
+		if !time.Unix(s.Unix, 0).Before(cancelledAt.Add(time.Second)) {
+			after += s.Scheduled
+		}
+	}
+	if before == 0 {
+		t.Error("nothing was scheduled before until ended; the test saw no traffic")
+	}
+	if after != 0 {
+		t.Errorf("%d records scheduled in whole seconds starting a second after until ended; want 0", after)
+	}
+}

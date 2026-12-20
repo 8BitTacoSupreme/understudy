@@ -68,4 +68,39 @@ internal/report/markdown.go	lagCell, consumerThrottle := "n/a", "n/a"	lagCell, c
 internal/report/markdown.go	p("| %d (%gx) | %s | %s | %s |", s.Index, s.Multiple, esc(g.Group), signed(g.LagGrowthPerMin), v(g.LagLast, "", 1, 0))	p("| %d (%gx) | %s | %s | %s |", s.Index, s.Multiple, esc(g.Group), signed(g.LagGrowthPerMin), v(g.LagGrowthPerMin, "", 1, 0))	./internal/report/
 internal/report/report.go	num(lagGrowth), num(lagLast), num(consumerThrottled),	num(lagLast), num(lagGrowth), num(consumerThrottled),	./internal/report/
 internal/report/report.go	"lag_growth_per_min", "lag_last", "consumer_throttled_ms")	"lag_last", "lag_growth_per_min", "consumer_throttled_ms")	./internal/report/
-internal/report/markdown.go	if !x.OK {\n\t\t\treturn v(x, "", 1, 0)	if false {\n\t\t\treturn v(x, "", 1, 0)	./internal/report/
+internal/report/markdown.go	signed := func(x window.Value) string {\n\t\tif !x.OK {	signed := func(x window.Value) string {\n\t\tif false {	./internal/report/
+internal/report/markdown.go	records := func(x window.Value) string {\n\t\tif !x.OK {	records := func(x window.Value) string {\n\t\tif false {	./internal/report/
+internal/report/markdown.go	\t\tkeepUpMarkdown(p, r)\n\t\tcatchUpMarkdown(p, r)	\t\tkeepUpMarkdown(p, r)	./internal/report/
+internal/report/markdown.go	if cu == nil {\n\t\treturn\n\t}\n\tp("## Catch-up")	if false {\n\t\treturn\n\t}\n\tp("## Catch-up")	./internal/report/
+internal/report/markdown.go	if cu.Status == "not run" {\n\t\treturn	if false {\n\t\treturn	./internal/report/
+internal/report/markdown.go	if cu.DrainSeconds.OK {\n\t\tdrain = seconds(cu.DrainSeconds.V)	if true {\n\t\tdrain = seconds(cu.DrainSeconds.V)	./internal/report/
+internal/report/markdown.go	p("| catch-up drain | %s | %s | %s |", esc(g.Group), signed(g.LagGrowthPerMin), v(g.LagLast, "", 1, 0))	_ = g	./internal/report/
+internal/report/markdown.go	if cu := r.CatchUp; cu != nil && cu.Status != "not run" {	if cu := r.CatchUp; cu != nil {	./internal/report/
+internal/report/markdown.go	case cu.DrainSeconds.OK:\n\t\t\tover = cu.DrainSeconds.V * 1000	case false:\n\t\t\tover = cu.DrainSeconds.V * 1000	./internal/report/
+internal/report/markdown.go	case !cu.Rejoined.IsZero() && !cu.Ended.IsZero():	case false:	./internal/report/
+internal/report/markdown.go	if over > 0 {	if over >= 0 {	./internal/report/
+internal/report/markdown.go	throttled := v(cu.ThrottledMs, "", 1, 0)\n\tif cu.ThrottledMs.OK {	throttled := v(cu.ThrottledMs, "", 1, 0)\n\tif true {	./internal/report/
+internal/report/report.go	cuStatus, cuDrain = cu.Status, num(cu.DrainSeconds)	cuStatus, cuDrain = "", num(cu.DrainSeconds)	./internal/report/
+internal/report/report.go	cuStatus, cuDrain = cu.Status, num(cu.DrainSeconds)	cuStatus, cuDrain = cu.Status, ""	./internal/report/
+internal/report/report.go	{"catch_up_status", cuStatus},\n\t\t{"catch_up_drain_seconds", cuDrain},	{"catch_up_drain_seconds", cuDrain},\n\t\t{"catch_up_status", cuStatus},	./internal/report/
+internal/report/report.go	if cu := r.CatchUp; cu != nil {\n\t\tcuStatus	if cu := r.CatchUp; true {\n\t\tcuStatus	./internal/report/
+internal/run/result.go	if r.CatchUp != nil {\n\t\tv = append(v, r.CatchUp.Verdict)\n\t}	if r.CatchUp != nil {\n\t}	./internal/report/
+internal/report/markdown.go	if cu.DrainSeconds.V <= cu.ResolutionSeconds {	if cu.DrainSeconds.V < cu.ResolutionSeconds {	./internal/report/
+internal/report/markdown.go	if cu.DrainSeconds.V <= cu.ResolutionSeconds {	if false {	./internal/report/
+internal/report/report.go	cuResolution = f(cu.ResolutionSeconds)	cuResolution = ""	./internal/report/
+internal/report/report.go	cuResolution = f(cu.ResolutionSeconds)	cuResolution = f(cu.LimitSeconds)	./internal/report/
+internal/report/report.go	{"catch_up_drain_seconds", cuDrain},\n\t\t{"catch_up_resolution_seconds", cuResolution},	{"catch_up_resolution_seconds", cuResolution},\n\t\t{"catch_up_drain_seconds", cuDrain},	./internal/report/
+internal/report/markdown.go	if cu.Rejoined.IsZero() {\n\t\tnotSampled, notJoined	if false {\n\t\tnotSampled, notJoined	./internal/report/
+internal/report/markdown.go	notSampled, notJoined = "the drain didn't start", "the drain didn't start"	notSampled, notJoined = "the drain didn't start", ""	./internal/report/
+internal/report/markdown.go	} else if cu.Ready.IsZero() {	} else if false {	./internal/report/
+internal/report/markdown.go	if !cu.BaselineLag.OK && cu.BaselineLag.Why == "" {	if false {	./internal/report/
+internal/report/markdown.go	if !cu.BaselineLag.OK && cu.BaselineLag.Why == "" {	if !cu.BaselineLag.OK {	./internal/report/
+internal/report/markdown.go	if notJoined != "" {\n\t\trejoin = na(notJoined)	if false {\n\t\trejoin = na(notJoined)	./internal/report/
+internal/report/markdown.go	} else if notJoined != "" {\n\t\tdrain = na(notJoined)	} else if false {\n\t\tdrain = na(notJoined)	./internal/report/
+internal/report/markdown.go	if !cu.BacklogRecords.OK && cu.DeletedUnread == 0 {	if false {	./internal/report/
+internal/report/markdown.go	if !cu.BacklogRecords.OK && cu.DeletedUnread == 0 {	if !cu.BacklogRecords.OK {	./internal/report/
+internal/report/markdown.go	backlog = na(notSampled) + " (" + asked + ")"	backlog += ""	./internal/report/
+internal/report/markdown.go	readRate, throttled, deleted, host = na(notSampled), na(notSampled), na(notSampled), na(notSampled)	readRate, throttled, deleted, host = readRate, na(notSampled), na(notSampled), na(notSampled)	./internal/report/
+internal/report/markdown.go	readRate, throttled, deleted, host = na(notSampled), na(notSampled), na(notSampled), na(notSampled)	readRate, throttled, deleted, host = na(notSampled), throttled, na(notSampled), na(notSampled)	./internal/report/
+internal/report/markdown.go	readRate, throttled, deleted, host = na(notSampled), na(notSampled), na(notSampled), na(notSampled)	readRate, throttled, deleted, host = na(notSampled), na(notSampled), deleted, na(notSampled)	./internal/report/
+internal/report/markdown.go	readRate, throttled, deleted, host = na(notSampled), na(notSampled), na(notSampled), na(notSampled)	readRate, throttled, deleted, host = na(notSampled), na(notSampled), na(notSampled), host	./internal/report/

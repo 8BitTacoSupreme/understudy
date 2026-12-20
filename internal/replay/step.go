@@ -47,6 +47,13 @@ func (r *Replayer) ReaderConnects() int64 { return r.readerConnects.Load() }
 // schedule says. Sending stops when the step ends; records the producer still holds are
 // acked after it. Step returns the reader's error, if any.
 func (r *Replayer) Step(ctx context.Context, multiple float64, step time.Duration) error {
+	return r.StepUntil(ctx, context.Background(), multiple, step)
+}
+
+// StepUntil is Step, but the step also ends when until does: the senders stop and the
+// reader returns nil, as at the step's deadline. ctx stays the producer's, so records
+// already handed to it are still sent and acked.
+func (r *Replayer) StepUntil(ctx, until context.Context, multiple float64, step time.Duration) error {
 	s := r.Window
 	s.Multiple = multiple
 	if err := s.Check(step); err != nil {
@@ -71,6 +78,7 @@ func (r *Replayer) Step(ctx context.Context, multiple float64, step time.Duratio
 	end := start.Add(step)
 	sctx, cancel := context.WithDeadline(ctx, end)
 	defer cancel()
+	defer context.AfterFunc(until, cancel)()
 	clocks := map[string]map[int32]*PartitionClock{}
 	base := r.passes
 	r.passes += int64(s.Passes(step))

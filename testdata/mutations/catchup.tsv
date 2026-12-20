@@ -1,0 +1,124 @@
+# Mutations for catch-up: Understudy's own group stops and rejoins, and a step ends early.
+# Columns (TAB-separated): file, old, new, package[, tags[, go test args]].
+# Rows tagged integration need the M1 lab and the it-aio env (UNDERSTUDY_IT_BOOTSTRAP=localhost:9092 ...).
+internal/replay/group.go	g.join(ctx, kgo.NewOffset().AtStart(), wait)	g.join(ctx, kgo.NewOffset().AtEnd(), wait)	./internal/replay/	integration	-run TestLiveGroupRejoinReadsFromTheLogStart
+internal/replay/step.go	defer context.AfterFunc(until, cancel)()	// no AfterFunc	./internal/replay/	integration	-run TestLiveStepUntilEndsWhenUntilEnds
+internal/replay/group.go	func (g *Group) Stop() { g.leave() }	func (g *Group) Stop() {}	./internal/replay/	integration	-run TestLiveGroupStopAndRejoinResumeFromTheCommits
+internal/replay/group.go	g.leave() // the members join started	// no leave	./internal/replay/	integration	-run TestLiveGroupRejoinTimeoutStopsItsMembers
+internal/replay/group.go	func (g *Group) Read() int64 { return g.read.Load() }	func (g *Group) Read() int64 { return 0 }	./internal/replay/	integration	-run TestLiveGroupStopAndRejoinResumeFromTheCommits
+internal/replay/group.go	if len(g.members) > 0 {	if false {	./internal/replay/	integration	-run TestRejoinRefusesWhileMembersStillRun -timeout 60s
+internal/run/lag.go	m.Start.Err == nil && m.Commit.At >= 0 && m.Start.Offset > m.Commit.At	m.Commit.At >= 0 && m.Start.Offset > m.Commit.At	./internal/run/	unit	-run TestLagSamplesDeletedUnread
+internal/run/lag.go	m.Start.Err == nil && m.Commit.At >= 0 && m.Start.Offset > m.Commit.At	m.Start.Err == nil && m.Start.Offset > m.Commit.At	./internal/run/	unit	-run TestLagSamplesDeletedUnread
+internal/run/lag.go	End: end, DeletedUnread: deleted}	End: end}	./internal/run/	unit	-run TestLagSamplesDeletedUnread
+internal/run/catchup.go	if capacityLow < 1 {	if capacityLow <= 1 {	./internal/run/	unit	-run TestCatchUpGate
+internal/run/catchup.go	if len(rs) == 0 {	if false {	./internal/run/	unit	-run TestCatchUpGate
+internal/run/catchup.go	if !r.Known || r.Bytes < 0 {	if r.Bytes < 0 {	./internal/run/	unit	-run TestCatchUpGate
+internal/run/catchup.go	if !r.Known || r.Bytes < 0 {	if !r.Known {	./internal/run/	unit	-run TestCatchUpGate
+internal/run/catchup.go	if total < backlogBytes {	if total <= backlogBytes {	./internal/run/	unit	-run TestCatchUpGate
+internal/run/catchup.go	if !found || p.Lag.V > highest {	if !found || p.Lag.V < highest {	./internal/run/	unit	-run TestBaselineLag
+internal/run/catchup.go	math.Max(highest, allowance)	allowance	./internal/run/	unit	-run TestBaselineLag
+internal/run/catchup.go	math.Max(highest, allowance)	math.Max(highest, 0*allowance)	./internal/run/	unit	-run TestBaselineLag
+internal/run/catchup.go	if lastWhy != "" {	if false {	./internal/run/	unit	-run TestBaselineLag
+internal/run/catchup.go	if p.Lag.OK && p.Lag.V <= baseline {	if p.Lag.OK && p.Lag.V < baseline {	./internal/run/	unit	-run TestDrainEnd
+internal/run/catchup.go	if p.Lag.OK && p.Lag.V <= baseline {	if p.Lag.V <= baseline {	./internal/run/	unit	-run TestDrainEnd
+internal/run/catchup.go	if !p.At.Before(cut) {	if p.At.After(cut) {	./internal/run/	unit	-run TestDrainTrend
+internal/run/catchup.go	if !p.At.Before(cut) {	if !p.At.Before(cut) || true {	./internal/run/	unit	-run TestDrainTrend
+internal/run/catchup.go	drainTrendWindow = 5 * time.Minute	drainTrendWindow = 10 * time.Minute	./internal/run/	unit	-run TestDrainTrend
+internal/run/catchup.go	if backlog >= buildShortShare*target {	if backlog > buildShortShare*target {	./internal/run/	unit	-run TestBuildShortReason
+internal/run/catchup.go	buildShortShare  = 0.9	buildShortShare  = 0.95	./internal/run/	unit	-run TestBuildShortReason
+internal/run/catchup.go	case s >= 3600:	case s > 3600:	./internal/run/	unit	-run TestSpan
+internal/run/catchup.go	case s >= 60:	case s > 60:	./internal/run/	unit	-run TestSpan
+internal/run/catchup.go	if ms != -1 && time.Duration(ms)*time.Millisecond < limit {	if time.Duration(ms)*time.Millisecond < limit {	./internal/run/	unit	-run TestCatchUpRetention
+internal/run/catchup.go	if ms != -1 && time.Duration(ms)*time.Millisecond < limit {	if ms != -1 && time.Duration(ms)*time.Millisecond <= limit {	./internal/run/	unit	-run TestCatchUpRetention
+internal/run/catchup.go	if !known {	if false {	./internal/run/	unit	-run TestCatchUpRetention
+internal/run/catchup.go	if !haveRetention {	if !haveRetention && false {	./internal/run/	unit	-run TestCatchUpRetention
+internal/run/catchup.go	v, err := strconv.ParseInt(tu.Value, 10, 64)	v, err := strconv.ParseInt("0", 10, 64)	./internal/run/	unit	-run TestCatchUpRetention
+internal/run/catchup.go	m != 0 {	m == 0 {	./internal/run/	unit	-run TestSpan
+internal/run/catchup.go	sec != 0 {	sec == 0 {	./internal/run/	unit	-run TestSpan
+internal/run/catchup.go	if m%60 == 0 {	if m%60 != 0 {	./internal/run/	unit	-run TestBacklogSpan
+internal/run/catchup.go	if m == 60 {	if m == 61 {	./internal/run/	unit	-run TestBacklogSpan
+internal/run/catchup.go	if secs < 60 {	if secs <= 60 {	./internal/run/	unit	-run TestBacklogSpan
+internal/run/catchup.go	math.Round(secs / 60)	math.Floor(secs / 60)	./internal/run/	unit	-run TestBacklogSpan
+internal/run/catchup.go	f.Drain > 0 && f.ThrottledMs	true && f.ThrottledMs	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	i > 0 && (len(s)-i)%3 == 0	i >= 0 && (len(s)-i)%3 == 0	./internal/run/	unit	-run TestThousands
+internal/run/catchup.go	(len(s)-i)%3 == 0	(len(s)-i)%3 != 0	./internal/run/	unit	-run TestThousands
+internal/run/catchup.go	if neg {	if neg && false {	./internal/run/	unit	-run TestThousands
+internal/run/catchup.go	case f.Signal:	case false:	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	case f.Err != "":	case false:	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	case !f.Baseline.OK:	case false:	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	case !f.Backlog.OK:	case false:	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	case f.DeletedUnread > 0:	case f.DeletedUnread > 100000:	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	case f.DeletedUnread > 0:	case f.DeletedUnread >= 0:	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	case f.Drained && f.Drain <= f.Limit:	case false:	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	if f.Drain <= f.Resolution {	if f.Drain < f.Resolution {	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	f.ThrottledMs >= minThrottledShare*float64(f.Drain.Milliseconds())	f.ThrottledMs > minThrottledShare*float64(f.Drain.Milliseconds())	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	case !f.Last.OK:	case false:	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	heldBack := f.ThrottledMs >= minThrottledShare*limitMs	heldBack := f.ThrottledMs > minThrottledShare*limitMs	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	if !heldBack && f.Multiple < failMultiple {	if f.Multiple < failMultiple {	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	if !heldBack && f.Multiple < failMultiple {	if !heldBack && f.Multiple <= failMultiple {	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	failMultiple = 4.0 / 3	failMultiple = 4.0 / 3.1	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	case f.Trend.OK && f.Trend.V < 0:	case f.Trend.OK && f.Trend.V <= 0:	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	case f.Trend.OK:	case true:	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	left := (f.Last.V - f.Baseline.V) / -f.Trend.V	left := f.Last.V / -f.Trend.V	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	if heldBack {	if false {	./internal/run/	unit	-run TestJudgeCatchUp
+# engine.catchUp, its wiring in mirror, the phase labels and the verdict line.
+internal/run/engine.go	e.check("catch-up retention", st, "%s", d)	_, _ = st, d // no check	./internal/run/	integration	-run TestLiveCatchUpDrainMatchesAConsumerQuota -timeout 12m
+internal/run/catchup.go	if why != "" {	if false && why != "" {	./internal/run/	unit	-run TestCatchUpNotRunWhenGated
+internal/run/catchup.go	float64(b)*60*perSec/m	float64(b)*60*perSec	./internal/run/	unit	-run TestCatchUpNotRunWhenGated
+internal/run/catchup.go	if st.Multiple == m {	if st.Multiple != m {	./internal/run/	unit	-run TestCatchUpNotRunWhenGated
+internal/run/catchup.go	return !t.At.Before(from) && !t.At.After(end) })	return t.At.Before(from) && t.At.After(end) })	./internal/run/	integration	-run TestLiveCatchUpWithoutAQuota -timeout 12m
+internal/run/catchup.go	s.group.Stop()	// no Stop	./internal/run/	integration	-run TestLiveCatchUpWithoutAQuota -timeout 12m
+internal/run/catchup.go	if err := s.group.Rejoin(ctx, groupStartWait); err != nil {	if err := error(nil); err != nil {	./internal/run/	integration	-run TestLiveCatchUpWithoutAQuota -timeout 12m
+internal/run/catchup.go	end, f.Drained = drainEnd(points, f.Baseline.V)	end, f.Drained = drainEnd(nil, f.Baseline.V)	./internal/run/	unit	-run TestDrainOver
+internal/run/catchup.go	end, f.Drained = drainEnd(points, f.Baseline.V)	end, f.Drained = drainEnd(points, 0)	./internal/run/	unit	-run TestDrainOver
+internal/run/catchup.go	since >= f.Limit	since > f.Limit	./internal/run/	unit	-run TestDrainOver
+internal/run/catchup.go	since >= f.Limit	since >= 2*f.Limit	./internal/run/	unit	-run TestDrainOver
+internal/run/catchup.go	|| since >= f.Limit	|| false	./internal/run/	unit	-run TestDrainOver
+internal/run/catchup.go	f.DeletedUnread > 0 ||	false ||	./internal/run/	unit	-run TestDrainOver
+internal/run/catchup.go	f.DeletedUnread = max(f.DeletedUnread, p.DeletedUnread)	f.DeletedUnread = max(f.DeletedUnread, 0*p.DeletedUnread)	./internal/run/	unit	-run TestDrainOver
+internal/run/catchup.go	f.DeletedUnread = max(f.DeletedUnread, p.DeletedUnread)	f.DeletedUnread = max(0, p.DeletedUnread)	./internal/run/	unit	-run TestDrainOver
+internal/run/catchup.go	f.Backlog, f.DeletedUnread = at.Lag, at.DeletedUnread	f.Backlog, f.DeletedUnread = at.Lag, 0	./internal/run/	unit	-run TestDrainOver
+internal/run/catchup.go	f.rejoinSample(lagSampleFunc(s.adm.Lag, []string{group})(lctx)[group])	f.rejoinSample(lagSample{}); _ = lctx	./internal/run/	integration	-run TestLiveCatchUpWithoutAQuota -timeout 12m
+internal/run/catchup.go	return !t.At.Before(from) && !t.At.After(end) })	return !from.IsZero() && !t.At.After(end) })	./internal/run/	unit	-run TestBaselineOver
+internal/run/catchup.go	return !t.At.Before(from) && !t.At.After(end) })	return !t.At.Before(from) })	./internal/run/	unit	-run TestBaselineOver
+internal/run/catchup.go	return !t.At.Before(from) && !t.At.After(end) })	return t.At.After(from) && !t.At.After(end) })	./internal/run/	unit	-run TestBaselineOver
+internal/run/catchup.go	return !t.At.Before(from) && !t.At.After(end) })	return !t.At.Before(from) && t.At.Before(end) })	./internal/run/	unit	-run TestBaselineOver
+internal/run/catchup.go	if signalled {\n\t\tf.Signal = true	if signalled {\n\t\t_ = f.Signal	./internal/run/	unit	-run TestPhaseStop
+internal/run/catchup.go	if signalled {\n\t\tf.Signal = true	if signalled {\n\t\t_ = f.Signal	./internal/run/	integration	-run TestLiveSignalDuringTheBuildAbortsTheRun -timeout 10m
+internal/run/catchup.go	f.Err = phaseFailed[p] + err.Error()	_ = p	./internal/run/	unit	-run TestPhaseStop
+internal/run/catchup.go	phaseReset:    "Understudy's consumer group couldn't start at the topics' end: ",	phaseReset:    "Understudy's consumer group couldn't start: ",	./internal/run/	unit	-run TestPhaseStop
+internal/run/catchup.go	phaseBaseline: "replay error during the baseline: ",	phaseBaseline: "replay error: ",	./internal/run/	unit	-run TestPhaseStop
+internal/run/catchup.go	phaseBuild:    "replay error during the build: ",	phaseBuild:    "replay error: ",	./internal/run/	unit	-run TestPhaseStop
+internal/run/catchup.go	phaseRejoin:   "Understudy's consumer group couldn't rejoin: ",	phaseRejoin:   "Understudy's consumer group couldn't start: ",	./internal/run/	unit	-run TestPhaseStop
+internal/run/catchup.go	phaseDrain:    "replay error during the drain: ",	phaseDrain:    "replay error: ",	./internal/run/	unit	-run TestDrainStepEnded
+internal/run/catchup.go	f.Err = phaseFailed[phaseDrain] + err.Error()	_ = err	./internal/run/	unit	-run TestDrainStepEnded
+internal/run/catchup.go	err != nil && !signalled && f.Err == ""	err != nil && f.Err == ""	./internal/run/	unit	-run TestDrainStepEnded
+internal/run/catchup.go	err != nil && !signalled && f.Err == ""	err != nil && !signalled	./internal/run/	unit	-run TestDrainStepEnded
+internal/run/catchup.go	if cu.BacklogRecords.OK {	if true {	./internal/run/	unit	-run TestCatchUpReasons
+internal/run/catchup.go	cu.BacklogMinutes, build.Sent, build.Scheduled)	cu.BacklogMinutes, build.Scheduled, build.Sent)	./internal/run/	unit	-run TestCatchUpReasons
+internal/run/catchup.go	if cu.Rebalances > 0 {	if false {	./internal/run/	unit	-run TestCatchUpReasons
+internal/run/catchup.go	cu.Rebalances = s.group.Rebalances(cu.Ready, cu.Ended)	cu.Rebalances = s.group.Rebalances(cu.Rejoined, cu.Ended)	./internal/run/	integration	-run TestLiveCatchUpWithoutAQuota -timeout 12m
+internal/run/catchup.go	f.Drain = run.end.At.Sub(cu.Rejoined)	f.Drain = 2 * run.end.At.Sub(cu.Rejoined)	./internal/run/	integration	-run TestLiveCatchUpDrainMatchesAConsumerQuota -timeout 12m
+internal/run/catchup.go	if p.Lag.OK || !v.OK {	if p.Lag.OK {	./internal/run/	unit	-run TestLastLag
+internal/run/catchup.go	s.rp.StepUntil(ctx, until, 1,	s.rp.StepUntil(ctx, context.WithoutCancel(until), 1,	./internal/run/	integration	-run TestLiveCatchUpWithoutAQuota -timeout 12m
+internal/run/catchup.go	f.ThrottledMs = float64(s.group.Throttle(	f.ThrottledMs = 0 * float64(s.group.Throttle(	./internal/run/	integration	-run TestLiveCatchUpDrainMatchesAConsumerQuota -timeout 12m
+internal/run/replaymode.go	if !aborted && *e.cfg.Tests.CatchUp.Enabled {	if *e.cfg.Tests.CatchUp.Enabled {	./internal/run/	integration	-run TestLiveSignalDuringKeepUpSkipsCatchUp -timeout 5m
+internal/run/replaymode.go	if !aborted && !cuStopped && *e.cfg.Tests.NoLoss.Enabled {	if !aborted && *e.cfg.Tests.NoLoss.Enabled {	./internal/run/	integration	-run TestLiveSignalDuringCatchUpAbortsTheRun -timeout 12m
+internal/run/replaymode.go	case cuStopped:	case false && cuStopped:	./internal/run/	integration	-run TestLiveSignalDuringCatchUpAbortsTheRun -timeout 12m
+internal/run/replaymode.go	return "catch-up:baseline"	return "between steps"	./internal/run/	unit	-run TestStepPhaseLabelsCatchUp
+internal/run/replaymode.go	return "catch-up:build"	return "between steps"	./internal/run/	unit	-run TestStepPhaseLabelsCatchUp
+internal/run/replaymode.go	return "catch-up:drain"	return "between steps"	./internal/run/	unit	-run TestStepPhaseLabelsCatchUp
+internal/run/replaymode.go	t.Before(cmp.Or(cu.Stopped, cu.Ended))	t.Before(cu.Stopped)	./internal/run/	unit	-run TestStepPhaseLabelsCatchUp
+internal/run/replaymode.go	!cu.Rejoined.IsZero() && 	true && 	./internal/run/	unit	-run TestStepPhaseLabelsCatchUp
+internal/run/replaymode.go	!t.After(cu.Ended)	t.Before(cu.Ended)	./internal/run/	unit	-run TestStepPhaseLabelsCatchUp
+internal/run/result.go	v = append(v, r.CatchUp.Verdict)	_ = r.CatchUp // no line	./internal/run/	unit	-run TestVerdictsOrder
+internal/run/result.go	const ResultSchemaVersion = 7	const ResultSchemaVersion = 6	./internal/run/	unit	-run TestResultSchemaVersionIs7
+internal/config/config.go	if *c.Tests.CatchUp.Enabled && c.Source.Mode == "observe" {	if *c.Tests.CatchUp.Enabled {\n\t\tadd("tests.catchUp: not built yet (set enabled: false)")\n\t}\n\tif *c.Tests.CatchUp.Enabled && c.Source.Mode == "observe" {	./internal/config/	unit	-run TestUnsupported
+cmd/understudy/main.go	case r.NoLoss != nil && r.NoLoss.Status == "fail":	case r.CatchUp != nil && r.CatchUp.Status == "fail", r.NoLoss != nil && r.NoLoss.Status == "fail":	./cmd/understudy/	unit	-run TestRunExitsZeroWhenCatchUpFails
+internal/run/catchup.go	case f.Drained && f.Drain <= f.Limit:	case f.Drained:	./internal/run/	unit	-run TestJudgeCatchUp
+internal/run/catchup.go	case f.Drained && f.Drain <= f.Limit:	case f.Drained && f.Drain < f.Limit:	./internal/run/	unit	-run TestJudgeCatchUp
+# Retention deleting the backlog, live. The rejoin's sample is what sees records deleted unread: the drain's first tick
+# lands about 1.4 s after the rejoin, after the members' first commit (about 1 s, commitMs 1000) has moved past the gap.
+# Moving the sample after Rejoin isn't a row: at about 0.1 s it still lands before that commit, so it survives.
+internal/run/catchup.go	f.Backlog, f.DeletedUnread = at.Lag, at.DeletedUnread	f.Backlog = at.Lag	./internal/run/	integration	-run TestLiveCatchUpRetentionDeletingTheBacklogIsInconclusive -timeout 30m
+internal/run/lag.go	deleted += m.Start.Offset - m.Commit.At	deleted += 0	./internal/run/	integration	-run TestLiveCatchUpRetentionDeletingTheBacklogIsInconclusive -timeout 30m

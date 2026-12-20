@@ -170,6 +170,12 @@ func observerRate(r *run.Result) window.Value { return r.E2E.RecordsPerSec }
 func summary(r *run.Result) [][]string {
 	e := r.E2E.Window
 	kuVerdict, kuLow, kuHigh := keepUpCells(r)
+	var cuStatus, cuDrain, cuResolution string // empty without a catch-up result
+	if cu := r.CatchUp; cu != nil {
+		cuStatus, cuDrain = cu.Status, num(cu.DrainSeconds)
+		// The drain stays raw, as in run.json; the resolution beside it says how fine it is.
+		cuResolution = f(cu.ResolutionSeconds)
+	}
 	cols := []struct{ k, v string }{
 		{"run_id", r.RunID},
 		{"status", r.Status},
@@ -217,6 +223,9 @@ func summary(r *run.Result) [][]string {
 		{"node_cpu_iowait_max", num(nodeWorst(r, func(n window.Node) window.Value { return n.CPUIOWait }))},
 		{"tool_version", r.Tool.Version},
 		{"dirty_build", strconv.FormatBool(dirtyBuild(r))},
+		{"catch_up_status", cuStatus},
+		{"catch_up_drain_seconds", cuDrain},
+		{"catch_up_resolution_seconds", cuResolution},
 	}
 	head, vals := make([]string, len(cols)), make([]string, len(cols))
 	for i, c := range cols {

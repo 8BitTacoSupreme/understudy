@@ -748,6 +748,9 @@ func (c *Config) checkTests(errs *fieldErrors) {
 	if b := *c.Tests.CatchUp.BacklogMinutes; b < 1 {
 		errs.add("tests.catchUp.backlogMinutes", "%d is below the minimum of 1", b)
 	}
+	if c.Source.Mode == "mirror" && *c.Tests.CatchUp.Enabled && *c.Target.Consumers.Members == 0 {
+		errs.add("tests.catchUp", "needs Understudy's own consumer group, which target.consumers.members: 0 turns off: set members to 1 or more, or set tests.catchUp.enabled: false")
+	}
 	if b := c.Tests.BrokerLoss.Broker; b != nil && *b < 0 {
 		errs.add("tests.brokerLoss.broker", "%d is below the minimum of 0", *b)
 	}
@@ -813,10 +816,10 @@ func (c *Config) Unsupported() []string {
 		add("flink: not built yet")
 	}
 	if !*c.Tests.KeepUp.Enabled {
-		add("tests.keepUp: disabled, and the other built test, no-loss, counts what its ladder sends, so there is nothing to run")
+		add("tests.keepUp: disabled, and the other built tests need its ladder (no-loss counts what it sends; catch-up builds its backlog at its highest passing multiple), so there is nothing to run")
 	}
-	if *c.Tests.CatchUp.Enabled {
-		add("tests.catchUp: not built yet (set enabled: false)")
+	if *c.Tests.CatchUp.Enabled && c.Source.Mode == "observe" {
+		add("tests.catchUp: observe mode has no consumer group of Understudy's to stop (set enabled: false)")
 	}
 	if *c.Tests.BrokerLoss.Enabled {
 		add("tests.brokerLoss: not built yet (set enabled: false)")

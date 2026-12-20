@@ -23,8 +23,9 @@ import (
 // sampled group's committed lag in the time series (source group:<name>, lag_records),
 // steps[].consumer (the own group's lag growth, last sample, allowance, throttle and
 // rebalances in the window), and observed_groups per step (mirror) or for the window
-// (observe).
-const ResultSchemaVersion = 6
+// (observe). 7: catch_up (mirror mode: catch-up's status, verdict, phases, backlog and
+// drain).
+const ResultSchemaVersion = 7
 
 // Result is everything a run produced. It is written as run.json, and every other output
 // file is derived from it.
@@ -63,9 +64,10 @@ type Result struct {
 	// Mirror mode: the keep-up ladder and what the replay read and wrote. In mirror mode the
 	// run-level window fields above (E2E window, Brokers, Nodes, Reconcile) stay empty; each
 	// step has its own.
-	KeepUp *KeepUp     `json:"keep_up,omitempty"`
-	NoLoss *NoLoss     `json:"no_loss,omitempty"`
-	Replay *ReplayInfo `json:"replay,omitempty"`
+	KeepUp  *KeepUp     `json:"keep_up,omitempty"`
+	CatchUp *CatchUp    `json:"catch_up,omitempty"`
+	NoLoss  *NoLoss     `json:"no_loss,omitempty"`
+	Replay  *ReplayInfo `json:"replay,omitempty"`
 	// Consumer is Understudy's own consumer group (mirror mode).
 	Consumer *ConsumerInfo `json:"consumer,omitempty"`
 	// ObservedGroups are the groups in target.observeGroups over the window phase (observe
@@ -95,6 +97,9 @@ func (r *Result) Verdicts() []string {
 	var v []string
 	if r.KeepUp != nil {
 		v = append(v, r.KeepUp.Verdict)
+	}
+	if r.CatchUp != nil {
+		v = append(v, r.CatchUp.Verdict)
 	}
 	if r.NoLoss != nil {
 		v = append(v, r.NoLoss.Verdict)
