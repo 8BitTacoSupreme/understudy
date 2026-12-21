@@ -1,6 +1,7 @@
 package run
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"net"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kerr"
+	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/pkg/kmsg"
 
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
@@ -103,7 +105,8 @@ type brokerPoll struct {
 }
 
 // pollOf reads a Metadata response for topics. A request error, or a topic that is
-// missing, carries a topic error or has no partitions, makes the poll a failed one.
+// missing, carries a topic error or has no partitions, or a partition with no replicas,
+// makes the poll a failed one.
 func pollOf(at time.Time, resp *kmsg.MetadataResponse, err error, topics []string) brokerPoll {
 	p := brokerPoll{At: at}
 	if err != nil {
@@ -133,10 +136,33 @@ func pollOf(at time.Time, resp *kmsg.MetadataResponse, err error, topics []strin
 			return p
 		}
 		for _, mp := range t.Partitions {
+			// No replicas would read an empty ISR as the full set (sameSet of two empties).
+			if len(mp.Replicas) == 0 {
+				return brokerPoll{At: at, Err: fmt.Errorf("metadata: topic %s partition %d has no replicas", name, mp.Partition)}
+			}
 			p.Partitions = append(p.Partitions, partitionISR{Topic: name, Partition: mp.Partition, Replicas: mp.Replicas, ISR: mp.ISR})
 		}
 	}
 	return p
+}
+
+// metadataPoller returns a function that reads topics' metadata afresh on every call. It
+// sends a Metadata request through Client.Request, which goes to a broker each time: kadm's
+// Metadata and BrokerMetadata, and RequestCachedMetadata, can answer from a cache up to 5
+// seconds old, too stale to time a broker leaving. Each poll has a brokerLossPoll timeout.
+func metadataPoller(cl *kgo.Client, topics []string) func(ctx context.Context) brokerPoll {
+	return func(ctx context.Context) brokerPoll {
+		req := kmsg.NewPtrMetadataRequest()
+		for _, t := range topics {
+			rt := kmsg.NewMetadataRequestTopic()
+			rt.Topic = kmsg.StringPtr(t)
+			req.Topics = append(req.Topics, rt)
+		}
+		pctx, cancel := context.WithTimeout(ctx, brokerLossPoll)
+		defer cancel()
+		resp, err := req.RequestWith(pctx, cl)
+		return pollOf(time.Now(), resp, err, topics)
+	}
 }
 
 func (p brokerPoll) listed(id int32) bool { return slices.Contains(p.Brokers, id) }

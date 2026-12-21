@@ -9,6 +9,7 @@ import (
 
 	"github.com/twmb/franz-go/pkg/kmsg"
 
+	"github.com/8BitTacoSupreme/understudy/internal/config"
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
 	"github.com/8BitTacoSupreme/understudy/internal/hdr"
 	"github.com/8BitTacoSupreme/understudy/internal/replay"
@@ -105,6 +106,7 @@ func TestPollOf(t *testing.T) {
 		{"topic ErrorCode 3", metaResp(all3, metaTopic("orders", 0, metaPart(0, all3, all3)), metaTopic("payments", 3, metaPart(0, all3, all3))), nil, "payments: UNKNOWN_TOPIC_OR_PARTITION"},
 		{"a topic with no partitions", metaResp(all3, metaTopic("orders", 0), metaTopic("payments", 0, metaPart(0, all3, all3))), nil, "orders"},
 		{"a request error", nil, errors.New("context deadline exceeded"), "deadline"},
+		{"a partition with no replicas", metaResp(all3, metaTopic("orders", 0, metaPart(0, all3, all3)), metaTopic("payments", 0, metaPart(0, nil, nil))), nil, "no replicas"},
 	} {
 		p := pollOf(at(0), c.resp, c.err, topics)
 		if p.Err == nil || !strings.Contains(p.Err.Error(), c.want) {
@@ -113,6 +115,17 @@ func TestPollOf(t *testing.T) {
 		if p.full() {
 			t.Errorf("%s: a failed poll reads as full", c.name)
 		}
+	}
+}
+
+func TestLeaveWait(t *testing.T) {
+	e := &engine{cfg: &config.Config{}, o: Options{Timing: Timing{Step: time.Second}}}
+	if got := e.leaveWait(); got != 5*time.Minute {
+		t.Errorf("leaveWait with LeaveWait unset = %v; want 5m", got)
+	}
+	e.o.Timing = Timing{Step: time.Second, LeaveWait: 7 * time.Second}
+	if got := e.leaveWait(); got != 7*time.Second {
+		t.Errorf("leaveWait with LeaveWait 7s = %v; want 7s", got)
 	}
 }
 

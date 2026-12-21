@@ -5,6 +5,9 @@
 internal/run/brokerloss.go	case !ok:	case !ok && false:	./internal/run/	unit	-run TestPollOf
 internal/run/brokerloss.go	case t.ErrorCode != 0:	case false:	./internal/run/	unit	-run TestPollOf
 internal/run/brokerloss.go	case len(t.Partitions) == 0:	case false:	./internal/run/	unit	-run TestPollOf
+internal/run/brokerloss.go	if len(mp.Replicas) == 0 {	if false {	./internal/run/	unit	-run TestPollOf
+internal/run/engine.go	cmp.Or(e.timing().LeaveWait, 5*time.Minute)	e.timing().LeaveWait	./internal/run/	unit	-run TestLeaveWait
+internal/run/engine.go	cmp.Or(e.timing().LeaveWait, 5*time.Minute)	5 * time.Minute	./internal/run/	unit	-run TestLeaveWait
 internal/run/brokerloss.go	w.PollErrors++\n\t\treturn	w.PollErrors++	./internal/run/	unit	-run TestWatchFailedPollIsNeverAbsent
 internal/run/brokerloss.go	!sameSet(pt.ISR, pt.Replicas)	!slices.Equal(pt.ISR, pt.Replicas)	./internal/run/	unit	-run TestPollOf
 internal/run/brokerloss.go	if len(a) != len(b) {	if false {	./internal/run/	unit	-run TestPollOf
