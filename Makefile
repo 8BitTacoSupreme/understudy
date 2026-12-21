@@ -38,7 +38,7 @@ IT_NETWORK := broker-1:29092,broker-2:29092,broker-3:29092
 # Static s390x test binaries + runner for a real s390x host (see scripts/s390x-kit-run.sh).
 KIT := dist/s390x-tests
 
-.PHONY: build cross release release-check testtest-s390x test-darwin-amd64 it it-s390x it-aio it-seed s390x-kit vet fmt-check check clean
+.PHONY: build cross release release-check test test-s390x test-darwin-amd64 it it-s390x it-aio it-seed s390x-kit vet fmt-check mutation-targets check clean
 
 build:
 	CGO_ENABLED=0 $(GO) build $(BUILDFLAGS) -o bin/understudy ./cmd/understudy
@@ -132,7 +132,13 @@ fmt-check:
 	if [ -n "$$files" ]; then echo "gofmt needed:"; echo "$$files"; exit 1; fi; \
 	echo "gofmt: $$( (git ls-files '*.go'; git ls-files --others --exclude-standard '*.go') | wc -l | tr -d ' ') files clean"
 
-check: vet fmt-check test
+# Every mutation row's target must occur exactly once, or mutate.sh can't apply it and the
+# row tests nothing. The self-test proves the check rejects planted bad rows first.
+mutation-targets:
+	python3 -I scripts/mutation-targets.py --self-test
+	python3 -I scripts/mutation-targets.py . testdata/mutations/*.tsv
+
+check: vet fmt-check mutation-targets test
 
 clean:
 	rm -rf bin dist
