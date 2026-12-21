@@ -71,6 +71,38 @@ func TestRunPassesConfirmTarget(t *testing.T) {
 	}
 }
 
+func TestRunPassesConfirmBrokerLoss(t *testing.T) {
+	var got zrun.Options
+	execute = func(_ context.Context, o zrun.Options) (*zrun.Result, error) {
+		got = o
+		return nil, errors.New("stopped by the test")
+	}
+	t.Cleanup(func() { execute = zrun.Execute })
+	t.Setenv("UNDERSTUDY_WINDOW_FROM", "2026-12-05T10:00:00Z")
+	t.Setenv("UNDERSTUDY_WINDOW_TO", "2026-12-05T10:03:00Z")
+	var out, errOut bytes.Buffer
+	code := run([]string{"run", "-c", "../../lab/m2-keepup.yaml", "--confirm", "broker-loss"}, &out, &errOut)
+	if code != 1 || !got.ConfirmBrokerLoss || !strings.Contains(errOut.String(), "stopped by the test") {
+		t.Errorf("run --confirm broker-loss: exit %d, Options.ConfirmBrokerLoss %v, stderr %q", code, got.ConfirmBrokerLoss, errOut.String())
+	}
+}
+
+func TestRunConfirmTakesOnlyBrokerLoss(t *testing.T) {
+	called := false
+	execute = func(_ context.Context, o zrun.Options) (*zrun.Result, error) {
+		called = true
+		return nil, errors.New("stopped by the test")
+	}
+	t.Cleanup(func() { execute = zrun.Execute })
+	t.Setenv("UNDERSTUDY_WINDOW_FROM", "2026-12-05T10:00:00Z")
+	t.Setenv("UNDERSTUDY_WINDOW_TO", "2026-12-05T10:03:00Z")
+	var out, errOut bytes.Buffer
+	code := run([]string{"run", "-c", "../../lab/m2-keepup.yaml", "--confirm", "keep-up"}, &out, &errOut)
+	if code != 2 || called || !strings.Contains(errOut.String(), "understudy run: --confirm takes only broker-loss") {
+		t.Errorf("run --confirm keep-up: exit %d, executed %v, stderr %q", code, called, errOut.String())
+	}
+}
+
 // A run ends with its verdict on the terminal, not only in the results folder.
 func TestRunPrintsTheVerdicts(t *testing.T) {
 	const verdict = "✅ Sustains at least 5x the recorded window's rate: every step passed. p99 7.1 ms at 5x."

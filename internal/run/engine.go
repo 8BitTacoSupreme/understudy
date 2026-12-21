@@ -51,6 +51,12 @@ type Options struct {
 	// Prompt is where the operator types the target's key when it is marked production; nil
 	// when there is no terminal to ask on.
 	Prompt io.Reader
+	// ConfirmBrokerLoss is --confirm broker-loss: the operator confirms the broker-loss
+	// event ahead, so the run asks nothing.
+	ConfirmBrokerLoss bool
+	// BrokerLossOperator is a test hook, called once in its own goroutine when the wait for
+	// the leave begins. Nil in the product.
+	BrokerLossOperator func(ctx context.Context)
 }
 
 // maxScrapeBytes caps one exporter response. The curated rules give ~80 KB per broker.
@@ -234,6 +240,16 @@ func (e *engine) preflight(ctx context.Context) error {
 	if mirror && *e.cfg.Tests.CatchUp.Enabled {
 		st, d := catchUpRetention(e.r.Tunings, e.topics, *e.cfg.Tests.CatchUp.BacklogMinutes, err == nil)
 		e.check("catch-up retention", st, "%s", d)
+	}
+	if mirror && *e.cfg.Tests.BrokerLoss.Enabled {
+		var broker *int32
+		if b := e.cfg.Tests.BrokerLoss.Broker; b != nil {
+			id := int32(*b)
+			broker = &id
+		}
+		st, d := brokerLossCheck(brokerLossPre{Terminal: e.o.Prompt != nil, Flag: e.o.ConfirmBrokerLoss, Broker: broker,
+			Brokers: ids, Bootstrap: e.cluster.Brokers, Topics: cluster.Topics, Tunings: e.r.Tunings})
+		e.check("broker-loss", st, "%s", d)
 	}
 	for _, t := range e.r.Tunings {
 		if t.Scope == "topic" && t.Key == "message.timestamp.type" && t.Value == "LogAppendTime" {

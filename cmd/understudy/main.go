@@ -79,7 +79,7 @@ func usage(w io.Writer) {
 	fmt.Fprint(w, `usage: understudy <command> [flags]
 
 commands:
-  run       [-c FILE] [--cluster NAME] [--confirm-target NAME]
+  run       [-c FILE] [--cluster NAME] [--confirm-target NAME] [--confirm broker-loss]
                                          run the test and write results/<run_id>/
   preflight [-c FILE] [--cluster NAME]   run only the checks, incl. found/missing broker metrics
   validate  [-c FILE] [--cluster NAME]   check the file; print the test hash, and anything this build can't run
@@ -177,16 +177,21 @@ func preflightCmd(args []string, stdout, stderr io.Writer) int {
 }
 
 func runCmd(args []string, stdout, stderr io.Writer) int {
-	var confirmTarget string
+	var confirmTarget, confirmTest string
 	cfg, path, code := loadConfig("run", args, stderr, func(fs *flag.FlagSet) {
 		fs.StringVar(&confirmTarget, "confirm-target", "", "the target cluster's key: confirms a production target without the prompt")
+		fs.StringVar(&confirmTest, "confirm", "", "broker-loss: confirms the broker-loss event ahead, without the prompt")
 	})
 	if cfg == nil {
 		return code
 	}
+	if confirmTest != "" && confirmTest != "broker-loss" {
+		fmt.Fprintln(stderr, "understudy run: --confirm takes only broker-loss")
+		return 2
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	r, err := execute(ctx, zrun.Options{Config: cfg, ConfigPath: path, Version: versionString(), Out: stdout,
+	r, err := execute(ctx, zrun.Options{Config: cfg, ConfigPath: path, Version: versionString(), Out: stdout, ConfirmBrokerLoss: confirmTest == "broker-loss",
 		ConfirmTarget: confirmTarget, Prompt: terminal(os.Stdin)})
 	if r == nil { // this build can't run the config
 		fmt.Fprintln(stderr, err)

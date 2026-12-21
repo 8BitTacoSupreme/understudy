@@ -1,6 +1,7 @@
 package run
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/8BitTacoSupreme/understudy/internal/config"
+	"github.com/8BitTacoSupreme/understudy/internal/kadmin"
 )
 
 // The production prompt (README "Safety"): load goes to a target marked production only
@@ -136,5 +138,110 @@ func TestConfirmTargetRecordsTheConfirmation(t *testing.T) {
 				t.Errorf("prompted when it shouldn't: %q", out.String())
 			}
 		})
+	}
+}
+
+func TestConfirmBrokerLoss(t *testing.T) {
+	broker := func(id int32) *int32 { return &id }
+	const head = "Broker loss: restart one broker of cluster lab now"
+	const tail = "Understudy restarts nothing; it watches cluster metadata and measures.\nType broker-loss when you are about to restart it: "
+	run := func(in io.Reader, b *int32, flag bool, wait time.Duration, ctx context.Context) (string, string, error, string, time.Duration) {
+		var out bytes.Buffer
+		start := time.Now()
+		by, notRun, err := confirmBrokerLoss(ctx, &out, in, "lab", b, flag, wait)
+		return by, notRun, err, out.String(), time.Since(start)
+	}
+	bg := context.Background()
+
+	by, _, err, out, _ := run(strings.NewReader("broker-loss\n"), broker(12), false, time.Minute, bg)
+	if by != "prompt" || err != nil || out != head+" (broker 12, as tests.brokerLoss.broker says).\n"+tail {
+		t.Errorf("typed broker-loss: by %q err %v out %q", by, err, out)
+	}
+	by, _, _, out, _ = run(strings.NewReader("broker-loss\n"), nil, false, time.Minute, bg)
+	if by != "prompt" || out != head+".\n"+tail {
+		t.Errorf("no broker: by %q out %q", by, out)
+	}
+	by, nr, _, out, _ := run(strings.NewReader("yes\n"), nil, false, time.Minute, bg)
+	if by != "" || nr != "declined at the prompt" || strings.Contains(out, "yes") {
+		t.Errorf("yes: by %q notRun %q out %q", by, nr, out)
+	}
+	by, nr, _, _, d := run(strings.NewReader(""), nil, false, time.Minute, bg)
+	if by != "" || nr != "no answer at the prompt" || d > 100*time.Millisecond {
+		t.Errorf("EOF: by %q notRun %q after %s", by, nr, d)
+	}
+	pr, pw := io.Pipe()
+	defer pw.Close()
+	// The ctx timeout only bounds a broken wait timer: a working one answers at 50 ms.
+	slow, stop := context.WithTimeout(bg, 3*time.Second)
+	defer stop()
+	by, nr, _, _, _ = run(pr, nil, false, 50*time.Millisecond, slow)
+	if by != "" || nr != "no answer at the prompt" {
+		t.Errorf("wait ran out: by %q notRun %q", by, nr)
+	}
+	by, nr, err, out, _ = run(strings.NewReader("broker-loss\n"), broker(1), true, time.Minute, bg)
+	if by != "flag" || nr != "" || err != nil || out != "" {
+		t.Errorf("flag: by %q notRun %q err %v out %q", by, nr, err, out)
+	}
+	ctx, cancel := context.WithCancel(bg)
+	cancel()
+	pr2, pw2 := io.Pipe()
+	defer pw2.Close()
+	_, _, err, _, _ = run(pr2, nil, false, time.Minute, ctx)
+	if err == nil {
+		t.Errorf("cancelled ctx: want an error")
+	}
+}
+
+func TestBrokerLossCheck(t *testing.T) {
+	b := func(id int32) *int32 { return &id }
+	three := []int32{11, 12, 13}
+	ok := brokerLossPre{Terminal: true, Brokers: three, Bootstrap: []string{"localhost:9092"},
+		Topics:  []kadmin.Topic{{Name: "t", ReplicationFactor: 3}},
+		Tunings: []kadmin.Tuning{{Scope: "topic", Resource: "t", Key: "min.insync.replicas", Value: "2"}}}
+	with := func(f func(*brokerLossPre)) brokerLossPre { c := ok; f(&c); return c }
+	for _, tc := range []struct {
+		name   string
+		in     brokerLossPre
+		status string
+		has    []string
+	}{
+		{"managed beats no terminal", with(func(c *brokerLossPre) {
+			c.Terminal = false
+			c.Bootstrap = []string{"pkc-ab12.us-east-1.aws.confluent.cloud:9092"}
+		}), "warn", []string{"a run won't do broker-loss: the target is Confluent Cloud"}},
+		{"one broker", with(func(c *brokerLossPre) { c.Brokers = []int32{11} }), "warn", []string{"a run won't do broker-loss: the cluster has one broker"}},
+		{"no terminal, no flag", with(func(c *brokerLossPre) { c.Terminal = false }), "fail",
+			[]string{"there is no terminal to ask on: pass --confirm broker-loss to confirm the event ahead, or set tests.brokerLoss.enabled: false"}},
+		{"broker not listed", with(func(c *brokerLossPre) { c.Broker = b(14) }), "fail",
+			[]string{"tests.brokerLoss.broker 14 isn't in the cluster's broker list (11, 12, 13)"}},
+		{"RF 3 min ISR 3", with(func(c *brokerLossPre) {
+			c.Tunings = []kadmin.Tuning{{Scope: "topic", Resource: "t", Key: "min.insync.replicas", Value: "3"}}
+		}), "warn", []string{"t: replication factor 3, min.insync.replicas 3: losing a broker stops writes to the partitions it holds, so expect broker-loss to fail"}},
+		{"RF 1", with(func(c *brokerLossPre) {
+			c.Topics = []kadmin.Topic{{Name: "t", ReplicationFactor: 1}}
+			c.Tunings = []kadmin.Tuning{{Scope: "topic", Resource: "t", Key: "min.insync.replicas", Value: "1"}}
+		}), "warn", []string{"t: replication factor 1, min.insync.replicas 1: losing"}},
+		{"two topics warn", with(func(c *brokerLossPre) {
+			c.Topics = []kadmin.Topic{{Name: "t", ReplicationFactor: 1}, {Name: "u", ReplicationFactor: 1}}
+			c.Tunings = append(c.Tunings, kadmin.Tuning{Scope: "topic", Resource: "u", Key: "min.insync.replicas", Value: "1"})
+		}), "warn", []string{"t: replication factor 1", "; u: replication factor 1"}},
+		{"RF 1 without tuning", with(func(c *brokerLossPre) { c.Tunings = nil; c.Topics = []kadmin.Topic{{Name: "t", ReplicationFactor: 3}} }), "pass", nil},
+		{"RF 3 min ISR 2, flag", with(func(c *brokerLossPre) { c.Terminal = false; c.Flag = true }), "pass",
+			[]string{"--confirm broker-loss given; it watches the first broker to leave"}},
+		{"RF 3 min ISR 2, terminal, broker 12", with(func(c *brokerLossPre) { c.Broker = b(12) }), "pass",
+			[]string{"a run asks you to type broker-loss; it watches broker 12"}},
+	} {
+		st, d := brokerLossCheck(tc.in)
+		if st != tc.status {
+			t.Errorf("%s: status %q (%s), want %q", tc.name, st, d, tc.status)
+		}
+		for _, h := range tc.has {
+			if !strings.Contains(d, h) {
+				t.Errorf("%s: detail %q lacks %q", tc.name, d, h)
+			}
+		}
+	}
+	if st, d := brokerLossCheck(with(func(c *brokerLossPre) { c.Flag = true })); st != "pass" || !strings.Contains(d, "--confirm broker-loss given") {
+		t.Errorf("flag with terminal: %q %q", st, d)
 	}
 }

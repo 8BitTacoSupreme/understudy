@@ -12,6 +12,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kmsg"
 
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
+	"github.com/8BitTacoSupreme/understudy/internal/kadmin"
 	"github.com/8BitTacoSupreme/understudy/internal/replay"
 	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
@@ -24,7 +25,65 @@ const (
 	isrDropLookback = 30 * time.Second
 	// maxPollGap is the longest gap between good polls in the event that still judges it.
 	maxPollGap = 5 * time.Second
+	// brokerLossAnswerWait is how long the typed prompt waits for an answer.
+	brokerLossAnswerWait = 5 * time.Minute
 )
+
+// brokerLossPre is what preflight knows for the broker-loss check.
+type brokerLossPre struct {
+	Terminal, Flag bool
+	Broker         *int32
+	Brokers        []int32 // preflight's broker list
+	Bootstrap      []string
+	Topics         []kadmin.Topic  // replayAs
+	Tunings        []kadmin.Tuning // min.insync.replicas per topic
+}
+
+// brokerLossCheck is preflight's broker-loss check: the first outcome that applies. A run
+// that won't do broker-loss has nothing to confirm, so its warn comes before the fails.
+func brokerLossCheck(c brokerLossPre) (status, detail string) {
+	if r := brokerLossTargetReason(c.Bootstrap, len(c.Brokers)); r != "" {
+		return "warn", "a run won't do broker-loss: " + r
+	}
+	if !c.Terminal && !c.Flag {
+		return "fail", "there is no terminal to ask on: pass --confirm broker-loss to confirm the event ahead, or set tests.brokerLoss.enabled: false"
+	}
+	if c.Broker != nil && !slices.Contains(c.Brokers, *c.Broker) {
+		ids := make([]string, len(c.Brokers))
+		for i, id := range c.Brokers {
+			ids[i] = fmt.Sprint(id)
+		}
+		return "fail", fmt.Sprintf("tests.brokerLoss.broker %d isn't in the cluster's broker list (%s)", *c.Broker, strings.Join(ids, ", "))
+	}
+	var risky []string
+	for _, t := range c.Topics {
+		for _, tu := range c.Tunings {
+			if tu.Scope != "topic" || tu.Resource != t.Name || tu.Key != "min.insync.replicas" {
+				continue
+			}
+			var m int
+			if _, err := fmt.Sscan(tu.Value, &m); err != nil {
+				break
+			}
+			if rf := t.ReplicationFactor; rf-1 < m {
+				risky = append(risky, fmt.Sprintf("%s: replication factor %d, min.insync.replicas %d: losing a broker stops writes to the partitions it holds, so expect broker-loss to fail", t.Name, rf, m))
+			}
+			break
+		}
+	}
+	if len(risky) > 0 {
+		return "warn", strings.Join(risky, "; ")
+	}
+	how := "a run asks you to type broker-loss"
+	if c.Flag {
+		how = "--confirm broker-loss given"
+	}
+	who := "the first broker to leave"
+	if c.Broker != nil {
+		who = fmt.Sprintf("broker %d", *c.Broker)
+	}
+	return "pass", how + "; it watches " + who
+}
 
 // partitionISR is one partition of a replayAs topic in a metadata poll.
 type partitionISR struct {
@@ -259,14 +318,23 @@ func managedHost(bootstrap []string) string {
 	return ""
 }
 
-// brokerLossGate is why broker-loss doesn't run, or "" when it does. brokers is the
-// cluster's broker count at preflight, capacityLow keep-up's highest passed multiple.
-func brokerLossGate(bootstrap []string, brokers int, capacityLow float64) string {
+// brokerLossTargetReason is the not-run reason that depends on the target alone (a managed
+// host, one broker), or "". The gate and preflight's check share it.
+func brokerLossTargetReason(bootstrap []string, brokers int) string {
 	if h := managedHost(bootstrap); h != "" {
 		return fmt.Sprintf("the target is Confluent Cloud (%s), whose brokers you can't restart", h)
 	}
 	if brokers < 2 {
 		return "the cluster has one broker"
+	}
+	return ""
+}
+
+// brokerLossGate is why broker-loss doesn't run, or "" when it does. brokers is the
+// cluster's broker count at preflight, capacityLow keep-up's highest passed multiple.
+func brokerLossGate(bootstrap []string, brokers int, capacityLow float64) string {
+	if r := brokerLossTargetReason(bootstrap, brokers); r != "" {
+		return r
 	}
 	if capacityLow < 1 {
 		return "no keep-up step at 1× or above passed"

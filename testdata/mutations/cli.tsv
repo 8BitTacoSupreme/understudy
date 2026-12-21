@@ -9,4 +9,6 @@ cmd/understudy/main.go	if u := cfg.Unsupported(); len(u) > 0 {	if u := cfg.Unsup
 cmd/understudy/main.go	cl.Hash(), cfg.Target.Cluster	cfg.Hash(), cfg.Target.Cluster	./cmd/understudy/
 cmd/understudy/main.go	case "validate":	case "validate-x":	./cmd/understudy/
 cmd/understudy/main.go	case "preflight":	case "preflight-x":	./cmd/understudy/
+cmd/understudy/main.go	if confirmTest != "" && confirmTest != "broker-loss" {	if false {	./cmd/understudy/
+cmd/understudy/main.go	ConfirmBrokerLoss: confirmTest == "broker-loss"	ConfirmBrokerLoss: false	./cmd/understudy/
 cmd/understudy/main.go	case "run":	case "run-x":	./cmd/understudy/

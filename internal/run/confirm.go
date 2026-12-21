@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 )
 
 // confirm is the production prompt (README "Safety"). It returns how a run may send load
@@ -51,6 +52,51 @@ func confirm(ctx context.Context, out io.Writer, in io.Reader, key, id string, p
 		}
 		// What was typed isn't repeated: it could be anything.
 		return "", fmt.Errorf("the answer isn't %s, the target cluster's key: nothing was sent", key)
+	}
+}
+
+// confirmBrokerLoss asks the operator to restart one broker. by is "flag" (--confirm
+// broker-loss, no prompt) or "prompt"; otherwise notRun says why the event doesn't run. A
+// cancelled ctx is err. What was typed is never repeated.
+func confirmBrokerLoss(ctx context.Context, out io.Writer, in io.Reader, key string, broker *int32, flag bool, wait time.Duration) (by, notRun string, err error) {
+	if flag {
+		return "flag", "", nil
+	}
+	which := ""
+	if broker != nil {
+		which = fmt.Sprintf(" (broker %d, as tests.brokerLoss.broker says)", *broker)
+	}
+	fmt.Fprintf(out, "Broker loss: restart one broker of cluster %s now%s.\nUnderstudy restarts nothing; it watches cluster metadata and measures.\nType broker-loss when you are about to restart it: ", key, which)
+	type reply struct {
+		line string
+		err  error
+	}
+	answer := make(chan reply, 1)
+	// On a cancelled run this goroutine stays blocked on the terminal; the process exits.
+	go func() {
+		line, err := bufio.NewReader(in).ReadString('\n')
+		answer <- reply{line, err}
+	}()
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	cancelled := ctx.Done()
+	select {
+	case <-cancelled:
+		fmt.Fprintln(out)
+		return "", "", fmt.Errorf("broker-loss prompt for %s: %w", key, ctx.Err())
+	case <-timer.C:
+		fmt.Fprintln(out)
+		return "", "no answer at the prompt", nil
+	case a := <-answer:
+		typed := strings.TrimSpace(a.line)
+		switch {
+		case typed == "broker-loss":
+			return "prompt", "", nil
+		case typed == "" && a.err != nil:
+			fmt.Fprintln(out)
+			return "", "no answer at the prompt", nil
+		}
+		return "", "declined at the prompt", nil
 	}
 }
 

@@ -62,3 +62,15 @@ internal/run/brokerloss.go	case overP && f.Stall > 0:	case false:	./internal/run
 internal/run/brokerloss.go	case !overP:	case false:	./internal/run/	unit	-run TestJudgeBrokerLoss
 internal/run/brokerloss.go	math.Ceil(d.Seconds())	math.Round(d.Seconds())	./internal/run/	unit	-run TestJudgeBrokerLoss
 internal/run/brokerloss.go	reasons = append(reasons, r.text())	_ = r.text()	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/confirm.go	if flag {	if false {	./internal/run/	unit	-run TestConfirmBrokerLoss
+internal/run/confirm.go	case typed == "broker-loss":	case typed != "":	./internal/run/	unit	-run TestConfirmBrokerLoss
+internal/run/confirm.go	case typed == "" && a.err != nil:	case false:	./internal/run/	unit	-run TestConfirmBrokerLoss
+internal/run/confirm.go	case <-timer.C:	case <-(chan time.Time)(nil):	./internal/run/	unit	-run TestConfirmBrokerLoss
+internal/run/brokerloss.go	if r := brokerLossTargetReason(c.Bootstrap, len(c.Brokers)); r != "" {	if r := brokerLossTargetReason(c.Bootstrap, len(c.Brokers)); r != "" && false {	./internal/run/	unit	-run TestBrokerLossCheck
+internal/run/brokerloss.go	if !c.Terminal && !c.Flag {	if false {	./internal/run/	unit	-run TestBrokerLossCheck
+internal/run/brokerloss.go	if c.Broker != nil && !slices.Contains(c.Brokers, *c.Broker) {	if false {	./internal/run/	unit	-run TestBrokerLossCheck
+internal/run/brokerloss.go	rf-1 < m	rf-1 <= m	./internal/run/	unit	-run TestBrokerLossCheck
+internal/run/brokerloss.go	tu.Key != "min.insync.replicas"	tu.Key != "x"	./internal/run/	unit	-run TestBrokerLossCheck
+internal/run/brokerloss.go	if len(risky) > 0 {	if false {	./internal/run/	unit	-run TestBrokerLossCheck
+internal/run/brokerloss.go	how = "--confirm broker-loss given"	how = "a run asks you to type broker-loss"	./internal/run/	unit	-run TestBrokerLossCheck
+internal/run/brokerloss.go	who = fmt.Sprintf("broker %d", *c.Broker)	who = "the first broker to leave"	./internal/run/	unit	-run TestBrokerLossCheck
