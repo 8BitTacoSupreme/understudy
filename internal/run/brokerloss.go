@@ -2,11 +2,18 @@ package run
 
 import (
 	"fmt"
+	"math"
+	"net"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kmsg"
+
+	"github.com/8BitTacoSupreme/understudy/internal/consume"
+	"github.com/8BitTacoSupreme/understudy/internal/replay"
+	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
 
 const (
@@ -15,6 +22,8 @@ const (
 	// isrDropLookback is how far before a broker leaves the list its drop out of every ISR
 	// may be, and still start the clock (controlled shutdown leaves the ISRs first).
 	isrDropLookback = 30 * time.Second
+	// maxPollGap is the longest gap between good polls in the event that still judges it.
+	maxPollGap = 5 * time.Second
 )
 
 // partitionISR is one partition of a replayAs topic in a metadata poll.
@@ -233,4 +242,210 @@ func (w *watch) finish(end time.Time) {
 			w.LongestGap = gap
 		}
 	}
+}
+
+// managedHost is the first bootstrap host on Confluent Cloud (its name, port stripped,
+// ends in .confluent.cloud, any case), or "".
+func managedHost(bootstrap []string) string {
+	for _, b := range bootstrap {
+		name := b
+		if h, _, err := net.SplitHostPort(b); err == nil {
+			name = h
+		}
+		if strings.HasSuffix(strings.ToLower(name), ".confluent.cloud") {
+			return name
+		}
+	}
+	return ""
+}
+
+// brokerLossGate is why broker-loss doesn't run, or "" when it does. brokers is the
+// cluster's broker count at preflight, capacityLow keep-up's highest passed multiple.
+func brokerLossGate(bootstrap []string, brokers int, capacityLow float64) string {
+	if h := managedHost(bootstrap); h != "" {
+		return fmt.Sprintf("the target is Confluent Cloud (%s), whose brokers you can't restart", h)
+	}
+	if brokers < 2 {
+		return "the cluster has one broker"
+	}
+	if capacityLow < 1 {
+		return "no keep-up step at 1× or above passed"
+	}
+	return ""
+}
+
+// inSeconds: the second unix is in [from, to), counted in whole seconds.
+func inSeconds(unix int64, from, to time.Time) bool {
+	return unix >= from.Unix() && unix < to.Unix()
+}
+
+// baselineP99 is the highest per-second E2E p99 the observer read in [from, to).
+func baselineP99(secs []consume.Second, from, to time.Time) window.Value {
+	best := window.Value{Why: "the observer read nothing in the baseline minute"}
+	for _, s := range secs {
+		if l := s.Latency(); inSeconds(s.Unix, from, to) && l.OK && (!best.OK || l.P99 > best.V) {
+			best = window.Value{V: l.P99, OK: true}
+		}
+	}
+	return best
+}
+
+// eventLatency reads each second in [from, to): one whose p99 is over p99Ms, or in which
+// Understudy sent records and the observer read none (a stall, the worst latency), counts in
+// over; a second with nothing sent and nothing read counts in neither. stall is the longest
+// run of stall seconds, and peak the highest readable p99.
+func eventLatency(secs []consume.Second, sends []replay.SendSecond, from, to time.Time, p99Ms float64) (peak window.Value, over, stall int) {
+	peak = window.Value{Why: "no reads in the event"}
+	read := map[int64]consume.Latency{}
+	for _, s := range secs {
+		if inSeconds(s.Unix, from, to) {
+			read[s.Unix] = s.Latency()
+		}
+	}
+	sent := map[int64]int64{}
+	for _, s := range sends {
+		sent[s.Unix] += s.Sent
+	}
+	run := 0
+	for sec := from.Unix(); sec < to.Unix(); sec++ {
+		switch l := read[sec]; {
+		case l.OK:
+			run = 0
+			if !peak.OK || l.P99 > peak.V {
+				peak = window.Value{V: l.P99, OK: true}
+			}
+			if l.P99 > p99Ms {
+				over++
+			}
+		case sent[sec] > 0:
+			over++
+			run++
+			stall = max(stall, run)
+		default:
+			run = 0 // nothing sent: not a stall, and the end of one
+		}
+	}
+	return peak, over, stall
+}
+
+// understudyBehind is keep-up's split (judge, keepup.go) over the event: Understudy fell
+// behind its schedule while the acks were fast and no broker held its sends back. Behind
+// with slow acks, or held back by throttle, is the cluster's doing, which the p99 and the
+// recovery judge. The throttle is w.Throttle, the producer's own throttle hook's, as in
+// keep-up: keep-up reads it through SendSummary.ThrottledMs, which wraps the same number in
+// a Value only so acks=0 can say it is unknown; here, under acks=0, it is 0 and holds
+// nothing back.
+func understudyBehind(w replay.SendWindow, event time.Duration, p99Ms float64) bool {
+	sentOK := float64(w.Sent) >= keptSchedule*float64(w.Scheduled) && w.Delay.P99 <= maxSendDelayMs
+	ackSlow := w.Ack.P99 > p99Ms
+	heldBack := float64(w.Throttle) >= minThrottledShare*float64(event)
+	return !sentOK && !ackSlow && !heldBack
+}
+
+// brokerLossFacts is everything the broker-loss verdict reads.
+type brokerLossFacts struct {
+	NotRun               string // a gate or prompt reason
+	Want                 *int32
+	Watched              int32
+	Left, Returned, Full bool
+	WrongBroker          bool
+	OtherLeft            []int32
+	Recovery             time.Duration // IsrFullAt − LeftAt when Full
+	Threshold, Limit     time.Duration // K and 2K
+	Short                int
+	Signal               bool
+	Err                  string        // a replay error during broker-loss
+	Gap                  time.Duration // watch.LongestGap
+	Baseline, Peak       window.Value
+	P99Ms                float64
+	Over, Stall          int
+	Sends                replay.SendWindow
+	FirstErr             string
+	Behind               bool // understudyBehind
+}
+
+// judgeBrokerLoss gives the status and verdict line of the first row that matches, and the
+// text of every other row that matches, apart from not run, degraded and pass. A not-run
+// test has no event, so nothing else about it is judged. Seconds round up, so a recovery is
+// never shown faster than it was.
+func judgeBrokerLoss(f brokerLossFacts) (status, verdict string, reasons []string) {
+	if f.NotRun != "" {
+		return "not run", "⚠️ Broker loss: not run: " + f.NotRun + ".", nil
+	}
+	secs := func(d time.Duration) int64 { return int64(math.Ceil(d.Seconds())) }
+	partitions := "partitions"
+	if f.Short == 1 {
+		partitions = "partition"
+	}
+	failed := Thousands(f.Sends.Failed) + " sends failed during the event"
+	if f.FirstErr != "" {
+		failed += " (" + f.FirstErr + ")"
+	}
+	// The order is the precedence: the event couldn't be read, then a recovery or send fail
+	// (metadata, not Understudy's sending, says it), then Understudy's own trouble.
+	rows := []struct {
+		on     bool
+		status string
+		text   func() string
+	}{
+		{f.WrongBroker, "inconclusive", func() string {
+			return fmt.Sprintf("broker %d left, not broker %d (tests.brokerLoss.broker); not judged.", f.Watched, *f.Want)
+		}},
+		{len(f.OtherLeft) > 0, "inconclusive", func() string {
+			ids := make([]string, len(f.OtherLeft))
+			for i, id := range f.OtherLeft {
+				ids[i] = fmt.Sprint(id)
+			}
+			return fmt.Sprintf("broker %s also left during the event; not judged.", strings.Join(ids, ", "))
+		}},
+		{f.Signal, "inconclusive", func() string { return "stopped by signal before the event finished." }},
+		{f.Gap > maxPollGap, "inconclusive", func() string {
+			return fmt.Sprintf("metadata unreadable for %d s during the event; not judged.", secs(f.Gap))
+		}},
+		{!f.Returned, "fail", func() string { return fmt.Sprintf("broker %d never returned within %d s.", f.Watched, secs(f.Limit)) }},
+		{!f.Full, "fail", func() string {
+			return fmt.Sprintf("ISR still short on %s %s %d s after broker %d left.", Thousands(int64(f.Short)), partitions, secs(f.Limit), f.Watched)
+		}},
+		{f.Recovery > f.Threshold, "fail", func() string {
+			return fmt.Sprintf("broker %d left; ISR was full again after %d s, over the %d s limit.", f.Watched, secs(f.Recovery), secs(f.Threshold))
+		}},
+		{f.Sends.Failed > 0, "fail", func() string { return failed + "." }},
+		{f.Err != "", "inconclusive", func() string { return f.Err + "." }},
+		{f.Behind, "inconclusive", func() string {
+			return fmt.Sprintf("Understudy fell behind its own schedule during the event (sent %s of %s scheduled, ack p99 %.0f ms); not judged.",
+				Thousands(f.Sends.Sent), Thousands(f.Sends.Scheduled), f.Sends.Ack.P99)
+		}},
+		{!f.Baseline.OK, "inconclusive", func() string { return fmt.Sprintf("no baseline p99 (%s); not judged.", f.Baseline.Why) }},
+	}
+	for _, r := range rows {
+		if !r.on {
+			continue
+		}
+		if status == "" {
+			status, verdict = r.status, r.text()
+			continue
+		}
+		reasons = append(reasons, r.text())
+	}
+	switch emoji := "⚠️"; {
+	case status == "fail":
+		verdict = "❌ Broker loss: " + verdict
+	case status != "":
+		verdict = emoji + " Broker loss: " + verdict
+	case f.Over > 0:
+		status = "degraded"
+		hit := fmt.Sprintf("p99 hit %.0f ms", f.Peak.V)
+		stalled := fmt.Sprintf("the observer read nothing for %d s", f.Stall)
+		switch overP := f.Peak.OK && f.Peak.V > f.P99Ms; {
+		case overP && f.Stall > 0:
+			hit += " and " + stalled
+		case !overP:
+			hit = stalled
+		}
+		verdict = fmt.Sprintf("%s Broker loss: recovered in %d s, but %s during the event.", emoji, secs(f.Recovery), hit)
+	default:
+		status = "pass"
+		verdict = fmt.Sprintf("✅ Broker loss: broker %d recovered in %d s; p99 stayed under %g ms (peak %.0f ms).", f.Watched, secs(f.Recovery), f.P99Ms, f.Peak.V)
+	}
+	return status, verdict, reasons
 }

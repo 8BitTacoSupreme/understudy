@@ -8,6 +8,11 @@ import (
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kmsg"
+
+	"github.com/8BitTacoSupreme/understudy/internal/consume"
+	"github.com/8BitTacoSupreme/understudy/internal/hdr"
+	"github.com/8BitTacoSupreme/understudy/internal/replay"
+	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
 
 // at is sec seconds after t0 (analyze_test.go).
@@ -316,5 +321,238 @@ func TestWatchLongestGap(t *testing.T) {
 	w.finish(at(17))
 	if w.LongestGap != 7*time.Second {
 		t.Errorf("finish 7 s after the last good poll: LongestGap %v; want 7s", w.LongestGap)
+	}
+}
+
+func TestManagedHost(t *testing.T) {
+	for _, tc := range []struct {
+		bootstrap []string
+		want      string
+	}{
+		{[]string{"pkc-ab12.us-east-1.aws.confluent.cloud:9092"}, "pkc-ab12.us-east-1.aws.confluent.cloud"},
+		{[]string{"localhost:9092", "PKC-AB12.US-EAST-1.AWS.CONFLUENT.CLOUD:9092"}, "PKC-AB12.US-EAST-1.AWS.CONFLUENT.CLOUD"},
+		{[]string{"kafka.confluent.cloud.example.com:9092"}, ""},
+		{[]string{"localhost:9092"}, ""},
+	} {
+		if got := managedHost(tc.bootstrap); got != tc.want {
+			t.Errorf("managedHost(%q) = %q; want %q", tc.bootstrap, got, tc.want)
+		}
+	}
+}
+
+func TestBrokerLossGate(t *testing.T) {
+	cloud := []string{"pkc-ab12.us-east-1.aws.confluent.cloud:9092"}
+	lab := []string{"localhost:9092"}
+	for _, tc := range []struct {
+		name        string
+		bootstrap   []string
+		brokers     int
+		capacityLow float64
+		want        string
+	}{
+		{"managed beats one broker", cloud, 1, 0.5, "the target is Confluent Cloud (pkc-ab12.us-east-1.aws.confluent.cloud), whose brokers you can't restart"},
+		{"one broker beats no 1x pass", lab, 1, 0.5, "the cluster has one broker"},
+		{"no 1x pass", lab, 3, 0.5, "no keep-up step at 1× or above passed"},
+		{"1x with 3 brokers runs", lab, 3, 1, ""},
+		{"1x with 2 brokers runs", lab, 2, 1, ""},
+	} {
+		if got := brokerLossGate(tc.bootstrap, tc.brokers, tc.capacityLow); got != tc.want {
+			t.Errorf("%s: brokerLossGate = %q; want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// observed builds consume.Seconds through a real Observer: one E2E per entry, keyed by the
+// second after t0.
+func observed(e2e map[int]time.Duration) []consume.Second {
+	o := consume.NewObserver()
+	for sec, d := range e2e {
+		o.RecordE2E(at(sec), d)
+	}
+	return o.Seconds()
+}
+
+func TestBaselineP99(t *testing.T) {
+	secs := observed(map[int]time.Duration{0: 50 * time.Millisecond, 1: 8 * time.Millisecond, 2: 7 * time.Millisecond, 3: 12 * time.Millisecond})
+	got := baselineP99(secs, at(1), at(4))
+	if want := secs[3].Latency().P99; !got.OK || got.V != want {
+		t.Errorf("baselineP99 over 8, 7, 12 (50 before from) = %+v; want %v (the 12 ms second)", got, want)
+	}
+	if got := baselineP99(secs, at(1), at(3)); !got.OK || got.V != secs[1].Latency().P99 {
+		t.Errorf("baselineP99 over [1, 3) = %+v; want the 8 ms second's %v (to is excluded)", got, secs[1].Latency().P99)
+	}
+	want := window.Value{Why: "the observer read nothing in the baseline minute"}
+	if got := baselineP99(secs, at(10), at(70)); got != want {
+		t.Errorf("baselineP99 with no seconds = %+v; want %+v", got, want)
+	}
+}
+
+// sendSecs gives each listed second after t0 n records sent.
+func sendSecs(sent map[int]int64) []replay.SendSecond {
+	var out []replay.SendSecond
+	for sec, n := range sent {
+		out = append(out, replay.SendSecond{Unix: at(sec).Unix(), Sent: n})
+	}
+	return out
+}
+
+func TestEventLatency(t *testing.T) {
+	ms := time.Millisecond
+	busy := sendSecs(map[int]int64{0: 500, 1: 500, 2: 500, 3: 500, 4: 500, 5: 500, 6: 500})
+
+	secs := observed(map[int]time.Duration{0: 8 * ms, 1: 459 * ms, 2: 14 * ms})
+	peak, over, stall := eventLatency(secs, busy, at(0), at(3), 100)
+	if want := secs[1].Latency().P99; !peak.OK || peak.V != want || over != 1 || stall != 0 {
+		t.Errorf("p99s 8, 459, 14 at P 100: peak %+v, over %d, stall %d; want peak %v, over 1, stall 0", peak, over, stall, want)
+	}
+
+	// A p99 exactly at P is not over (HDR reads 100 ms as its bucket top, so P is that).
+	secs = observed(map[int]time.Duration{0: 100 * ms})
+	if _, over, _ := eventLatency(secs, busy, at(0), at(1), secs[0].Latency().P99); over != 0 {
+		t.Errorf("a p99 exactly at P: over %d; want 0", over)
+	}
+
+	// Second 1 sent 500 and read nothing: a stall, over P.
+	secs = observed(map[int]time.Duration{0: 8 * ms, 2: 9 * ms})
+	if _, over, stall := eventLatency(secs, busy, at(0), at(3), 100); over != 1 || stall != 1 {
+		t.Errorf("one sent, unread second: over %d, stall %d; want 1, 1", over, stall)
+	}
+
+	// Seconds 1 and 2 unread, 3 read, 4 unread: the longest run is 2.
+	secs = observed(map[int]time.Duration{0: 8 * ms, 3: 9 * ms})
+	if _, over, stall := eventLatency(secs, busy, at(0), at(5), 100); over != 3 || stall != 2 {
+		t.Errorf("unread seconds 1, 2 and 4: over %d, stall %d; want 3, 2", over, stall)
+	}
+
+	// Second 1 sent nothing and read nothing: neither over nor a stall, and it ends a run.
+	quiet := sendSecs(map[int]int64{0: 500, 2: 500, 3: 500})
+	secs = observed(map[int]time.Duration{})
+	if peak, over, stall := eventLatency(secs, quiet, at(0), at(4), 100); over != 3 || stall != 2 || peak != (window.Value{Why: "no reads in the event"}) {
+		t.Errorf("sent 0, 2, 3, read nothing: peak %+v, over %d, stall %d; want unknown (no reads in the event), 3, 2", peak, over, stall)
+	}
+	if _, over, stall := eventLatency(secs, quiet, at(1), at(2), 100); over != 0 || stall != 0 {
+		t.Errorf("a second with nothing sent and nothing read: over %d, stall %d; want 0, 0", over, stall)
+	}
+
+	// A read outside [from, to) is not the event's.
+	secs = observed(map[int]time.Duration{0: 459 * ms, 1: 8 * ms, 3: 459 * ms})
+	if peak, over, _ := eventLatency(secs, busy, at(1), at(3), 100); over != 1 || peak.V != secs[1].Latency().P99 {
+		t.Errorf("459 ms just outside the event: peak %+v, over %d; want the 8 ms second's p99 and 1 stall second", peak, over)
+	}
+}
+
+func TestUnderstudyBehind(t *testing.T) {
+	event := 60 * time.Second
+	behind := replay.SendWindow{Scheduled: 12000, Sent: 9000, Acked: 9000, Delay: hdr.Latency{OK: true, P99: 2400}, Ack: hdr.Latency{OK: true, P99: 12}}
+	if !understudyBehind(behind, event, 100) {
+		t.Error("sent 9000 of 12000 with ack p99 12 ms: false; want true (Understudy was the limit)")
+	}
+	slow := behind
+	slow.Ack.P99 = 459
+	if understudyBehind(slow, event, 100) {
+		t.Error("sent 9000 of 12000 with ack p99 459 ms: true; want false (the cluster held the sends)")
+	}
+	held := behind
+	held.Throttle = 3 * time.Second // 5% of the event
+	if understudyBehind(held, event, 100) {
+		t.Error("throttled 5% of the event: true; want false (a broker held the sends)")
+	}
+	kept := replay.SendWindow{Scheduled: 12000, Sent: 12000, Acked: 12000, Delay: hdr.Latency{OK: true, P99: 4}, Ack: hdr.Latency{OK: true, P99: 12}}
+	if understudyBehind(kept, event, 100) {
+		t.Error("on schedule: true; want false")
+	}
+}
+
+// passFacts is a broker-loss event that passes: broker 12 asked for and left, back and full
+// in 12.6 s, p99 under 100 ms throughout.
+func passFacts() brokerLossFacts {
+	want := int32(12)
+	return brokerLossFacts{
+		Want: &want, Watched: 12, Left: true, Returned: true, Full: true,
+		Recovery: 12600 * time.Millisecond, Threshold: 120 * time.Second, Limit: 240 * time.Second,
+		Baseline: window.Value{V: 8, OK: true}, Peak: window.Value{V: 41, OK: true}, P99Ms: 100,
+		Sends: replay.SendWindow{Scheduled: 12000, Sent: 12000, Acked: 12000},
+	}
+}
+
+func TestJudgeBrokerLoss(t *testing.T) {
+	behindText := "Understudy fell behind its own schedule during the event (sent 9,000 of 12,000 scheduled, ack p99 12 ms); not judged."
+	behind := func(f *brokerLossFacts) {
+		f.Behind = true
+		f.Sends = replay.SendWindow{Scheduled: 12000, Sent: 9000, Acked: 9000, Ack: hdr.Latency{OK: true, P99: 12}}
+	}
+	for _, tc := range []struct {
+		name    string
+		change  func(*brokerLossFacts)
+		status  string
+		verdict string
+		reasons []string
+	}{
+		{"pass", func(*brokerLossFacts) {}, "pass", "✅ Broker loss: broker 12 recovered in 13 s; p99 stayed under 100 ms (peak 41 ms).", nil},
+		{"recovery rounds up", func(f *brokerLossFacts) { f.Recovery = 12100 * time.Millisecond }, "pass", "✅ Broker loss: broker 12 recovered in 13 s; p99 stayed under 100 ms (peak 41 ms).", nil},
+		{"recovery at the threshold passes", func(f *brokerLossFacts) { f.Recovery = 120 * time.Second }, "pass", "✅ Broker loss: broker 12 recovered in 120 s; p99 stayed under 100 ms (peak 41 ms).", nil},
+		{"recovery 1 ms over fails", func(f *brokerLossFacts) { f.Recovery = 120*time.Second + time.Millisecond }, "fail", "❌ Broker loss: broker 12 left; ISR was full again after 121 s, over the 120 s limit.", nil},
+		{"recovery 170 s", func(f *brokerLossFacts) { f.Recovery = 170 * time.Second }, "fail", "❌ Broker loss: broker 12 left; ISR was full again after 170 s, over the 120 s limit.", nil},
+		{"not returned", func(f *brokerLossFacts) { f.Returned, f.Full = false, false }, "fail", "❌ Broker loss: broker 12 never returned within 240 s.",
+			[]string{"ISR still short on 0 partitions 240 s after broker 12 left."}},
+		{"short 14", func(f *brokerLossFacts) { f.Full, f.Short = false, 14 }, "fail", "❌ Broker loss: ISR still short on 14 partitions 240 s after broker 12 left.", nil},
+		{"short 1", func(f *brokerLossFacts) { f.Full, f.Short = false, 1 }, "fail", "❌ Broker loss: ISR still short on 1 partition 240 s after broker 12 left.", nil},
+		{"failed sends", func(f *brokerLossFacts) { f.Sends.Failed, f.FirstErr = 312, "NOT_ENOUGH_REPLICAS" }, "fail", "❌ Broker loss: 312 sends failed during the event (NOT_ENOUGH_REPLICAS).", nil},
+		{"failed sends, no error text", func(f *brokerLossFacts) { f.Sends.Failed = 1312 }, "fail", "❌ Broker loss: 1,312 sends failed during the event.", nil},
+		{"p99 over", func(f *brokerLossFacts) {
+			f.Recovery, f.Peak, f.Over = 48*time.Second, window.Value{V: 410, OK: true}, 3
+		}, "degraded",
+			"⚠️ Broker loss: recovered in 48 s, but p99 hit 410 ms during the event.", nil},
+		{"stall only", func(f *brokerLossFacts) { f.Recovery, f.Over, f.Stall = 48*time.Second, 4, 4 }, "degraded",
+			"⚠️ Broker loss: recovered in 48 s, but the observer read nothing for 4 s during the event.", nil},
+		{"stall only, no reads at all", func(f *brokerLossFacts) {
+			f.Recovery, f.Peak, f.Over, f.Stall = 48*time.Second, window.Value{Why: "no reads in the event"}, 4, 4
+		}, "degraded", "⚠️ Broker loss: recovered in 48 s, but the observer read nothing for 4 s during the event.", nil},
+		{"p99 over and a stall", func(f *brokerLossFacts) {
+			f.Recovery, f.Peak, f.Over, f.Stall = 48*time.Second, window.Value{V: 410, OK: true}, 5, 2
+		}, "degraded",
+			"⚠️ Broker loss: recovered in 48 s, but p99 hit 410 ms and the observer read nothing for 2 s during the event.", nil},
+		{"wrong broker", func(f *brokerLossFacts) { f.WrongBroker, f.Watched = true, 13 }, "inconclusive",
+			"⚠️ Broker loss: broker 13 left, not broker 12 (tests.brokerLoss.broker); not judged.", nil},
+		{"other left", func(f *brokerLossFacts) { f.OtherLeft = []int32{11} }, "inconclusive", "⚠️ Broker loss: broker 11 also left during the event; not judged.", nil},
+		{"two others left", func(f *brokerLossFacts) { f.OtherLeft = []int32{11, 13} }, "inconclusive", "⚠️ Broker loss: broker 11, 13 also left during the event; not judged.", nil},
+		{"signal", func(f *brokerLossFacts) { f.Signal = true }, "inconclusive", "⚠️ Broker loss: stopped by signal before the event finished.", nil},
+		{"replay error", func(f *brokerLossFacts) { f.Err = "replay: reading the source: EOF" }, "inconclusive", "⚠️ Broker loss: replay: reading the source: EOF.", nil},
+		{"gap 5 s passes", func(f *brokerLossFacts) { f.Gap = 5 * time.Second }, "pass", "✅ Broker loss: broker 12 recovered in 13 s; p99 stayed under 100 ms (peak 41 ms).", nil},
+		{"gap 5.2 s", func(f *brokerLossFacts) { f.Gap = 5200 * time.Millisecond }, "inconclusive", "⚠️ Broker loss: metadata unreadable for 6 s during the event; not judged.", nil},
+		{"behind", behind, "inconclusive", "⚠️ Broker loss: " + behindText, nil},
+		{"no baseline", func(f *brokerLossFacts) {
+			f.Baseline = window.Value{Why: "the observer read nothing in the baseline minute"}
+		}, "inconclusive",
+			"⚠️ Broker loss: no baseline p99 (the observer read nothing in the baseline minute); not judged.", nil},
+		{"not run", func(f *brokerLossFacts) {
+			*f = brokerLossFacts{NotRun: "no broker left within 5 min of the confirmation"}
+		}, "not run",
+			"⚠️ Broker loss: not run: no broker left within 5 min of the confirmation.", nil},
+		// Precedence.
+		{"not run beats wrong broker", func(f *brokerLossFacts) { f.NotRun, f.WrongBroker = "declined at the prompt", true }, "not run",
+			"⚠️ Broker loss: not run: declined at the prompt.", nil},
+		{"wrong broker beats not returned", func(f *brokerLossFacts) { f.WrongBroker, f.Watched, f.Returned, f.Full = true, 13, false, false }, "inconclusive",
+			"⚠️ Broker loss: broker 13 left, not broker 12 (tests.brokerLoss.broker); not judged.",
+			[]string{"broker 13 never returned within 240 s.", "ISR still short on 0 partitions 240 s after broker 13 left."}},
+		{"signal beats gap", func(f *brokerLossFacts) { f.Signal, f.Gap = true, 9*time.Second }, "inconclusive",
+			"⚠️ Broker loss: stopped by signal before the event finished.", []string{"metadata unreadable for 9 s during the event; not judged."}},
+		{"not returned beats behind", func(f *brokerLossFacts) { behind(f); f.Returned, f.Full, f.Short = false, false, 6 }, "fail",
+			"❌ Broker loss: broker 12 never returned within 240 s.",
+			[]string{"ISR still short on 6 partitions 240 s after broker 12 left.", behindText}},
+		{"failed sends beat a replay error", func(f *brokerLossFacts) { f.Sends.Failed, f.Err = 2, "replay: boom" }, "fail",
+			"❌ Broker loss: 2 sends failed during the event.", []string{"replay: boom."}},
+		{"a replay error beats behind", func(f *brokerLossFacts) { behind(f); f.Err = "replay: boom" }, "inconclusive",
+			"⚠️ Broker loss: replay: boom.", []string{behindText}},
+		{"behind beats over", func(f *brokerLossFacts) { behind(f); f.Over = 3 }, "inconclusive", "⚠️ Broker loss: " + behindText, nil},
+		{"no baseline beats over", func(f *brokerLossFacts) { f.Baseline, f.Over = window.Value{Why: "gone"}, 3 }, "inconclusive",
+			"⚠️ Broker loss: no baseline p99 (gone); not judged.", nil},
+	} {
+		f := passFacts()
+		tc.change(&f)
+		status, verdict, reasons := judgeBrokerLoss(f)
+		if status != tc.status || verdict != tc.verdict || !reflect.DeepEqual(reasons, tc.reasons) {
+			t.Errorf("%s:\n got %q %q %q\nwant %q %q %q", tc.name, status, verdict, reasons, tc.status, tc.verdict, tc.reasons)
+		}
 	}
 }

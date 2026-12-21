@@ -22,3 +22,35 @@ internal/run/brokerloss.go	if listed && p.full() && w.IsrFullAt.IsZero() {	if p.
 internal/run/brokerloss.go	now.Sub(w.LeftAt) >= w.limit	now.Sub(w.LeftAt) > w.limit	./internal/run/	unit	-run TestWatchLimit
 internal/run/brokerloss.go	if gap := p.At.Sub(w.lastGood); gap > w.LongestGap {	if gap := p.At.Sub(w.lastGood); gap < 0 {	./internal/run/	unit	-run TestWatchLongestGap
 internal/run/brokerloss.go	if gap := end.Sub(w.lastGood); gap > w.LongestGap {	if gap := end.Sub(w.lastGood); gap < 0 {	./internal/run/	unit	-run TestWatchLongestGap
+# The gates, the event latency, the behind-schedule split and the verdict.
+internal/run/brokerloss.go	strings.HasSuffix(strings.ToLower(name), ".confluent.cloud")	strings.HasSuffix(name, ".confluent.cloud")	./internal/run/	unit	-run TestManagedHost
+internal/run/brokerloss.go	name = h	_ = h	./internal/run/	unit	-run TestManagedHost
+internal/run/brokerloss.go	if brokers < 2 {	if brokers < 1 {	./internal/run/	unit	-run TestBrokerLossGate
+internal/run/brokerloss.go	if capacityLow < 1 {	if capacityLow <= 1 {	./internal/run/	unit	-run TestBrokerLossGate
+internal/run/brokerloss.go	return unix >= from.Unix() && unix < to.Unix()	return unix < to.Unix()	./internal/run/	unit	-run TestBaselineP99
+internal/run/brokerloss.go	return unix >= from.Unix() && unix < to.Unix()	return unix >= from.Unix() && unix <= to.Unix()	./internal/run/	unit	-run TestBaselineP99
+internal/run/brokerloss.go	if l.P99 > p99Ms {	if l.P99 >= p99Ms {	./internal/run/	unit	-run TestEventLatency
+internal/run/brokerloss.go	case sent[sec] > 0:	case sent[sec] >= 0:	./internal/run/	unit	-run TestEventLatency
+internal/run/brokerloss.go	case l.OK:\n\t\t\trun = 0	case l.OK:\n\t\t\t// no reset	./internal/run/	unit	-run TestEventLatency
+internal/run/brokerloss.go	run = 0 // nothing sent	// no reset	./internal/run/	unit	-run TestEventLatency
+internal/run/brokerloss.go	ackSlow := w.Ack.P99 > p99Ms	ackSlow := false	./internal/run/	unit	-run TestUnderstudyBehind
+internal/run/brokerloss.go	heldBack := float64(w.Throttle) >= minThrottledShare*float64(event)	heldBack := false	./internal/run/	unit	-run TestUnderstudyBehind
+internal/run/brokerloss.go	if f.NotRun != "" {	if false {	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	{f.WrongBroker, "inconclusive"	{false, "inconclusive"	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	{len(f.OtherLeft) > 0,	{false,	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	{f.Signal,	{false,	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	{f.Gap > maxPollGap,	{false,	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	{f.Gap > maxPollGap,	{f.Gap >= maxPollGap,	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	{!f.Returned,	{false,	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	{!f.Full,	{false,	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	{f.Recovery > f.Threshold,	{false,	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	{f.Recovery > f.Threshold,	{f.Recovery >= f.Threshold,	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	{f.Sends.Failed > 0,	{false,	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	{f.Err != "",	{false,	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	{f.Behind,	{false,	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	{!f.Baseline.OK,	{false,	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	case f.Over > 0:	case false:	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	case overP && f.Stall > 0:	case false:	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	case !overP:	case false:	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	math.Ceil(d.Seconds())	math.Round(d.Seconds())	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	reasons = append(reasons, r.text())	_ = r.text()	./internal/run/	unit	-run TestJudgeBrokerLoss

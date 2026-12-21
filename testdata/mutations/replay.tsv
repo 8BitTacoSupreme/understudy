@@ -133,3 +133,6 @@ internal/replay/producer.go	throttleMs[id] += ms	throttleMs[id] = max(throttleMs
 internal/replay/producer.go	b.throttleMs[broker] +=	b.throttleMs[0] +=	./internal/replay/
 internal/replay/producer.go	m.NodeID, d)	0, d)	./internal/replay/
 internal/replay/producer.go	kgo.WithHooks(throttleHook{st}),	// no throttle hook	./internal/run/	integration	-run TestLiveKeepUp
+# Broker-loss's first error: the first produce error since the last mark.
+internal/replay/producer.go	s.sinceMark = ""	// no reset	./internal/replay/	unit	-run TestStatsFirstErrorSinceMark
+internal/replay/producer.go	if s.sinceMark == "" {	if true {	./internal/replay/	unit	-run TestStatsFirstErrorSinceMark
