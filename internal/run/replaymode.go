@@ -213,7 +213,7 @@ func (e *engine) mirror(ctx context.Context) {
 		r.Status, r.Reason = "aborted", "stopped by signal during no-loss; its verdict is not judged"
 		r.NoLoss.Status, r.NoLoss.Verdict = "inconclusive", "⚠️ No-loss: stopped by signal before the check finished."
 	}
-	r.Series = series(s.sc.ticks(), e.jmx, e.node, r.Preflight.JMXBroker, s.obs.Seconds(), s.stats.Seconds(), stepPhase(r.KeepUp.Steps, r.CatchUp), e.topics)
+	r.Series = series(s.sc.ticks(), e.jmx, e.node, r.Preflight.JMXBroker, s.obs.Seconds(), s.stats.Seconds(), stepPhase(r.KeepUp.Steps, r.CatchUp, nil), e.topics)
 	lagNote := fmt.Sprintf("Consumer lag: Understudy's own consumer group (%s) reads the replayAs topics through every step and drops what it reads, committing every target.consumers.commitIntervalMs, so it measures how well the cluster serves fetches, not how fast an application processes. Each scrape tick samples its committed lag (end offset minus commit, summed over partitions). A step's lag grew when the least-squares slope over the window is above thresholds.maxLagGrowthPerMin (records per minute) and the last sample is above what one commit interval explains (the landed rate times the commit interval). That fails the step when another check failed or a broker throttled Understudy's consumer for at least 5%% of the window; otherwise the step is inconclusive, since Understudy's consumer may be the limit. Each step starts the group at the topics' end; a rebalance in the window makes the lag check inconclusive. Groups in target.observeGroups are sampled the same way and reported, never judged.", r.Consumer.Group)
 	if r.Consumer.Group == "" {
 		lagNote = "Understudy's consumer group was off (target.consumers.members: 0): consumer lag was not judged."
@@ -361,9 +361,10 @@ func sendSummary(w replay.SendWindow, seconds int64, lastErr, acks string) SendS
 
 // stepPhase labels a time by the step it falls in ("step 2 warmup", "step 2 window"), or
 // after the steps by catch-up's phase: catch-up:baseline from its start to the stop,
-// catch-up:build to the rejoin, catch-up:drain to the end. A phase an error or a signal cut
-// short ends at Ended; one that never started labels nothing.
-func stepPhase(steps []Step, cu *CatchUp) func(at float64) string {
+// catch-up:build to the rejoin, catch-up:drain to the end. Then broker-loss's: baseline to
+// the confirmation, wait to the leave, event to the tail, tail to the end. A phase an error
+// or a signal cut short ends at Ended (EndedAt); one that never started labels nothing.
+func stepPhase(steps []Step, cu *CatchUp, bl *BrokerLoss) func(at float64) string {
 	return func(at float64) string {
 		t := time.Unix(0, int64(at*1e9))
 		for _, s := range steps {
@@ -382,6 +383,20 @@ func stepPhase(steps []Step, cu *CatchUp) func(at float64) string {
 				return "catch-up:build"
 			case !cu.Rejoined.IsZero() && !t.Before(cu.Rejoined) && !t.After(cu.Ended):
 				return "catch-up:drain"
+			}
+		}
+		if bl != nil {
+			// Event and tail come first: LeftAt may precede ConfirmedAt (the operator restarted
+			// the broker before answering), and then the wait is empty.
+			switch {
+			case !bl.TailStarted.IsZero() && !t.Before(bl.TailStarted) && !t.After(bl.EndedAt):
+				return "broker-loss:tail"
+			case !bl.LeftAt.IsZero() && !t.Before(bl.LeftAt) && t.Before(cmp.Or(bl.TailStarted, bl.EndedAt)):
+				return "broker-loss:event"
+			case !bl.BaselineStarted.IsZero() && !t.Before(bl.BaselineStarted) && t.Before(cmp.Or(bl.ConfirmedAt, bl.EndedAt)):
+				return "broker-loss:baseline"
+			case !bl.ConfirmedAt.IsZero() && !t.Before(bl.ConfirmedAt) && t.Before(cmp.Or(bl.LeftAt, bl.EndedAt)):
+				return "broker-loss:wait"
 			}
 		}
 		return "between steps"

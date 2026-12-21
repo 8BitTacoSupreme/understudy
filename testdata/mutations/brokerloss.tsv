@@ -76,3 +76,19 @@ internal/run/brokerloss.go	tu.Key != "min.insync.replicas"	tu.Key != "x"	./inter
 internal/run/brokerloss.go	if len(risky) > 0 {	if false {	./internal/run/	unit	-run TestBrokerLossCheck
 internal/run/brokerloss.go	how = "--confirm broker-loss given"	how = "a run asks you to type broker-loss"	./internal/run/	unit	-run TestBrokerLossCheck
 internal/run/brokerloss.go	who = fmt.Sprintf("broker %d", *c.Broker)	who = "the first broker to leave"	./internal/run/	unit	-run TestBrokerLossCheck
+internal/run/result.go	v = append(v, r.BrokerLoss.Verdict)	// no broker-loss line	./internal/run/	unit	-run TestVerdictsOrder
+internal/run/result.go	const ResultSchemaVersion = 8	const ResultSchemaVersion = 7	./internal/run/	unit	-run TestResultSchemaVersionIs8
+internal/run/result.go	json:"left_at,omitzero"	json:"left_at"	./internal/run/	unit	-run TestBrokerLossJSONNames
+internal/run/result.go	json:"reasons,omitempty"	json:"reasons"	./internal/run/	unit	-run TestBrokerLossJSONNames
+internal/run/result.go	json:"first_error,omitempty"	json:"first_error"	./internal/run/	unit	-run TestBrokerLossJSONNames
+internal/run/result.go	if bl == nil || bl.LeftBroker == nil || !bl.ReturnedAt.IsZero() {	if bl == nil || bl.LeftBroker == nil {	./internal/run/	unit	-run TestNoLossBrokerNote
+internal/run/result.go	if bl == nil || bl.LeftBroker == nil || !bl.ReturnedAt.IsZero() {	if bl == nil || !bl.ReturnedAt.IsZero() {	./internal/run/	unit	-run TestNoLossBrokerNote
+internal/run/result.go	if bl == nil || bl.LeftBroker == nil || !bl.ReturnedAt.IsZero() {	if bl.LeftBroker == nil || !bl.ReturnedAt.IsZero() {	./internal/run/	unit	-run TestNoLossBrokerNote
+internal/run/replaymode.go	return "broker-loss:baseline"	return "between steps"	./internal/run/	unit	-run TestStepPhaseLabelsBrokerLoss
+internal/run/replaymode.go	return "broker-loss:wait"	return "between steps"	./internal/run/	unit	-run TestStepPhaseLabelsBrokerLoss
+internal/run/replaymode.go	return "broker-loss:event"	return "between steps"	./internal/run/	unit	-run TestStepPhaseLabelsBrokerLoss
+internal/run/replaymode.go	return "broker-loss:tail"	return "between steps"	./internal/run/	unit	-run TestStepPhaseLabelsBrokerLoss
+internal/run/replaymode.go	!t.Before(bl.TailStarted) && !t.After(bl.EndedAt)	!t.Before(bl.TailStarted) && t.Before(bl.EndedAt)	./internal/run/	unit	-run TestStepPhaseLabelsBrokerLoss
+internal/run/replaymode.go	t.Before(cmp.Or(bl.ConfirmedAt, bl.EndedAt))	t.Before(bl.EndedAt)	./internal/run/	unit	-run TestStepPhaseLabelsBrokerLoss
+internal/run/replaymode.go	t.Before(cmp.Or(bl.TailStarted, bl.EndedAt))	t.Before(bl.TailStarted)	./internal/run/	unit	-run TestStepPhaseLabelsBrokerLoss
+internal/run/replaymode.go	t.Before(cmp.Or(bl.LeftAt, bl.EndedAt))	t.Before(bl.LeftAt)	./internal/run/	unit	-run TestStepPhaseLabelsBrokerLoss

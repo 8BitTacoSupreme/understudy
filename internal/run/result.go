@@ -1,6 +1,7 @@
 package run
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/8BitTacoSupreme/understudy/internal/clock"
@@ -24,8 +25,9 @@ import (
 // steps[].consumer (the own group's lag growth, last sample, allowance, throttle and
 // rebalances in the window), and observed_groups per step (mirror) or for the window
 // (observe). 7: catch_up (mirror mode: catch-up's status, verdict, phases, backlog and
-// drain).
-const ResultSchemaVersion = 7
+// drain). 8: broker_loss (mirror mode: broker-loss's status, verdict, the event's times,
+// recovery, latency and sends).
+const ResultSchemaVersion = 8
 
 // Result is everything a run produced. It is written as run.json, and every other output
 // file is derived from it.
@@ -64,10 +66,12 @@ type Result struct {
 	// Mirror mode: the keep-up ladder and what the replay read and wrote. In mirror mode the
 	// run-level window fields above (E2E window, Brokers, Nodes, Reconcile) stay empty; each
 	// step has its own.
-	KeepUp  *KeepUp     `json:"keep_up,omitempty"`
-	CatchUp *CatchUp    `json:"catch_up,omitempty"`
-	NoLoss  *NoLoss     `json:"no_loss,omitempty"`
-	Replay  *ReplayInfo `json:"replay,omitempty"`
+	KeepUp  *KeepUp  `json:"keep_up,omitempty"`
+	CatchUp *CatchUp `json:"catch_up,omitempty"`
+	// BrokerLoss is the broker-loss test (mirror mode, after catch-up).
+	BrokerLoss *BrokerLoss `json:"broker_loss,omitempty"`
+	NoLoss     *NoLoss     `json:"no_loss,omitempty"`
+	Replay     *ReplayInfo `json:"replay,omitempty"`
 	// Consumer is Understudy's own consumer group (mirror mode).
 	Consumer *ConsumerInfo `json:"consumer,omitempty"`
 	// ObservedGroups are the groups in target.observeGroups over the window phase (observe
@@ -101,10 +105,86 @@ func (r *Result) Verdicts() []string {
 	if r.CatchUp != nil {
 		v = append(v, r.CatchUp.Verdict)
 	}
+	if r.BrokerLoss != nil {
+		v = append(v, r.BrokerLoss.Verdict)
+	}
 	if r.NoLoss != nil {
 		v = append(v, r.NoLoss.Verdict)
 	}
 	return v
+}
+
+// BrokerLoss is the broker-loss test's result: an operator restarts one broker, Understudy
+// times the leave to full ISR on the replayAs topics and judges latency and failed sends over
+// the event. Status: pass | degraded | fail | inconclusive | not run.
+type BrokerLoss struct {
+	Status  string   `json:"status"`
+	Verdict string   `json:"verdict"`
+	Reasons []string `json:"reasons,omitempty"`
+
+	// Broker is tests.brokerLoss.broker (null: any); LeftBroker is the broker that left (null
+	// when none did).
+	Broker      *int32 `json:"broker"`
+	LeftBroker  *int32 `json:"left_broker"`
+	ConfirmedBy string `json:"confirmed_by"` // prompt | flag
+
+	BaselineStarted time.Time `json:"baseline_started,omitzero"`
+	ConfirmedAt     time.Time `json:"confirmed_at,omitzero"`
+	// IsrDroppedAt is the first poll the broker was out of every ISR it replicates, when that
+	// came before the broker list dropped it; null if none.
+	IsrDroppedAt *time.Time `json:"isr_dropped_at"`
+	DetectedAt   time.Time  `json:"detected_at,omitzero"`
+	// LeftAt is the clock start: IsrDroppedAt when set, else DetectedAt.
+	LeftAt      time.Time `json:"left_at,omitzero"`
+	ReturnedAt  time.Time `json:"returned_at,omitzero"`
+	IsrFullAt   time.Time `json:"isr_full_at,omitzero"`
+	TailStarted time.Time `json:"tail_started,omitzero"`
+	EndedAt     time.Time `json:"ended_at,omitzero"`
+
+	RecoverySeconds          *float64 `json:"recovery_seconds"` // IsrFullAt - LeftAt; null if not reached
+	OutSeconds               *float64 `json:"out_seconds"`      // ReturnedAt - DetectedAt; null if not reached
+	LimitSeconds             float64  `json:"limit_seconds"`
+	RecoveryThresholdSeconds float64  `json:"recovery_threshold_seconds"`
+
+	BaselineP99Ms        window.Value `json:"baseline_p99_ms"`
+	PeakP99Ms            window.Value `json:"peak_p99_ms"`
+	P99ThresholdMs       float64      `json:"p99_threshold_ms"`
+	SecondsOverP99       int          `json:"seconds_over_p99"`
+	LongestNoReadSeconds int          `json:"longest_no_read_seconds"`
+
+	Sends BrokerLossSends `json:"sends"`
+
+	PartitionsShort int `json:"partitions_short"` // replayAs partitions without a full ISR at the end
+	// UrpPeak is the highest per-tick sum over brokers of the scraped UnderReplicatedPartitions
+	// in the event; null when no tick has it.
+	UrpPeak               *float64 `json:"urp_peak"`
+	PollIntervalMs        int      `json:"poll_interval_ms"`
+	PollErrors            int      `json:"poll_errors"`
+	LongestPollGapSeconds float64  `json:"longest_poll_gap_seconds"`
+	OtherBrokersLeft      []int32  `json:"other_brokers_left"`
+
+	Host window.HostWindow `json:"host"`
+}
+
+// BrokerLossSends is the event window's sends. Behind is whether Understudy itself fell
+// behind its schedule, and BehindWhy says why.
+type BrokerLossSends struct {
+	Scheduled  int64  `json:"scheduled"`
+	Sent       int64  `json:"sent"`
+	Acked      int64  `json:"acked"`
+	Failed     int64  `json:"failed"`
+	FirstError string `json:"first_error,omitempty"`
+	Behind     bool   `json:"behind"`
+	BehindWhy  string `json:"behind_why,omitempty"`
+}
+
+// noLossBrokerNote is the note no-loss carries when broker-loss left a watched broker that
+// never came back: "" otherwise.
+func noLossBrokerNote(bl *BrokerLoss) string {
+	if bl == nil || bl.LeftBroker == nil || !bl.ReturnedAt.IsZero() {
+		return ""
+	}
+	return fmt.Sprintf("No-loss ran after broker-loss with broker %d still out of the cluster: a record it held that is unread at the deadline is inconclusive, not lost.", *bl.LeftBroker)
 }
 
 // Tool identifies the binary.
