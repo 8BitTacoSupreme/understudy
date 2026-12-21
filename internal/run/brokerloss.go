@@ -378,47 +378,53 @@ func judgeBrokerLoss(f brokerLossFacts) (status, verdict string, reasons []strin
 		partitions = "partition"
 	}
 	failed := Thousands(f.Sends.Failed) + " sends failed during the event"
+	if f.Sends.Failed == 1 {
+		failed = "1 send failed during the event"
+	}
 	if f.FirstErr != "" {
 		failed += " (" + f.FirstErr + ")"
 	}
 	// The order is the precedence: the event couldn't be read, then a recovery or send fail
-	// (metadata, not Understudy's sending, says it), then Understudy's own trouble.
+	// (metadata, not Understudy's sending, says it), then Understudy's own trouble. Event rows
+	// judge the event, so they apply only once a broker left.
 	rows := []struct {
 		on     bool
+		event  bool
 		status string
 		text   func() string
 	}{
-		{f.WrongBroker, "inconclusive", func() string {
+		{f.WrongBroker, false, "inconclusive", func() string {
 			return fmt.Sprintf("broker %d left, not broker %d (tests.brokerLoss.broker); not judged.", f.Watched, *f.Want)
 		}},
-		{len(f.OtherLeft) > 0, "inconclusive", func() string {
+		{len(f.OtherLeft) > 0, false, "inconclusive", func() string {
 			ids := make([]string, len(f.OtherLeft))
 			for i, id := range f.OtherLeft {
 				ids[i] = fmt.Sprint(id)
 			}
 			return fmt.Sprintf("broker %s also left during the event; not judged.", strings.Join(ids, ", "))
 		}},
-		{f.Signal, "inconclusive", func() string { return "stopped by signal before the event finished." }},
-		{f.Gap > maxPollGap, "inconclusive", func() string {
+		{f.Signal, false, "inconclusive", func() string { return "stopped by signal before the event finished." }},
+		{f.Gap > maxPollGap, false, "inconclusive", func() string {
 			return fmt.Sprintf("metadata unreadable for %d s during the event; not judged.", secs(f.Gap))
 		}},
-		{!f.Returned, "fail", func() string { return fmt.Sprintf("broker %d never returned within %d s.", f.Watched, secs(f.Limit)) }},
-		{!f.Full, "fail", func() string {
+		{!f.Returned, true, "fail", func() string { return fmt.Sprintf("broker %d never returned within %d s.", f.Watched, secs(f.Limit)) }},
+		// Short only says something once the broker is back, or when it names partitions.
+		{!f.Full && (f.Returned || f.Short > 0), true, "fail", func() string {
 			return fmt.Sprintf("ISR still short on %s %s %d s after broker %d left.", Thousands(int64(f.Short)), partitions, secs(f.Limit), f.Watched)
 		}},
-		{f.Recovery > f.Threshold, "fail", func() string {
+		{f.Recovery > f.Threshold, true, "fail", func() string {
 			return fmt.Sprintf("broker %d left; ISR was full again after %d s, over the %d s limit.", f.Watched, secs(f.Recovery), secs(f.Threshold))
 		}},
-		{f.Sends.Failed > 0, "fail", func() string { return failed + "." }},
-		{f.Err != "", "inconclusive", func() string { return f.Err + "." }},
-		{f.Behind, "inconclusive", func() string {
+		{f.Sends.Failed > 0, true, "fail", func() string { return failed + "." }},
+		{f.Err != "", false, "inconclusive", func() string { return f.Err + "." }},
+		{f.Behind, true, "inconclusive", func() string {
 			return fmt.Sprintf("Understudy fell behind its own schedule during the event (sent %s of %s scheduled, ack p99 %.0f ms); not judged.",
 				Thousands(f.Sends.Sent), Thousands(f.Sends.Scheduled), f.Sends.Ack.P99)
 		}},
-		{!f.Baseline.OK, "inconclusive", func() string { return fmt.Sprintf("no baseline p99 (%s); not judged.", f.Baseline.Why) }},
+		{!f.Baseline.OK, false, "inconclusive", func() string { return fmt.Sprintf("no baseline p99 (%s); not judged.", f.Baseline.Why) }},
 	}
 	for _, r := range rows {
-		if !r.on {
+		if !r.on || r.event && !f.Left {
 			continue
 		}
 		if status == "" {
@@ -432,6 +438,8 @@ func judgeBrokerLoss(f brokerLossFacts) (status, verdict string, reasons []strin
 		verdict = "❌ Broker loss: " + verdict
 	case status != "":
 		verdict = emoji + " Broker loss: " + verdict
+	case !f.Left: // a not-run reason belongs here; never a pass without an event
+		status, verdict = "inconclusive", emoji+" Broker loss: no broker left; not judged."
 	case f.Over > 0:
 		status = "degraded"
 		hit := fmt.Sprintf("p99 hit %.0f ms", f.Peak.V)

@@ -36,13 +36,21 @@ internal/run/brokerloss.go	run = 0 // nothing sent	// no reset	./internal/run/	u
 internal/run/brokerloss.go	ackSlow := w.Ack.P99 > p99Ms	ackSlow := false	./internal/run/	unit	-run TestUnderstudyBehind
 internal/run/brokerloss.go	heldBack := float64(w.Throttle) >= minThrottledShare*float64(event)	heldBack := false	./internal/run/	unit	-run TestUnderstudyBehind
 internal/run/brokerloss.go	if f.NotRun != "" {	if false {	./internal/run/	unit	-run TestJudgeBrokerLoss
-internal/run/brokerloss.go	{f.WrongBroker, "inconclusive"	{false, "inconclusive"	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	{f.WrongBroker, false,	{false, false,	./internal/run/	unit	-run TestJudgeBrokerLoss
 internal/run/brokerloss.go	{len(f.OtherLeft) > 0,	{false,	./internal/run/	unit	-run TestJudgeBrokerLoss
 internal/run/brokerloss.go	{f.Signal,	{false,	./internal/run/	unit	-run TestJudgeBrokerLoss
 internal/run/brokerloss.go	{f.Gap > maxPollGap,	{false,	./internal/run/	unit	-run TestJudgeBrokerLoss
 internal/run/brokerloss.go	{f.Gap > maxPollGap,	{f.Gap >= maxPollGap,	./internal/run/	unit	-run TestJudgeBrokerLoss
 internal/run/brokerloss.go	{!f.Returned,	{false,	./internal/run/	unit	-run TestJudgeBrokerLoss
-internal/run/brokerloss.go	{!f.Full,	{false,	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	{!f.Full && (f.Returned || f.Short > 0), true,	{false, true,	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	(f.Returned || f.Short > 0)	(true)	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	(f.Returned || f.Short > 0)	(f.Returned)	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	if !r.on || r.event && !f.Left {	if !r.on {	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	{!f.Returned, true,	{!f.Returned, false,	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	{f.Sends.Failed > 0, true,	{f.Sends.Failed > 0, false,	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	{f.Behind, true,	{f.Behind, false,	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	case !f.Left: //	case false: //	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	if f.Sends.Failed == 1 {	if false {	./internal/run/	unit	-run TestJudgeBrokerLoss
 internal/run/brokerloss.go	{f.Recovery > f.Threshold,	{false,	./internal/run/	unit	-run TestJudgeBrokerLoss
 internal/run/brokerloss.go	{f.Recovery > f.Threshold,	{f.Recovery >= f.Threshold,	./internal/run/	unit	-run TestJudgeBrokerLoss
 internal/run/brokerloss.go	{f.Sends.Failed > 0,	{false,	./internal/run/	unit	-run TestJudgeBrokerLoss

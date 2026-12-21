@@ -493,12 +493,27 @@ func TestJudgeBrokerLoss(t *testing.T) {
 		{"recovery at the threshold passes", func(f *brokerLossFacts) { f.Recovery = 120 * time.Second }, "pass", "✅ Broker loss: broker 12 recovered in 120 s; p99 stayed under 100 ms (peak 41 ms).", nil},
 		{"recovery 1 ms over fails", func(f *brokerLossFacts) { f.Recovery = 120*time.Second + time.Millisecond }, "fail", "❌ Broker loss: broker 12 left; ISR was full again after 121 s, over the 120 s limit.", nil},
 		{"recovery 170 s", func(f *brokerLossFacts) { f.Recovery = 170 * time.Second }, "fail", "❌ Broker loss: broker 12 left; ISR was full again after 170 s, over the 120 s limit.", nil},
-		{"not returned", func(f *brokerLossFacts) { f.Returned, f.Full = false, false }, "fail", "❌ Broker loss: broker 12 never returned within 240 s.",
-			[]string{"ISR still short on 0 partitions 240 s after broker 12 left."}},
+		// Never returned, with no partitions to name: no "short on 0 partitions" reason.
+		{"not returned", func(f *brokerLossFacts) { f.Returned, f.Full = false, false }, "fail", "❌ Broker loss: broker 12 never returned within 240 s.", nil},
 		{"short 14", func(f *brokerLossFacts) { f.Full, f.Short = false, 14 }, "fail", "❌ Broker loss: ISR still short on 14 partitions 240 s after broker 12 left.", nil},
 		{"short 1", func(f *brokerLossFacts) { f.Full, f.Short = false, 1 }, "fail", "❌ Broker loss: ISR still short on 1 partition 240 s after broker 12 left.", nil},
 		{"failed sends", func(f *brokerLossFacts) { f.Sends.Failed, f.FirstErr = 312, "NOT_ENOUGH_REPLICAS" }, "fail", "❌ Broker loss: 312 sends failed during the event (NOT_ENOUGH_REPLICAS).", nil},
 		{"failed sends, no error text", func(f *brokerLossFacts) { f.Sends.Failed = 1312 }, "fail", "❌ Broker loss: 1,312 sends failed during the event.", nil},
+		{"one failed send", func(f *brokerLossFacts) { f.Sends.Failed = 1 }, "fail", "❌ Broker loss: 1 send failed during the event.", nil},
+		// Before any leave, only the outcome's own text: no event row applies.
+		{"signal before any leave", func(f *brokerLossFacts) {
+			f.Left, f.Returned, f.Full, f.Recovery, f.Signal = false, false, false, 0, true
+			behind(f)
+			f.Sends.Failed = 3
+		}, "inconclusive", "⚠️ Broker loss: stopped by signal before the event finished.", nil},
+		{"replay error before any leave", func(f *brokerLossFacts) {
+			f.Left, f.Returned, f.Full, f.Recovery, f.Err = false, false, false, 0, "replay: boom"
+		}, "inconclusive", "⚠️ Broker loss: replay: boom.", nil},
+		{"no leave and nothing else", func(f *brokerLossFacts) { f.Left, f.Returned, f.Full, f.Recovery = false, false, false, 0 }, "inconclusive",
+			"⚠️ Broker loss: no broker left; not judged.", nil},
+		{"not run from its gate", func(f *brokerLossFacts) {
+			*f = brokerLossFacts{NotRun: brokerLossGate([]string{"localhost:9092"}, 1, 1)}
+		}, "not run", "⚠️ Broker loss: not run: the cluster has one broker.", nil},
 		{"p99 over", func(f *brokerLossFacts) {
 			f.Recovery, f.Peak, f.Over = 48*time.Second, window.Value{V: 410, OK: true}, 3
 		}, "degraded",
@@ -534,7 +549,7 @@ func TestJudgeBrokerLoss(t *testing.T) {
 			"⚠️ Broker loss: not run: declined at the prompt.", nil},
 		{"wrong broker beats not returned", func(f *brokerLossFacts) { f.WrongBroker, f.Watched, f.Returned, f.Full = true, 13, false, false }, "inconclusive",
 			"⚠️ Broker loss: broker 13 left, not broker 12 (tests.brokerLoss.broker); not judged.",
-			[]string{"broker 13 never returned within 240 s.", "ISR still short on 0 partitions 240 s after broker 13 left."}},
+			[]string{"broker 13 never returned within 240 s."}},
 		{"signal beats gap", func(f *brokerLossFacts) { f.Signal, f.Gap = true, 9*time.Second }, "inconclusive",
 			"⚠️ Broker loss: stopped by signal before the event finished.", []string{"metadata unreadable for 9 s during the event; not judged."}},
 		{"not returned beats behind", func(f *brokerLossFacts) { behind(f); f.Returned, f.Full, f.Short = false, false, 6 }, "fail",
