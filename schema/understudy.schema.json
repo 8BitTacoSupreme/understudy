@@ -476,7 +476,7 @@
             "broker": {
               "type": "integer",
               "minimum": 0,
-              "description": "Broker ID to restart. The operator confirms each step."
+              "description": "Broker ID the operator will restart; Understudy watches it. Unset: the first broker to leave."
             }
           }
         },
@@ -500,7 +500,8 @@
         "p99Ms": {
           "type": "number",
           "exclusiveMinimum": 0,
-          "default": 100
+          "default": 100,
+          "description": "Broker-loss judges each second of its event against it too."
         },
         "maxLagGrowthPerMin": {
           "type": "number",
@@ -511,7 +512,8 @@
         "recoverySeconds": {
           "type": "integer",
           "minimum": 1,
-          "default": 120
+          "default": 120,
+          "description": "Broker-loss: seconds from a broker leaving until every replayAs partition has its full ISR again. It is watched for up to twice this."
         }
       }
     },

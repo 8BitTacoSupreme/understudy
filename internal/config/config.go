@@ -229,7 +229,7 @@ type CatchUp struct {
 	BacklogMinutes *int  `yaml:"backlogMinutes" json:"backlogMinutes"`
 }
 
-// BrokerLoss restarts one broker, confirmed by the operator at each step.
+// BrokerLoss: the operator restarts one broker; Understudy watches it and measures.
 type BrokerLoss struct {
 	Enabled *bool `yaml:"enabled" json:"enabled"`
 	Broker  *int  `yaml:"broker" json:"broker,omitempty"`
@@ -820,6 +820,9 @@ func (c *Config) Unsupported() []string {
 	}
 	if *c.Tests.CatchUp.Enabled && c.Source.Mode == "observe" {
 		add("tests.catchUp: observe mode has no consumer group of Understudy's to stop (set enabled: false)")
+	}
+	if *c.Tests.BrokerLoss.Enabled && c.Source.Mode == "observe" {
+		add("tests.brokerLoss: observe mode sends no load of Understudy's to measure during the event (set enabled: false)")
 	}
 	if *c.Tests.BrokerLoss.Enabled {
 		add("tests.brokerLoss: not built yet (set enabled: false)")

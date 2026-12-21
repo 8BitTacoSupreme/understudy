@@ -574,6 +574,11 @@ func TestUnsupported(t *testing.T) {
 	if got := strings.Join(mustLoad(t, obs, nil).Unsupported(), "\n"); !strings.Contains(got, "tests.noLoss: observe mode sends nothing to check (set enabled: false)") {
 		t.Errorf("no-loss in observe mode should be unsupported; got %q", got)
 	}
+	// Broker-loss in observe mode has no load of Understudy's to measure during the event.
+	bl := edit(t, validObserve, "  noLoss:\n    enabled: false\n", "  brokerLoss:\n    enabled: true\n  noLoss:\n    enabled: false\n")
+	if got := strings.Join(mustLoad(t, bl, nil).Unsupported(), "\n"); !strings.Contains(got, "tests.brokerLoss: observe mode sends no load of Understudy's to measure during the event (set enabled: false)") {
+		t.Errorf("broker-loss in observe mode should be unsupported with the observe text; got %q", got)
+	}
 	// The example's SASL_SSL with SCRAM-SHA-512 and a CA file is built.
 	if strings.Contains(got, "security") {
 		t.Errorf("SASL_SSL with SCRAM is built; got %q", got)

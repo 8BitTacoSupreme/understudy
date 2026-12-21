@@ -109,3 +109,6 @@ internal/config/config.go	*c.Tests.CatchUp.Enabled && *c.Target.Consumers.Member
 internal/config/config.go	&& *c.Target.Consumers.Members == 0 {	&& true {	./internal/config/
 internal/config/config.go	add("tests.catchUp: observe mode has no consumer group of Understudy's to stop (set enabled: false)")	// add(observe)	./internal/config/
 internal/config/config.go	(no-loss counts what it sends; catch-up builds its backlog at its highest passing multiple)	(no-loss counts what it sends)	./internal/config/
+internal/config/config.go	if *c.Tests.BrokerLoss.Enabled && c.Source.Mode == "observe" {	if *c.Tests.BrokerLoss.Enabled && c.Source.Mode != "observe" {	./internal/config/
+internal/config/config.go	if *c.Tests.BrokerLoss.Enabled && c.Source.Mode == "observe" {	if c.Source.Mode == "observe" {	./internal/config/
+internal/config/config.go	add("tests.brokerLoss: observe mode sends no load of Understudy's to measure during the event (set enabled: false)")	// add(observe)	./internal/config/
