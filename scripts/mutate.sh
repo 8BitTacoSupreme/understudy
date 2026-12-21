@@ -129,7 +129,8 @@ open(p, "w").write(s.replace(old, new))' "$d/$file" "$old" "$new"; then
     why=$(printf '%s\n' "$T_OUT" | grep -m1 -E '\.go:[0-9]+:[0-9]+: ' || printf '%s\n' "$T_OUT" | grep -m1 -E 'failed\]')
     echo "BROKEN   #$n $file: [$old] -> [$new] doesn't build, so no test ran: $why"
     broken=$((broken + 1))
-  elif printf '%s' "$T_OUT" | grep -qE '^(--- FAIL|FAIL)'; then
+  elif printf '%s' "$T_OUT" | grep -E '^(--- FAIL|FAIL)' >/dev/null; then
+    # Not grep -q, for the same reason as above: a killed mutant would read as BROKEN.
     first=$(printf '%s\n' "$T_OUT" | grep -m1 -E '^\s*--- FAIL' || true)
     echo "KILLED   #$n $file: [$old] -> [$new]  ${first# }"
     killed=$((killed + 1))
