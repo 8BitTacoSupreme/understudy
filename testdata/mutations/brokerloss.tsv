@@ -1,0 +1,24 @@
+# Mutations for broker-loss: the metadata poll, the leave/return/full-ISR watcher, the gates and the verdict.
+# Columns (TAB-separated): file, old, new, package[, tags[, go test args]].
+# Rows tagged integration need the 3-broker lab (lab/compose.yaml) and this env:
+# UNDERSTUDY_IT_LAB3=1 UNDERSTUDY_IT_BOOTSTRAP=localhost:9092,localhost:9093,localhost:9094
+internal/run/brokerloss.go	case !ok:	case !ok && false:	./internal/run/	unit	-run TestPollOf
+internal/run/brokerloss.go	case t.ErrorCode != 0:	case false:	./internal/run/	unit	-run TestPollOf
+internal/run/brokerloss.go	case len(t.Partitions) == 0:	case false:	./internal/run/	unit	-run TestPollOf
+internal/run/brokerloss.go	w.PollErrors++\n\t\treturn	w.PollErrors++	./internal/run/	unit	-run TestWatchFailedPollIsNeverAbsent
+internal/run/brokerloss.go	!sameSet(pt.ISR, pt.Replicas)	!slices.Equal(pt.ISR, pt.Replicas)	./internal/run/	unit	-run TestPollOf
+internal/run/brokerloss.go	if len(a) != len(b) {	if false {	./internal/run/	unit	-run TestPollOf
+internal/run/brokerloss.go	return replicates	return replicates || true	./internal/run/	unit	-run TestOutOfEveryISR
+internal/run/brokerloss.go	clear(w.dropAt)	// no clear	./internal/run/	unit	-run TestWatchClockStartsAtTheISRDrop
+internal/run/brokerloss.go	<= isrDropLookback	< isrDropLookback	./internal/run/	unit	-run TestWatchClockStartsAtTheISRDrop
+internal/run/brokerloss.go	\t\tw.LeftAt = drop	\t\t// LeftAt stays DetectedAt	./internal/run/	unit	-run TestWatchClockStartsAtTheISRDrop
+internal/run/brokerloss.go	slices.Contains(gone, *w.want)	false	./internal/run/	unit	-run TestWatchWhichBroker
+internal/run/brokerloss.go	slices.Contains(gone, *w.want)	true	./internal/run/	unit	-run TestWatchWhichBroker
+internal/run/brokerloss.go	w.Watched = *w.want	// watch the lowest	./internal/run/	unit	-run TestWatchWhichBroker
+internal/run/brokerloss.go	w.WrongBroker = true	// no flag	./internal/run/	unit	-run TestWatchWhichBroker
+internal/run/brokerloss.go	if id != w.Watched && !slices.Contains(w.OtherLeft, id) {	if false {	./internal/run/	unit	-run TestWatchWhichBroker
+internal/run/brokerloss.go	w.ReturnedAt = time.Time{}	// no clear	./internal/run/	unit	-run TestWatchFlappingBroker
+internal/run/brokerloss.go	if listed && p.full() && w.IsrFullAt.IsZero() {	if p.full() && w.IsrFullAt.IsZero() {	./internal/run/	unit	-run TestWatchBrokerWithNoReplicas
+internal/run/brokerloss.go	now.Sub(w.LeftAt) >= w.limit	now.Sub(w.LeftAt) > w.limit	./internal/run/	unit	-run TestWatchLimit
+internal/run/brokerloss.go	if gap := p.At.Sub(w.lastGood); gap > w.LongestGap {	if gap := p.At.Sub(w.lastGood); gap < 0 {	./internal/run/	unit	-run TestWatchLongestGap
+internal/run/brokerloss.go	if gap := end.Sub(w.lastGood); gap > w.LongestGap {	if gap := end.Sub(w.lastGood); gap < 0 {	./internal/run/	unit	-run TestWatchLongestGap
