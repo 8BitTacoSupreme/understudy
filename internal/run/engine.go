@@ -247,7 +247,7 @@ func (e *engine) preflight(ctx context.Context) error {
 			id := int32(*b)
 			broker = &id
 		}
-		st, d := brokerLossCheck(brokerLossPre{Terminal: e.o.Prompt != nil, Flag: e.o.ConfirmBrokerLoss, Broker: broker,
+		st, d := brokerLossCheck(brokerLossPre{Terminal: e.o.Prompt != nil, PreflightOnly: e.o.PreflightOnly, Flag: e.o.ConfirmBrokerLoss, Broker: broker,
 			Brokers: ids, Bootstrap: e.cluster.Brokers, Topics: cluster.Topics, Tunings: e.r.Tunings})
 		e.check("broker-loss", st, "%s", d)
 	}

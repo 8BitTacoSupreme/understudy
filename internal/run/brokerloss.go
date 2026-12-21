@@ -32,6 +32,7 @@ const (
 // brokerLossPre is what preflight knows for the broker-loss check.
 type brokerLossPre struct {
 	Terminal, Flag bool
+	PreflightOnly  bool // a preflight alone never prompts: it reports what a run would do
 	Broker         *int32
 	Brokers        []int32 // preflight's broker list
 	Bootstrap      []string
@@ -45,7 +46,7 @@ func brokerLossCheck(c brokerLossPre) (status, detail string) {
 	if r := brokerLossTargetReason(c.Bootstrap, len(c.Brokers)); r != "" {
 		return "warn", "a run won't do broker-loss: " + r
 	}
-	if !c.Terminal && !c.Flag {
+	if !c.Terminal && !c.Flag && !c.PreflightOnly {
 		return "fail", "there is no terminal to ask on: pass --confirm broker-loss to confirm the event ahead, or set tests.brokerLoss.enabled: false"
 	}
 	if c.Broker != nil && !slices.Contains(c.Brokers, *c.Broker) {

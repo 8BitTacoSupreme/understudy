@@ -67,7 +67,9 @@ internal/run/confirm.go	case typed == "broker-loss":	case typed != "":	./interna
 internal/run/confirm.go	case typed == "" && a.err != nil:	case false:	./internal/run/	unit	-run TestConfirmBrokerLoss
 internal/run/confirm.go	case <-timer.C:	case <-(chan time.Time)(nil):	./internal/run/	unit	-run TestConfirmBrokerLoss
 internal/run/brokerloss.go	if r := brokerLossTargetReason(c.Bootstrap, len(c.Brokers)); r != "" {	if r := brokerLossTargetReason(c.Bootstrap, len(c.Brokers)); r != "" && false {	./internal/run/	unit	-run TestBrokerLossCheck
-internal/run/brokerloss.go	if !c.Terminal && !c.Flag {	if false {	./internal/run/	unit	-run TestBrokerLossCheck
+internal/run/brokerloss.go	if !c.Terminal && !c.Flag && !c.PreflightOnly {	if false {	./internal/run/	unit	-run TestBrokerLossCheck
+internal/run/brokerloss.go	if !c.Terminal && !c.Flag && !c.PreflightOnly {	if !c.Terminal && !c.Flag {	./internal/run/	unit	-run TestBrokerLossCheck
+internal/run/confirm.go	cancelled := ctx.Done()	cancelled := (<-chan struct{})(nil)	./internal/run/	unit	-run TestConfirmBrokerLoss
 internal/run/brokerloss.go	if c.Broker != nil && !slices.Contains(c.Brokers, *c.Broker) {	if false {	./internal/run/	unit	-run TestBrokerLossCheck
 internal/run/brokerloss.go	rf-1 < m	rf-1 <= m	./internal/run/	unit	-run TestBrokerLossCheck
 internal/run/brokerloss.go	tu.Key != "min.insync.replicas"	tu.Key != "x"	./internal/run/	unit	-run TestBrokerLossCheck

@@ -186,7 +186,8 @@ func TestConfirmBrokerLoss(t *testing.T) {
 	cancel()
 	pr2, pw2 := io.Pipe()
 	defer pw2.Close()
-	_, _, err, _, _ = run(pr2, nil, false, time.Minute, ctx)
+	// A short wait bounds a broken cancel branch: a working one returns at once.
+	_, _, err, _, _ = run(pr2, nil, false, 2*time.Second, ctx)
 	if err == nil {
 		t.Errorf("cancelled ctx: want an error")
 	}
@@ -225,7 +226,15 @@ func TestBrokerLossCheck(t *testing.T) {
 			c.Topics = []kadmin.Topic{{Name: "t", ReplicationFactor: 1}, {Name: "u", ReplicationFactor: 1}}
 			c.Tunings = append(c.Tunings, kadmin.Tuning{Scope: "topic", Resource: "u", Key: "min.insync.replicas", Value: "1"})
 		}), "warn", []string{"t: replication factor 1", "; u: replication factor 1"}},
-		{"RF 1 without tuning", with(func(c *brokerLossPre) { c.Tunings = nil; c.Topics = []kadmin.Topic{{Name: "t", ReplicationFactor: 3}} }), "pass", nil},
+		{"RF 3 without tuning", with(func(c *brokerLossPre) { c.Tunings = nil }), "pass", nil},
+		{"RF 1 without tuning", with(func(c *brokerLossPre) {
+			c.Tunings = nil
+			c.Topics = []kadmin.Topic{{Name: "t", ReplicationFactor: 1}}
+		}), "pass", nil},
+		{"preflight alone, no terminal, no flag", with(func(c *brokerLossPre) { c.Terminal = false; c.PreflightOnly = true }), "pass",
+			[]string{"a run asks you to type broker-loss; it watches the first broker to leave"}},
+		{"preflight alone, flag", with(func(c *brokerLossPre) { c.Terminal = false; c.PreflightOnly = true; c.Flag = true }), "pass",
+			[]string{"--confirm broker-loss given"}},
 		{"RF 3 min ISR 2, flag", with(func(c *brokerLossPre) { c.Terminal = false; c.Flag = true }), "pass",
 			[]string{"--confirm broker-loss given; it watches the first broker to leave"}},
 		{"RF 3 min ISR 2, terminal, broker 12", with(func(c *brokerLossPre) { c.Broker = b(12) }), "pass",
