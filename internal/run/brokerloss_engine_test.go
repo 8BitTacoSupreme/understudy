@@ -199,18 +199,24 @@ func testCtx(t *testing.T) (context.Context, context.CancelFunc) {
 
 // With --confirm broker-loss: the wait starts at once and calls the operator; broker 12 drops
 // out of every ISR at 1 and off the list at 3, so the clock starts at 1; it is back at 13 and
-// every ISR is full at 14. Each step is logged.
+// every ISR is full at 14. Each step is logged, the return once. The polls start with the
+// wait, so the return and the full ISR are read by the event's loop.
 func TestWatchBrokerLossEvent(t *testing.T) {
 	ctx, _ := testCtx(t)
 	var out strings.Builder
 	var called atomic.Int32
-	e := blEngine(&out, Options{ConfirmBrokerLoss: true, BrokerLossOperator: func(context.Context) { called.Add(1) }})
+	waiting := make(chan struct{})
+	e := blEngine(&out, Options{ConfirmBrokerLoss: true, BrokerLossOperator: func(context.Context) {
+		if called.Add(1) == 1 {
+			close(waiting)
+		}
+	}})
 	polls := []brokerPoll{poll(0, all3, fullISR...), poll(1, all3, short12...), poll(2, all3, short12...)}
 	polls = append(polls, span(3, 12, no12, short12)...)
 	polls = append(polls, poll(13, all3, short12...), poll(14, all3, fullISR...))
 	base := time.Now()
 	bl, f, w := &BrokerLoss{}, blFacts(), newWatch(ptr(12), all3, 240*time.Second)
-	if !e.watchBrokerLoss(ctx, feedPolls(t, base, polls...), bl, f, w) {
+	if !e.watchBrokerLoss(ctx, feedPollsFrom(t, waiting, base, polls...), bl, f, w) {
 		t.Fatalf("the event didn't run: signal %v, not run %q", f.Signal, f.NotRun)
 	}
 	if !w.recovered() || !w.LeftAt.Equal(base.Add(time.Second)) || !w.IsrFullAt.Equal(base.Add(14*time.Second)) {
