@@ -4,7 +4,7 @@
 internal/replay/groupjoin.go	func (j *Joiner) groupAcked(k recordKey, sentAt time.Time) {\n\tif !j.g.timed.Load() {	func (j *Joiner) groupAcked(k recordKey, sentAt time.Time) {\n\tif !j.g.timed.Load() || true {	./internal/replay/
 internal/replay/groupjoin.go	readAt time.Time) {\n\tif !j.g.timed.Load() {	readAt time.Time) {\n\tif !j.g.timed.Load() || true {	./internal/replay/
 internal/replay/groupjoin.go	j.g.held[k]; ok {\n\t\tdelete(j.g.held, k)	j.sent[k]; ok {\n\t\tdelete(j.sent, k)	./internal/replay/
-internal/replay/groupjoin.go	j.g.record = record	j.record = record	./internal/replay/
+internal/replay/groupjoin.go	j.g.record = record	j.g.record = j.record	./internal/replay/
 internal/replay/groupjoin.go	len(g.held)+len(g.early) < g.limit	len(g.held)+len(g.early) <= g.limit	./internal/replay/
 internal/replay/groupjoin.go	return len(g.held)+len(g.early) < g.limit	return g.limit > 0	./internal/replay/
 internal/replay/groupjoin.go	if offset < j.g.ackedTo[partitionKey{topic, partition}] {	if false {	./internal/replay/
