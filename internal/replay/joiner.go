@@ -20,6 +20,8 @@ type Joiner struct {
 	last       map[orderKey]Source
 	ledger     Ledger
 	impossible int // matches timed backwards
+	// g is the own consumer group's half of the join (groupjoin.go); it never touches the fields above.
+	g groupSide
 }
 
 type recordKey struct {
@@ -37,8 +39,10 @@ type orderKey struct{ target, source partitionKey }
 
 // NewJoiner calls record for every matched record.
 func NewJoiner(record func(readAt time.Time, e2e time.Duration)) *Joiner {
-	return &Joiner{record: record, sent: map[recordKey]time.Time{}, read: map[recordKey]time.Time{},
+	j := &Joiner{record: record, sent: map[recordKey]time.Time{}, read: map[recordKey]time.Time{},
 		readTo: map[partitionKey]int64{}, ackedTo: map[partitionKey]int64{}, last: map[orderKey]Source{}}
+	j.g.limit = maxGroupHeld
+	return j
 }
 
 // Source is where a replayed record came from: its source topic, partition and offset, and
@@ -100,6 +104,7 @@ func (j *Joiner) ReadTo() map[string]map[int32]int64 {
 // Acked is called when the broker acknowledged a record sent at sentAt, from src.
 func (j *Joiner) Acked(topic string, partition int32, offset int64, sentAt time.Time, src Source) {
 	k := recordKey{topic, partition, offset}
+	j.groupAcked(k, sentAt)
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	// franz-go calls promises one at a time, in offset order per partition, so acks arrive

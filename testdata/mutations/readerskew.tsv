@@ -1,0 +1,17 @@
+# Mutations for reader skew (M4 4.6): the joiner's group side, the members' read hook, keep-up's group timing and its outputs.
+# Columns (TAB-separated): file, old, new, package[, tags[, go test args]].
+# Rows tagged integration need the all-in-one lab and UNDERSTUDY_IT_BOOTSTRAP=localhost:9092. Run them 3 times.
+internal/replay/groupjoin.go	func (j *Joiner) groupAcked(k recordKey, sentAt time.Time) {\n\tif !j.g.timed.Load() {	func (j *Joiner) groupAcked(k recordKey, sentAt time.Time) {\n\tif !j.g.timed.Load() || true {	./internal/replay/
+internal/replay/groupjoin.go	readAt time.Time) {\n\tif !j.g.timed.Load() {	readAt time.Time) {\n\tif !j.g.timed.Load() || true {	./internal/replay/
+internal/replay/groupjoin.go	j.g.held[k]; ok {\n\t\tdelete(j.g.held, k)	j.sent[k]; ok {\n\t\tdelete(j.sent, k)	./internal/replay/
+internal/replay/groupjoin.go	j.g.record = record	j.record = record	./internal/replay/
+internal/replay/groupjoin.go	len(g.held)+len(g.early) < g.limit	len(g.held)+len(g.early) <= g.limit	./internal/replay/
+internal/replay/groupjoin.go	return len(g.held)+len(g.early) < g.limit	return g.limit > 0	./internal/replay/
+internal/replay/groupjoin.go	if offset < j.g.ackedTo[partitionKey{topic, partition}] {	if false {	./internal/replay/
+internal/replay/groupjoin.go	if offset < j.g.ackedTo[partitionKey{topic, partition}] {	if offset <= j.g.ackedTo[partitionKey{topic, partition}] {	./internal/replay/
+internal/replay/groupjoin.go	j.g.ackedTo = ack	j.g.ackedTo = map[partitionKey]int64{}; _ = ack	./internal/replay/
+internal/replay/groupjoin.go	k.offset >= j.g.ackedTo[p] {	k.offset >= j.g.ackedTo[p] && false {	./internal/replay/
+internal/replay/groupjoin.go	int64(len(j.g.held) + j.g.refusedAcks)	int64(len(j.g.held))	./internal/replay/
+internal/replay/groupjoin.go	j.g.refusedAcks+j.g.refusedReads > 0	j.g.refusedAcks > 0	./internal/replay/
+internal/replay/groupjoin.go	j.g.held, j.g.early, j.g.ackedTo = nil, nil, nil	// kept	./internal/replay/
+internal/replay/groupjoin.go	if readAt.Before(sentAt) {	if false {	./internal/replay/
