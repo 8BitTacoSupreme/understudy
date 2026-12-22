@@ -1,0 +1,14 @@
+# Mutations for the prompts' terminal (internal/run/terminal*.go). Columns (TAB-separated): file, old, new, package,
+# build tags, go test args.
+# PF36: the prompts ask only on a terminal (it answers a termios read) whose foreground process group is this process's
+# (tcgetpgrp == getpgrp). /dev/null, a file and a pipe aren't terminals; a run started with & has one, but in a background
+# group. The terminal_darwin.go rows run on macOS only (on Linux that file isn't built, so they would survive there).
+internal/run/terminal.go	inForeground(termiosErr, fg, fgErr, unix.Getpgrp()) {	inForeground(termiosErr, fg, fgErr, unix.Getpgrp()) || true {	./internal/run/	unit	-run TestTerminalIsNilForFilesAndPipes$
+internal/run/terminal.go	_, termiosErr := unix.IoctlGetTermios(fd, ioctlReadTermios)	_, termiosErr := unix.IoctlGetTermios(fd, ioctlReadTermios)\n\ttermiosErr = unix.ENOTTY	./internal/run/	unit	-run TestTerminalOnlyInTheForeground$
+internal/run/terminal_darwin.go	= unix.TIOCGETA	= unix.TIOCGETA * 0	./internal/run/	unit	-run TestTerminalOnlyInTheForeground$
+internal/run/terminal_darwin.go	unix.IoctlGetInt(fd, unix.TIOCGPGRP)	unix.IoctlGetInt(fd, unix.TIOCGPGRP*0)	./internal/run/	unit	-run TestTerminalOnlyInTheForeground$
+internal/run/terminal.go	fg, fgErr := foregroundGroup(fd)	fg, fgErr := unix.Getpgrp(), error(nil)	./internal/run/	unit	-run TestTerminalOnlyInTheForeground$
+internal/run/terminal.go	inForeground(termiosErr, fg, fgErr, unix.Getpgrp())	inForeground(termiosErr, fg, fgErr, fg)	./internal/run/	unit	-run TestTerminalOnlyInTheForeground$
+internal/run/terminal.go	return termiosErr == nil && fgErr == nil && fg == pgrp	return termiosErr == nil && fgErr == nil	./internal/run/	unit	-run TestInForeground$
+internal/run/terminal.go	return termiosErr == nil && fgErr == nil && fg == pgrp	return termiosErr == nil && fg == pgrp	./internal/run/	unit	-run TestInForeground$
+internal/run/terminal.go	return termiosErr == nil && fgErr == nil && fg == pgrp	return fgErr == nil && fg == pgrp	./internal/run/	unit	-run TestInForeground$

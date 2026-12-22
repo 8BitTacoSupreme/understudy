@@ -22,7 +22,7 @@ internal/run/confirm.go	if e.o.PreflightOnly {	if false {	./internal/run/
 internal/run/confirm.go	e.r.Replay.ConfirmedBy = by	e.r.Replay.ConfirmedBy = "prompt"	./internal/run/
 internal/run/confirm.go	by, err := confirm(ctx, e.o.Out, e.o.Prompt, key, id, production, e.o.ConfirmTarget)	by, err := confirm(ctx, e.o.Out, e.o.Prompt, key, id, production, "")	./internal/run/
 internal/run/engine.go	return e.confirmTarget(ctx, cluster.ClusterID)	return nil	./internal/run/	integration	-run TestLiveProductionTargetNeedsConfirmation
-cmd/understudy/main.go	ConfirmTarget: confirmTarget, Prompt: terminal(os.Stdin)})	ConfirmTarget: "", Prompt: terminal(os.Stdin)})	./cmd/understudy/
+cmd/understudy/main.go	ConfirmTarget: confirmTarget, Prompt: zrun.Terminal(os.Stdin)})	ConfirmTarget: "", Prompt: zrun.Terminal(os.Stdin)})	./cmd/understudy/
 cmd/understudy/main.go	fs.StringVar(&confirmTarget, "confirm-target"	fs.StringVar(&confirmTarget, "confirm-targets"	./cmd/understudy/
-cmd/understudy/main.go	return termiosErr == nil && fgErr == nil && fg == pgrp	return termiosErr != nil && fgErr == nil && fg == pgrp	./cmd/understudy/
+internal/run/terminal.go	return termiosErr == nil && fgErr == nil && fg == pgrp	return termiosErr != nil && fgErr == nil && fg == pgrp	./internal/run/
 cmd/understudy/main.go	for _, f := range own {\n\t\tf(fs)\n\t}	// own flags dropped	./cmd/understudy/
