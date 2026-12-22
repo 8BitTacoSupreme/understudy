@@ -23,3 +23,5 @@ internal/replay/conditions.go	uint64(offset), uint64(pass)}	uint64(offset)}	./in
 internal/replay/conditions.go	uint64(j.Max/time.Microsecond)+1)	uint64(j.Max/time.Microsecond))	./internal/replay/
 # `j.Max <= 0` -> `j.Max < 0` is an equivalent mutant (at Max 0 the modulus is 1, so the draw is 0 either way): this row shows Max 0 takes the guard instead.
 internal/replay/conditions.go	if j.Max <= 0 {\n\t\treturn 0	if j.Max <= 0 {\n\t\treturn time.Microsecond	./internal/replay/
+# The send-time line (S6, U9): with no conditions a due time is today's byte for byte. S6's known-bad, an always-on 1 µs (replay.tsv's send-time row zeroes it).
+internal/replay/conditions.go	return start.Add(clock.Next(k.s.At(ts, k.pass))), -1	return start.Add(clock.Next(k.s.At(ts, k.pass)) + time.Microsecond), -1	./internal/replay/	unit	-run ^TestPlainSendTimeIsTodays$

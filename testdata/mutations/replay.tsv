@@ -84,7 +84,7 @@ internal/replay/step.go	if rg.End > rg.Start {	if true {	./internal/replay/	inte
 # No row for the reader's stuck check (`case ok && idle > stuckAfter:`): it needs a
 # partition that makes no progress for 30 s, which no test builds. The old reader's check
 # was untested too. Coverage given up there.
-internal/replay/step.go	due := start.Add(clock.Next(s.At(rec.Timestamp, pass)))	due := start	./internal/replay/	integration	-run TestLive
+internal/replay/conditions.go	return start.Add(clock.Next(k.s.At(ts, k.pass))), -1	return start, -1	./internal/replay/	unit	-run ^TestPlainSendTimeIsTodays$
 internal/replay/step.go	if !due.Before(end) || step.Err() != nil {	if step.Err() != nil {	./internal/replay/	integration	-run TestLive
 internal/replay/step.go	if wait := time.Until(due); wait > sendEarly {	if wait := time.Until(due); wait > sendEarly && false {	./internal/replay/	integration	-run TestLive
 internal/replay/step.go	if err := s.Check(step); err != nil {	if err := s.Check(step); err != nil && false {	./internal/replay/	integration	-run TestLive

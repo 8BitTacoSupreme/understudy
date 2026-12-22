@@ -104,3 +104,15 @@ func (j Jitter) draw(topic uint64, partition int32, offset int64, pass int) time
 	}
 	return time.Duration(h%(uint64(j.Max/time.Microsecond)+1)) * time.Microsecond
 }
+
+// shaper is one sender's send-time line (Rulings R7, R19).
+type shaper struct {
+	s    Schedule // the call's: multiple, Timeline, JitterMax, Loop
+	pass int      // the call's pass, for At
+}
+
+// sendTime is when a record is due, and the index of the event whose span holds it (-1:
+// none).
+func (k shaper) sendTime(start time.Time, clock *PartitionClock, ts time.Time, offset int64) (time.Time, int) {
+	return start.Add(clock.Next(k.s.At(ts, k.pass))), -1
+}

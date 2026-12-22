@@ -158,6 +158,37 @@ func TestTimelineBoundaries(t *testing.T) {
 	}
 }
 
+// S6, U9: with no conditions a due time is today's, byte for byte, across a pass boundary.
+// want was taken from 124c8db's start.Add(clock.Next(s.At(rec.Timestamp, pass))), with one
+// clock throughout.
+func TestPlainSendTimeIsTodays(t *testing.T) {
+	s := Schedule{From: from, Length: 10 * time.Minute, Multiple: 3, Loop: true}
+	start := time.Date(2026, 12, 22, 12, 0, 0, 123456789, time.UTC)
+	clock := &PartitionClock{}
+	k := []shaper{{s: s, pass: 0}, {s: s, pass: 1}}
+	for i, c := range []struct {
+		in   time.Duration // ts − From
+		pass int
+		want time.Duration
+	}{
+		{-1000000000, 0, 0}, // stamped before From: goes first
+		{1, 0, 0},
+		{7000001, 0, 2333333},
+		{299999999999, 0, 99999999999},
+		{200000000000, 0, 99999999999}, // stamped earlier than the record ahead: held behind it
+		{599999999999, 0, 199999999999},
+		{0, 1, 200000000000}, // the pass boundary
+		{1, 1, 200000000000},
+		{333333333333, 1, 311111111111},
+	} {
+		due, ev := k[c.pass].sendTime(start, clock, from.Add(c.in), int64(i))
+		if got := due.Sub(start); got != c.want || ev != -1 {
+			t.Errorf("row %d (ts − From %d ns, pass %d): due start + %d ns, event %d; want start + %d ns, event -1",
+				i+1, int64(c.in), c.pass, int64(got), ev, int64(c.want))
+		}
+	}
+}
+
 // U8, golden: computed once and frozen. The mix is ours (FNV-1a and splitmix64), so these
 // are the same on every GOARCH, s390x's big-endian included (make test-s390x).
 func TestJitterDrawIsFrozen(t *testing.T) {

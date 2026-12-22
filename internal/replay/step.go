@@ -119,8 +119,9 @@ func (r *Replayer) StepUntil(ctx, until context.Context, multiple float64, step 
 					if after != nil {
 						<-after
 					}
+					k := shaper{s: s, pass: pass}
 					for rec := range ch { // past the step: drain until the reader stops
-						due := start.Add(clock.Next(s.At(rec.Timestamp, pass)))
+						due, _ := k.sendTime(start, clock, rec.Timestamp, rec.Offset)
 						r.Producer.sendAt(ctx, sctx, end, rec, rt, due, base+int64(pass))
 					}
 				}(rt, p, clocks[rt.Source][p], ch, pass, prev[rt.Source][p], d)
