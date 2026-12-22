@@ -38,6 +38,7 @@ type Group struct {
 	members []*member
 	st      *Stats       // the broker throttle the members were given
 	read    atomic.Int64 // records the members polled
+	onRead  func(topic string, partition int32, offset int64, at time.Time)
 
 	// What a rejoin needs to start members again.
 	conn           []kgo.Opt
@@ -52,6 +53,18 @@ type Group struct {
 	mu     sync.Mutex
 	events []groupEvent
 }
+
+// readHook gives the joiner each record a member's fetch buffered, timed as the observer times its reads.
+type readHook struct {
+	read func(topic string, partition int32, offset int64, at time.Time)
+}
+
+func (h readHook) OnFetchRecordBuffered(r *kgo.Record) {
+	at := time.Now() // first, as the observer's hook does
+	h.read(r.Topic, r.Partition, r.Offset, at)
+}
+
+var _ kgo.HookFetchRecordBuffered = readHook{}
 
 // member is one client of the group, with the partitions its callbacks say it holds.
 type member struct {
@@ -146,9 +159,10 @@ func unreset(ends map[string]map[int32]int64, members ...kadm.TopicsSet) error {
 // every member has joined. If that takes longer than wait, or the commit or a client
 // fails, it stops what it started and says why, with the ACL the group needs; if ctx ends
 // it, it still stops what it started, and the error is ctx's. conn reaches the target
-// (kconn.Opts).
+// (kconn.Opts). When read isn't nil, every member gives it each record its fetch buffered,
+// with the time it was buffered.
 func StartGroup(ctx context.Context, conn []kgo.Opt, name string, members int, commitInterval time.Duration,
-	start map[string]map[int32]int64, wait time.Duration) (*Group, error) {
+	start map[string]map[int32]int64, wait time.Duration, read func(topic string, partition int32, offset int64, at time.Time)) (*Group, error) {
 	fail := func(cause error) error {
 		if errors.Is(cause, ctx.Err()) { // the caller ended the start (ctx.Err() is nil until then): no ACL to blame
 			return fmt.Errorf("consumer group %s: %w", name, cause)
@@ -186,7 +200,7 @@ func StartGroup(ctx context.Context, conn []kgo.Opt, name string, members int, c
 		admCl.Close()
 		return nil, fail(err)
 	}
-	g.conn, g.topics, g.nmembers, g.commitInterval, g.start = conn, topics, members, commitInterval, start
+	g.conn, g.topics, g.nmembers, g.commitInterval, g.start, g.onRead = conn, topics, members, commitInterval, start, read
 	if err := g.join(ctx, kgo.NewOffset().AtEnd(), wait); err != nil {
 		return nil, abort(err)
 	}
@@ -202,7 +216,7 @@ func (g *Group) join(ctx context.Context, resetTo kgo.Offset, wait time.Duration
 	g.stop = stop
 	for range g.nmembers {
 		m := &member{resets: make(chan reset)}
-		cl, err := kgo.NewClient(slices.Concat(g.conn, []kgo.Opt{
+		opts := []kgo.Opt{
 			kgo.ClientID(GroupClientID),
 			kgo.ConsumerGroup(g.name),
 			kgo.ConsumeTopics(g.topics...),
@@ -219,7 +233,11 @@ func (g *Group) join(ctx context.Context, resetTo kgo.Offset, wait time.Duration
 			}),
 			kgo.OnPartitionsLost(func(_ context.Context, cl *kgo.Client, ps map[string][]int32) { g.moved(cl, m, ps, false) }),
 			kgo.WithHooks(throttleHook{g.st}),
-		})...)
+		}
+		if g.onRead != nil {
+			opts = append(opts, kgo.WithHooks(readHook{g.onRead}))
+		}
+		cl, err := kgo.NewClient(slices.Concat(g.conn, opts)...)
 		if err != nil {
 			return err
 		}

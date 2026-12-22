@@ -60,9 +60,12 @@ func (e *engine) openSession(ctx context.Context) (*session, error) {
 		return nil, err
 	}
 	s := &session{start: start, cluster: e.cluster, out: e.o.Out}
+	// The joiner exists before the group, so a member's hook never sees a nil one.
+	s.obs = consume.NewKeyedObserver(func(t string, part int32, off int64, at time.Time) { s.j.Read(t, part, off, at) })
+	s.j = replay.NewJoiner(s.obs.RecordE2E)
 	if name := ownGroup(e.cfg, e.r.RunID); name != "" {
 		c := e.cfg.Target.Consumers
-		s.group, err = replay.StartGroup(ctx, e.conn, name, *c.Members, time.Duration(*c.CommitIntervalMs)*time.Millisecond, start, groupStartWait)
+		s.group, err = replay.StartGroup(ctx, e.conn, name, *c.Members, time.Duration(*c.CommitIntervalMs)*time.Millisecond, start, groupStartWait, s.j.GroupRead)
 		if err != nil {
 			return nil, err
 		}
@@ -79,8 +82,6 @@ func (e *engine) openSession(ctx context.Context) (*session, error) {
 		}
 		return nil, err
 	}
-	s.obs = consume.NewKeyedObserver(func(t string, part int32, off int64, at time.Time) { s.j.Read(t, part, off, at) })
-	s.j = replay.NewJoiner(s.obs.RecordE2E)
 	var octx context.Context
 	octx, s.stopObserver = context.WithCancel(context.Background())
 	s.owg.Add(1)
