@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kadm"
+	"github.com/twmb/franz-go/pkg/kgo"
 )
 
 // A reset must reach every partition it was given: one that lands in a rebalance can find
@@ -115,5 +116,33 @@ func TestRejoinRefusesWhileMembersStillRun(t *testing.T) {
 	}
 	if len(g.members) != 1 {
 		t.Errorf("Rejoin left %d members; want the caller's 1 untouched", len(g.members))
+	}
+}
+
+// Every record a member's fetch buffered goes to the joiner with the time it was buffered,
+// taken before anything else, as the observer's hook takes it.
+func TestReadHookTimesTheBufferedRecord(t *testing.T) {
+	type call struct {
+		topic     string
+		partition int32
+		offset    int64
+		at        time.Time
+	}
+	var calls []call
+	h := readHook{read: func(topic string, partition int32, offset int64, at time.Time) {
+		calls = append(calls, call{topic, partition, offset, at})
+	}}
+	before := time.Now()
+	h.OnFetchRecordBuffered(&kgo.Record{Topic: "t", Partition: 2, Offset: 41})
+	after := time.Now()
+	if len(calls) != 1 {
+		t.Fatalf("read called %d times, want 1", len(calls))
+	}
+	c := calls[0]
+	if c.topic != "t" || c.partition != 2 || c.offset != 41 {
+		t.Errorf("read got (%s, %d, %d), want (t, 2, 41)", c.topic, c.partition, c.offset)
+	}
+	if c.at.Before(before) || c.at.After(after) {
+		t.Errorf("read time %v, want within [%v, %v]", c.at, before, after)
 	}
 }

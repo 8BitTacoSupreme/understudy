@@ -357,6 +357,9 @@ func steps(r *run.Result) [][]string {
 	head = append(head, "rh_idle_min", "produce_total_time_ms_max",
 		"under_replicated_max", "isr_shrinks", "node_cpu_busy_max", "node_cpu_steal_max", "reconciliation_diff_pct", "reader_connections",
 		"host_load1", "understudy_cores", "cpus", "throttled_ms", "lag_growth_per_min", "lag_last", "consumer_throttled_ms")
+	head = append(head, "group_e2e_n")
+	head = append(head, distributionHead("group_e2e")...)
+	head = append(head, "group_missed")
 	rows := [][]string{head}
 	if r.KeepUp == nil {
 		return rows
@@ -379,7 +382,7 @@ func steps(r *run.Result) [][]string {
 		if c := s.Consumer; c != nil {
 			lagGrowth, lagLast, consumerThrottled = c.LagGrowthPerMin, c.LagLast, c.ThrottledMs
 		}
-		rows = append(rows, append(row,
+		row = append(row,
 			num(worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.RequestHandlerIdle }, true)),
 			num(worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.ProduceTotalTimeMs }, false)),
 			num(worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.UnderReplicatedMax }, false)),
@@ -389,7 +392,8 @@ func steps(r *run.Result) [][]string {
 			num(s.Reconcile.DiffPct), i64(s.ReaderConnections),
 			num(s.Host.Load1), num(s.Host.Cores), cpus, num(s.Send.ThrottledMs),
 			num(lagGrowth), num(lagLast), num(consumerThrottled),
-		))
+		)
+		rows = append(rows, append(row, groupE2ECells(s.GroupE2E)...))
 	}
 	return rows
 }
@@ -437,4 +441,13 @@ func sortedKeys(m map[string]string) []string {
 	}
 	sort.Strings(ks)
 	return ks
+}
+
+// groupE2ECells is a step's group E2E columns in steps.csv: group_e2e_n, the distribution,
+// group_missed. The group off: all eight cells empty, never 0.
+func groupE2ECells(g run.GroupE2E) []string {
+	if g.Members == 0 {
+		return make([]string, 2+len(distribution))
+	}
+	return append(append([]string{strconv.FormatInt(g.E2E.N, 10)}, distributionRow(g.E2E)...), strconv.FormatInt(g.Missed, 10))
 }

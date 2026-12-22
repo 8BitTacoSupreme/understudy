@@ -428,7 +428,7 @@ func TestLiveConsumerQuotaFailsKeepUpOnLag(t *testing.T) {
 	var got []string
 	for _, s := range r.KeepUp.Steps {
 		got = append(got, fmt.Sprintf("%gx %s", s.Multiple, s.Verdict.Status))
-		t.Logf("%gx: %s %q; consumer %+v", s.Multiple, s.Verdict.Status, s.Verdict.Reasons, s.Consumer)
+		t.Logf("%gx: %s %q; consumer %+v; %s", s.Multiple, s.Verdict.Status, s.Verdict.Reasons, s.Consumer, groupSkew(s))
 	}
 	if len(r.KeepUp.Steps) != 3 || got[0] != "0.25x pass" || got[1] != "1x fail" || !r.KeepUp.Steps[2].Refine || r.KeepUp.Steps[2].Multiple != 0.63 {
 		t.Fatalf("steps = %v, want 0.25x pass, 1x fail, then the 0.63x refine step", got)
@@ -443,6 +443,17 @@ func TestLiveConsumerQuotaFailsKeepUpOnLag(t *testing.T) {
 			strings.Contains(r, "to Understudy's consumer: a client quota or a cluster limit")
 	}) {
 		t.Errorf("1x reasons %q: want one reason saying the consumer lag grew, held back by the broker's throttle", one.Verdict.Reasons)
+	}
+	// Reader skew, gross case (measured 3/3 before asserted: group p99 9789 ms vs observer
+	// 7 ms, missed about 1295): the throttled group reads late, so its E2E tail is far above
+	// the observer's and it hasn't fetched records acked during the step. p50 isn't asserted
+	// (measured +0.3 ms only). Reported, never judged, so this is the test's check, not the verdict's.
+	if gp, op := one.GroupE2E.E2E.P99, one.E2E.E2E.P99; !(gp-op > 1000) {
+		t.Errorf("1x: group E2E p99 %.1f ms vs observer p99 %.1f ms (diff %+.1f), want the group's more than 1000 ms above: the group's reads aren't the throttled ones",
+			gp, op, gp-op)
+	}
+	if one.GroupE2E.Missed <= 0 {
+		t.Errorf("1x: group missed %d, want > 0: the throttled group hadn't fetched records acked during the step", one.GroupE2E.Missed)
 	}
 	// The known answer: the group reads Q bytes/s of the R bytes/s landing, b bytes a record.
 	a, z := fullSeconds(one.WindowStart, one.WindowEnd)

@@ -41,9 +41,9 @@ func TestVerdictsOrder(t *testing.T) {
 }
 
 // run.json version 8 adds broker_loss.
-func TestResultSchemaVersionIs8(t *testing.T) {
-	if ResultSchemaVersion != 8 {
-		t.Errorf("ResultSchemaVersion = %d, want 8 (broker_loss)", ResultSchemaVersion)
+func TestResultSchemaVersionIs9(t *testing.T) {
+	if ResultSchemaVersion != 9 {
+		t.Errorf("ResultSchemaVersion = %d, want 9 (group_e2e)", ResultSchemaVersion)
 	}
 }
 

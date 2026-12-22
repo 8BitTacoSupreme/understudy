@@ -858,7 +858,7 @@ func startLiveGroup(t *testing.T, adm *kadm.Client, conn []kgo.Opt, members int,
 	cleanupGroup(t, adm, name)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	g, err := StartGroup(ctx, conn, name, members, commitInterval, start, 30*time.Second)
+	g, err := StartGroup(ctx, conn, name, members, commitInterval, start, 30*time.Second, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1040,7 +1040,7 @@ func TestLiveGroupNotReadyInTimeIsRemoved(t *testing.T) {
 	name := liveGroupName()
 	cleanupGroup(t, adm, name)
 	refused := []kgo.Opt{kgo.SeedBrokers(boot), kgo.SessionTimeout(31 * time.Minute)}
-	_, err := StartGroup(ctx, refused, name, 2, time.Second, map[string]map[int32]int64{topic: {0: 0, 1: 0, 2: 0}}, 2*time.Second)
+	_, err := StartGroup(ctx, refused, name, 2, time.Second, map[string]map[int32]int64{topic: {0: 0, 1: 0, 2: 0}}, 2*time.Second, nil)
 	want := "consumer group " + name + `: 0 of 3 partitions assigned after 2s: Understudy's own group needs READ on consumer groups prefixed "understudy-"; set target.consumers.members: 0 to run without it`
 	if err == nil || err.Error() != want {
 		t.Fatalf("StartGroup with every join refused: %v; want %s", err, want)
@@ -1068,7 +1068,7 @@ func TestLiveGroupCancelledStartIsRemovedAndBlamesNoACL(t *testing.T) {
 	refused := []kgo.Opt{kgo.SeedBrokers(boot), kgo.SessionTimeout(31 * time.Minute)}
 	sctx, scancel := context.WithTimeout(ctx, 3*time.Second)
 	defer scancel()
-	_, err := StartGroup(sctx, refused, name, 2, time.Second, map[string]map[int32]int64{topic: {0: 0, 1: 0, 2: 0}}, time.Minute)
+	_, err := StartGroup(sctx, refused, name, 2, time.Second, map[string]map[int32]int64{topic: {0: 0, 1: 0, 2: 0}}, time.Minute, nil)
 	if err == nil {
 		t.Fatal("StartGroup with every join refused and its ctx ending: no error")
 	}

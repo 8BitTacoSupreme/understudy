@@ -250,7 +250,7 @@ func TestMeasuredZeroThrottleIsZero(t *testing.T) {
 		t.Errorf("report.md has no measured 0.0 throttle cell")
 	}
 	rows := steps(r)
-	last := rows[2][len(rows[2])-4] // throttled_ms, before the three lag columns
+	last := rows[2][43-1] // throttled_ms, before the three lag columns
 	if last != "0" {
 		t.Errorf("steps.csv step 1 throttled_ms = %q, want a measured 0", last)
 	}
@@ -266,11 +266,11 @@ func TestKeepUpOutputs(t *testing.T) {
 		"The replay reader opened 5 broker connections on cluster g (one client per step; steps.csv has each step's count).",
 		"The source topics are on the target cluster",
 		"| Step | Multiple | Result | Landed / sent / scheduled |",
-		"| Send delay p50 / p90 / p99 / max | Time to ack p50 / p90 / p99 / max | E2E p50 / p90 / p99 / max |",
-		"| 0 | 1x | pass | 4000 / 4000 / 4000 | 200000 | 0.5 / 1.0 / 1.5 / 3.0 ms | 2.0 / 3.0 / 4.0 / 8.0 ms | 5.00 / 6.00 / 7.50 / 12.00 ms | 95.0% | 0.400 ms | 12.3 / 3.1 | 4.2 | n/a | n/a |  |",
+		"| Send delay p50 / p90 / p99 / max | Time to ack p50 / p90 / p99 / max | E2E p50 / p90 / p99 / max | Group E2E p50 / p90 / p99 / max |",
+		"| 0 | 1x | pass | 4000 / 4000 / 4000 | 200000 | 0.5 / 1.0 / 1.5 / 3.0 ms | 2.0 / 3.0 / 4.0 / 8.0 ms | 5.00 / 6.00 / 7.50 / 12.00 ms | n/a (group off) | 95.0% | 0.400 ms | 12.3 / 3.1 | 4.2 | n/a | n/a |  |",
 		"| Produce ms (worst) | Host load / Understudy cores | Throttled s | Lag growth /min (end) | Consumer throttled s | Reasons |",
 		// Step 1 has no host evidence: n/a with the reasons, never "0.0 / 0.0" and never blank.
-		"| 1 | 2x | **fail** | 5900 / 6000 / 8000 | 300000 | 900.0 / 1500.0 / 1800.0 / 2500.0 ms | 700.0 / 1200.0 / 1500.0 / 2400.0 ms | 300.00 / 600.00 / 900.00 / 1500.00 ms | 10.0% | 9.000 ms | n/a (no samples in the window) / n/a (fewer than two samples in the window) | n/a (acks=0: no produce response carries a throttle) | n/a | n/a | E2E p99 900.0 ms is over the 100 ms threshold; request handlers 10% idle on broker 1 (below 20%) |",
+		"| 1 | 2x | **fail** | 5900 / 6000 / 8000 | 300000 | 900.0 / 1500.0 / 1800.0 / 2500.0 ms | 700.0 / 1200.0 / 1500.0 / 2400.0 ms | 300.00 / 600.00 / 900.00 / 1500.00 ms | n/a (group off) | 10.0% | 9.000 ms | n/a (no samples in the window) / n/a (fewer than two samples in the window) | n/a (acks=0: no produce response carries a throttle) | n/a | n/a | E2E p99 900.0 ms is over the 100 ms threshold; request handlers 10% idle on broker 1 (below 20%) |",
 		"| 1 (2x) | 1 | 4/5 |", // per-step broker row
 		"- 21:01:10Z step 1 http://b1/metrics: timeout",
 		"| producer | understudy-replay | linger.ms | 5 (ProducerLinger) |",
@@ -308,8 +308,8 @@ func TestKeepUpOutputs(t *testing.T) {
 	}
 	// Step 0 has host evidence and a throttle: the CSV row ends with its columns, appended after reader_connections.
 	// The three lag columns follow it.
-	if row, n := rows[1], len(rows[1]); n < 8 || row[n-8] != "2" || row[n-7] != "12.3" || row[n-6] != "3.1" || row[n-5] != "10" || row[n-4] != "4200" {
-		t.Errorf("steps.csv step 0 ends %q, want ...,reader_connections 2, 12.3, 3.1, 10, throttled_ms 4200, three lag cells", row[max(0, n-8):])
+	if row := rows[1]; len(row) < 54 || row[38] != "2" || row[39] != "12.3" || row[40] != "3.1" || row[41] != "10" || row[42] != "4200" {
+		t.Errorf("steps.csv step 0 columns 38-42 are %q, want reader_connections 2, 12.3, 3.1, 10, throttled_ms 4200", row[38:min(43, len(row))])
 	}
 	// Step 1 ran with acks=0, so no response carried a throttle: an empty cell, never 0.
 	if i, ok := col["throttled_ms"]; !ok || rows[2][i] != "" {
@@ -1010,19 +1010,103 @@ func TestStepsCSVLagColumns(t *testing.T) {
 	r.KeepUp.Steps[1].Consumer = &run.StepConsumer{LagGrowthPerMin: unknown("few samples"), LagLast: unknown("few samples"), ThrottledMs: unknown("no members")}
 	rows := steps(r)
 	head, n := rows[0], len(rows[0])
-	if got := strings.Join(head[n-3:], ","); got != "lag_growth_per_min,lag_last,consumer_throttled_ms" {
-		t.Fatalf("steps.csv ends with columns %q", got)
+	// The lag columns sit at 43-45 from the start; the group's eight are appended after them.
+	if got := strings.Join(head[43:46], ","); got != "lag_growth_per_min,lag_last,consumer_throttled_ms" {
+		t.Fatalf("steps.csv columns 43-45 are %q", got)
 	}
-	if got := strings.Join(rows[1][n-3:], ","); got != "120,3400,1500" {
+	if got := strings.Join(rows[1][43:46], ","); got != "120,3400,1500" {
 		t.Errorf("step 0 lag cells = %q, want 120,3400,1500", got)
 	}
-	if got := strings.Join(rows[2][n-3:], ","); got != ",," {
+	if got := strings.Join(rows[2][43:46], ","); got != ",," {
 		t.Errorf("step 1 (unknown) lag cells = %q, want three empty cells", got)
 	}
 	// A schema-5 step has no Consumer: empty cells, and the row is as wide as the header.
 	r.KeepUp.Steps[0].Consumer = nil
 	rows = steps(r)
-	if len(rows[1]) != n || strings.Join(rows[1][n-3:], ",") != ",," {
-		t.Errorf("schema-5 step: %d cells (header %d), tail %q, want three empty cells", len(rows[1]), n, rows[1][n-3:])
+	if len(rows[1]) != n || strings.Join(rows[1][43:46], ",") != ",," {
+		t.Errorf("schema-5 step: %d cells (header %d), lag cells %q, want three empty cells", len(rows[1]), n, rows[1][43:46])
+	}
+}
+
+// The 46 columns that existed before reader skew keep their names and positions, and the
+// group's eight are appended after them.
+func TestStepsCSVKeepsItsColumns(t *testing.T) {
+	want := strings.Split("step,multiple,refine,status,reasons,window_start,window_seconds,scheduled,sent,acked,failed,send_bytes_per_sec,"+
+		"send_delay_p50_ms,send_delay_p90_ms,send_delay_p95_ms,send_delay_p99_ms,send_delay_p999_ms,send_delay_max_ms,"+
+		"ack_p50_ms,ack_p90_ms,ack_p95_ms,ack_p99_ms,ack_p999_ms,ack_max_ms,"+
+		"e2e_n,e2e_p50_ms,e2e_p90_ms,e2e_p95_ms,e2e_p99_ms,e2e_p999_ms,e2e_max_ms,"+
+		"rh_idle_min,produce_total_time_ms_max,under_replicated_max,isr_shrinks,node_cpu_busy_max,node_cpu_steal_max,reconciliation_diff_pct,reader_connections,"+
+		"host_load1,understudy_cores,cpus,throttled_ms,lag_growth_per_min,lag_last,consumer_throttled_ms", ",")
+	if len(want) != 46 {
+		t.Fatalf("the pinned list has %d names, want 46", len(want))
+	}
+	rows := steps(keepUpSample())
+	head := rows[0]
+	if len(head) != 54 {
+		t.Fatalf("steps.csv has %d columns, want 54", len(head))
+	}
+	if got, w := strings.Join(head[:46], ","), strings.Join(want, ","); got != w {
+		t.Errorf("the first 46 columns changed:\n got %s\nwant %s", got, w)
+	}
+	if got, w := strings.Join(head[46:], ","), "group_e2e_n,group_e2e_p50_ms,group_e2e_p90_ms,group_e2e_p95_ms,group_e2e_p99_ms,group_e2e_p999_ms,group_e2e_max_ms,group_missed"; got != w {
+		t.Errorf("the appended columns = %s, want %s", got, w)
+	}
+}
+
+func TestStepsCSVGroupE2ECells(t *testing.T) {
+	r := keepUpSample()
+	r.KeepUp.Steps[0].GroupE2E = run.GroupE2E{Members: 1, Missed: 3,
+		E2E: consume.Latency{OK: true, N: 3990, P50: 5.1, P90: 6.2, P95: 6.9, P99: 7.6, P999: 10.2, Max: 12.4}}
+	r.KeepUp.Steps[1].GroupE2E = run.GroupE2E{Members: 3, Missed: 12, Why: "the group read none of the window's records"}
+	r.KeepUp.Steps = append(r.KeepUp.Steps, r.KeepUp.Steps[0])
+	r.KeepUp.Steps[2].GroupE2E = run.GroupE2E{Why: "Understudy's consumer group is off (target.consumers.members: 0)"}
+	rows := steps(r)
+	for i, want := range []string{"3990,5.1,6.2,6.9,7.6,10.2,12.4,3", "0,,,,,,,12", ",,,,,,,"} {
+		if len(rows[i+1]) != len(rows[0]) {
+			t.Errorf("step %d has %d cells, header has %d", i, len(rows[i+1]), len(rows[0]))
+			continue
+		}
+		if got := strings.Join(rows[i+1][46:], ","); got != want {
+			t.Errorf("step %d group cells = %q, want %q", i, got, want)
+		}
+	}
+}
+
+func TestMarkdownGroupE2ECell(t *testing.T) {
+	d := consume.Latency{OK: true, N: 3990, P50: 5.1, P90: 6.2, P95: 6.9, P99: 7.6, P999: 10.2, Max: 12.4}
+	const dd = "5.10 / 6.20 / 7.60 / 12.40 ms"
+	for _, c := range []struct {
+		name string
+		g    run.GroupE2E
+		want string
+	}{
+		{"missed", run.GroupE2E{Members: 1, E2E: d, Missed: 3}, dd + "; 3 missed"},
+		{"clean", run.GroupE2E{Members: 1, E2E: d}, dd},
+		{"cap, nothing missed", run.GroupE2E{Members: 1, E2E: d, CapReached: true}, dd + " (cap reached)"},
+		{"none read, cap, missed", run.GroupE2E{Members: 1, Missed: 12, CapReached: true}, "n/a (read none of the window); 12 missed (cap reached)"},
+		{"off", run.GroupE2E{Why: "Understudy's consumer group is off (target.consumers.members: 0)"}, "n/a (group off)"},
+	} {
+		r := keepUpSample()
+		r.KeepUp.Steps = r.KeepUp.Steps[:1]
+		r.KeepUp.Steps[0].GroupE2E = c.g
+		md := Markdown(r)
+		if want := "| E2E p50 / p90 / p99 / max | Group E2E p50 / p90 / p99 / max | RH idle (worst) |"; !strings.Contains(md, want) {
+			t.Errorf("%s: the header lacks %q", c.name, want)
+		}
+		if want := "\n|" + strings.Repeat("---|", 16) + "\n"; !strings.Contains(md, want) {
+			t.Errorf("%s: the separator row isn't 16 columns wide", c.name)
+		}
+		if want := "| 5.00 / 6.00 / 7.50 / 12.00 ms | " + c.want + " | 95.0% |"; !strings.Contains(md, want) {
+			t.Errorf("%s: report.md lacks %q", c.name, want)
+		}
+		if got, on := strings.Contains(md, "Group E2E is Understudy's own consumer group's end-to-end latency"), c.g.Members > 0; got != on {
+			t.Errorf("%s: note present = %v, want %v", c.name, got, on)
+		}
+	}
+	r := keepUpSample()
+	r.KeepUp.Steps[0].GroupE2E = run.GroupE2E{Members: 1, E2E: d}
+	const note = "Group E2E is Understudy's own consumer group's end-to-end latency, timed as the observer's is: each member takes a record's read time when its fetch is buffered, against the same send times, on the same clock, over the same window. With one member the group fetches as the observer does, so the two should agree; with more, each member has its own fetch per broker. Missed counts records acked during the step that the group had not fetched by the step's end. Cap reached: 1,000,000 records were already waiting for the group, so later ones weren't timed and count as missed. Reported, never judged."
+	if md := Markdown(r); !strings.Contains(md, "\n\n"+note+"\n") {
+		t.Errorf("report.md lacks the group note as its own paragraph")
 	}
 }

@@ -26,8 +26,10 @@ import (
 // rebalances in the window), and observed_groups per step (mirror) or for the window
 // (observe). 7: catch_up (mirror mode: catch-up's status, verdict, phases, backlog and
 // drain). 8: broker_loss (mirror mode: broker-loss's status, verdict, the event's times,
-// recovery, latency and sends).
-const ResultSchemaVersion = 8
+// recovery, latency and sends). 9: steps[].group_e2e (mirror mode: Understudy's own group's
+// E2E in each keep-up step's window, beside the observer's, with missed: records acked during
+// the step and not fetched by the group by the step's end; reported, never judged).
+const ResultSchemaVersion = 9
 
 // Result is everything a run produced. It is written as run.json, and every other output
 // file is derived from it.

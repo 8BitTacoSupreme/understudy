@@ -52,6 +52,8 @@ type Step struct {
 	// groups in target.observeGroups over it, reported, never judged.
 	Consumer       *StepConsumer   `json:"consumer,omitempty"`
 	ObservedGroups []ObservedGroup `json:"observed_groups,omitempty"`
+	// GroupE2E is Understudy's own group's E2E beside E2E's: reported, never judged.
+	GroupE2E GroupE2E `json:"group_e2e"`
 }
 
 // StepConsumer is Understudy's own consumer group in a step's window. Growth is the

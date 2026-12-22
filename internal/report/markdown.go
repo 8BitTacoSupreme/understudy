@@ -268,8 +268,8 @@ func keepUpMarkdown(p func(string, ...any), r *run.Result) {
 	}
 	// Landed is what the broker acknowledged; sent only means Understudy's producer took it.
 	// Each distribution is of every value in the step's window (steps.csv has p95 and p99.9).
-	p("| Step | Multiple | Result | Landed / sent / scheduled | Sent B/s | Send delay p50 / p90 / p99 / max | Time to ack p50 / p90 / p99 / max | E2E p50 / p90 / p99 / max | RH idle (worst) | Produce ms (worst) | Host load / Understudy cores | Throttled s | Lag growth /min (end) | Consumer throttled s | Reasons |")
-	p("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+	p("| Step | Multiple | Result | Landed / sent / scheduled | Sent B/s | Send delay p50 / p90 / p99 / max | Time to ack p50 / p90 / p99 / max | E2E p50 / p90 / p99 / max | Group E2E p50 / p90 / p99 / max | RH idle (worst) | Produce ms (worst) | Host load / Understudy cores | Throttled s | Lag growth /min (end) | Consumer throttled s | Reasons |")
+	p("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
 	for _, s := range ku.Steps {
 		status := s.Verdict.Status
 		if status != "pass" {
@@ -283,15 +283,22 @@ func keepUpMarkdown(p func(string, ...any), r *run.Result) {
 		if c := s.Consumer; c != nil {
 			lagCell, consumerThrottle = lagGrowthCell(c.LagGrowthPerMin, c.LagLast), v(c.ThrottledMs, "", 0.001, 1)
 		}
-		p("| %d | %s | %s | %d / %d / %d | %.0f | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |", s.Index, mult, status,
+		p("| %d | %s | %s | %d / %d / %d | %.0f | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |", s.Index, mult, status,
 			s.Send.Acked, s.Send.Sent, s.Send.Scheduled,
-			s.Send.BytesPerSec, dist(s.Send.Delay, 1), dist(s.Send.Ack, 1), dist(s.E2E.E2E, 2),
+			s.Send.BytesPerSec, dist(s.Send.Delay, 1), dist(s.Send.Ack, 1), dist(s.E2E.E2E, 2), groupE2ECell(s.GroupE2E),
 			pct(worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.RequestHandlerIdle }, true)),
 			v(worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.ProduceTotalTimeMs }, false), " ms", 1, 3),
 			hostCell(s.Host), v(s.Send.ThrottledMs, "", 0.001, 1), lagCell, consumerThrottle,
 			esc(strings.Join(s.Verdict.Reasons, "; ")))
 	}
 	p("")
+	for _, s := range ku.Steps {
+		if s.GroupE2E.Members > 0 {
+			p("Group E2E is Understudy's own consumer group's end-to-end latency, timed as the observer's is: each member takes a record's read time when its fetch is buffered, against the same send times, on the same clock, over the same window. With one member the group fetches as the observer does, so the two should agree; with more, each member has its own fetch per broker. Missed counts records acked during the step that the group had not fetched by the step's end. Cap reached: 1,000,000 records were already waiting for the group, so later ones weren't timed and count as missed. Reported, never judged.")
+			p("")
+			break
+		}
+	}
 }
 
 // lagGrowthCell is "+120 (3400)": the lag's growth per minute and, in brackets, the lag
@@ -614,4 +621,22 @@ func poolNames(r *run.Result) string {
 		return "none"
 	}
 	return strings.Join(out, ", ")
+}
+
+// groupE2ECell is a step's group E2E cell in the keep-up table.
+func groupE2ECell(g run.GroupE2E) string {
+	if g.Members == 0 {
+		return "n/a (group off)"
+	}
+	cell := dist(g.E2E, 2)
+	if !g.E2E.OK {
+		cell = "n/a (read none of the window)"
+	}
+	if g.Missed > 0 {
+		cell += fmt.Sprintf("; %d missed", g.Missed)
+	}
+	if g.CapReached {
+		cell += " (cap reached)"
+	}
+	return cell
 }

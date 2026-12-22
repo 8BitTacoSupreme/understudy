@@ -30,6 +30,9 @@ type session struct {
 	group *replay.Group              // Understudy's own consumer group; nil when it is off
 	start map[string]map[int32]int64 // where the observer started on each replayAs partition
 
+	// groupE2E is the group's E2E store, as obs is the observer's; nil when the group is off.
+	groupE2E *consume.Observer
+
 	cluster *config.Cluster // the target: the delete command a group left behind names
 	out     io.Writer       // the run's progress output: where that note is also printed
 
@@ -60,12 +63,18 @@ func (e *engine) openSession(ctx context.Context) (*session, error) {
 		return nil, err
 	}
 	s := &session{start: start, cluster: e.cluster, out: e.o.Out}
+	// The joiner exists before the group, so a member's hook never sees a nil one.
+	s.obs = consume.NewKeyedObserver(func(t string, part int32, off int64, at time.Time) { s.j.Read(t, part, off, at) })
+	s.j = replay.NewJoiner(s.obs.RecordE2E)
 	if name := ownGroup(e.cfg, e.r.RunID); name != "" {
 		c := e.cfg.Target.Consumers
-		s.group, err = replay.StartGroup(ctx, e.conn, name, *c.Members, time.Duration(*c.CommitIntervalMs)*time.Millisecond, start, groupStartWait)
+		s.group, err = replay.StartGroup(ctx, e.conn, name, *c.Members, time.Duration(*c.CommitIntervalMs)*time.Millisecond, start, groupStartWait, s.j.GroupRead)
 		if err != nil {
 			return nil, err
 		}
+		// Before keepUp can start timing: the joiner has no group recorder until this.
+		s.groupE2E = consume.NewObserver()
+		s.j.SetGroupRecorder(s.groupE2E.RecordE2E)
 	}
 	// fail stops what openSession started, the group last, and returns err.
 	fail := func(err error) (*session, error) {
@@ -79,8 +88,6 @@ func (e *engine) openSession(ctx context.Context) (*session, error) {
 		}
 		return nil, err
 	}
-	s.obs = consume.NewKeyedObserver(func(t string, part int32, off int64, at time.Time) { s.j.Read(t, part, off, at) })
-	s.j = replay.NewJoiner(s.obs.RecordE2E)
 	var octx context.Context
 	octx, s.stopObserver = context.WithCancel(context.Background())
 	s.owg.Add(1)
