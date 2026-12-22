@@ -3,12 +3,12 @@
 **Will your Kafka and Flink platform hold real peak? Find out with your own traffic, in an afternoon, with no performance engineer needed.**
 
 - **Keep-up:** replays a recorded window of your real traffic at 1×, 2×, 3× and 5× its rate, judges each step (including whether Understudy's own consumer group fell behind), and narrows the range between the last pass and the first fail.
-- **Catch-up:** times how long the cluster takes to clear a backlog (by default 60 minutes of peak traffic) once a consumer comes back.
+- **Catch-up:** times how long the cluster takes to clear a backlog (by default 60 minutes of peak traffic) once Understudy's own consumer group comes back.
 - **Broker loss:** times a broker restart that you do, from the broker leaving to every replayed partition having its full ISR again, and judges p99 latency and send failures during the event.
 - **No loss:** checks every acknowledged record by topic, partition and offset: each is read back once and in its source partition's order.
-- **One binary:** a static Go build for Linux (amd64, arm64, s390x) and macOS (Apple silicon, Intel); connects over PLAINTEXT, TLS or SASL (PLAIN, SCRAM-SHA-256/512).
+- **One binary:** a self-contained Go build for Linux (amd64, arm64, s390x; statically linked) and macOS (Apple silicon, Intel; linked only to macOS's own system libraries); connects over PLAINTEXT, TLS or SASL (PLAIN, SCRAM-SHA-256/512).
 
-What is built and what isn't is in [STATUS.md](STATUS.md). The quick start below still shows parts that aren't built (the TUI).
+What is built and what isn't is in [STATUS.md](STATUS.md). The rest of this README also describes parts that aren't built yet: `understudy init`, `rerun` and `report`, and naming tests on `understudy run`; the TUI and `run --headless`; the HTML report (a run writes `report.md`, `run.json` and CSVs to `results/<run_id>/`, with no `report.html`, `summary.md`, `run.yaml` or `results.json`, and there is no `results/latest`); `shadow` mode and its follower fetching; traffic conditions other than looping the window (bursts, pauses, jitter); Flink (its REST metrics, and any `flink:` in the config); and testing or replaying from Confluent Cloud, or any cluster whose brokers don't serve Understudy's exporter metric names to Prometheus (details below).
 
 Understudy is a single binary that replays or observes your real production traffic against a Confluent Platform cluster, runs four plain-English tests, and gives you a verdict you can take to a change board.
 
@@ -21,7 +21,7 @@ Understudy is a single binary that replays or observes your real production traf
 
 **Any data, any traffic conditions, any platform, one verdict.**
 
-Understudy is built to work wherever your Kafka and Flink clusters live: IBM Z and LinuxONE, on-prem VMs or bare metal, Kubernetes and OpenShift, any public cloud, or Confluent Cloud. If Understudy can reach the cluster over the network, it can test it. (On fully managed services, `broker-loss` is skipped, because you don't control the brokers.) Understudy itself runs on Linux (amd64, arm64, **s390x**) and macOS. No JVM, no Kubernetes, nothing else to install.
+Understudy is built to work wherever your Kafka and Flink clusters live: IBM Z and LinuxONE, on-prem VMs or bare metal, Kubernetes and OpenShift, or any public cloud. It needs to reach the cluster over the network, and to read its brokers' metrics from a Prometheus endpoint that serves the names Understudy's own JMX exporter rules file produces (see [Metrics](#metrics)). **Confluent Cloud can't be tested, or replayed from, yet**, and neither can any other cluster without such an endpoint: `validate` and `run` refuse a run whose target, or separate source cluster, has no Prometheus endpoint, and with other metric names no keep-up step can pass, so catch-up and broker-loss don't run. `broker-loss` is skipped only when a bootstrap host ends in `.confluent.cloud`; on any other managed service it still asks you to restart a broker, so decline it there, or set `tests.brokerLoss.enabled: false`. Understudy itself runs on Linux (amd64, arm64, **s390x**) and macOS. No JVM, no Kubernetes, nothing else to install.
 
 ![Understudy architecture](docs/architecture.png)
 
@@ -36,7 +36,7 @@ Platform and mainframe engineers who own a Kafka or Flink estate but don't live 
 | Test | Question it answers |
 | --- | --- |
 | `keep-up` | Can the platform keep up with 1×, 2×, 3× and 5× our real peak? |
-| `catch-up` | If consumers or a Flink job stop, how fast do they clear the backlog? |
+| `catch-up` | If a consumer stops at peak, how fast can the cluster let it clear the backlog? Understudy's own consumer group stands in, and drops what it reads: this is the cluster's side of a recovery, not your consumers' or a Flink job's. |
 | `broker-loss` | What happens to latency and clients when a broker restarts? |
 | `no-loss` | Did every record arrive, once, in order? |
 
@@ -84,26 +84,28 @@ sha256sum -c --ignore-missing SHA256SUMS   # macOS: shasum -a 256 -c --ignore-mi
 chmod +x understudy-linux-s390x && mv understudy-linux-s390x /usr/local/bin/understudy
 
 # 2. Let the wizard find your clusters and topics, then write understudy.yaml
+#    (not built yet: start from a file in lab/, such as lab/m2-keepup.yaml)
 understudy init
 
 # 3. Check everything before you start (connectivity, ACLs, disk, safety)
 understudy preflight
 
-# 4. Run the tests (live view in the terminal)
+# 4. Run the tests (it prints progress lines; the live-view TUI isn't built yet)
 understudy run
 
 # 5. Open the report
+#    (the HTML report isn't built yet: read results/<run_id>/report.md)
 open results/latest/report.html
 ```
 
-Prefer no TUI? `understudy run --headless` does the same for scripts and CI.
+Prefer no TUI? `understudy run --headless` will do the same for scripts and CI. (Not built yet: with no TUI, `understudy run` already runs in scripts and CI as it is.)
 
 ## Safety
 
 - Understudy **never writes to the source cluster**.
 - If the target is marked production, the run stops and asks you to type the cluster's key to confirm. Clusters are production unless their config says `production: false`. Scripts and CI pass `--confirm-target <key>` instead.
 - Shadow tails use follower fetching and a client quota, so they place minimal load on production.
-- `broker-loss` asks before every step. Nothing restarts without you.
+- `broker-loss` asks you once per run, before its one event, and Understudy restarts nothing: you restart the broker. `run --confirm broker-loss` gives that answer ahead, with no prompt, for runs without a terminal.
 
 ## What you get
 
@@ -126,16 +128,16 @@ Every run writes `results/<timestamp>-<name>-<cluster>/`:
 | Source | What Understudy reads | Setup needed |
 | --- | --- | --- |
 | Kafka Admin API | Consumer lag, ISR, partition placement, topic configs | None |
-| Flink REST API | Backpressure, busy time, checkpoints, records in and out | None |
+| Flink REST API (not built yet) | Backpressure, busy time, checkpoints, records in and out | None |
 | Its own clients | End-to-end latency, send delay, errors | None |
 | Prometheus JMX exporter | Broker internals: request latency, handler idle, under-replicated partitions | **Understudy's exporter rules file** (see below) |
 
-**Broker metrics: today, Understudy only recognises metric names produced by its own JMX exporter rules file.** If your brokers already export metrics through a different rules file, such as Confluent for Kubernetes, CP Ansible or your own, the names won't match and those panels will be empty. You have two options:
+**Broker metrics: today, Understudy only recognises metric names produced by its own JMX exporter rules file.** If your brokers already export metrics through a different rules file, such as Confluent for Kubernetes, CP Ansible or your own, the names won't match: those panels will be empty, and no keep-up step can pass (see below). The same goes for Confluent Cloud, which has no JMX exporter at all. You have two options:
 
 - **Replace your brokers' exporter rules with Understudy's.** The exporter rereads its rules file when it changes, so no restart, but dashboards built on your current metric names will break. The two rule sets can't be merged: jmx_exporter uses the first rule that matches each metric.
 - **Run a second exporter with Understudy's rules on another port.** As a second javaagent this needs a broker restart, so plan it as a change. As the standalone exporter pointed at the broker's remote JMX port, if it's already open, it needs no restart.
 
-`understudy preflight` lists every broker metric it found and every one it couldn't, before the run starts. Missing metrics never fail a run: the report marks those panels empty and says why.
+`understudy preflight` lists every broker metric it found and every one it couldn't, before the run starts. Missing metrics never fail a run: the report marks those panels empty and says why. But keep-up judges every broker's request-handler idle, under-replicated partitions and ISR shrinks, so a step with any of them unknown is inconclusive at best, and catch-up and broker-loss run only after a keep-up step at 1× or above passed.
 
 Reading your existing exporter setup as-is is on the roadmap: built-in mappings for common rules files, a custom mapping file, and Jolokia, which reads JMX MBeans directly and needs no mapping.
 
