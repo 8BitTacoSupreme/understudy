@@ -1,7 +1,10 @@
 package replay
 
 import (
+	"reflect"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -165,7 +168,7 @@ func TestPlainSendTimeIsTodays(t *testing.T) {
 	s := Schedule{From: from, Length: 10 * time.Minute, Multiple: 3, Loop: true}
 	start := time.Date(2026, 12, 22, 12, 0, 0, 123456789, time.UTC)
 	clock := &PartitionClock{}
-	k := []shaper{{s: s, pass: 0}, {s: s, pass: 1}}
+	k := []shaper{newShaper(s, Conditions{}, "t", 0, 0), newShaper(s, Conditions{}, "t", 0, 1)}
 	for i, c := range []struct {
 		in   time.Duration // ts − From
 		pass int
@@ -186,6 +189,166 @@ func TestPlainSendTimeIsTodays(t *testing.T) {
 			t.Errorf("row %d (ts − From %d ns, pass %d): due start + %d ns, event %d; want start + %d ns, event -1",
 				i+1, int64(c.in), c.pass, int64(got), ev, int64(c.want))
 		}
+	}
+}
+
+// S6: only a call without conditions takes the plain line. A bare loop: false is off it,
+// because it changes the call.
+func TestShaperIsPlainOnlyWithoutConditions(t *testing.T) {
+	s := sched(1, true)
+	if !newShaper(s, Conditions{}, "t", 0, 0).plain {
+		t.Error("no conditions: the shaper must take the plain line")
+	}
+	for _, c := range []struct {
+		name string
+		c    Conditions
+	}{
+		{"loop: false", Conditions{Once: true}},
+		{"one event", Conditions{Events: []Event{{At: time.Second, Pause: time.Second}}}},
+		{"1 µs of jitter", Conditions{Jitter: Jitter{Max: time.Microsecond}}},
+	} {
+		if newShaper(s, c.c, "t", 0, 0).plain {
+			t.Errorf("%s: the shaper takes the plain line", c.name)
+		}
+	}
+}
+
+// U5: a pause holds what is due in its span and flushes it at its end, in log order.
+func TestPauseKeepsLogOrder(t *testing.T) {
+	tl, clock := NewTimeline(ex), &PartitionClock{}
+	var got []time.Duration
+	for _, y := range []time.Duration{168, 172, 175, 201} {
+		at, _ := shapedAt(clock, tl, y*time.Second, 0)
+		got = append(got, at)
+	}
+	if want := []time.Duration{118 * time.Second, 150 * time.Second, 150 * time.Second, 151 * time.Second}; !slices.Equal(got, want) {
+		t.Errorf("y = 168, 172, 175, 201 s sent at %v, want %v", got, want)
+	}
+}
+
+// U6: jitter wider than a partition's gap clumps its records behind the one ahead and never
+// reorders them. Records further apart than the jitter get independent noise.
+func TestJitterClumpsAndNeverReorders(t *testing.T) {
+	send := func(xs, draws []int) []time.Duration {
+		var zero Timeline
+		clock := &PartitionClock{}
+		var got []time.Duration
+		for i := range xs {
+			at, _ := shapedAt(clock, zero, ms(xs[i]), ms(draws[i]))
+			got = append(got, at)
+		}
+		return got
+	}
+	if got, want := send([]int{0, 2, 4, 6, 8}, []int{7, 1, 9, 0, 3}), []time.Duration{ms(7), ms(7), ms(13), ms(13), ms(13)}; !slices.Equal(got, want) {
+		t.Errorf("2 ms apart: sent at %v, want %v", got, want)
+	}
+	if got, want := send([]int{0, 30, 60}, []int{7, 1, 9}), []time.Duration{ms(7), ms(31), ms(69)}; !slices.Equal(got, want) {
+		t.Errorf("30 ms apart: sent at %v, want %v", got, want)
+	}
+}
+
+// U7: jitter comes before events, so a record jittered into a pause's span is held with the
+// rest and the pause stays silent.
+func TestJitterComesBeforeEvents(t *testing.T) {
+	tl := NewTimeline([]Event{{At: ms(100), Pause: ms(50)}})
+	for _, c := range []struct {
+		x, want time.Duration
+		event   int
+	}{
+		{ms(95), ms(150), 0}, // y = 103 ms, in the pause: held to its end
+		{ms(90), ms(98), -1}, // y = 98 ms, before it
+	} {
+		if got, ev := shapedAt(&PartitionClock{}, tl, c.x, ms(8)); got != c.want || ev != c.event {
+			t.Errorf("x %v with a draw of 8ms: sent at %v, event %d; want %v, event %d", c.x, got, ev, c.want, c.event)
+		}
+	}
+}
+
+// S2: a call continues its step's pass count, so pass p of a call after PassBase passes
+// draws as pass PassBase + p.
+func TestShapedSendTimeContinuesThePassCount(t *testing.T) {
+	s := sched(1, true)
+	j := Jitter{Seed: 1, Max: 20 * time.Millisecond}
+	start := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		p   int32
+		off int64
+	}{{0, 0}, {2, 4}} { // t/2/4: the partition and the offset go into the draw too
+		k := newShaper(s, Conditions{Jitter: j, PassBase: 2}, "t", c.p, 1)
+		due, ev := k.sendTime(start, &PartitionClock{}, from, c.off)
+		if want := start.Add(s.Length + j.draw(topicHash("t"), c.p, c.off, 3)); !due.Equal(want) || ev != -1 {
+			t.Errorf("t/%d/%d, the call's pass 1 after 2: due start + %v, event %d; want start + %v (the window, then pass 3's draw), event -1",
+				c.p, c.off, due.Sub(start), ev, want.Sub(start))
+		}
+	}
+}
+
+// The shaped line applies the call's events and names the one that shaped the record: U2's
+// record 180 s into the window at 1x is held by the pause to its flush.
+func TestShapedSendTimeFollowsTheEvents(t *testing.T) {
+	s := sched(1, true)
+	s.Timeline = NewTimeline(ex) // stepUntil sets the call's Timeline on s before the shapers
+	start := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	k := newShaper(s, Conditions{Events: ex}, "t", 0, 0)
+	due, ev := k.sendTime(start, &PartitionClock{}, from.Add(180*time.Second), 0)
+	if got := due.Sub(start); got != 150*time.Second || ev != 1 {
+		t.Errorf("180 s in at 1x: due start + %v, event %d; want start + 2m30s (the pause's flush), event 1", got, ev)
+	}
+}
+
+// U13: each event as it ran, timed from the call's start. T's event index counts the records a
+// pause held and a burst sent.
+func TestRealizedEvents(t *testing.T) {
+	events := []Event{
+		{At: 8 * time.Second, Pause: 3 * time.Second},
+		{At: 14 * time.Second, Compress: 4 * time.Second, Into: time.Second},
+	}
+	tl := NewTimeline(events)
+	counts := make([]int64, len(events))
+	for _, y := range []time.Duration{ms(7900), 8 * time.Second, 9 * time.Second, ms(10900), 11 * time.Second, 14 * time.Second, 15 * time.Second, 18 * time.Second} {
+		if _, ev := tl.T(y); ev >= 0 {
+			counts[ev]++
+		}
+	}
+	if !slices.Equal(counts, []int64{3, 2}) {
+		t.Errorf("T's event index counted %v, want [3 2]", counts)
+	}
+	t0 := time.Date(2026, 12, 22, 13, 0, 0, 0, time.FixedZone("UTC+1", 3600)) // realized writes UTC
+	want := []Realized{
+		{Kind: "pause", Start: t0.Add(8 * time.Second).UTC(), End: t0.Add(11 * time.Second).UTC(), Records: 3},
+		{Kind: "burst", Start: t0.Add(14 * time.Second).UTC(), End: t0.Add(15 * time.Second).UTC(), Records: 2},
+	}
+	if got := realized(t0, events, []int64{3, 2}); !reflect.DeepEqual(got, want) {
+		t.Errorf("realized = %+v\nwant %+v", got, want)
+	}
+	if got := realized(time.Time{}, events, []int64{3, 2}); got != nil {
+		t.Errorf("a call that never started: realized = %+v, want nil", got)
+	}
+	if got := realized(t0, nil, nil); got != nil {
+		t.Errorf("no events: realized = %+v, want nil", got)
+	}
+}
+
+// R19: each sender adds its event counts once, when it is done, and the tally sums them. The
+// senders are goroutines, so the adds are too (go test -race checks the lock).
+func TestTallyAddsEachSendersCounts(t *testing.T) {
+	c := &tally{n: make([]int64, 2)}
+	var wg sync.WaitGroup
+	for _, sender := range [][]int64{{1, 2}, {3, 0}} {
+		wg.Go(func() { c.add(sender) })
+	}
+	wg.Wait()
+	if !slices.Equal(c.n, []int64{4, 2}) {
+		t.Errorf("tally = %v, want [4 2]", c.n)
+	}
+}
+
+// R10: a call that doesn't loop lasts one pass in step time, at its multiple, under its events.
+func TestReplayerPassLength(t *testing.T) {
+	r := &Replayer{Window: sched(1, true)}
+	c := Conditions{Once: true, Events: []Event{{At: 30 * time.Second, Compress: 30 * time.Second, Into: 10 * time.Second}}}
+	if got := r.PassLength(5, c); got != 100*time.Second {
+		t.Errorf("a 10-minute window at 5x with a burst bringing 20 s forward: PassLength = %v, want 1m40s", got)
 	}
 }
 

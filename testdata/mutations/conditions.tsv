@@ -25,3 +25,29 @@ internal/replay/conditions.go	uint64(j.Max/time.Microsecond)+1)	uint64(j.Max/tim
 internal/replay/conditions.go	if j.Max <= 0 {\n\t\treturn 0	if j.Max <= 0 {\n\t\treturn time.Microsecond	./internal/replay/
 # The send-time line (S6, U9): with no conditions a due time is today's byte for byte. S6's known-bad, an always-on 1 µs (replay.tsv's send-time row zeroes it).
 internal/replay/conditions.go	return start.Add(clock.Next(k.s.At(ts, k.pass))), -1	return start.Add(clock.Next(k.s.At(ts, k.pass)) + time.Microsecond), -1	./internal/replay/	unit	-run ^TestPlainSendTimeIsTodays$
+# The shaped line (S2, S6, U5-U7). Each row below runs only the test that must kill it.
+# No row turns the plain branch off (`if k.plain {` -> `if false {`): without conditions the shaped line gives the same due times, so only the cost differs (R19's A/B gate). The plain line's two rows die only when that branch is taken, which shows it is.
+internal/replay/conditions.go	c.Jitter.Max <= 0 && !c.Once,	c.Jitter.Max <= 0,	./internal/replay/	unit	-run ^TestShaperIsPlainOnlyWithoutConditions$
+internal/replay/conditions.go	len(c.Events) == 0 && c.Jitter.Max	c.Jitter.Max	./internal/replay/	unit	-run ^TestShaperIsPlainOnlyWithoutConditions$
+internal/replay/conditions.go	0 && c.Jitter.Max <= 0 && !c.Once	0 && !c.Once	./internal/replay/	unit	-run ^TestShaperIsPlainOnlyWithoutConditions$
+internal/replay/conditions.go	return clock.Next(t), ev	return t, ev	./internal/replay/	unit	-run ^TestJitterClumpsAndNeverReorders$
+internal/replay/conditions.go	t, ev := tl.T(x + draw)\n\treturn clock.Next(t), ev	t, ev := tl.T(x)\n\treturn clock.Next(t + draw), ev	./internal/replay/	unit	-run ^TestJitterComesBeforeEvents$
+internal/replay/conditions.go	return e.At + e.Pause, i	return y - g + e.Pause, i	./internal/replay/	unit	-run ^TestPauseKeepsLogOrder$
+internal/replay/conditions.go	drawPass: c.PassBase + pass,	drawPass: pass,	./internal/replay/	unit	-run ^TestShapedSendTimeContinuesThePassCount$
+internal/replay/conditions.go	topic:    topicHash(topic),	topic:    0,	./internal/replay/	unit	-run ^TestShapedSendTimeContinuesThePassCount$
+internal/replay/conditions.go	part:     partition,	part:     0,	./internal/replay/	unit	-run ^TestShapedSendTimeContinuesThePassCount$
+internal/replay/conditions.go	jit:      c.Jitter,	jit:      Jitter{},	./internal/replay/	unit	-run ^TestShapedSendTimeContinuesThePassCount$
+internal/replay/conditions.go	k.jit.draw(k.topic, k.part, offset, k.drawPass)	k.jit.draw(k.topic, k.part, 0, k.drawPass)	./internal/replay/	unit	-run ^TestShapedSendTimeContinuesThePassCount$
+internal/replay/conditions.go	at, ev := shapedAt(clock, k.s.Timeline,	at, ev := shapedAt(clock, Timeline{},	./internal/replay/	unit	-run ^TestShapedSendTimeFollowsTheEvents$
+internal/replay/conditions.go	return start.Add(at), ev	return start.Add(at), min(ev, -1)	./internal/replay/	unit	-run ^TestShapedSendTimeFollowsTheEvents$
+# Realized events and the tally (U13, R15, R19).
+internal/replay/conditions.go	at := start.Add(e.At).UTC()	at := time.Time{}.Add(e.At).UTC()	./internal/replay/	unit	-run ^TestRealizedEvents$
+internal/replay/conditions.go	at := start.Add(e.At).UTC()	at := start.Add(e.At)	./internal/replay/	unit	-run ^TestRealizedEvents$
+internal/replay/conditions.go	End: at.Add(e.Pause)	End: at.Add(e.Into)	./internal/replay/	unit	-run ^TestRealizedEvents$
+internal/replay/conditions.go	End: at.Add(e.Into)	End: at.Add(e.Compress)	./internal/replay/	unit	-run ^TestRealizedEvents$
+internal/replay/conditions.go	if start.IsZero() || len(events) == 0 {	if len(events) == 0 {	./internal/replay/	unit	-run ^TestRealizedEvents$
+internal/replay/conditions.go	t.n[i] += c	t.n[i] = c	./internal/replay/	unit	-run ^TestTallyAddsEachSendersCounts$
+internal/replay/conditions.go	t.mu.Lock()\n\tdefer t.mu.Unlock()	// no lock	./internal/replay/	unit	-race -run ^TestTallyAddsEachSendersCounts$
+# Replayer.PassLength (R10): one pass at the call's multiple, under its events.
+internal/replay/step.go	s.Multiple, s.Timeline = multiple, NewTimeline(c.Events)	s.Multiple = multiple	./internal/replay/	unit	-run ^TestReplayerPassLength$
+internal/replay/step.go	s.Multiple, s.Timeline = multiple, NewTimeline(c.Events)	s.Timeline = NewTimeline(c.Events)	./internal/replay/	unit	-run ^TestReplayerPassLength$
