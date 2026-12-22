@@ -923,8 +923,9 @@ func judgeBrokerLoss(f brokerLossFacts) (status, verdict string, reasons []strin
 		{f.Err != "", false, "inconclusive", func() string { return f.Err + "." }},
 		{f.Behind, true, "inconclusive", func() string { return behindReason(f.Sends) }},
 		{!f.Baseline.OK, false, "inconclusive", func() string { return fmt.Sprintf("no baseline p99 (%s); not judged.", f.Baseline.Why) }},
-		// No per-second p99 in the event (nothing sent, or nothing read): no p99 to judge (PF34).
-		{!f.Peak.OK, true, "inconclusive", func() string { return "no end-to-end latency was measured during the event; not judged." }},
+		// No per-second p99 and no stall in the event: nothing was due and nothing was read, so no
+		// latency was measured (PF34). A stall is measured: degraded below (PF38).
+		{!f.Peak.OK && f.Stall == 0, true, "inconclusive", func() string { return "no end-to-end latency was measured during the event; not judged." }},
 	}
 	for _, r := range rows {
 		if !r.on || r.event && !f.Left {

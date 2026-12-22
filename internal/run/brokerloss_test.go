@@ -652,10 +652,11 @@ func TestJudgeBrokerLoss(t *testing.T) {
 			"⚠️ Broker loss: recovered in 48 s, but p99 hit 410 ms during the event.", nil},
 		{"stall only", func(f *brokerLossFacts) { f.Recovery, f.Over, f.Stall = 48*time.Second, 4, 4 }, "degraded",
 			"⚠️ Broker loss: recovered in 48 s, but the observer read nothing for 4 s during the event.", nil},
-		// PF34: no per-second p99 in the event, whether nothing was sent or nothing was read.
+		// PF38: a stall with no reads at all is measured (records were due, none were read), so
+		// degraded; PF34: no p99 and no stall (nothing was due) is unmeasured, so inconclusive.
 		{"stall only, no reads at all", func(f *brokerLossFacts) {
 			f.Recovery, f.Peak, f.Over, f.Stall = 48*time.Second, window.Value{Why: "no reads in the event"}, 4, 4
-		}, "inconclusive", "⚠️ Broker loss: " + noP99Text, nil},
+		}, "degraded", "⚠️ Broker loss: recovered in 48 s, but the observer read nothing for 4 s during the event.", nil},
 		{"no event p99", func(f *brokerLossFacts) { f.Peak = window.Value{Why: "no reads in the event"} }, "inconclusive", "⚠️ Broker loss: " + noP99Text, nil},
 		{"no leave, no event p99", func(f *brokerLossFacts) {
 			f.Left, f.Returned, f.Full, f.Recovery, f.Peak = false, false, false, 0, window.Value{Why: "no reads in the event"}

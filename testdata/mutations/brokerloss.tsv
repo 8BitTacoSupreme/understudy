@@ -205,10 +205,12 @@ internal/run/brokerloss.go	if op != nil && good {	if op != nil {	./internal/run/
 internal/run/brokerloss.go	last, good = p.At, good || p.Err == nil\n\t\toperate()	last, good = p.At, good || p.Err == nil	./internal/run/	unit	-run TestWatchBrokerLossOperatorAfterAGoodPoll$
 internal/run/brokerloss.go	op = e.o.BrokerLossOperator\n\toperate()	op = e.o.BrokerLossOperator	./internal/run/	unit	-run TestWatchBrokerLossOperatorAfterAGoodPoll$
 internal/run/brokerloss.go	go op(ctx)\n\t\t\top = nil	go op(ctx)	./internal/run/	unit	-run TestWatchBrokerLossEvent$
-# PF34: an event with no per-second p99 (nothing sent, or nothing read) is inconclusive, after the fails, and only once a broker left.
-internal/run/brokerloss.go	{!f.Peak.OK, true,	{false, true,	./internal/run/	unit	-run TestJudgeBrokerLoss$
-internal/run/brokerloss.go	{!f.Peak.OK, true,	{false, true,	./internal/run/	unit	-run TestJudgeBrokerLossQuietEvent$
-internal/run/brokerloss.go	{!f.Peak.OK, true,	{!f.Peak.OK, false,	./internal/run/	unit	-run TestJudgeBrokerLoss$
+# PF34: an event with no per-second p99 and no stall (nothing due, nothing read) is inconclusive, after the fails, and only once a broker left.
+# PF38: a stall with no reads at all is measured, so it stays degraded (the Stall == 0 condition).
+internal/run/brokerloss.go	{!f.Peak.OK && f.Stall == 0, true,	{false, true,	./internal/run/	unit	-run TestJudgeBrokerLoss$
+internal/run/brokerloss.go	{!f.Peak.OK && f.Stall == 0, true,	{false, true,	./internal/run/	unit	-run TestJudgeBrokerLossQuietEvent$
+internal/run/brokerloss.go	{!f.Peak.OK && f.Stall == 0, true,	{!f.Peak.OK && f.Stall == 0, false,	./internal/run/	unit	-run TestJudgeBrokerLoss$
+internal/run/brokerloss.go	{!f.Peak.OK && f.Stall == 0, true,	{!f.Peak.OK, true,	./internal/run/	unit	-run TestJudgeBrokerLoss$
 # PF35: an empty line at the broker-loss prompt asks again, on the same reader and within the same wait.
 internal/run/confirm.go	case typed == "":	case false:	./internal/run/	unit	-run TestConfirmBrokerLoss$
 internal/run/confirm.go	fmt.Fprint(out, "\\n"+ask)	fmt.Fprint(out, "")	./internal/run/	unit	-run TestConfirmBrokerLoss$
