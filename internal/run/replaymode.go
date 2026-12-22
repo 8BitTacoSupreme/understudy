@@ -300,6 +300,11 @@ func (e *engine) keepUp(ctx context.Context, s *session) (aborted bool) {
 		st.WindowStart = st.Started.Add(tm.Warmup)
 		st.WindowEnd = st.WindowStart.Add(tm.Step)
 		e.logf("  step %d: %gx%s", i, m, map[bool]string{true: " (narrowing the range)"}[refine])
+		// Time the group's reads for this step only: after the reset, with the last step's
+		// acks and reads landed, so nothing in flight is timed.
+		if s.group != nil {
+			s.j.StartGroupTiming()
+		}
 		connects := s.rp.ReaderConnects()
 		serr := s.rp.Step(ctx, m, tm.Warmup+tm.Step)
 		st.ReaderConnections = s.rp.ReaderConnects() - connects
@@ -308,16 +313,19 @@ func (e *engine) keepUp(ctx context.Context, s *session) (aborted bool) {
 		case <-ctx.Done():
 		case <-time.After(time.Until(st.WindowEnd.Add(e.scrapeTimeout() + 200*time.Millisecond))):
 		}
+		gt := s.j.StopGroupTiming() // a signal stops timing too
 		if ctx.Err() != nil {
 			aborted = true
 			break
 		}
 		stepSweep(s.j, *cfg.Tests.NoLoss.Enabled)
 		e.analyzeStep(&st, s.sc.ticks(), s.obs.Seconds(), s.stats, s.group)
+		gsecs := s.groupSeconds()
+		st.GroupE2E = stepGroupE2E(*cfg.Target.Consumers.Members, gsecs, st.WindowStart, st.WindowEnd, gt)
 		st.Verdict = stepVerdict(serr, rerr, judge(st, *cfg.Thresholds.P99Ms, lagRule{On: s.group != nil, MaxGrowthPerMin: *cfg.Thresholds.MaxLagGrowthPerMin}))
 		r.KeepUp.Steps = append(r.KeepUp.Steps, st)
-		e.logf("  step %d: %gx %s, landed %d / sent %d / scheduled %d, ack p99 %.1f ms, E2E p99 %s%s", i, m, st.Verdict.Status,
-			st.Send.Acked, st.Send.Sent, st.Send.Scheduled, st.Send.Ack.P99, p99String(st.E2E.E2E), reasonsString(st.Verdict.Reasons))
+		e.logf("  step %d: %gx %s, landed %d / sent %d / scheduled %d, ack p99 %.1f ms, E2E p99 %s%s%s", i, m, st.Verdict.Status,
+			st.Send.Acked, st.Send.Sent, st.Send.Scheduled, st.Send.Ack.P99, p99String(st.E2E.E2E), groupProgress(st.GroupE2E), reasonsString(st.Verdict.Reasons))
 	}
 	steps := r.KeepUp.Steps
 	r.KeepUp.CapacityLow, r.KeepUp.CapacityHigh = capacity(steps)

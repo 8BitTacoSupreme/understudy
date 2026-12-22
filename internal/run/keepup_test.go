@@ -2,6 +2,7 @@ package run
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -54,6 +55,31 @@ func TestHostEvidence(t *testing.T) {
 				t.Errorf("hostEvidence = %q\nwant %q", got, c.want)
 			}
 		})
+	}
+}
+
+// R2: the group's E2E is reported, never judged. A step's verdict and the keep-up line are
+// the same with a dire GroupE2E as with none.
+func TestJudgeIgnoresGroupE2E(t *testing.T) {
+	failing := healthy(2)
+	failing.E2E.E2E.P99 = 900
+	plain := []Step{healthy(1), failing}
+	dire := GroupE2E{Members: 3, E2E: hdr.Latency{OK: true, N: 1, Min: 9000, P50: 9000, P90: 9000, P95: 9000, P99: 9000, P999: 9000, Max: 9000},
+		Missed: 1_000_000, CapReached: true}
+	withGroup := slices.Clone(plain)
+	for i := range plain {
+		withGroup[i].GroupE2E = dire
+		plain[i].Verdict = judge(plain[i], 100, lagRule{})
+		withGroup[i].Verdict = judge(withGroup[i], 100, lagRule{})
+		if !reflect.DeepEqual(withGroup[i].Verdict, plain[i].Verdict) {
+			t.Errorf("step %d: judge with the group's E2E = %+v, without = %+v", i, withGroup[i].Verdict, plain[i].Verdict)
+		}
+	}
+	if plain[0].Verdict.Status != "pass" || plain[1].Verdict.Status != "fail" {
+		t.Fatalf("setup: statuses %q, %q; want pass, fail", plain[0].Verdict.Status, plain[1].Verdict.Status)
+	}
+	if got, want := verdictLine(withGroup), verdictLine(plain); !reflect.DeepEqual(got, want) {
+		t.Errorf("verdictLine with the group's E2E = %q\nwithout = %q", got, want)
 	}
 }
 

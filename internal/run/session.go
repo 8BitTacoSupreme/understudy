@@ -30,6 +30,9 @@ type session struct {
 	group *replay.Group              // Understudy's own consumer group; nil when it is off
 	start map[string]map[int32]int64 // where the observer started on each replayAs partition
 
+	// groupE2E is the group's E2E store, as obs is the observer's; nil when the group is off.
+	groupE2E *consume.Observer
+
 	cluster *config.Cluster // the target: the delete command a group left behind names
 	out     io.Writer       // the run's progress output: where that note is also printed
 
@@ -69,6 +72,9 @@ func (e *engine) openSession(ctx context.Context) (*session, error) {
 		if err != nil {
 			return nil, err
 		}
+		// Before keepUp can start timing: the joiner has no group recorder until this.
+		s.groupE2E = consume.NewObserver()
+		s.j.SetGroupRecorder(s.groupE2E.RecordE2E)
 	}
 	// fail stops what openSession started, the group last, and returns err.
 	fail := func(err error) (*session, error) {
