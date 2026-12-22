@@ -78,6 +78,16 @@ func TestNoLossJSONNamesTheExpiredCount(t *testing.T) {
 	}
 }
 
+// STATUS.md promises the observer up to 30 s, once every send is acked, to read up to the high
+// watermarks. engine.noLoss passes noLossDrain to drain and to the verdict; it needs a cluster,
+// so this pins the bound itself: a shorter one turns passes on a busy cluster into "N of M
+// acked records were not read back".
+func TestNoLossDrainIsThirtySeconds(t *testing.T) {
+	if noLossDrain != 30*time.Second {
+		t.Errorf("noLossDrain = %v; want the 30 s STATUS.md documents", noLossDrain)
+	}
+}
+
 // A signal stops the drain at once, whatever its bound.
 func TestDrainStopsOnASignal(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())

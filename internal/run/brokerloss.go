@@ -411,8 +411,9 @@ func (e *engine) brokerLoss(ctx context.Context, s *session) (stopped bool) {
 }
 
 // brokerLossPhases runs the baseline, then the prompt, wait and event (watchBrokerLoss), then
-// the tail, on one 1x step that it ends and waits for on every way out. A signal sets
-// f.Signal, a replay error f.Err, and a reason not to run f.NotRun.
+// the tail, on one 1x step that it ends and waits for on every way out. A signal before the
+// tail sets f.Signal (brokerLoss reads one in the tail from ctx), a replay error f.Err, and a
+// reason not to run f.NotRun.
 func (e *engine) brokerLossPhases(ctx context.Context, s *session, bl *BrokerLoss, f *brokerLossFacts, w *watch) {
 	cl, err := kgo.NewClient(slices.Concat(e.conn, []kgo.Opt{kgo.ClientID("understudy-brokerloss")})...)
 	if err != nil {
@@ -460,19 +461,19 @@ func (e *engine) brokerLossPhases(ctx context.Context, s *session, bl *BrokerLos
 		return
 	}
 	stopPolls()
-	f.Signal = e.brokerLossTail(ctx, bl)
+	e.brokerLossTail(ctx, bl)
 }
 
 // brokerLossTail is the tail: one scrape interval, so the scrape catches the state the event
-// ended in. It says so as it starts, as each phase does, and returns true when a signal ended it.
-func (e *engine) brokerLossTail(ctx context.Context, bl *BrokerLoss) (signal bool) {
+// ended in. It says so as it starts, as each phase does, and a signal ends it at once. It runs
+// only after a leave, so brokerLoss reads that signal from ctx once the tail's last scrape has
+// had time to land.
+func (e *engine) brokerLossTail(ctx context.Context, bl *BrokerLoss) {
 	bl.TailStarted = time.Now().UTC()
 	e.logf("broker-loss: tail for %s (one scrape interval)", Span(e.interval()))
 	select {
 	case <-ctx.Done():
-		return true
 	case <-time.After(e.interval()):
-		return false
 	}
 }
 

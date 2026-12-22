@@ -21,6 +21,8 @@ internal/run/brokerloss.go	w.Watched = *w.want	// watch the lowest	./internal/ru
 internal/run/brokerloss.go	w.WrongBroker = true	// no flag	./internal/run/	unit	-run TestWatchWhichBroker
 internal/run/brokerloss.go	if id != w.Watched && !slices.Contains(w.OtherLeft, id) {	if false {	./internal/run/	unit	-run TestWatchWhichBroker
 internal/run/brokerloss.go	w.ReturnedAt = time.Time{}	// no clear	./internal/run/	unit	-run TestWatchFlappingBroker
+# The prompt loop folds polls in past a recovery, so a second leave before the answer must clear the full ISR.
+internal/run/brokerloss.go	w.IsrFullAt = time.Time{}	// no clear	./internal/run/	unit	-run TestWatchBrokerLossLeavesAgainBeforeTheConfirmation$
 internal/run/brokerloss.go	if listed && p.full() && w.IsrFullAt.IsZero() {	if p.full() && w.IsrFullAt.IsZero() {	./internal/run/	unit	-run TestWatchBrokerWithNoReplicas
 internal/run/brokerloss.go	now.Sub(w.LeftAt) >= w.limit	now.Sub(w.LeftAt) > w.limit	./internal/run/	unit	-run TestWatchLimit
 internal/run/brokerloss.go	if gap := p.At.Sub(w.lastGood); gap > w.LongestGap {	if gap := p.At.Sub(w.lastGood); gap < 0 {	./internal/run/	unit	-run TestWatchLongestGap
@@ -222,5 +224,5 @@ internal/run/brokerloss.go	t.ReplicationFactor < 2 {	t.ReplicationFactor < 3 {	.
 internal/run/brokerloss.go	len(risky) == n && t.ReplicationFactor	len(risky) >= n && t.ReplicationFactor	./internal/run/	unit	-run TestBrokerLossCheck$
 # PF37 (M-e): the tail starts with a line, records its start, and a signal ends it.
 internal/run/brokerloss.go	e.logf("broker-loss: tail for %s (one scrape interval)", Span(e.interval()))	_ = Span(e.interval()) // no line	./internal/run/	unit	-run TestBrokerLossTail$
-internal/run/brokerloss.go	case <-ctx.Done():\n\t\treturn true	case <-ctx.Done():\n\t\treturn false	./internal/run/	unit	-run TestBrokerLossTail$
+internal/run/brokerloss.go	case <-ctx.Done():\n\tcase <-time.After(e.interval()):	case <-(<-chan struct{})(nil):\n\tcase <-time.After(e.interval()):	./internal/run/	unit	-run TestBrokerLossTail$ -timeout 60s
 internal/run/brokerloss.go	bl.TailStarted = time.Now().UTC()	_ = time.Now().UTC()	./internal/run/	unit	-run TestBrokerLossTail$
