@@ -1,18 +1,23 @@
 //go:build linux
 
-package main
+package run
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"testing"
 
 	"golang.org/x/sys/unix"
 )
 
+// ioctlWriteTermios sets a terminal's settings at once (tcsetattr TCSANOW).
+const ioctlWriteTermios = unix.TCSETS
+
 // ptyTerminal opens a pseudo-terminal end that a termios read answers and a child can take
 // as its controlling terminal, as a login's stdin is: the slave of /dev/ptmx, unlocked and
-// opened by name, without becoming this process's controlling terminal.
+// opened by name, without becoming this process's controlling terminal. What is written on it
+// is read from the master and dropped, so a test's output never fills the terminal.
 func ptyTerminal(t *testing.T) *os.File {
 	t.Helper()
 	m, err := os.OpenFile("/dev/ptmx", os.O_RDWR, 0)
@@ -33,5 +38,6 @@ func ptyTerminal(t *testing.T) *os.File {
 		t.Fatalf("opening the pseudo-terminal's slave: %v", err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
+	go func() { _, _ = io.Copy(io.Discard, m) }()
 	return s
 }

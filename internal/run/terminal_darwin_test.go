@@ -1,8 +1,9 @@
 //go:build darwin
 
-package main
+package run
 
 import (
+	"io"
 	"os"
 	"strings"
 	"testing"
@@ -11,9 +12,14 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// ioctlWriteTermios sets a terminal's settings at once (tcsetattr TCSANOW).
+const ioctlWriteTermios = unix.TIOCSETA
+
 // ptyTerminal opens a pseudo-terminal end that a termios read answers. On macOS the master,
 // /dev/ptmx, never does (TIOCGETA fails on it, unlocked or not), so this is its slave: granted,
-// unlocked and opened by name, without becoming this process's controlling terminal.
+// unlocked and opened by name, without becoming this process's controlling terminal. What is
+// written on it is read from the master and dropped: a session leader's exit waits until its
+// terminal's output has drained, and would wait forever.
 func ptyTerminal(t *testing.T) *os.File {
 	t.Helper()
 	m, err := os.OpenFile("/dev/ptmx", os.O_RDWR, 0)
@@ -37,5 +43,6 @@ func ptyTerminal(t *testing.T) *os.File {
 		t.Fatalf("opening the pseudo-terminal's slave: %v", err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
+	go func() { _, _ = io.Copy(io.Discard, m) }()
 	return s
 }
