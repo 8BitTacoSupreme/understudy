@@ -62,6 +62,7 @@ func brokerLossCheck(c brokerLossPre) (status, detail string) {
 	}
 	var risky []string
 	for _, t := range c.Topics {
+		n := len(risky)
 		for _, tu := range c.Tunings {
 			if tu.Scope != "topic" || tu.Resource != t.Name || tu.Key != "min.insync.replicas" {
 				continue
@@ -74,6 +75,11 @@ func brokerLossCheck(c brokerLossPre) (status, detail string) {
 				risky = append(risky, fmt.Sprintf("%s: replication factor %d, min.insync.replicas %d: losing a broker stops writes to the partitions it holds, so expect broker-loss to fail", t.Name, rf, m))
 			}
 			break
+		}
+		// The RF is known from metadata alone: RF 1 warns even when min.insync.replicas isn't
+		// (DescribeConfigs denied), as PF24 relies on.
+		if len(risky) == n && t.ReplicationFactor < 2 {
+			risky = append(risky, fmt.Sprintf("%s: replication factor %d: losing a broker stops writes to the partitions it holds, so expect broker-loss to fail", t.Name, t.ReplicationFactor))
 		}
 	}
 	if len(risky) > 0 {
@@ -220,17 +226,19 @@ type watch struct {
 	// results
 	Watched                                                 int32
 	Left, WrongBroker                                       bool
+	GoneAtStart                                             bool    // no good poll before the leave saw Watched listed and in its ISRs (PF33)
 	OtherLeft                                               []int32 // other initial brokers absent after the leave
 	IsrDroppedAt, DetectedAt, LeftAt, ReturnedAt, IsrFullAt time.Time
 	PollErrors, Short                                       int           // Short: at the last good poll
-	LongestGap                                              time.Duration // between good polls from DetectedAt
+	LongestGap                                              time.Duration // between good polls from the last that saw Watched listed and in its ISRs
 
-	dropAt   map[int32]time.Time // before the leave: first poll each listed broker was out of every ISR
-	lastGood time.Time           // the last good poll at or after DetectedAt
+	dropAt   map[int32]time.Time     // before the leave: first poll each listed broker was out of every ISR
+	seen     map[int32]time.Duration // before the leave: per broker seen listed and in its ISRs, the longest gap between good polls since
+	lastGood time.Time               // the last good poll
 }
 
 func newWatch(want *int32, initial []int32, limit time.Duration) *watch {
-	return &watch{want: want, initial: initial, limit: limit, dropAt: map[int32]time.Time{}}
+	return &watch{want: want, initial: initial, limit: limit, dropAt: map[int32]time.Time{}, seen: map[int32]time.Duration{}}
 }
 
 // absent lists the initial brokers missing from p's broker list, lowest first.
@@ -251,6 +259,7 @@ func (w *watch) add(p brokerPoll) {
 		return
 	}
 	if !w.Left {
+		w.noteSeen(p)
 		if gone := w.absent(p); len(gone) > 0 {
 			w.leave(p, gone)
 		} else {
@@ -280,6 +289,21 @@ func (w *watch) add(p brokerPoll) {
 	}
 }
 
+// noteSeen keeps, before the leave, for each initial broker seen listed and in its ISRs at a
+// good poll, the longest gap between good polls since it last was (PF33): its leave's first sign
+// came after that poll, so failed polls in between leave its time open by up to that gap.
+func (w *watch) noteSeen(p brokerPoll) {
+	gap := p.At.Sub(w.lastGood)
+	w.lastGood = p.At
+	for _, id := range w.initial {
+		if p.listed(id) && !p.outOfEveryISR(id) {
+			w.seen[id] = 0
+		} else if g, ok := w.seen[id]; ok {
+			w.seen[id] = max(g, gap)
+		}
+	}
+}
+
 // noteDrops keeps, before the leave, the first poll in which each listed initial broker
 // was out of every ISR it replicates. A full poll forgets them.
 func (w *watch) noteDrops(p brokerPoll) {
@@ -297,7 +321,7 @@ func (w *watch) noteDrops(p brokerPoll) {
 // leave records the first poll with an initial broker absent (R2 picks which one).
 func (w *watch) leave(p brokerPoll, gone []int32) {
 	w.Left = true
-	w.DetectedAt, w.LeftAt, w.lastGood = p.At, p.At, p.At
+	w.DetectedAt, w.LeftAt = p.At, p.At
 	w.Short = p.short()
 	w.Watched = gone[0]
 	if w.want != nil {
@@ -315,6 +339,12 @@ func (w *watch) leave(p brokerPoll, gone []int32) {
 	if drop, ok := w.dropAt[w.Watched]; ok && w.DetectedAt.Sub(drop) <= isrDropLookback {
 		w.IsrDroppedAt = drop
 		w.LeftAt = drop
+	}
+	// With no good poll that saw it listed and in its ISRs, it was gone before the watch began.
+	if g, ok := w.seen[w.Watched]; ok {
+		w.LongestGap = g
+	} else {
+		w.GoneAtStart = true
 	}
 }
 
@@ -430,13 +460,19 @@ func (e *engine) brokerLossPhases(ctx context.Context, s *session, bl *BrokerLos
 		return
 	}
 	stopPolls()
+	f.Signal = e.brokerLossTail(ctx, bl)
+}
 
-	// Tail: one scrape interval, so the scrape catches the recovered state.
+// brokerLossTail is the tail: one scrape interval, so the scrape catches the state the event
+// ended in. It says so as it starts, as each phase does, and returns true when a signal ended it.
+func (e *engine) brokerLossTail(ctx context.Context, bl *BrokerLoss) (signal bool) {
 	bl.TailStarted = time.Now().UTC()
+	e.logf("broker-loss: tail for %s (one scrape interval)", Span(e.interval()))
 	select {
 	case <-ctx.Done():
-		f.Signal = true
+		return true
 	case <-time.After(e.interval()):
+		return false
 	}
 }
 
@@ -504,7 +540,21 @@ func pollEvery(ctx context.Context, poll func(context.Context) brokerPoll) (poll
 // (f.Signal) or there was nothing to watch (f.NotRun).
 func (e *engine) watchBrokerLoss(ctx context.Context, polls <-chan brokerPoll, bl *BrokerLoss, f *brokerLossFacts, w *watch) bool {
 	var last time.Time // the newest poll's
-	add := func(p brokerPoll) { w.add(p); last = p.At }
+	good := false      // a good poll was read
+	var op func(context.Context)
+	// operate calls the operator hook once the wait has begun and a good poll was read (PF33): a
+	// restart before the first good poll would read as a broker gone at the start.
+	operate := func() {
+		if op != nil && good {
+			go op(ctx)
+			op = nil
+		}
+	}
+	add := func(p brokerPoll) {
+		w.add(p)
+		last, good = p.At, good || p.Err == nil
+		operate()
+	}
 
 	// Prompt.
 	type answer struct {
@@ -538,9 +588,8 @@ func (e *engine) watchBrokerLoss(ctx context.Context, polls <-chan brokerPoll, b
 	// Wait: a leave read before the confirmation counts.
 	wait := e.leaveWait()
 	e.logf("broker-loss: waiting up to %s for a broker to leave", Span(wait))
-	if op := e.o.BrokerLossOperator; op != nil {
-		go op(ctx)
-	}
+	op = e.o.BrokerLossOperator
+	operate()
 	for logged := bl.ConfirmedAt; !w.Left; {
 		select {
 		case <-ctx.Done():
@@ -640,6 +689,7 @@ func eventTicks(ticks []tick, jmx int, w *watch, bl *BrokerLoss) (window.HostWin
 // fromWatch sets f's event facts from w.
 func (f *brokerLossFacts) fromWatch(w *watch) {
 	f.Watched, f.Left, f.WrongBroker, f.OtherLeft = w.Watched, w.Left, w.WrongBroker, w.OtherLeft
+	f.GoneAtStart = w.GoneAtStart
 	f.Returned, f.Full = w.Left && !w.ReturnedAt.IsZero(), w.recovered()
 	if f.Full {
 		f.Recovery = w.IsrFullAt.Sub(w.LeftAt)
@@ -799,6 +849,7 @@ type brokerLossFacts struct {
 	Watched              int32
 	Left, Returned, Full bool
 	WrongBroker          bool
+	GoneAtStart          bool
 	OtherLeft            []int32
 	Recovery             time.Duration // IsrFullAt − LeftAt when Full
 	Threshold, Limit     time.Duration // K and 2K
@@ -854,6 +905,9 @@ func judgeBrokerLoss(f brokerLossFacts) (status, verdict string, reasons []strin
 			return fmt.Sprintf("broker %s also left during the event; not judged.", strings.Join(ids, ", "))
 		}},
 		{f.Signal, false, "inconclusive", func() string { return "stopped by signal before the event finished." }},
+		{f.GoneAtStart, false, "inconclusive", func() string {
+			return fmt.Sprintf("broker %d was already gone at the first metadata poll, so when it left is unknown; not judged.", f.Watched)
+		}},
 		{f.Gap > maxPollGap, false, "inconclusive", func() string {
 			return fmt.Sprintf("metadata unreadable for %d s during the event; not judged.", secs(f.Gap))
 		}},
@@ -869,6 +923,8 @@ func judgeBrokerLoss(f brokerLossFacts) (status, verdict string, reasons []strin
 		{f.Err != "", false, "inconclusive", func() string { return f.Err + "." }},
 		{f.Behind, true, "inconclusive", func() string { return behindReason(f.Sends) }},
 		{!f.Baseline.OK, false, "inconclusive", func() string { return fmt.Sprintf("no baseline p99 (%s); not judged.", f.Baseline.Why) }},
+		// No per-second p99 in the event (nothing sent, or nothing read): no p99 to judge (PF34).
+		{!f.Peak.OK, true, "inconclusive", func() string { return "no end-to-end latency was measured during the event; not judged." }},
 	}
 	for _, r := range rows {
 		if !r.on || r.event && !f.Left {

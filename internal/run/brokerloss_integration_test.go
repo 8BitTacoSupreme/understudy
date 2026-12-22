@@ -4,7 +4,8 @@ package run
 
 // Broker-loss against the 3-broker lab (docker compose -f lab/compose.yaml up -d):  make it-lab3
 //
-// Known answer: the test's operator restarts broker-2 (node 12) when the wait begins, as an
+// Known answer: the test's operator restarts broker-2 (node 12) when the wait begins (once a
+// good metadata poll has seen the cluster whole, PF33), as an
 // operator would from another shell. Understudy sees broker 12 leave the metadata list, come
 // back, and every replayAs partition get its full ISR again, and times it. The tests create
 // their topics with RF 3 (the lab's min.insync.replicas is 2), so losing one broker stops no

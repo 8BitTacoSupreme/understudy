@@ -34,6 +34,7 @@ func TestMirrorOrder(t *testing.T) {
 		{"all on", mirrorOrder{catchUpOn: true, brokerLossOn: true, noLossOn: true}, true, true, true, ""},
 		{"all off", mirrorOrder{}, false, false, false, ""},
 		{"broker-loss off", mirrorOrder{catchUpOn: true, noLossOn: true}, true, false, true, ""},
+		{"catch-up off, broker-loss on", mirrorOrder{brokerLossOn: true, noLossOn: true}, false, true, true, ""},
 		{"keep-up stopped", mirrorOrder{catchUpOn: true, brokerLossOn: true, noLossOn: true, keepUpStopped: true}, false, false, false,
 			"stopped by signal; the last step is not judged"},
 		{"catch-up stopped", mirrorOrder{catchUpOn: true, brokerLossOn: true, noLossOn: true, catchUpStopped: true}, true, false, false,
@@ -308,20 +309,23 @@ func feedPolls(t *testing.T, base time.Time, polls ...brokerPoll) <-chan brokerP
 	return feedPollsFrom(t, start, base, polls...)
 }
 
-// feedPollsFrom is feedPolls, starting once start is closed. Polls fed at once can all be
-// read before the prompt's answer is (the loop never blocks while a poll is ready), so a test
-// of the wait starts its feed from the operator hook, which the wait calls.
+// feedPollsFrom is feedPolls, with the polls after the first sent once start is closed. Polls
+// fed at once can all be read before the prompt's answer is (the loop never blocks while a poll
+// is ready), so a test of the wait gates its feed on the operator hook, which the wait calls
+// once it has read a good poll (PF33): the first poll, sent at once.
 func feedPollsFrom(t *testing.T, start <-chan struct{}, base time.Time, polls ...brokerPoll) <-chan brokerPoll {
 	ch := make(chan brokerPoll)
 	done := make(chan struct{})
 	t.Cleanup(func() { close(done) })
 	go func() {
-		select {
-		case <-start:
-		case <-done:
-			return
-		}
-		for _, p := range polls {
+		for i, p := range polls {
+			if i == 1 {
+				select {
+				case <-start:
+				case <-done:
+					return
+				}
+			}
 			p.At = base.Add(p.At.Sub(t0))
 			select {
 			case ch <- p:
@@ -395,7 +399,8 @@ func TestWatchBrokerLossEvent(t *testing.T) {
 
 // Review Focus 1: the operator restarted the broker before typing broker-loss. Polling
 // starts with the prompt, so the broker absent at the first poll is the leave, and its time
-// comes before the confirmation; the wait has nothing left to wait for.
+// comes before the confirmation; the wait has nothing left to wait for. No poll saw it before
+// it left, so when it left is unknown (PF33: TestWatchBrokerAbsentAtTheFirstPoll).
 func TestWatchBrokerLossLeaveBeforeTheConfirmation(t *testing.T) {
 	ctx, _ := testCtx(t)
 	var out strings.Builder
@@ -427,8 +432,8 @@ func TestWatchBrokerLossLeaveBeforeTheConfirmation(t *testing.T) {
 		t.Errorf("left %v, detected %v, confirmed %v after base; want left = detected = 0, before the confirmation",
 			w.LeftAt.Sub(base), w.DetectedAt.Sub(base), bl.ConfirmedAt.Sub(base))
 	}
-	if bl.ConfirmedBy != "prompt" || !w.recovered() {
-		t.Errorf("confirmed by %q, recovered %v; want prompt, true", bl.ConfirmedBy, w.recovered())
+	if bl.ConfirmedBy != "prompt" || !w.recovered() || !w.GoneAtStart {
+		t.Errorf("confirmed by %q, recovered %v, gone at start %v; want prompt, true, true", bl.ConfirmedBy, w.recovered(), w.GoneAtStart)
 	}
 	for _, want := range []string{
 		"Type broker-loss when you are about to restart it: ",
@@ -440,6 +445,105 @@ func TestWatchBrokerLossLeaveBeforeTheConfirmation(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("output %q lacks %q", out.String(), want)
 		}
+	}
+}
+
+// PF33: the wait calls the operator only once a good poll has been read, so its restart can't
+// come before the first poll the leave is judged against (it would read as gone at the start).
+// Three failed polls come first; the operator must wait for the good one after them.
+func TestWatchBrokerLossOperatorAfterAGoodPoll(t *testing.T) {
+	ctx, _ := testCtx(t)
+	var calls atomic.Int32
+	called := make(chan struct{})
+	e := blEngine(io.Discard, Options{ConfirmBrokerLoss: true, BrokerLossOperator: func(context.Context) {
+		if calls.Add(1) == 1 {
+			close(called)
+		}
+	}})
+	base := time.Now()
+	ch := make(chan brokerPoll)
+	done := make(chan struct{})
+	t.Cleanup(func() { close(done) })
+	early := make(chan bool, 1)
+	go func() {
+		send := func(p brokerPoll) bool {
+			p.At = base.Add(p.At.Sub(t0))
+			select {
+			case ch <- p:
+				return true
+			case <-done:
+				return false
+			}
+		}
+		for s := 0; s <= 2; s++ {
+			if !send(failedPoll(s)) {
+				return
+			}
+		}
+		select {
+		case <-called:
+			early <- true
+		case <-time.After(200 * time.Millisecond):
+			early <- false
+		}
+		rest := append([]brokerPoll{poll(3, all3, fullISR...)}, span(4, 6, no12, short12)...)
+		for _, p := range append(rest, poll(7, all3, fullISR...)) {
+			if !send(p) {
+				return
+			}
+		}
+	}()
+	bl, f, w := &BrokerLoss{}, blFacts(), newWatch(ptr(12), all3, 240*time.Second)
+	if !e.watchBrokerLoss(ctx, ch, bl, f, w) {
+		t.Fatalf("the event didn't run: signal %v, not run %q", f.Signal, f.NotRun)
+	}
+	if <-early {
+		t.Error("the operator was called while every poll had failed: its restart could come before the first good poll")
+	}
+	select {
+	case <-called:
+	case <-time.After(time.Second):
+		t.Error("the operator was never called after the good poll")
+	}
+	if w.GoneAtStart || !w.LeftAt.Equal(base.Add(4*time.Second)) {
+		t.Errorf("gone at start %v, left %v; want false, base+4s", w.GoneAtStart, w.LeftAt.Sub(base))
+	}
+
+	// A good poll read at the prompt: the operator is called as the wait begins, with no
+	// further poll (this feed sends none until it is called).
+	pr, pw := io.Pipe()
+	t.Cleanup(func() { _ = pw.Close() })
+	atPrompt := make(chan struct{})
+	e = blEngine(io.Discard, Options{Prompt: pr, BrokerLossOperator: func(context.Context) { close(atPrompt) }})
+	ch2 := make(chan brokerPoll)
+	go func() {
+		send := func(p brokerPoll) bool {
+			p.At = base.Add(p.At.Sub(t0))
+			select {
+			case ch2 <- p:
+				return true
+			case <-done:
+				return false
+			}
+		}
+		if !send(poll(0, all3, fullISR...)) {
+			return
+		}
+		_, _ = pw.Write([]byte("broker-loss\n"))
+		select {
+		case <-atPrompt:
+		case <-done:
+			return
+		}
+		for _, p := range append(span(1, 3, no12, short12), poll(4, all3, fullISR...)) {
+			if !send(p) {
+				return
+			}
+		}
+	}()
+	bl, f, w = &BrokerLoss{}, blFacts(), newWatch(ptr(12), all3, 240*time.Second)
+	if !e.watchBrokerLoss(ctx, ch2, bl, f, w) {
+		t.Fatalf("good poll at the prompt: the event didn't run (signal %v, not run %q): the operator wasn't called as the wait began", f.Signal, f.NotRun)
 	}
 }
 
@@ -592,6 +696,26 @@ func TestWatchBrokerLossSignalDuringTheEvent(t *testing.T) {
 	}
 	if !f.Signal || !w.Left || w.recovered() {
 		t.Errorf("signal %v, left %v, recovered %v; want true, true, false", f.Signal, w.Left, w.recovered())
+	}
+}
+
+// PF37 (M-e): the tail starts with a line, as every phase does, and records its start; a signal
+// ends it.
+func TestBrokerLossTail(t *testing.T) {
+	var out strings.Builder
+	e := blEngine(&out, Options{})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	bl := &BrokerLoss{}
+	before := time.Now()
+	if signal := e.brokerLossTail(ctx, bl); !signal {
+		t.Error("a signal during the tail: false; want true")
+	}
+	if want := "broker-loss: tail for 5 s (one scrape interval)\n"; out.String() != want {
+		t.Errorf("output %q; want %q", out.String(), want)
+	}
+	if bl.TailStarted.Before(before.Add(-time.Second)) || bl.TailStarted.After(time.Now()) {
+		t.Errorf("tail started %v; want now", bl.TailStarted)
 	}
 }
 

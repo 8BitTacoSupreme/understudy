@@ -55,7 +55,7 @@ type Options struct {
 	// event ahead, so the run asks nothing.
 	ConfirmBrokerLoss bool
 	// BrokerLossOperator is a test hook, called once in its own goroutine when the wait for
-	// the leave begins. Nil in the product.
+	// the leave has begun and a good metadata poll was read (PF33). Nil in the product.
 	BrokerLossOperator func(ctx context.Context)
 }
 

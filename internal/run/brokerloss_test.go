@@ -235,11 +235,109 @@ func TestWatchClockStartsAtTheISRDrop(t *testing.T) {
 	}
 }
 
+// PF33 (b): broker 12 already absent at the first good poll is still the leave, at that poll,
+// but it may have left long before the watch began, so when it left is unknown: the verdict is
+// inconclusive, and the event's numbers are still kept.
 func TestWatchBrokerAbsentAtTheFirstPoll(t *testing.T) {
 	w := newWatch(ptr(12), all3, 240*time.Second)
-	w.add(poll(0, no12, short12...))
-	if !w.Left || w.Watched != 12 || !w.DetectedAt.Equal(at(0)) || !w.LeftAt.Equal(at(0)) {
-		t.Errorf("Left %v Watched %d detected %v left %v; want left 12 at 0, 0", w.Left, w.Watched, w.DetectedAt.Sub(t0), w.LeftAt.Sub(t0))
+	w.add(failedPoll(0)) // a failed poll is not the first good one
+	w.add(poll(1, no12, short12...))
+	if !w.Left || w.Watched != 12 || !w.DetectedAt.Equal(at(1)) || !w.LeftAt.Equal(at(1)) || !w.GoneAtStart {
+		t.Errorf("Left %v Watched %d detected %v left %v gone at start %v; want left 12 at 1, 1, gone at start",
+			w.Left, w.Watched, w.DetectedAt.Sub(t0), w.LeftAt.Sub(t0), w.GoneAtStart)
+	}
+	feed(w, 2, 5, all3, short12)
+	w.add(poll(6, all3, fullISR...))
+	f := passFacts()
+	f.fromWatch(w)
+	status, verdict, _ := judgeBrokerLoss(f)
+	if want := "⚠️ Broker loss: broker 12 was already gone at the first metadata poll, so when it left is unknown; not judged."; status != "inconclusive" || verdict != want {
+		t.Errorf("judged %q %q; want inconclusive %q", status, verdict, want)
+	}
+	bl := &BrokerLoss{}
+	bl.record(f, w)
+	if bl.LeftBroker == nil || bl.RecoverySeconds == nil || *bl.RecoverySeconds != 5 || bl.OutSeconds == nil || *bl.OutSeconds != 1 {
+		t.Errorf("result %+v; want the numbers kept: broker 12, recovery 5 s, out 1 s", bl)
+	}
+
+	// Out of every ISR it replicates at the first good poll is a sign of the leave too.
+	w = newWatch(ptr(12), all3, 240*time.Second)
+	w.add(poll(0, all3, short12...))
+	w.add(poll(2, no12, short12...))
+	if !w.GoneAtStart || !w.LeftAt.Equal(at(0)) {
+		t.Errorf("out of every ISR at the first poll, absent at 2: gone at start %v, left %v; want true, 0", w.GoneAtStart, w.LeftAt.Sub(t0))
+	}
+
+	// Seen listed and in its ISRs before the leave: when it left is bounded.
+	w = newWatch(ptr(12), all3, 240*time.Second)
+	w.add(poll(0, all3, fullISR...))
+	w.add(poll(1, no12, short12...))
+	if w.GoneAtStart {
+		t.Error("listed and in every ISR at 0, absent at 1: gone at start; want false")
+	}
+	// Out of every ISR at the first poll, back in two of its ISRs at 1, absent at 2: seen at 1.
+	// The clock still starts at 0 (no full poll since the drop): later than the leave it can't be.
+	w = newWatch(ptr(12), all3, 240*time.Second)
+	w.add(poll(0, all3, short12...))
+	w.add(poll(1, all3, partShort...))
+	w.add(poll(2, no12, short12...))
+	if w.GoneAtStart || !w.LeftAt.Equal(at(0)) {
+		t.Errorf("drop at 0, in two ISRs at 1, absent at 2: gone at start %v, left %v; want false, 0", w.GoneAtStart, w.LeftAt.Sub(t0))
+	}
+}
+
+// PF33 (a): failed polls around the leave can hide when it happened, so the gap from the last
+// good poll that saw the watched broker listed and in its ISRs to the leave counts in the
+// longest gap; over maxPollGap, the verdict is inconclusive and the gap is recorded.
+func TestWatchGapBeforeTheLeave(t *testing.T) {
+	w := newWatch(ptr(12), all3, 240*time.Second)
+	w.add(poll(0, all3, fullISR...))
+	for s := 1; s <= 8; s++ {
+		w.add(failedPoll(s))
+	}
+	w.add(poll(9, no12, short12...))
+	feed(w, 10, 12, all3, short12)
+	w.add(poll(13, all3, fullISR...))
+	if w.LongestGap != 9*time.Second || w.GoneAtStart {
+		t.Errorf("good poll at 0, failed 1-8, absent at 9: LongestGap %v gone at start %v; want 9s, false", w.LongestGap, w.GoneAtStart)
+	}
+	f := passFacts()
+	f.fromWatch(w)
+	status, verdict, _ := judgeBrokerLoss(f)
+	if want := "⚠️ Broker loss: metadata unreadable for 9 s during the event; not judged."; status != "inconclusive" || verdict != want {
+		t.Errorf("judged %q %q; want inconclusive %q", status, verdict, want)
+	}
+	bl := &BrokerLoss{}
+	bl.record(f, w)
+	if bl.LongestPollGapSeconds != 9 {
+		t.Errorf("longest_poll_gap_seconds %v; want 9", bl.LongestPollGapSeconds)
+	}
+
+	// Backdated: the gap runs from the last poll that saw 12 in its ISRs (0) to the drop (7).
+	w = newWatch(ptr(12), all3, 240*time.Second)
+	w.add(poll(0, all3, fullISR...))
+	for s := 1; s <= 6; s++ {
+		w.add(failedPoll(s))
+	}
+	w.add(poll(7, all3, short12...))
+	w.add(poll(9, no12, short12...))
+	if !w.LeftAt.Equal(at(7)) || w.LongestGap != 7*time.Second {
+		t.Errorf("seen at 0, failed 1-6, dropped at 7, absent at 9: left %v, LongestGap %v; want 7, 7s", w.LeftAt.Sub(t0), w.LongestGap)
+	}
+
+	// A gap before the last poll that saw 12 listed and in its ISRs doesn't bear on the leave,
+	// even one that ended at a poll with 12 out of every ISR.
+	w = newWatch(ptr(12), all3, 240*time.Second)
+	w.add(poll(0, all3, fullISR...))
+	for s := 1; s <= 8; s++ {
+		w.add(failedPoll(s))
+	}
+	w.add(poll(9, all3, short12...))
+	w.add(poll(10, all3, fullISR...))
+	w.add(poll(11, no12, short12...))
+	if w.LongestGap != time.Second || !w.LeftAt.Equal(at(11)) {
+		t.Errorf("seen at 0, failed 1-8, out of every ISR at 9, seen at 10, absent at 11: LongestGap %v, left %v; want 1s, 11",
+			w.LongestGap, w.LeftAt.Sub(t0))
 	}
 }
 
@@ -476,6 +574,25 @@ func TestUnderstudyBehind(t *testing.T) {
 	}
 }
 
+// I2 / PF34: a recovered event in which Understudy sent nothing (the replayed window is quiet
+// there: Scheduled 0) and the observer read nothing has no per-second p99, so it is inconclusive,
+// not a pass stating a p99 it never measured (the final review's probe 1).
+func TestJudgeBrokerLossQuietEvent(t *testing.T) {
+	w := newWatch(ptr(12), all3, 240*time.Second)
+	feed(w, 0, 2, all3, fullISR)
+	feed(w, 3, 12, no12, short12)
+	w.add(poll(13, all3, fullISR...))
+	bl := &BrokerLoss{TailStarted: at(13), EndedAt: at(18)}
+	f := brokerLossFacts{Want: ptr(12), Threshold: 120 * time.Second, Limit: 240 * time.Second, P99Ms: 100, Baseline: window.Value{V: 8, OK: true}}
+	f.fromWatch(w)
+	nothing := func(int64, int64) replay.SendWindow { return replay.SendWindow{} }
+	eventFacts(&f, w, bl, nothing, func() string { return "" }, nil, nil)
+	status, verdict, reasons := judgeBrokerLoss(f)
+	if want := "⚠️ Broker loss: no end-to-end latency was measured during the event; not judged."; status != "inconclusive" || verdict != want || reasons != nil {
+		t.Errorf("sent nothing, read nothing, recovered in 10 s: %q %q %q; want inconclusive %q", status, verdict, reasons, want)
+	}
+}
+
 // passFacts is a broker-loss event that passes: broker 12 asked for and left, back and full
 // in 12.6 s, p99 under 100 ms throughout.
 func passFacts() brokerLossFacts {
@@ -490,6 +607,8 @@ func passFacts() brokerLossFacts {
 
 func TestJudgeBrokerLoss(t *testing.T) {
 	behindText := "Understudy fell behind its own schedule during the event (sent 9,000 of 12,000 scheduled, ack p99 12 ms); not judged."
+	goneText := "broker 12 was already gone at the first metadata poll, so when it left is unknown; not judged."
+	noP99Text := "no end-to-end latency was measured during the event; not judged."
 	behind := func(f *brokerLossFacts) {
 		f.Behind = true
 		f.Sends = replay.SendWindow{Scheduled: 12000, Sent: 9000, Acked: 9000, Ack: hdr.Latency{OK: true, P99: 12}}
@@ -533,9 +652,19 @@ func TestJudgeBrokerLoss(t *testing.T) {
 			"⚠️ Broker loss: recovered in 48 s, but p99 hit 410 ms during the event.", nil},
 		{"stall only", func(f *brokerLossFacts) { f.Recovery, f.Over, f.Stall = 48*time.Second, 4, 4 }, "degraded",
 			"⚠️ Broker loss: recovered in 48 s, but the observer read nothing for 4 s during the event.", nil},
+		// PF34: no per-second p99 in the event, whether nothing was sent or nothing was read.
 		{"stall only, no reads at all", func(f *brokerLossFacts) {
 			f.Recovery, f.Peak, f.Over, f.Stall = 48*time.Second, window.Value{Why: "no reads in the event"}, 4, 4
-		}, "degraded", "⚠️ Broker loss: recovered in 48 s, but the observer read nothing for 4 s during the event.", nil},
+		}, "inconclusive", "⚠️ Broker loss: " + noP99Text, nil},
+		{"no event p99", func(f *brokerLossFacts) { f.Peak = window.Value{Why: "no reads in the event"} }, "inconclusive", "⚠️ Broker loss: " + noP99Text, nil},
+		{"no leave, no event p99", func(f *brokerLossFacts) {
+			f.Left, f.Returned, f.Full, f.Recovery, f.Peak = false, false, false, 0, window.Value{Why: "no reads in the event"}
+		}, "inconclusive", "⚠️ Broker loss: no broker left; not judged.", nil},
+		{"failed sends beat no event p99", func(f *brokerLossFacts) { f.Sends.Failed, f.Peak = 2, window.Value{Why: "no reads in the event"} }, "fail",
+			"❌ Broker loss: 2 sends failed during the event.", []string{noP99Text}},
+		{"no baseline beats no event p99", func(f *brokerLossFacts) {
+			f.Baseline, f.Peak = window.Value{Why: "gone"}, window.Value{Why: "no reads in the event"}
+		}, "inconclusive", "⚠️ Broker loss: no baseline p99 (gone); not judged.", []string{noP99Text}},
 		{"p99 over and a stall", func(f *brokerLossFacts) {
 			f.Recovery, f.Peak, f.Over, f.Stall = 48*time.Second, window.Value{V: 410, OK: true}, 5, 2
 		}, "degraded",
@@ -548,6 +677,7 @@ func TestJudgeBrokerLoss(t *testing.T) {
 		{"replay error", func(f *brokerLossFacts) { f.Err = "replay: reading the source: EOF" }, "inconclusive", "⚠️ Broker loss: replay: reading the source: EOF.", nil},
 		{"gap 5 s passes", func(f *brokerLossFacts) { f.Gap = 5 * time.Second }, "pass", "✅ Broker loss: broker 12 recovered in 13 s; p99 stayed under 100 ms (peak 41 ms).", nil},
 		{"gap 5.2 s", func(f *brokerLossFacts) { f.Gap = 5200 * time.Millisecond }, "inconclusive", "⚠️ Broker loss: metadata unreadable for 6 s during the event; not judged.", nil},
+		{"gone at the first poll", func(f *brokerLossFacts) { f.GoneAtStart = true }, "inconclusive", "⚠️ Broker loss: " + goneText, nil},
 		{"behind", behind, "inconclusive", "⚠️ Broker loss: " + behindText, nil},
 		{"no baseline", func(f *brokerLossFacts) {
 			f.Baseline = window.Value{Why: "the observer read nothing in the baseline minute"}
@@ -565,6 +695,12 @@ func TestJudgeBrokerLoss(t *testing.T) {
 			[]string{"broker 13 never returned within 240 s."}},
 		{"signal beats gap", func(f *brokerLossFacts) { f.Signal, f.Gap = true, 9*time.Second }, "inconclusive",
 			"⚠️ Broker loss: stopped by signal before the event finished.", []string{"metadata unreadable for 9 s during the event; not judged."}},
+		{"signal beats gone at the first poll", func(f *brokerLossFacts) { f.Signal, f.GoneAtStart = true, true }, "inconclusive",
+			"⚠️ Broker loss: stopped by signal before the event finished.", []string{goneText}},
+		{"gone at the first poll beats gap", func(f *brokerLossFacts) { f.GoneAtStart, f.Gap = true, 9*time.Second }, "inconclusive",
+			"⚠️ Broker loss: " + goneText, []string{"metadata unreadable for 9 s during the event; not judged."}},
+		{"gone at the first poll beats not returned", func(f *brokerLossFacts) { f.GoneAtStart, f.Returned, f.Full = true, false, false }, "inconclusive",
+			"⚠️ Broker loss: " + goneText, []string{"broker 12 never returned within 240 s."}},
 		{"not returned beats behind", func(f *brokerLossFacts) { behind(f); f.Returned, f.Full, f.Short = false, false, 6 }, "fail",
 			"❌ Broker loss: broker 12 never returned within 240 s.",
 			[]string{"ISR still short on 6 partitions 240 s after broker 12 left.", behindText}},

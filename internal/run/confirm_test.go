@@ -169,6 +169,36 @@ func TestConfirmBrokerLoss(t *testing.T) {
 	if by != "" || nr != "no answer at the prompt" || d > 100*time.Millisecond {
 		t.Errorf("EOF: by %q notRun %q after %s", by, nr, d)
 	}
+	// PF35: an empty line, such as an Enter typed while keep-up and catch-up ran, asks again on
+	// the same reader and deadline; anything else typed is still an answer.
+	const reask = "\nType broker-loss when you are about to restart it: "
+	by, nr, _, out, _ = run(strings.NewReader("\n\nbroker-loss\n"), nil, false, time.Minute, bg)
+	if by != "prompt" || nr != "" || out != head+".\n"+tail+reask+reask {
+		t.Errorf("two empty lines, then broker-loss: by %q notRun %q out %q; want prompt, asked twice more", by, nr, out)
+	}
+	by, nr, _, _, d = run(strings.NewReader("\n"), nil, false, time.Minute, bg)
+	if by != "" || nr != "no answer at the prompt" || d > 100*time.Millisecond {
+		t.Errorf("an empty line, then EOF: by %q notRun %q after %s; want no answer at once", by, nr, d)
+	}
+	for _, typed := range []string{"no\n", "\nno\n"} {
+		if by, nr, _, _, _ = run(strings.NewReader(typed), nil, false, time.Minute, bg); by != "" || nr != "declined at the prompt" {
+			t.Errorf("%q: by %q notRun %q; want declined at the prompt", typed, by, nr)
+		}
+	}
+	// Empty lines every 10 ms for 2 s don't move the deadline: the 100 ms wait still ends it.
+	stray, strayW := io.Pipe()
+	go func() {
+		for end := time.Now().Add(2 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+			if _, err := strayW.Write([]byte("\n")); err != nil {
+				return
+			}
+		}
+	}()
+	by, nr, _, _, d = run(stray, nil, false, 100*time.Millisecond, bg)
+	_ = stray.Close()
+	if by != "" || nr != "no answer at the prompt" || d > time.Second {
+		t.Errorf("an empty line every 10 ms with a 100 ms wait: by %q notRun %q after %s; want no answer at about 100 ms", by, nr, d)
+	}
 	pr, pw := io.Pipe()
 	defer pw.Close()
 	// The ctx timeout only bounds a broken wait timer: a working one answers at 50 ms.
@@ -227,9 +257,14 @@ func TestBrokerLossCheck(t *testing.T) {
 			c.Tunings = append(c.Tunings, kadmin.Tuning{Scope: "topic", Resource: "u", Key: "min.insync.replicas", Value: "1"})
 		}), "warn", []string{"t: replication factor 1", "; u: replication factor 1"}},
 		{"RF 3 without tuning", with(func(c *brokerLossPre) { c.Tunings = nil }), "pass", nil},
+		// PF37: the RF is known from metadata alone, so RF 1 warns when DescribeConfigs was denied.
 		{"RF 1 without tuning", with(func(c *brokerLossPre) {
 			c.Tunings = nil
 			c.Topics = []kadmin.Topic{{Name: "t", ReplicationFactor: 1}}
+		}), "warn", []string{"t: replication factor 1: losing a broker stops writes to the partitions it holds, so expect broker-loss to fail"}},
+		{"RF 2 without tuning", with(func(c *brokerLossPre) {
+			c.Tunings = nil
+			c.Topics = []kadmin.Topic{{Name: "t", ReplicationFactor: 2}}
 		}), "pass", nil},
 		{"preflight alone, no terminal, no flag", with(func(c *brokerLossPre) { c.Terminal = false; c.PreflightOnly = true }), "pass",
 			[]string{"a run asks you to type broker-loss; it watches the first broker to leave"}},
@@ -252,5 +287,13 @@ func TestBrokerLossCheck(t *testing.T) {
 	}
 	if st, d := brokerLossCheck(with(func(c *brokerLossPre) { c.Flag = true })); st != "pass" || !strings.Contains(d, "--confirm broker-loss given") {
 		t.Errorf("flag with terminal: %q %q", st, d)
+	}
+	// RF 1 with its min.insync.replicas known warns once, with the tuning.
+	rf1 := with(func(c *brokerLossPre) {
+		c.Topics = []kadmin.Topic{{Name: "t", ReplicationFactor: 1}}
+		c.Tunings = []kadmin.Tuning{{Scope: "topic", Resource: "t", Key: "min.insync.replicas", Value: "1"}}
+	})
+	if st, d := brokerLossCheck(rf1); st != "warn" || d != "t: replication factor 1, min.insync.replicas 1: losing a broker stops writes to the partitions it holds, so expect broker-loss to fail" {
+		t.Errorf("RF 1, min.insync.replicas 1: %q %q; want one warning, with the tuning", st, d)
 	}
 }
