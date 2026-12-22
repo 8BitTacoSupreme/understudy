@@ -36,4 +36,20 @@ internal/run/keepup.go	p99 = fmt.Sprintf(" p99 %.1f ms at %gx.", l.P99, lo)	p99 
 internal/run/replaymode.go	s.j.StartGroupTiming()	// not timed	./internal/run/	unit	-run ^TestGroupIsTimedOnlyInKeepUpSteps$
 internal/run/replaymode.go	gt := s.j.StopGroupTiming()	gt := replay.GroupTiming{}	./internal/run/	unit	-run ^TestGroupIsTimedOnlyInKeepUpSteps$
 internal/run/catchup.go	func (e *engine) catchUp(ctx context.Context, s *session) (stopped bool) {	func (e *engine) catchUp(ctx context.Context, s *session) (stopped bool) {\n\ts.j.StartGroupTiming()	./internal/run/	unit	-run ^TestGroupIsTimedOnlyInKeepUpSteps$
+internal/report/report.go	if g.Members == 0 {\n\t\treturn make([]string, 2+len(distribution))	if g.Members < 0 {\n\t\treturn make([]string, 2+len(distribution))	./internal/report/
+internal/report/report.go	[]string{strconv.FormatInt(g.E2E.N, 10)}	[]string{""}	./internal/report/
+internal/report/report.go	distributionRow(g.E2E)...), strconv.FormatInt(g.Missed, 10))	distributionRow(consume.Latency{})...), strconv.FormatInt(g.Missed, 10))	./internal/report/
+internal/report/report.go	, strconv.FormatInt(g.Missed, 10))	, "")	./internal/report/
+internal/report/report.go	head = append(head, "group_e2e_n")	head = append(head, "group_e2e_x")	./internal/report/
+internal/report/report.go	distributionHead("group_e2e")	distributionHead("group_e2f")	./internal/report/
+internal/report/report.go	head = append(head, "group_missed")	head = append(head, "group_missd")	./internal/report/
+internal/report/report.go	append(row, groupE2ECells(s.GroupE2E)...)	append(row, make([]string, 8)...)	./internal/report/
+internal/report/markdown.go	if g.Members == 0 {\n\t\treturn "n/a (group off)"	if g.Members < 0 {\n\t\treturn "n/a (group off)"	./internal/report/
+internal/report/markdown.go	if !g.E2E.OK {\n\t\tcell = "n/a (read none of the window)"	if g.E2E.OK && false {\n\t\tcell = "n/a (read none of the window)"	./internal/report/
+internal/report/markdown.go	if g.Missed > 0 {\n\t\tcell +=	if g.Missed >= 0 {\n\t\tcell +=	./internal/report/
+internal/report/markdown.go	if g.CapReached {\n\t\tcell +=	if !g.CapReached {\n\t\tcell +=	./internal/report/
+internal/report/markdown.go	if s.GroupE2E.Members > 0 {\n\t\t\tp("Group E2E is	if s.GroupE2E.Members >= 0 {\n\t\t\tp("Group E2E is	./internal/report/
+internal/report/markdown.go	dist(s.E2E.E2E, 2), groupE2ECell(s.GroupE2E),	dist(s.E2E.E2E, 2), "x",	./internal/report/
+internal/report/markdown.go	 | E2E p50 / p90 / p99 / max | Group E2E p50 / p90 / p99 / max | RH idle	 | E2E p50 / p90 / p99 / max | Group E2E p50 / p90 / p99 / mix | RH idle	./internal/report/
+internal/report/markdown.go	p("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")	p("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")	./internal/report/
 internal/run/brokerloss.go	func (e *engine) brokerLoss(ctx context.Context, s *session) (stopped bool) {	func (e *engine) brokerLoss(ctx context.Context, s *session) (stopped bool) {\n\ts.j.StartGroupTiming()	./internal/run/	unit	-run ^TestGroupIsTimedOnlyInKeepUpSteps$
