@@ -21,10 +21,10 @@
 #
 # Every row's full go test output is kept, KILLED or not, in a log directory the script
 # never deletes: a fresh `mktemp -d`, or $MUTATE_LOG_DIR if set. One file per row, named
-# <tsv base name>-r<row number>.log (readerskew-r07.log). Each KILLED line ends with the
-# evidence for the kill, so a reader can tell an assertion from a crash without opening
-# the log: the first assertion line (file_test.go:12: ...), a `panic: ...`, or a
-# `timeout: ...`. "no assertion line" means the test failed without one: read the log.
+# <tsv base name>-r<row number>.log (readerskew-r07.log). Each KILLED line ends with
+# `=> see <log path>`, preceded by `panic: ...` or `timeout: ...` when the test binary
+# crashed. It never names an assertion line: go test prints t.Logf and t.Errorf alike, so
+# a guessed line can be a Logf. The assertion is in the log.
 #
 # Your checkout is never edited. Exit 0 only if every mutant was killed and at least one
 # ran, so an empty or unreadable list can't pass. Works with macOS bash 3.2.
@@ -76,8 +76,9 @@ failure_lines() {
   '
 }
 
-# evidence <log>: one line saying why a KILLED row died, from its saved go test output.
-# Order matters: a timeout is also a panic, and a panic aborts the whole test binary.
+# evidence <log>: the unambiguous reason a KILLED row died, if any: a timeout or a panic.
+# Prints nothing for an ordinary assertion failure. Order matters: a timeout is also a
+# panic, and a panic aborts the whole test binary.
 # grep reads the file, not a pipe, so no SIGPIPE under pipefail.
 evidence() {
   local l
@@ -85,9 +86,8 @@ evidence() {
   if [ -n "$l" ]; then echo "timeout: ${l#panic: }"; return; fi
   l=$(grep -m1 -E '^panic: ' "$1" || true)
   if [ -n "$l" ]; then echo "$l"; return; fi
-  l=$(grep -m1 -E '^[[:space:]]+[A-Za-z0-9_./-]+\.go:[0-9]+: ' "$1" || true)
-  if [ -n "$l" ]; then echo "${l#"${l%%[![:space:]]*}"}"; return; fi
-  echo "no assertion line, see log"
+  # No guessed assertion line: go test prints t.Logf and t.Errorf the same way, so the
+  # first file_test.go:N: line can be a Logf. The caller points at the log instead.
 }
 
 # baseline_ok <pkg> <tags> <args>: run once per combination, cached as a file.
@@ -166,7 +166,8 @@ open(p, "w").write(s.replace(old, new))' "$d/$file" "$old" "$new"; then
   elif printf '%s' "$T_OUT" | grep -E '^(--- FAIL|FAIL)' >/dev/null; then
     # Not grep -q, for the same reason as above: a killed mutant would read as BROKEN.
     first=$(printf '%s\n' "$T_OUT" | grep -m1 -E '^\s*--- FAIL' || true)
-    echo "KILLED   #$n $file: [$old] -> [$new]  ${first# }  => $(evidence "$rowlog")  (log: $rowlog)"
+    why=$(evidence "$rowlog")
+    echo "KILLED   #$n $file: [$old] -> [$new]  ${first# }  => ${why:+$why; }see $rowlog"
     killed=$((killed + 1))
   else
     # Didn't compile or go itself failed: that is not a test catching the mutant.
