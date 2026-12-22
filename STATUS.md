@@ -1,6 +1,6 @@
 # Understudy status
 
-> **Status: early.** This README describes where Understudy is going. Today the binary
+> **Status: early.** The [README](README.md) describes where Understudy is going. Today the binary
 > runs `observe` mode ([milestone 1](docs/milestone-1.md)) and `mirror` replay with the
 > `keep-up`, `catch-up`, `broker-loss` and `no-loss` tests and their one-line verdicts, against PLAINTEXT, TLS or SASL
 > clusters; binaries are on the [releases page](https://github.com/8BitTacoSupreme/understudy/releases).
