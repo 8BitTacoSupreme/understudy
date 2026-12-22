@@ -25,4 +25,6 @@ internal/run/engine.go	return e.confirmTarget(ctx, cluster.ClusterID)	return nil
 cmd/understudy/main.go	ConfirmTarget: confirmTarget, Prompt: zrun.Terminal(os.Stdin)})	ConfirmTarget: "", Prompt: zrun.Terminal(os.Stdin)})	./cmd/understudy/
 cmd/understudy/main.go	fs.StringVar(&confirmTarget, "confirm-target"	fs.StringVar(&confirmTarget, "confirm-targets"	./cmd/understudy/
 internal/run/terminal.go	return termiosErr == nil && fgErr == nil && fg == pgrp	return termiosErr != nil && fgErr == nil && fg == pgrp	./internal/run/
+# A run moved to the background at the production prompt waits there for the key: its read's EIO is waited out (tty.Read).
+internal/run/terminal.go	if !errors.Is(err, syscall.EIO) || t.foreground() {	if !errors.Is(err, syscall.EIO) || true {	./internal/run/	unit	-run TestConfirmWaitsInTheBackground$
 cmd/understudy/main.go	for _, f := range own {\n\t\tf(fs)\n\t}	// own flags dropped	./cmd/understudy/

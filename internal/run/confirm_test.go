@@ -5,7 +5,10 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -220,6 +223,208 @@ func TestConfirmBrokerLoss(t *testing.T) {
 	_, _, err, _, _ = run(pr2, nil, false, 2*time.Second, ctx)
 	if err == nil {
 		t.Errorf("cancelled ctx: want an error")
+	}
+}
+
+// fakeTerminal is the terminal under a tty: fg is whether this process is in its foreground,
+// stop whether it stops a background process that writes to it (stty tostop). Read returns the
+// lines sent on lines, and only in the foreground: in the background it fails with EIO, as a
+// real terminal's read does there once SIGTTIN is ignored, including a read that was waiting
+// when the run was moved there (Ctrl-Z, then bg). bgReads counts those failed reads.
+type fakeTerminal struct {
+	fg, stop atomic.Bool
+	lines    chan string
+	bgReads  atomic.Int32
+}
+
+func (f *fakeTerminal) Read(p []byte) (int, error) {
+	for {
+		if !f.fg.Load() {
+			f.bgReads.Add(1)
+			return 0, &os.PathError{Op: "read", Path: "/dev/ttys000", Err: syscall.EIO}
+		}
+		select {
+		case l := <-f.lines:
+			return copy(p, l), nil
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+}
+
+// fakeTTY is a tty on a fakeTerminal: in its foreground or not, stopping background writes or not.
+func fakeTTY(fg, stop bool) (*tty, *fakeTerminal) {
+	f := &fakeTerminal{lines: make(chan string, 1)}
+	f.fg.Store(fg)
+	f.stop.Store(stop)
+	return &tty{in: f, foreground: f.fg.Load, tostop: f.stop.Load}, f
+}
+
+// eioTerminal is a terminal whose every read fails with EIO, in the foreground too.
+type eioTerminal struct{}
+
+func (eioTerminal) Read([]byte) (int, error) {
+	return 0, &os.PathError{Op: "read", Path: "/dev/ttys000", Err: syscall.EIO}
+}
+
+// A run moved to the background after it started (Ctrl-Z, then bg) is stopped by its terminal
+// if it reads it (SIGTTIN), or writes to it with stty tostop set (SIGTTOU): the run freezes, and
+// broker-loss ends "not run" hours later. So the broker-loss prompt asks only in the foreground,
+// which it checks every foregroundPoll. In the background it writes one line saying so, and
+// only when the terminal lets it (stty -tostop); it asks as soon as the run is back (fg), within
+// the same wait; and a wait that runs out there is no answer, saying why.
+func TestConfirmBrokerLossInTheBackground(t *testing.T) {
+	const question = "Broker loss: restart one broker of cluster lab now.\nUnderstudy restarts nothing; it watches cluster metadata and measures.\nType broker-loss when you are about to restart it: "
+	const away = "\nBroker loss: the run is in the background, where it can't ask: bring it back with fg within "
+	const bgReason = "no answer at the prompt, with the run in the background"
+	type result struct {
+		by, notRun string
+		err        error
+		took       time.Duration
+	}
+	start := func(ctx context.Context, term *tty, wait time.Duration) (*lockedOut, <-chan result) {
+		out := &lockedOut{}
+		done := make(chan result, 1)
+		go func() {
+			t0 := time.Now()
+			by, notRun, err := confirmBrokerLoss(ctx, out, term, "lab", nil, false, wait)
+			done <- result{by, notRun, err, time.Since(t0)}
+		}()
+		return out, done
+	}
+	// waitFor waits until the prompt has written want, for a few polls at most.
+	waitFor := func(t *testing.T, out *lockedOut, want string) {
+		t.Helper()
+		for end := time.Now().Add(3 * foregroundPoll); out.String() != want; time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("out = %q; want %q", out.String(), want)
+			}
+		}
+	}
+	finish := func(t *testing.T, done <-chan result) result {
+		t.Helper()
+		select {
+		case r := <-done:
+			return r
+		case <-time.After(10 * time.Second):
+			t.Fatal("the prompt hadn't returned after 10 s")
+		}
+		return result{}
+	}
+	bg := context.Background()
+
+	t.Run("in the foreground it asks as before", func(t *testing.T) {
+		term, f := fakeTTY(true, true)
+		f.lines <- "broker-loss\n"
+		out, done := start(bg, term, time.Minute)
+		if r := finish(t, done); r.by != "prompt" || r.notRun != "" || r.err != nil || out.String() != question {
+			t.Errorf("by %q notRun %q err %v out %q; want prompt, asked once", r.by, r.notRun, r.err, out.String())
+		}
+	})
+	t.Run("in the background, then back: one line, then it asks", func(t *testing.T) {
+		term, f := fakeTTY(false, false)
+		out, done := start(bg, term, time.Minute)
+		// Over a poll in the background: still one line, and no question.
+		time.Sleep(foregroundPoll + 500*time.Millisecond)
+		if got, want := out.String(), away+"1 min to answer.\n"; got != want {
+			t.Errorf("in the background: out %q; want only %q", got, want)
+		}
+		f.fg.Store(true)
+		waitFor(t, out, away+"1 min to answer.\n"+question)
+		f.lines <- "broker-loss\n"
+		if r := finish(t, done); r.by != "prompt" || r.notRun != "" {
+			t.Errorf("answered once back: by %q notRun %q; want prompt", r.by, r.notRun)
+		}
+	})
+	t.Run("in the background through the wait: no answer, and why", func(t *testing.T) {
+		// stty tostop: any write would stop the run, so nothing is written.
+		term, f := fakeTTY(false, true)
+		out, done := start(bg, term, foregroundPoll+500*time.Millisecond)
+		r := finish(t, done)
+		if r.by != "" || r.notRun != bgReason || r.err != nil || out.String() != "" {
+			t.Errorf("by %q notRun %q err %v out %q; want %q, nothing written", r.by, r.notRun, r.err, out.String(), bgReason)
+		}
+		if r.took < foregroundPoll+500*time.Millisecond || r.took > 3*time.Second {
+			t.Errorf("returned after %s; want at the 1.5 s wait", r.took)
+		}
+		// It reads once a poll there, not in a loop that would keep a core busy while the
+		// run measures the host.
+		if n := f.bgReads.Load(); n > 3 {
+			t.Errorf("%d reads in the background in 1.5 s; want one a poll", n)
+		}
+	})
+	t.Run("moved to the background while it waits: no answer, and why", func(t *testing.T) {
+		term, f := fakeTTY(true, true)
+		out, done := start(bg, term, 2*foregroundPoll+500*time.Millisecond)
+		waitFor(t, out, question)
+		// A poll in the foreground first: the question isn't asked twice.
+		time.Sleep(foregroundPoll + 100*time.Millisecond)
+		f.fg.Store(false) // Ctrl-Z, then bg: the waiting read fails with EIO
+		r := finish(t, done)
+		if r.by != "" || r.notRun != bgReason || r.err != nil || out.String() != question {
+			t.Errorf("by %q notRun %q err %v out %q; want %q, nothing written after the question", r.by, r.notRun, r.err, out.String(), bgReason)
+		}
+	})
+	t.Run("moved to the background while it waits, then back: it asks again", func(t *testing.T) {
+		term, f := fakeTTY(true, false)
+		out, done := start(bg, term, time.Minute)
+		waitFor(t, out, question)
+		// Moved at 1.2 s, seen at the second poll: 58 s of the minute are left.
+		time.Sleep(foregroundPoll + 200*time.Millisecond)
+		f.fg.Store(false)
+		waitFor(t, out, question+away+"58 s to answer.\n")
+		f.fg.Store(true)
+		waitFor(t, out, question+away+"58 s to answer.\n"+question)
+		f.lines <- "broker-loss\n"
+		if r := finish(t, done); r.by != "prompt" || r.notRun != "" {
+			t.Errorf("answered once back: by %q notRun %q; want prompt", r.by, r.notRun)
+		}
+	})
+	t.Run("cancelled in the background: only the one line", func(t *testing.T) {
+		term, _ := fakeTTY(false, false)
+		ctx, cancel := context.WithCancel(bg)
+		out, done := start(ctx, term, time.Minute)
+		waitFor(t, out, away+"1 min to answer.\n")
+		cancel()
+		if r := finish(t, done); r.err == nil || out.String() != away+"1 min to answer.\n" {
+			t.Errorf("err %v out %q; want an error, and nothing written after the line", r.err, out.String())
+		}
+	})
+	t.Run("a read error in the foreground is no answer, at once", func(t *testing.T) {
+		term := &tty{in: eioTerminal{}, foreground: func() bool { return true }, tostop: func() bool { return true }}
+		out, done := start(bg, term, time.Minute)
+		if r := finish(t, done); r.notRun != "no answer at the prompt" || r.took > 500*time.Millisecond || out.String() != question+"\n" {
+			t.Errorf("notRun %q after %s, out %q; want no answer at once", r.notRun, r.took, out.String())
+		}
+	})
+}
+
+// A run moved to the background at the production prompt (Ctrl-Z, then bg) waits there: its
+// read neither stops it nor ends the prompt (tty.Read), and the key typed once it is back (fg)
+// confirms it, as STATUS.md says.
+func TestConfirmWaitsInTheBackground(t *testing.T) {
+	term, f := fakeTTY(false, true)
+	done := make(chan error, 1)
+	go func() {
+		by, err := confirm(context.Background(), io.Discard, term, "lab", "id", true, "")
+		if err == nil && by != "prompt" {
+			err = errors.New("confirmed by " + by)
+		}
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("the prompt ended in the background (%v); want it to wait", err)
+	case <-time.After(foregroundPoll + 500*time.Millisecond):
+	}
+	f.fg.Store(true)
+	f.lines <- "lab\n"
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("the key typed once back: %v; want confirmed at the prompt", err)
+		}
+	case <-time.After(3 * foregroundPoll):
+		t.Fatal("the key typed once back wasn't read")
 	}
 }
 

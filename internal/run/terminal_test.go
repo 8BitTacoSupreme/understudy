@@ -2,11 +2,16 @@ package run
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"syscall"
 	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // The prompts ask only on a terminal: a file, a pipe or /dev/null on stdin (a script, CI,
@@ -62,13 +67,21 @@ func TestInForeground(t *testing.T) {
 }
 
 // terminalHelper, set in the environment, makes the test binary a helper process for
-// TestTerminalOnlyInTheForeground instead of running the tests (TestMain).
-const terminalHelper = "UNDERSTUDY_TERMINAL_HELPER"
+// TestTerminalOnlyInTheForeground or TestBrokerLossPromptInTheBackground instead of running
+// the tests (TestMain). promptScenario names the job a prompt-child helper is.
+const (
+	terminalHelper = "UNDERSTUDY_TERMINAL_HELPER"
+	promptScenario = "UNDERSTUDY_PROMPT_SCENARIO"
+)
 
 func TestMain(m *testing.M) {
 	switch os.Getenv(terminalHelper) {
 	case "":
 		os.Exit(m.Run())
+	case "prompt-shell":
+		promptShell()
+	case "prompt-child":
+		promptChild()
 	case "leader":
 		// A session leader with the pty as its controlling terminal: its group is the
 		// terminal's foreground group.
@@ -105,4 +118,165 @@ func TestTerminalOnlyInTheForeground(t *testing.T) {
 	if got, want := out.String(), "foreground true\nbackground false\n"; got != want {
 		t.Errorf("Terminal(%s) from each group: %q; want %q", pty.Name(), got, want)
 	}
+}
+
+// On a real pseudo-terminal, with the real Terminal: a run moved to the background as Ctrl-Z
+// then bg do, before its broker-loss prompt ("before") or while the prompt waits for an answer
+// ("during"), isn't stopped by the terminal. The terminal has stty tostop set and the prompt
+// writes on it, so a read in the background would stop the run (SIGTTIN), and so would a write
+// (SIGTTOU); broker-loss would then end "not run" hours later. Instead the prompt waits out its
+// 2 s in the background, writes nothing there, and says why it got no answer. Each run is a job
+// of its own group, run by a shell-like session leader (promptShell) that says how it ended.
+func TestBrokerLossPromptInTheBackground(t *testing.T) {
+	pty := ptyTerminal(t)
+	fd := int(pty.Fd())
+	tio, err := unix.IoctlGetTermios(fd, ioctlReadTermios)
+	if err != nil {
+		t.Fatalf("tcgetattr %s: %v", pty.Name(), err)
+	}
+	tio.Lflag |= unix.TOSTOP
+	if err := unix.IoctlSetTermios(fd, ioctlWriteTermios, tio); err != nil {
+		t.Fatalf("stty tostop on %s: %v", pty.Name(), err)
+	}
+	var out bytes.Buffer
+	shell := exec.Command(os.Args[0])
+	shell.Env = append(os.Environ(), terminalHelper+"=prompt-shell")
+	shell.Stdin, shell.Stdout, shell.Stderr = pty, &out, &out
+	shell.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
+	if err := shell.Run(); err != nil {
+		t.Fatalf("helper on %s: %v; output %q", pty.Name(), err, out.String())
+	}
+	const ended = `by "", not run "no answer at the prompt, with the run in the background", err <nil>`
+	want := "before: " + ended + "\nbefore: exited 0\nduring: " + ended + "\nduring: exited 0\n"
+	if got := out.String(); got != want {
+		t.Errorf("each job on %s, and how it ended:\n%s\nwant:\n%s", pty.Name(), got, want)
+	}
+}
+
+// promptShell is TestBrokerLossPromptInTheBackground's shell: the session leader of the pty,
+// which runs each job in the foreground, moves it to the background as Ctrl-Z then bg do, and
+// says how it ended: "exited 0", or the signal that stopped it, which a run must never be.
+func promptShell() {
+	// Its jobs start with SIGTTIN and SIGTTOU at their default action, stopping them, as a
+	// shell's jobs do whatever this process inherited: exec resets a caught signal to it, but
+	// keeps an ignored one ignored.
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGTTIN, syscall.SIGTTOU)
+	for _, job := range []string{"before", "during"} {
+		fmt.Printf("%s: %s\n", job, promptJob(job))
+	}
+}
+
+// promptJob runs one promptChild and returns how it ended.
+func promptJob(job string) string {
+	ready, readyW, err := os.Pipe()
+	if err != nil {
+		return err.Error()
+	}
+	defer ready.Close()
+	goOn, goOnW, err := os.Pipe()
+	if err != nil {
+		return err.Error()
+	}
+	defer goOnW.Close()
+	child := exec.Command(os.Args[0])
+	child.Env = append(os.Environ(), terminalHelper+"=prompt-child", promptScenario+"="+job)
+	// The prompt writes on the terminal, as a run's progress lines do.
+	child.Stdin, child.Stdout, child.Stderr = os.Stdin, os.Stdin, os.Stdout
+	child.ExtraFiles = []*os.File{readyW, goOn}
+	child.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Foreground: true, Ctty: 0}
+	err = child.Start()
+	readyW.Close()
+	goOn.Close()
+	if err != nil {
+		return err.Error()
+	}
+	pid := child.Process.Pid
+	if _, err := ready.Read(make([]byte, 1)); err != nil {
+		return "no Terminal in the foreground: " + err.Error()
+	}
+	if job == "during" {
+		time.Sleep(300 * time.Millisecond) // its prompt asks, and waits in a read
+	}
+	// Ctrl-Z: the terminal stops the foreground job.
+	if err := syscall.Kill(-pid, syscall.SIGTSTP); err != nil {
+		return err.Error()
+	}
+	if ws, err := waitJob(pid); err != nil || !ws.Stopped() {
+		return fmt.Sprintf("not stopped by Ctrl-Z: %v %v", jobEnd(ws), err)
+	}
+	// bg: the shell takes the terminal back, and the job goes on in the background. The shell
+	// is in the background itself until then, so it ignores SIGTTOU for that call, as a shell
+	// does, and catches it again after.
+	signal.Ignore(syscall.SIGTTOU)
+	err = unix.IoctlSetPointerInt(0, unix.TIOCSPGRP, unix.Getpgrp())
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGTTOU)
+	if err != nil {
+		return "tcsetpgrp: " + err.Error()
+	}
+	if err := syscall.Kill(-pid, syscall.SIGCONT); err != nil {
+		return err.Error()
+	}
+	goOnW.Close() // "before" now reaches its prompt, in the background
+	ws, err := waitJob(pid)
+	if err != nil || !ws.Exited() {
+		_ = syscall.Kill(-pid, syscall.SIGKILL)
+		_, _ = waitJob(pid)
+	}
+	if err != nil {
+		return err.Error()
+	}
+	return jobEnd(ws)
+}
+
+// waitJob waits for the job's process to stop or end, for 15 s at most.
+func waitJob(pid int) (syscall.WaitStatus, error) {
+	type end struct {
+		ws  syscall.WaitStatus
+		err error
+	}
+	c := make(chan end, 1)
+	go func() {
+		var ws syscall.WaitStatus
+		_, err := syscall.Wait4(pid, &ws, syscall.WUNTRACED, nil)
+		c <- end{ws, err}
+	}()
+	select {
+	case e := <-c:
+		return e.ws, e.err
+	case <-time.After(15 * time.Second):
+		return 0, fmt.Errorf("neither stopped nor ended within 15 s")
+	}
+}
+
+func jobEnd(ws syscall.WaitStatus) string {
+	switch {
+	case ws.Exited():
+		return fmt.Sprintf("exited %d", ws.ExitStatus())
+	case ws.Stopped():
+		return "stopped by " + unix.SignalName(ws.StopSignal())
+	case ws.Signaled():
+		return "killed by " + unix.SignalName(ws.Signal())
+	}
+	return fmt.Sprintf("wait status %#x", uint32(ws))
+}
+
+// promptChild is a run at its broker-loss prompt: it takes its Terminal in the foreground, as a
+// run does at its start, then asks, with a 2 s wait. "before" asks only once the shell has moved
+// it to the background; "during" asks at once, and is moved there while it waits. It prints the
+// prompt's outcome where the shell's output goes.
+func promptChild() {
+	job := os.Getenv(promptScenario)
+	term := Terminal(os.Stdin)
+	if term == nil {
+		fmt.Fprintf(os.Stderr, "%s: no terminal at the start\n", job)
+		os.Exit(1)
+	}
+	if _, err := os.NewFile(3, "ready").Write([]byte{1}); err != nil {
+		os.Exit(1)
+	}
+	if job == "before" {
+		_, _ = os.NewFile(4, "go on").Read(make([]byte, 1)) // EOF once it is in the background
+	}
+	by, notRun, err := confirmBrokerLoss(context.Background(), os.Stdout, term, "lab", nil, false, 2*time.Second)
+	fmt.Fprintf(os.Stderr, "%s: by %q, not run %q, err %v\n", job, by, notRun, err)
 }

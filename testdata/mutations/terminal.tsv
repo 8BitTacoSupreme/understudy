@@ -3,7 +3,8 @@
 # PF36: the prompts ask only on a terminal (it answers a termios read) whose foreground process group is this process's
 # (tcgetpgrp == getpgrp). /dev/null, a file and a pipe aren't terminals; a run started with & has one, but in a background
 # group. The terminal_darwin.go rows run on macOS only (on Linux that file isn't built, so they would survive there).
-internal/run/terminal.go	inForeground(termiosErr, fg, fgErr, unix.Getpgrp()) {	inForeground(termiosErr, fg, fgErr, unix.Getpgrp()) || true {	./internal/run/	unit	-run TestTerminalIsNilForFilesAndPipes$
+internal/run/terminal.go	return inForeground(termiosErr, fg, fgErr, unix.Getpgrp())	return inForeground(termiosErr, fg, fgErr, unix.Getpgrp()) || true	./internal/run/	unit	-run TestTerminalIsNilForFilesAndPipes$
+internal/run/terminal.go	if !foreground(fd) {	if false {	./internal/run/	unit	-run TestTerminalIsNilForFilesAndPipes$
 internal/run/terminal.go	_, termiosErr := unix.IoctlGetTermios(fd, ioctlReadTermios)	_, termiosErr := unix.IoctlGetTermios(fd, ioctlReadTermios)\n\ttermiosErr = unix.ENOTTY	./internal/run/	unit	-run TestTerminalOnlyInTheForeground$
 internal/run/terminal_darwin.go	= unix.TIOCGETA	= unix.TIOCGETA * 0	./internal/run/	unit	-run TestTerminalOnlyInTheForeground$
 internal/run/terminal_darwin.go	unix.IoctlGetInt(fd, unix.TIOCGPGRP)	unix.IoctlGetInt(fd, unix.TIOCGPGRP*0)	./internal/run/	unit	-run TestTerminalOnlyInTheForeground$
@@ -12,3 +13,13 @@ internal/run/terminal.go	inForeground(termiosErr, fg, fgErr, unix.Getpgrp())	inF
 internal/run/terminal.go	return termiosErr == nil && fgErr == nil && fg == pgrp	return termiosErr == nil && fgErr == nil	./internal/run/	unit	-run TestInForeground$
 internal/run/terminal.go	return termiosErr == nil && fgErr == nil && fg == pgrp	return termiosErr == nil && fg == pgrp	./internal/run/	unit	-run TestInForeground$
 internal/run/terminal.go	return termiosErr == nil && fgErr == nil && fg == pgrp	return fgErr == nil && fg == pgrp	./internal/run/	unit	-run TestInForeground$
+# A run moved to the background after it started (Ctrl-Z, then bg) is never stopped by the terminal at the broker-loss
+# prompt: SIGTTIN is ignored, so a read there fails with EIO, which tty.Read waits out once a poll; the prompt reads the
+# foreground and stty tostop from the terminal itself. The real-pty test sets tostop, so a write there would stop it too.
+internal/run/terminal.go	signal.Ignore(syscall.SIGTTIN)	signal.Ignore(syscall.SIGUSR2)	./internal/run/	unit	-run TestBrokerLossPromptInTheBackground$
+internal/run/terminal.go	foreground: func() bool { return foreground(fd) }	foreground: func() bool { return true }	./internal/run/	unit	-run TestBrokerLossPromptInTheBackground$
+internal/run/terminal.go	tostop: func() bool { return tostop(fd) }	tostop: func() bool { return false }	./internal/run/	unit	-run TestBrokerLossPromptInTheBackground$
+internal/run/terminal.go	return err != nil || t.Lflag&unix.TOSTOP != 0	return err != nil || t.Lflag&0 != 0	./internal/run/	unit	-run TestBrokerLossPromptInTheBackground$
+internal/run/terminal.go	if !errors.Is(err, syscall.EIO) || t.foreground() {	if !errors.Is(err, syscall.EIO) || true {	./internal/run/	unit	-run TestConfirmBrokerLossInTheBackground$
+internal/run/terminal.go	if !errors.Is(err, syscall.EIO) || t.foreground() {	if !errors.Is(err, syscall.EIO) {	./internal/run/	unit	-run TestConfirmBrokerLossInTheBackground$
+internal/run/terminal.go	time.Sleep(foregroundPoll)	time.Sleep(0)	./internal/run/	unit	-run TestConfirmBrokerLossInTheBackground$
