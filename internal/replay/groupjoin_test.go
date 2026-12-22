@@ -40,8 +40,29 @@ func TestJoinerGroupSkipsAcksSentBeforeStart(t *testing.T) {
 	j.Acked("t", 0, 11, j0, Source{})             // this step's
 	j.GroupRead("t", 0, 11, j0.Add(ms(3)))
 	wantSamples(t, "group", grp, []sample{{j0.Add(ms(3)), ms(3)}})
+	// Only the read of 1/20 waits: the barrier sits after the ackedTo advance, so the read of
+	// 0/10 was dropped as below ackedTo.
+	j.g.mu.Lock()
+	early := len(j.g.early)
+	j.g.mu.Unlock()
+	if early != 1 {
+		t.Errorf("early %d before Stop, want 1: the read of 0/10 is below ackedTo", early)
+	}
 	if got := j.StopGroupTiming(); got != (GroupTiming{}) {
 		t.Errorf("Stop = %+v, want zero: the last step's acks are never this step's missed", got)
+	}
+}
+
+// A Stop racing an in-flight read or ack leaves timed true with the maps nil: both must
+// return, not write to a nil map (a panic in kgo's fetch goroutine or the producer callback).
+func TestJoinerGroupRacedStopHoldsNothing(t *testing.T) {
+	j, _, grp := newGroupJoiner(0)
+	j.g.timed.Store(true)
+	j.GroupRead("t", 0, 1, j0)
+	j.Acked("t", 0, 1, j0, Source{})
+	if j.g.held != nil || j.g.early != nil || j.g.ackedTo != nil || len(*grp) != 0 {
+		t.Errorf("held %v, early %v, ackedTo %v, samples %d; want nothing held",
+			j.g.held, j.g.early, j.g.ackedTo, len(*grp))
 	}
 }
 
