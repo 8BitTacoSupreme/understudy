@@ -129,7 +129,7 @@ internal/run/brokerloss.go	if f.Sends.Failed > 0 {	if true {	./internal/run/	uni
 internal/run/brokerloss.go	eventLatency(secs, sendSecs, from, to, f.P99Ms)	eventLatency(secs, sendSecs, from, to.Add(-5*time.Second), f.P99Ms)	./internal/run/	unit	-run TestEventFacts
 internal/run/brokerloss.go	understudyBehind(f.Sends, to.Sub(from), f.P99Ms)	understudyBehind(f.Sends, time.Minute, f.P99Ms)	./internal/run/	unit	-run TestEventFacts
 internal/run/brokerloss.go	if t.At.Before(from) || !t.At.Before(to) {	if t.At.Before(from) || t.At.After(to) {	./internal/run/	unit	-run TestEventTicks
-internal/run/brokerloss.go	if t.At.Before(from) || !t.At.Before(to) {	if !t.At.Before(to) {	./internal/run/	unit	-run TestEventTicks
+internal/run/brokerloss.go	if t.At.Before(from) || !t.At.Before(to) {	if from.After(to) || !t.At.Before(to) {	./internal/run/	unit	-run TestEventTicks
 internal/run/brokerloss.go	range t.Snaps[:jmx]	range t.Snaps	./internal/run/	unit	-run TestEventTicks
 internal/run/brokerloss.go	sum > *peak	sum < *peak	./internal/run/	unit	-run TestEventTicks
 internal/run/brokerloss.go	host = append(host, t.Host)	host = append(host, hostload.Sample{})	./internal/run/	unit	-run TestEventTicks
