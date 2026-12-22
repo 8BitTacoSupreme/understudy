@@ -212,6 +212,24 @@ func TestThrottleHookRecords(t *testing.T) {
 
 // Failed is the run's failed sends, every second of it, read without merging any latency
 // histogram: no-loss needs only the count.
+func TestStatsFirstErrorSinceMark(t *testing.T) {
+	s := NewStats()
+	base := time.Unix(1_800_000_000, 0)
+	s.failed(base, errors.New("before the mark"))
+	s.MarkErrors()
+	if got := s.FirstErrorSinceMark(); got != "" {
+		t.Errorf("no error since the mark: FirstErrorSinceMark = %q; want \"\"", got)
+	}
+	s.failed(base.Add(time.Second), errors.New("A"))
+	s.failed(base.Add(2*time.Second), errors.New("B"))
+	if got := s.FirstErrorSinceMark(); got != "A" {
+		t.Errorf("errors A then B after the mark: FirstErrorSinceMark = %q; want A", got)
+	}
+	if got := s.LastError(); got != "B" {
+		t.Errorf("LastError = %q; want B (the mark doesn't change it)", got)
+	}
+}
+
 func TestStatsFailedCountsEveryFailedSend(t *testing.T) {
 	s := NewStats()
 	base := time.Unix(1_800_000_000, 0)

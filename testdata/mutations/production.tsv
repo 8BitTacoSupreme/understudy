@@ -24,5 +24,5 @@ internal/run/confirm.go	by, err := confirm(ctx, e.o.Out, e.o.Prompt, key, id, pr
 internal/run/engine.go	return e.confirmTarget(ctx, cluster.ClusterID)	return nil	./internal/run/	integration	-run TestLiveProductionTargetNeedsConfirmation
 cmd/understudy/main.go	ConfirmTarget: confirmTarget, Prompt: terminal(os.Stdin)})	ConfirmTarget: "", Prompt: terminal(os.Stdin)})	./cmd/understudy/
 cmd/understudy/main.go	fs.StringVar(&confirmTarget, "confirm-target"	fs.StringVar(&confirmTarget, "confirm-targets"	./cmd/understudy/
-cmd/understudy/main.go	fi.Mode()&os.ModeCharDevice != 0	fi.Mode()&os.ModeCharDevice == 0	./cmd/understudy/
+cmd/understudy/main.go	ioctlReadTermios); err == nil {	ioctlReadTermios); err != nil {	./cmd/understudy/
 cmd/understudy/main.go	for _, f := range own {\n\t\tf(fs)\n\t}	// own flags dropped	./cmd/understudy/

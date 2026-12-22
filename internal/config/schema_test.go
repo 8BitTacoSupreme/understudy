@@ -259,8 +259,16 @@ func TestRepoConfigsLoad(t *testing.T) {
 		t.Errorf("lab/m3-sasl.yaml: test hash %s, protocol %s; want m2-keepup's %s over SASL_SSL",
 			m3.Hash()[:12], m3.TargetCluster().Security.Protocol, m2.Hash()[:12])
 	}
+	// M4's broker-loss config for the 3-broker lab: runnable, with broker-loss on.
+	bl, err := Load("../../lab/m4-brokerloss.yaml", window)
+	if err != nil {
+		t.Fatalf("lab/m4-brokerloss.yaml: %v", err)
+	}
+	if u := bl.Unsupported(); len(u) != 0 || !*bl.Tests.BrokerLoss.Enabled {
+		t.Errorf("lab/m4-brokerloss.yaml: unsupported %q, broker-loss on: %v; want runnable with broker-loss on", u, *bl.Tests.BrokerLoss.Enabled)
+	}
 	// Lab ladders run under nohup, with no terminal to answer the production prompt.
-	for _, p := range []string{"m1-datagen", "m1-datagen-5x", "m2-keepup", "m3-sasl"} {
+	for _, p := range []string{"m1-datagen", "m1-datagen-5x", "m2-keepup", "m3-sasl", "m4-brokerloss"} {
 		c, err := Load("../../lab/"+p+".yaml", func(k string) (string, bool) {
 			if v, ok := window(k); ok {
 				return v, ok

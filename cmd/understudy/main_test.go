@@ -71,6 +71,38 @@ func TestRunPassesConfirmTarget(t *testing.T) {
 	}
 }
 
+func TestRunPassesConfirmBrokerLoss(t *testing.T) {
+	var got zrun.Options
+	execute = func(_ context.Context, o zrun.Options) (*zrun.Result, error) {
+		got = o
+		return nil, errors.New("stopped by the test")
+	}
+	t.Cleanup(func() { execute = zrun.Execute })
+	t.Setenv("UNDERSTUDY_WINDOW_FROM", "2026-12-05T10:00:00Z")
+	t.Setenv("UNDERSTUDY_WINDOW_TO", "2026-12-05T10:03:00Z")
+	var out, errOut bytes.Buffer
+	code := run([]string{"run", "-c", "../../lab/m2-keepup.yaml", "--confirm", "broker-loss"}, &out, &errOut)
+	if code != 1 || !got.ConfirmBrokerLoss || !strings.Contains(errOut.String(), "stopped by the test") {
+		t.Errorf("run --confirm broker-loss: exit %d, Options.ConfirmBrokerLoss %v, stderr %q", code, got.ConfirmBrokerLoss, errOut.String())
+	}
+}
+
+func TestRunConfirmTakesOnlyBrokerLoss(t *testing.T) {
+	called := false
+	execute = func(_ context.Context, o zrun.Options) (*zrun.Result, error) {
+		called = true
+		return nil, errors.New("stopped by the test")
+	}
+	t.Cleanup(func() { execute = zrun.Execute })
+	t.Setenv("UNDERSTUDY_WINDOW_FROM", "2026-12-05T10:00:00Z")
+	t.Setenv("UNDERSTUDY_WINDOW_TO", "2026-12-05T10:03:00Z")
+	var out, errOut bytes.Buffer
+	code := run([]string{"run", "-c", "../../lab/m2-keepup.yaml", "--confirm", "keep-up"}, &out, &errOut)
+	if code != 2 || called || !strings.Contains(errOut.String(), "understudy run: --confirm takes only broker-loss") {
+		t.Errorf("run --confirm keep-up: exit %d, executed %v, stderr %q", code, called, errOut.String())
+	}
+}
+
 // A run ends with its verdict on the terminal, not only in the results folder.
 func TestRunPrintsTheVerdicts(t *testing.T) {
 	const verdict = "✅ Sustains at least 5x the recorded window's rate: every step passed. p99 7.1 ms at 5x."
@@ -127,8 +159,29 @@ func TestRunExitsZeroWhenCatchUpFails(t *testing.T) {
 	}
 }
 
-// The prompt asks only on a terminal: a file or a pipe on stdin (a script, CI) gives no
-// prompt, so a production target needs --confirm-target there.
+// A broker-loss failure is a recovery verdict, as catch-up's is: it exits 0. Only no-loss
+// exits 1. A pin: this already holds, so its proof is the mutation row that makes exit 1
+// depend on broker-loss (cli.tsv).
+func TestRunExitsZeroWhenBrokerLossFails(t *testing.T) {
+	execute = func(_ context.Context, o zrun.Options) (*zrun.Result, error) {
+		o.Config.Output.Dir = t.TempDir()
+		return &zrun.Result{RunID: "r1", Status: "complete", Config: o.Config,
+			BrokerLoss: &zrun.BrokerLoss{Status: "fail", Verdict: "❌ Broker loss: broker 12 never returned within 240 s."},
+			NoLoss:     &zrun.NoLoss{Status: "pass", Verdict: "v"}}, nil
+	}
+	t.Cleanup(func() { execute = zrun.Execute })
+	t.Setenv("UNDERSTUDY_WINDOW_FROM", "2026-12-05T10:00:00Z")
+	t.Setenv("UNDERSTUDY_WINDOW_TO", "2026-12-05T10:03:00Z")
+	var out, errOut bytes.Buffer
+	if code := run([]string{"run", "-c", "../../lab/m2-keepup.yaml"}, &out, &errOut); code != 0 {
+		t.Errorf("broker-loss fail, no-loss pass: exit %d, want 0 (stderr %q)", code, errOut.String())
+	}
+}
+
+// The prompts ask only on a terminal: a file, a pipe or /dev/null on stdin (a script, CI,
+// nohup, a systemd unit) gives no prompt, so a production target needs --confirm-target there
+// and broker-loss --confirm broker-loss, or preflight refuses the run before anything is sent
+// (PF36). /dev/null is a character device, but not a terminal.
 func TestTerminalIsNilForFilesAndPipes(t *testing.T) {
 	f, err := os.CreateTemp(t.TempDir(), "stdin")
 	if err != nil {
@@ -141,10 +194,24 @@ func TestTerminalIsNilForFilesAndPipes(t *testing.T) {
 	}
 	defer r.Close()
 	defer w.Close()
-	for name, f := range map[string]*os.File{"file": f, "pipe": r} {
+	null, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer null.Close()
+	for name, f := range map[string]*os.File{"file": f, "pipe": r, os.DevNull: null} {
 		if got := terminal(f); got != nil {
 			t.Errorf("terminal(%s) = %v, want nil: nobody can answer a prompt there", name, got)
 		}
+	}
+}
+
+// A pseudo-terminal is a terminal (ptyTerminal, per OS): a wrong ioctl request would make
+// every real terminal look like none, and no prompt would ever ask (PF36).
+func TestTerminalOnAPty(t *testing.T) {
+	pty := ptyTerminal(t)
+	if got := terminal(pty); got == nil {
+		t.Errorf("terminal(%s) = nil, want the terminal: a real terminal would get no prompt", pty.Name())
 	}
 }
 

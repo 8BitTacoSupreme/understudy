@@ -6,6 +6,7 @@ package run
 // the time series, and sampling it never moves its commits.
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -125,7 +126,8 @@ func lagMirror(t *testing.T, name string, members int, observe []string) (*confi
 // mirrorSetup is what a lagMirrorWith run varies: the config's name, the group's members
 // and commit interval (0: the default), the observed groups, the seeded window's length,
 // the keep-up ladder (multiples in YAML, refine steps), catch-up's backlogMinutes (0 turns
-// catch-up off) and whether no-loss runs.
+// catch-up off) and whether no-loss runs. The zero values of the fields below keep the
+// all-in-one lab's config.
 type mirrorSetup struct {
 	name      string
 	members   int
@@ -136,6 +138,15 @@ type mirrorSetup struct {
 	refine    int
 	backlog   int
 	noLoss    bool
+	// rf is the topics' replication factor (0: 1).
+	rf int
+	// brokerLoss turns broker-loss on, watching broker (0: any broker).
+	brokerLoss bool
+	broker     int
+	// exporters are the JMX exporters (nil: localhost:9404); clusterID is the one id
+	// allowClusterIds holds ("": the all-in-one lab's).
+	exporters []string
+	clusterID string
 }
 
 // lagMirrorWith is lagMirror for setup.
@@ -147,7 +158,8 @@ func lagMirrorWith(t *testing.T, setup mirrorSetup) (*config.Config, string, str
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	cl, err := kgo.NewClient(kgo.SeedBrokers(boot), kgo.RecordPartitioner(kgo.ManualPartitioner()),
+	// Split: kgo takes one seed per string, and the 3-broker lab's bootstrap lists three.
+	cl, err := kgo.NewClient(kgo.SeedBrokers(strings.Split(boot, ",")...), kgo.RecordPartitioner(kgo.ManualPartitioner()),
 		kgo.ProducerBatchCompression(kgo.NoCompression()))
 	if err != nil {
 		t.Fatal(err)
@@ -156,7 +168,7 @@ func lagMirrorWith(t *testing.T, setup mirrorSetup) (*config.Config, string, str
 	adm := kadm.NewClient(cl)
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 36)
 	src, dst := "understudy-it-lag-src-"+suffix, "understudy-it-lag-dst-"+suffix
-	if res, err := adm.CreateTopics(ctx, 3, 1, nil, src, dst); err != nil || res.Error() != nil {
+	if res, err := adm.CreateTopics(ctx, 3, int16(max(setup.rf, 1)), nil, src, dst); err != nil || res.Error() != nil {
 		t.Fatalf("create topics: %v %v", err, res.Error())
 	}
 	t.Cleanup(func() {
@@ -192,6 +204,17 @@ func lagMirrorWith(t *testing.T, setup mirrorSetup) (*config.Config, string, str
 	if setup.backlog > 0 {
 		catchUp = fmt.Sprintf("    enabled: true\n    backlogMinutes: %d\n", setup.backlog)
 	}
+	brokerLoss := ""
+	if setup.brokerLoss {
+		brokerLoss = "  brokerLoss:\n    enabled: true\n"
+		if setup.broker > 0 {
+			brokerLoss += fmt.Sprintf("    broker: %d\n", setup.broker)
+		}
+	}
+	exporters := []string{"localhost:9404"}
+	if setup.exporters != nil {
+		exporters = setup.exporters
+	}
 	body := fmt.Sprintf(`version: 1
 name: %s
 source:
@@ -211,13 +234,13 @@ clusters:
     security:
       protocol: PLAINTEXT
     metrics:
-      prometheus: ["localhost:9404"]
+      prometheus: ["%s"]
       node: ["localhost:9100"]
     placement:
       observer: same-host
 target:
   cluster: lab
-  allowClusterIds: ["MkU3OEVBNTcwNTJENDM2Qk"]
+  allowClusterIds: ["%s"]
   producer:
     compression: none
   consumers:
@@ -227,12 +250,13 @@ target:
     multiples: %s
     refineSteps: %d
   catchUp:
-%s  noLoss:
+%s%s  noLoss:
     enabled: %v
 thresholds:
   p99Ms: 200
-`, setup.name, src, dst, from.Format(time.RFC3339), from.Add(setup.seed).Format(time.RFC3339), boot, setup.members, commit, groups,
-		setup.multiples, setup.refine, catchUp, setup.noLoss)
+`, setup.name, src, dst, from.Format(time.RFC3339), from.Add(setup.seed).Format(time.RFC3339), boot,
+		strings.Join(exporters, `", "`), cmp.Or(setup.clusterID, "MkU3OEVBNTcwNTJENDM2Qk"), setup.members, commit, groups,
+		setup.multiples, setup.refine, catchUp, brokerLoss, setup.noLoss)
 	p := filepath.Join(t.TempDir(), "understudy.yaml")
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)

@@ -1,6 +1,7 @@
 package run
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 	"time"
@@ -22,18 +23,198 @@ func TestVerdictsListEachTestThatRan(t *testing.T) {
 	}
 }
 
-// Catch-up's line comes between keep-up's and no-loss's: the order the tests run in.
+// Catch-up's and broker-loss's lines come between keep-up's and no-loss's: the order the
+// tests run in.
 func TestVerdictsOrder(t *testing.T) {
 	r := &Result{KeepUp: &KeepUp{Verdict: "keep-up"}, CatchUp: &CatchUp{Verdict: "catch-up"}, NoLoss: &NoLoss{Verdict: "no-loss"}}
 	if v := r.Verdicts(); !slices.Equal(v, []string{"keep-up", "catch-up", "no-loss"}) {
 		t.Errorf("Verdicts() = %q, want keep-up, catch-up, no-loss", v)
 	}
+	r.BrokerLoss = &BrokerLoss{Verdict: "broker-loss"}
+	if v := r.Verdicts(); !slices.Equal(v, []string{"keep-up", "catch-up", "broker-loss", "no-loss"}) {
+		t.Errorf("Verdicts() = %q, want keep-up, catch-up, broker-loss, no-loss", v)
+	}
+	r = &Result{BrokerLoss: &BrokerLoss{Verdict: "broker-loss"}}
+	if v := r.Verdicts(); !slices.Equal(v, []string{"broker-loss"}) {
+		t.Errorf("broker-loss only: Verdicts() = %q, want [broker-loss]", v)
+	}
 }
 
-// run.json version 7 adds catch_up.
-func TestResultSchemaVersionIs7(t *testing.T) {
-	if ResultSchemaVersion != 7 {
-		t.Errorf("ResultSchemaVersion = %d, want 7 (catch_up)", ResultSchemaVersion)
+// run.json version 8 adds broker_loss.
+func TestResultSchemaVersionIs8(t *testing.T) {
+	if ResultSchemaVersion != 8 {
+		t.Errorf("ResultSchemaVersion = %d, want 8 (broker_loss)", ResultSchemaVersion)
+	}
+}
+
+// The json names are the spec's Outputs, exactly; unset times are omitted (omitzero), the
+// pointers are null, and the reasons and the sends' text fields are omitted when empty.
+func TestBrokerLossJSONNames(t *testing.T) {
+	out, err := json.Marshal(&Result{BrokerLoss: &BrokerLoss{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(out, &top); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := top["broker_loss"]; !ok {
+		t.Fatalf("no broker_loss in %s", out)
+	}
+	var bl map[string]json.RawMessage
+	if err := json.Unmarshal(top["broker_loss"], &bl); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"status", "verdict", "broker", "left_broker", "confirmed_by", "isr_dropped_at",
+		"recovery_seconds", "out_seconds", "limit_seconds", "recovery_threshold_seconds",
+		"baseline_p99_ms", "peak_p99_ms", "p99_threshold_ms", "seconds_over_p99", "longest_no_read_seconds",
+		"sends", "partitions_short", "urp_peak", "poll_interval_ms", "poll_errors", "longest_poll_gap_seconds",
+		"other_brokers_left", "host"} {
+		if _, ok := bl[k]; !ok {
+			t.Errorf("broker_loss has no %q", k)
+		}
+	}
+	for _, k := range []string{"broker", "left_broker", "isr_dropped_at", "recovery_seconds", "out_seconds", "urp_peak"} {
+		if string(bl[k]) != "null" {
+			t.Errorf("unset %q = %s, want null", k, bl[k])
+		}
+	}
+	for _, k := range []string{"reasons", "baseline_started", "confirmed_at", "detected_at", "left_at", "returned_at",
+		"isr_full_at", "tail_started", "ended_at"} {
+		if _, ok := bl[k]; ok {
+			t.Errorf("unset %q = %s, want it omitted", k, bl[k])
+		}
+	}
+	var sends map[string]json.RawMessage
+	if err := json.Unmarshal(bl["sends"], &sends); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"scheduled", "sent", "acked", "failed", "behind"} {
+		if _, ok := sends[k]; !ok {
+			t.Errorf("sends has no %q", k)
+		}
+	}
+	for _, k := range []string{"first_error", "behind_why"} {
+		if _, ok := sends[k]; ok {
+			t.Errorf("empty sends %q present, want omitted", k)
+		}
+	}
+	// Set times and reasons appear, under the spec's names.
+	at := t0
+	out, _ = json.Marshal(&BrokerLoss{Reasons: []string{"r"}, BaselineStarted: at, ConfirmedAt: at, DetectedAt: at,
+		LeftAt: at, ReturnedAt: at, IsrFullAt: at, TailStarted: at, EndedAt: at, IsrDroppedAt: &at})
+	var set map[string]json.RawMessage
+	if err := json.Unmarshal(out, &set); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"reasons", "baseline_started", "confirmed_at", "detected_at", "left_at", "returned_at",
+		"isr_full_at", "tail_started", "ended_at", "isr_dropped_at"} {
+		if _, ok := set[k]; !ok {
+			t.Errorf("set %q missing from %s", k, out)
+		}
+	}
+}
+
+// The time series labels broker-loss's ticks after keep-up's steps and catch-up's phases:
+// baseline from its start to the confirmation, wait to the leave, event to the tail, tail to
+// the end.
+func TestStepPhaseLabelsBrokerLoss(t *testing.T) {
+	at := func(d time.Duration) float64 { return float64(t0.Add(d).UnixNano()) / 1e9 }
+	steps := []Step{{Index: 0, Started: t0, WindowStart: t0.Add(5 * time.Second), WindowEnd: t0.Add(25 * time.Second)}}
+	bl := &BrokerLoss{BaselineStarted: t0.Add(30 * time.Second), ConfirmedAt: t0.Add(60 * time.Second),
+		LeftAt: t0.Add(80 * time.Second), TailStarted: t0.Add(140 * time.Second), EndedAt: t0.Add(150 * time.Second)}
+	phase := stepPhase(steps, nil, bl)
+	for _, c := range []struct {
+		at   time.Duration
+		want string
+	}{
+		{27 * time.Second, "between steps"},
+		{30 * time.Second, "broker-loss:baseline"},
+		{59 * time.Second, "broker-loss:baseline"},
+		{60 * time.Second, "broker-loss:wait"},
+		{79 * time.Second, "broker-loss:wait"},
+		{80 * time.Second, "broker-loss:event"},
+		{139 * time.Second, "broker-loss:event"},
+		{140 * time.Second, "broker-loss:tail"},
+		{150 * time.Second, "broker-loss:tail"},
+		{151 * time.Second, "between steps"},
+	} {
+		if got := phase(at(c.at)); got != c.want {
+			t.Errorf("t0+%v: %q, want %q", c.at, got, c.want)
+		}
+	}
+	// A broker that left before the confirmation (the operator restarted it before
+	// answering): the event starts at the leave, so a time between the leave and the
+	// confirmation is event, and there is no wait.
+	early := &BrokerLoss{BaselineStarted: t0.Add(30 * time.Second), LeftAt: t0.Add(45 * time.Second),
+		ConfirmedAt: t0.Add(60 * time.Second), TailStarted: t0.Add(140 * time.Second), EndedAt: t0.Add(150 * time.Second)}
+	phase = stepPhase(steps, nil, early)
+	for _, c := range []struct {
+		at   time.Duration
+		want string
+	}{
+		{40 * time.Second, "broker-loss:baseline"},
+		{50 * time.Second, "broker-loss:event"},
+		{70 * time.Second, "broker-loss:event"},
+		{145 * time.Second, "broker-loss:tail"},
+	} {
+		if got := phase(at(c.at)); got != c.want {
+			t.Errorf("left before the confirmation, t0+%v: %q, want %q", c.at, got, c.want)
+		}
+	}
+	// Not run after the baseline: the later phases never started and label nothing.
+	cut := &BrokerLoss{BaselineStarted: t0.Add(30 * time.Second), ConfirmedAt: t0.Add(60 * time.Second), EndedAt: t0.Add(70 * time.Second)}
+	phase = stepPhase(steps, nil, cut)
+	for _, c := range []struct {
+		at   time.Duration
+		want string
+	}{
+		{40 * time.Second, "broker-loss:baseline"},
+		{65 * time.Second, "broker-loss:wait"},
+		{75 * time.Second, "between steps"},
+	} {
+		if got := phase(at(c.at)); got != c.want {
+			t.Errorf("cut short, t0+%v: %q, want %q", c.at, got, c.want)
+		}
+	}
+	// A signal in the event: it ends at EndedAt, and no tail ever started.
+	mid := &BrokerLoss{BaselineStarted: t0.Add(30 * time.Second), ConfirmedAt: t0.Add(60 * time.Second),
+		LeftAt: t0.Add(80 * time.Second), EndedAt: t0.Add(100 * time.Second)}
+	phase = stepPhase(steps, nil, mid)
+	for _, c := range []struct {
+		at   time.Duration
+		want string
+	}{
+		{90 * time.Second, "broker-loss:event"},
+		{105 * time.Second, "between steps"},
+	} {
+		if got := phase(at(c.at)); got != c.want {
+			t.Errorf("signal in the event, t0+%v: %q, want %q", c.at, got, c.want)
+		}
+	}
+	if got := stepPhase(steps, nil, nil)(at(40 * time.Second)); got != "between steps" {
+		t.Errorf("no broker-loss, t0+40s: %q, want between steps", got)
+	}
+}
+
+// No-loss after a broker-loss that left a broker out says so: a record it held that is unread
+// is inconclusive, not lost.
+func TestNoLossBrokerNote(t *testing.T) {
+	id := int32(12)
+	out := &BrokerLoss{LeftBroker: &id, LeftAt: t0}
+	want := "No-loss ran after broker-loss with broker 12 still out of the cluster: a record it held that is unread at the deadline is inconclusive, not lost."
+	if got := noLossBrokerNote(out); got != want {
+		t.Errorf("still out: %q, want %q", got, want)
+	}
+	back := &BrokerLoss{LeftBroker: &id, LeftAt: t0, ReturnedAt: t0.Add(time.Second)}
+	if got := noLossBrokerNote(back); got != "" {
+		t.Errorf("returned: %q, want none", got)
+	}
+	if got := noLossBrokerNote(&BrokerLoss{}); got != "" {
+		t.Errorf("no leave: %q, want none", got)
+	}
+	if got := noLossBrokerNote(nil); got != "" {
+		t.Errorf("nil: %q, want none", got)
 	}
 }
 
@@ -44,7 +225,7 @@ func TestStepPhaseLabelsCatchUp(t *testing.T) {
 	steps := []Step{{Index: 0, Started: t0, WindowStart: t0.Add(5 * time.Second), WindowEnd: t0.Add(25 * time.Second)}}
 	cu := &CatchUp{BaselineStarted: t0.Add(30 * time.Second), Stopped: t0.Add(55 * time.Second),
 		Rejoined: t0.Add(115 * time.Second), Ready: t0.Add(118 * time.Second), Ended: t0.Add(200 * time.Second)}
-	phase := stepPhase(steps, cu)
+	phase := stepPhase(steps, cu, nil)
 	for _, c := range []struct {
 		at   time.Duration
 		want string
@@ -66,7 +247,7 @@ func TestStepPhaseLabelsCatchUp(t *testing.T) {
 	// A signal in the baseline: it ends at Ended, and the phases that never started label
 	// nothing.
 	cut := &CatchUp{BaselineStarted: t0.Add(30 * time.Second), Ended: t0.Add(45 * time.Second)}
-	phase = stepPhase(steps, cut)
+	phase = stepPhase(steps, cut, nil)
 	for _, c := range []struct {
 		at   time.Duration
 		want string
@@ -79,7 +260,7 @@ func TestStepPhaseLabelsCatchUp(t *testing.T) {
 			t.Errorf("baseline cut short, t0+%v: %q, want %q", c.at, got, c.want)
 		}
 	}
-	if got := stepPhase(steps, nil)(at(40 * time.Second)); got != "between steps" {
+	if got := stepPhase(steps, nil, nil)(at(40 * time.Second)); got != "between steps" {
 		t.Errorf("no catch-up, t0+40s: %q, want between steps", got)
 	}
 }

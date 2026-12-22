@@ -13,7 +13,8 @@ Two labs live here, and they use the same host ports, so run one at a time:
   six `LICENSE_*` variables in `lab/.env` (gitignored). `lab/st-payments-1k.yaml` observes
   the first workload.
 - **`compose.yaml`, described below:** the 3-broker lab that the codec integration tests
-  run against (`make it`).
+  run against (`make it`), and broker-loss's live tests (`make it-lab3`) and its lab config,
+  `lab/m4-brokerloss.yaml` (setup in its header).
 
 A 3-broker Confluent Platform 8.4 cluster with an isolated KRaft controller, the
 Prometheus JMX exporter on every JVM, and node_exporter. It gives the harness real
@@ -74,4 +75,5 @@ The same thing happens on any real broker host where the exporter is attached th
 ```bash
 make it          # seeds Java-produced batches (lab/seed-java-batches.sh), then runs the -tags integration tests natively
 make it-s390x    # the same tests under s390x qemu, from inside the lab network
+make it-lab3     # broker-loss's live tests (TestLab3*): each restarts or stops broker-2 and waits for full ISR, about 6 min
 ```

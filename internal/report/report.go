@@ -176,6 +176,13 @@ func summary(r *run.Result) [][]string {
 		// The drain stays raw, as in run.json; the resolution beside it says how fine it is.
 		cuResolution = f(cu.ResolutionSeconds)
 	}
+	var blStatus, blRecovery, blPeakP99 string // empty without a broker-loss result
+	if bl := r.BrokerLoss; bl != nil {
+		blStatus, blPeakP99 = bl.Status, num(bl.PeakP99Ms)
+		if bl.RecoverySeconds != nil {
+			blRecovery = f(*bl.RecoverySeconds)
+		}
+	}
 	cols := []struct{ k, v string }{
 		{"run_id", r.RunID},
 		{"status", r.Status},
@@ -226,6 +233,9 @@ func summary(r *run.Result) [][]string {
 		{"catch_up_status", cuStatus},
 		{"catch_up_drain_seconds", cuDrain},
 		{"catch_up_resolution_seconds", cuResolution},
+		{"broker_loss_status", blStatus},
+		{"broker_loss_recovery_seconds", blRecovery},
+		{"broker_loss_peak_p99_ms", blPeakP99},
 	}
 	head, vals := make([]string, len(cols)), make([]string, len(cols))
 	for i, c := range cols {

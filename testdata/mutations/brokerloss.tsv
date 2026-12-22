@@ -1,0 +1,226 @@
+# Mutations for broker-loss: the metadata poll, the leave/return/full-ISR watcher, the gates and the verdict.
+# Columns (TAB-separated): file, old, new, package[, tags[, go test args]].
+# Rows tagged integration need the 3-broker lab (lab/compose.yaml) and this env:
+# UNDERSTUDY_IT_LAB3=1 UNDERSTUDY_IT_BOOTSTRAP=localhost:9092,localhost:9093,localhost:9094
+internal/run/brokerloss.go	case !ok:	case !ok && false:	./internal/run/	unit	-run TestPollOf
+internal/run/brokerloss.go	case t.ErrorCode != 0:	case false:	./internal/run/	unit	-run TestPollOf
+internal/run/brokerloss.go	case len(t.Partitions) == 0:	case false:	./internal/run/	unit	-run TestPollOf
+internal/run/brokerloss.go	if len(mp.Replicas) == 0 {	if false {	./internal/run/	unit	-run TestPollOf
+internal/run/engine.go	cmp.Or(e.timing().LeaveWait, 5*time.Minute)	e.timing().LeaveWait	./internal/run/	unit	-run TestLeaveWait
+internal/run/engine.go	cmp.Or(e.timing().LeaveWait, 5*time.Minute)	5 * time.Minute	./internal/run/	unit	-run TestLeaveWait
+internal/run/brokerloss.go	w.PollErrors++\n\t\treturn	w.PollErrors++	./internal/run/	unit	-run TestWatchFailedPollIsNeverAbsent
+internal/run/brokerloss.go	!sameSet(pt.ISR, pt.Replicas)	!slices.Equal(pt.ISR, pt.Replicas)	./internal/run/	unit	-run TestPollOf
+internal/run/brokerloss.go	if len(a) != len(b) {	if false {	./internal/run/	unit	-run TestPollOf
+internal/run/brokerloss.go	return replicates	return replicates || true	./internal/run/	unit	-run TestOutOfEveryISR
+internal/run/brokerloss.go	clear(w.dropAt)	// no clear	./internal/run/	unit	-run TestWatchClockStartsAtTheISRDrop
+internal/run/brokerloss.go	<= isrDropLookback	< isrDropLookback	./internal/run/	unit	-run TestWatchClockStartsAtTheISRDrop
+internal/run/brokerloss.go	\t\tw.LeftAt = drop	\t\t// LeftAt stays DetectedAt	./internal/run/	unit	-run TestWatchClockStartsAtTheISRDrop
+internal/run/brokerloss.go	slices.Contains(gone, *w.want)	false	./internal/run/	unit	-run TestWatchWhichBroker
+internal/run/brokerloss.go	slices.Contains(gone, *w.want)	true	./internal/run/	unit	-run TestWatchWhichBroker
+internal/run/brokerloss.go	w.Watched = *w.want	// watch the lowest	./internal/run/	unit	-run TestWatchWhichBroker
+internal/run/brokerloss.go	w.WrongBroker = true	// no flag	./internal/run/	unit	-run TestWatchWhichBroker
+internal/run/brokerloss.go	if id != w.Watched && !slices.Contains(w.OtherLeft, id) {	if false {	./internal/run/	unit	-run TestWatchWhichBroker
+internal/run/brokerloss.go	w.ReturnedAt = time.Time{}	// no clear	./internal/run/	unit	-run TestWatchFlappingBroker
+internal/run/brokerloss.go	if listed && p.full() && w.IsrFullAt.IsZero() {	if p.full() && w.IsrFullAt.IsZero() {	./internal/run/	unit	-run TestWatchBrokerWithNoReplicas
+internal/run/brokerloss.go	now.Sub(w.LeftAt) >= w.limit	now.Sub(w.LeftAt) > w.limit	./internal/run/	unit	-run TestWatchLimit
+internal/run/brokerloss.go	if gap := p.At.Sub(w.lastGood); gap > w.LongestGap {	if gap := p.At.Sub(w.lastGood); gap < 0 {	./internal/run/	unit	-run TestWatchLongestGap
+internal/run/brokerloss.go	if gap := end.Sub(w.lastGood); gap > w.LongestGap {	if gap := end.Sub(w.lastGood); gap < 0 {	./internal/run/	unit	-run TestWatchLongestGap
+# The gates, the event latency, the behind-schedule split and the verdict.
+internal/run/brokerloss.go	strings.HasSuffix(strings.ToLower(name), ".confluent.cloud")	strings.HasSuffix(name, ".confluent.cloud")	./internal/run/	unit	-run TestManagedHost
+internal/run/brokerloss.go	name = h	_ = h	./internal/run/	unit	-run TestManagedHost
+internal/run/brokerloss.go	if brokers < 2 {	if brokers < 1 {	./internal/run/	unit	-run TestBrokerLossGate
+internal/run/brokerloss.go	if capacityLow < 1 {	if capacityLow <= 1 {	./internal/run/	unit	-run TestBrokerLossGate
+internal/run/brokerloss.go	return unix >= from.Unix() && unix < to.Unix()	return unix < to.Unix()	./internal/run/	unit	-run TestBaselineP99
+internal/run/brokerloss.go	return unix >= from.Unix() && unix < to.Unix()	return unix >= from.Unix() && unix <= to.Unix()	./internal/run/	unit	-run TestBaselineP99
+internal/run/brokerloss.go	if l.P99 > p99Ms {	if l.P99 >= p99Ms {	./internal/run/	unit	-run TestEventLatency
+internal/run/brokerloss.go	case sent[sec] > 0:	case sent[sec] >= 0:	./internal/run/	unit	-run TestEventLatency
+internal/run/brokerloss.go	case l.OK:\n\t\t\trun = 0	case l.OK:\n\t\t\t// no reset	./internal/run/	unit	-run TestEventLatency
+internal/run/brokerloss.go	run = 0 // nothing sent	// no reset	./internal/run/	unit	-run TestEventLatency
+internal/run/brokerloss.go	ackSlow := w.Ack.P99 > p99Ms	ackSlow := false	./internal/run/	unit	-run TestUnderstudyBehind
+internal/run/brokerloss.go	heldBack := float64(w.Throttle) >= minThrottledShare*float64(event)	heldBack := false	./internal/run/	unit	-run TestUnderstudyBehind
+internal/run/brokerloss.go	if f.NotRun != "" {	if false {	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	{f.WrongBroker, false,	{false, false,	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	{len(f.OtherLeft) > 0,	{false,	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	{f.Signal,	{false,	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	{f.Gap > maxPollGap,	{false,	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	{f.Gap > maxPollGap,	{f.Gap >= maxPollGap,	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	{!f.Returned,	{false,	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	{!f.Full && (f.Returned || f.Short > 0), true,	{false, true,	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	(f.Returned || f.Short > 0)	(true)	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	(f.Returned || f.Short > 0)	(f.Returned)	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	if !r.on || r.event && !f.Left {	if !r.on {	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	{!f.Returned, true,	{!f.Returned, false,	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	{f.Sends.Failed > 0, true,	{f.Sends.Failed > 0, false,	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	{f.Behind, true,	{f.Behind, false,	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	case !f.Left: //	case false: //	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	if f.Sends.Failed == 1 {	if false {	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	{f.Recovery > f.Threshold,	{false,	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	{f.Recovery > f.Threshold,	{f.Recovery >= f.Threshold,	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	{f.Sends.Failed > 0,	{false,	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	{f.Err != "",	{false,	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	{f.Behind,	{false,	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	{!f.Baseline.OK,	{false,	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	case f.Over > 0:	case false:	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	case overP && f.Stall > 0:	case false:	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	case !overP:	case false:	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	math.Ceil(d.Seconds())	math.Round(d.Seconds())	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/brokerloss.go	reasons = append(reasons, r.text())	_ = r.text()	./internal/run/	unit	-run TestJudgeBrokerLoss
+internal/run/confirm.go	if flag {	if false {	./internal/run/	unit	-run TestConfirmBrokerLoss
+internal/run/confirm.go	case typed == "broker-loss":	case typed != "":	./internal/run/	unit	-run TestConfirmBrokerLoss
+internal/run/confirm.go	case typed == "" && a.err != nil:	case false:	./internal/run/	unit	-run TestConfirmBrokerLoss
+internal/run/confirm.go	case <-timer.C:	case <-(chan time.Time)(nil):	./internal/run/	unit	-run TestConfirmBrokerLoss
+internal/run/brokerloss.go	if r := brokerLossTargetReason(c.Bootstrap, len(c.Brokers)); r != "" {	if r := brokerLossTargetReason(c.Bootstrap, len(c.Brokers)); r != "" && false {	./internal/run/	unit	-run TestBrokerLossCheck
+internal/run/brokerloss.go	if !c.Terminal && !c.Flag && !c.PreflightOnly {	if false {	./internal/run/	unit	-run TestBrokerLossCheck
+internal/run/brokerloss.go	if !c.Terminal && !c.Flag && !c.PreflightOnly {	if !c.Terminal && !c.Flag {	./internal/run/	unit	-run TestBrokerLossCheck
+internal/run/confirm.go	cancelled := ctx.Done()	cancelled := (<-chan struct{})(nil)	./internal/run/	unit	-run TestConfirmBrokerLoss
+internal/run/brokerloss.go	if c.Broker != nil && !slices.Contains(c.Brokers, *c.Broker) {	if false {	./internal/run/	unit	-run TestBrokerLossCheck
+internal/run/brokerloss.go	rf-1 < m	rf-1 <= m	./internal/run/	unit	-run TestBrokerLossCheck
+internal/run/brokerloss.go	tu.Key != "min.insync.replicas"	tu.Key != "x"	./internal/run/	unit	-run TestBrokerLossCheck
+internal/run/brokerloss.go	if len(risky) > 0 {	if false {	./internal/run/	unit	-run TestBrokerLossCheck
+internal/run/brokerloss.go	how = "--confirm broker-loss given"	how = "a run asks you to type broker-loss"	./internal/run/	unit	-run TestBrokerLossCheck
+internal/run/brokerloss.go	who = fmt.Sprintf("broker %d", *c.Broker)	who = "the first broker to leave"	./internal/run/	unit	-run TestBrokerLossCheck
+internal/run/result.go	v = append(v, r.BrokerLoss.Verdict)	// no broker-loss line	./internal/run/	unit	-run TestVerdictsOrder
+internal/run/result.go	const ResultSchemaVersion = 8	const ResultSchemaVersion = 7	./internal/run/	unit	-run TestResultSchemaVersionIs8
+internal/run/result.go	json:"left_at,omitzero"	json:"left_at"	./internal/run/	unit	-run TestBrokerLossJSONNames
+internal/run/result.go	json:"reasons,omitempty"	json:"reasons"	./internal/run/	unit	-run TestBrokerLossJSONNames
+internal/run/result.go	json:"first_error,omitempty"	json:"first_error"	./internal/run/	unit	-run TestBrokerLossJSONNames
+internal/run/result.go	if bl == nil || bl.LeftBroker == nil || !bl.ReturnedAt.IsZero() {	if bl == nil || bl.LeftBroker == nil {	./internal/run/	unit	-run TestNoLossBrokerNote
+internal/run/result.go	if bl == nil || bl.LeftBroker == nil || !bl.ReturnedAt.IsZero() {	if bl == nil || !bl.ReturnedAt.IsZero() {	./internal/run/	unit	-run TestNoLossBrokerNote
+internal/run/result.go	if bl == nil || bl.LeftBroker == nil || !bl.ReturnedAt.IsZero() {	if bl.LeftBroker == nil || !bl.ReturnedAt.IsZero() {	./internal/run/	unit	-run TestNoLossBrokerNote
+internal/run/replaymode.go	return "broker-loss:baseline"	return "between steps"	./internal/run/	unit	-run TestStepPhaseLabelsBrokerLoss
+internal/run/replaymode.go	return "broker-loss:wait"	return "between steps"	./internal/run/	unit	-run TestStepPhaseLabelsBrokerLoss
+internal/run/replaymode.go	return "broker-loss:event"	return "between steps"	./internal/run/	unit	-run TestStepPhaseLabelsBrokerLoss
+internal/run/replaymode.go	return "broker-loss:tail"	return "between steps"	./internal/run/	unit	-run TestStepPhaseLabelsBrokerLoss
+internal/run/replaymode.go	!t.Before(bl.TailStarted) && !t.After(bl.EndedAt)	!t.Before(bl.TailStarted) && t.Before(bl.EndedAt)	./internal/run/	unit	-run TestStepPhaseLabelsBrokerLoss
+internal/run/replaymode.go	t.Before(cmp.Or(bl.ConfirmedAt, bl.EndedAt))	t.Before(bl.EndedAt)	./internal/run/	unit	-run TestStepPhaseLabelsBrokerLoss
+internal/run/replaymode.go	t.Before(cmp.Or(bl.TailStarted, bl.EndedAt))	t.Before(bl.TailStarted)	./internal/run/	unit	-run TestStepPhaseLabelsBrokerLoss
+internal/run/replaymode.go	t.Before(cmp.Or(bl.LeftAt, bl.EndedAt))	t.Before(bl.LeftAt)	./internal/run/	unit	-run TestStepPhaseLabelsBrokerLoss
+# Task 5a-3: engine.brokerLoss's gate, the prompt, wait and event on a feed of polls, the event window's facts, and the result.
+# The rest of engine.brokerLoss (the step, the baseline, the poller's client, the windows it passes) needs the 3-broker lab: 5b's rows.
+internal/run/brokerloss.go	if f.NotRun = brokerLossGate(e.cluster.Brokers, len(brokers), r.KeepUp.CapacityLow); f.NotRun == "" {	if f.NotRun = ""; f.NotRun == "" {	./internal/run/	unit	-run TestBrokerLossNotRunWhenGated
+internal/run/brokerloss.go	brokerLossGate(e.cluster.Brokers, len(brokers),	brokerLossGate(nil, len(brokers),	./internal/run/	unit	-run TestBrokerLossNotRunWhenGated
+internal/run/brokerloss.go	e.cluster.Brokers, len(brokers), r.KeepUp.CapacityLow)	e.cluster.Brokers, 3, r.KeepUp.CapacityLow)	./internal/run/	unit	-run TestBrokerLossNotRunWhenGated
+internal/run/brokerloss.go	len(brokers), r.KeepUp.CapacityLow); f.NotRun	len(brokers), 1); f.NotRun	./internal/run/	unit	-run TestBrokerLossNotRunWhenGated
+internal/run/brokerloss.go	id := int32(*b)\n\treturn &id	id := int32(*b) + 1\n\treturn &id	./internal/run/	unit	-run TestBrokerLossNotRunWhenGated
+internal/run/brokerloss.go	for {\n\t\t\tselect {\n\t\t\tcase out <- poll(pctx):	for {\n\t\t\t<-tick.C\n\t\t\tselect {\n\t\t\tcase out <- poll(pctx):	./internal/run/	unit	-run TestPollEvery
+internal/run/brokerloss.go	case <-tick.C:	case <-time.After(0):	./internal/run/	unit	-run TestPollEvery
+internal/run/brokerloss.go	func() { cancel(); <-done }	func() { cancel() }	./internal/run/	unit	-run TestPollEvery
+internal/run/brokerloss.go	func() { cancel(); <-done }	func() { _ = cancel; <-done }	./internal/run/	unit	-run TestPollEvery
+internal/run/brokerloss.go	case p := <-polls:\n\t\t\tadd(p)\n\t\tcase a = <-answered:	case p := <-polls:\n\t\t\t_ = p\n\t\tcase a = <-answered:	./internal/run/	unit	-run TestWatchBrokerLossLeaveBeforeTheConfirmation
+internal/run/brokerloss.go	if a.err != nil || ctx.Err() != nil {	if false {	./internal/run/	unit	-run TestWatchBrokerLossSignalAtThePrompt
+internal/run/brokerloss.go	f.NotRun = a.notRun	_ = a.notRun	./internal/run/	unit	-run TestWatchBrokerLossDeclined
+internal/run/brokerloss.go	go op(ctx)	_ = op	./internal/run/	unit	-run TestWatchBrokerLossEvent
+internal/run/brokerloss.go	if waited >= wait {	if waited > wait+time.Hour {	./internal/run/	unit	-run TestWatchBrokerLossNoLeave
+internal/run/brokerloss.go	of the confirmation", Span(wait))	of the confirmation", Span(2*wait))	./internal/run/	unit	-run TestWatchBrokerLossNoLeave
+internal/run/brokerloss.go	if last.Sub(logged) >= brokerLossWaitLog {	if last.Sub(logged) >= 2*brokerLossWaitLog {	./internal/run/	unit	-run TestWatchBrokerLossNoLeave
+internal/run/brokerloss.go	logged = last	logged = bl.ConfirmedAt	./internal/run/	unit	-run TestWatchBrokerLossNoLeave
+internal/run/brokerloss.go	Span(wait-waited)	Span(waited)	./internal/run/	unit	-run TestWatchBrokerLossNoLeave
+internal/run/brokerloss.go	case <-ctx.Done():\n\t\t\tf.Signal = true\n\t\t\treturn false\n\t\tcase p := <-polls:	case <-(<-chan struct{})(nil):\n\t\t\tf.Signal = true\n\t\t\treturn false\n\t\tcase p := <-polls:	./internal/run/	unit	-run TestWatchBrokerLossSignalDuringTheWait -timeout 60s
+internal/run/brokerloss.go	from = "isr drop"	from = "the broker list"	./internal/run/	unit	-run TestWatchBrokerLossEvent
+internal/run/brokerloss.go	w.DetectedAt.Sub(w.LeftAt).Seconds())	0.0)	./internal/run/	unit	-run TestWatchBrokerLossEvent
+internal/run/brokerloss.go	r.Sub(w.DetectedAt).Seconds())	r.Sub(w.LeftAt).Seconds())	./internal/run/	unit	-run TestWatchBrokerLossEvent
+internal/run/brokerloss.go	!r.IsZero() && !r.Equal(back)	!r.IsZero() && !r.Equal(back.Add(time.Nanosecond))	./internal/run/	unit	-run TestWatchBrokerLossEvent
+internal/run/brokerloss.go	if w.recovered() || w.overLimit(last) {	if w.overLimit(last) {	./internal/run/	unit	-run TestWatchBrokerLossEvent
+internal/run/brokerloss.go	if w.recovered() || w.overLimit(last) {	if w.recovered() {	./internal/run/	unit	-run TestWatchBrokerLossOverTheLimit
+internal/run/brokerloss.go	\tw.finish(last)	\t// no finish	./internal/run/	unit	-run TestWatchBrokerLossOverTheLimit
+internal/run/brokerloss.go	case <-ctx.Done():\n\t\t\tf.Signal = true\n\t\t\tw.finish(time.Now())	case <-(<-chan struct{})(nil):\n\t\t\tf.Signal = true\n\t\t\tw.finish(time.Now())	./internal/run/	unit	-run TestWatchBrokerLossSignalDuringTheEvent -timeout 60s
+internal/run/brokerloss.go	f.Sends = sends(fullSeconds(from, to))	f.Sends = sends(fullSeconds(from, from))	./internal/run/	unit	-run TestEventFacts
+internal/run/brokerloss.go	if f.Sends.Failed > 0 {	if true {	./internal/run/	unit	-run TestEventFacts
+internal/run/brokerloss.go	eventLatency(secs, sendSecs, from, to, f.P99Ms)	eventLatency(secs, sendSecs, from, to.Add(-5*time.Second), f.P99Ms)	./internal/run/	unit	-run TestEventFacts
+internal/run/brokerloss.go	understudyBehind(f.Sends, to.Sub(from), f.P99Ms)	understudyBehind(f.Sends, time.Minute, f.P99Ms)	./internal/run/	unit	-run TestEventFacts
+internal/run/brokerloss.go	if t.At.Before(from) || !t.At.Before(to) {	if t.At.Before(from) || t.At.After(to) {	./internal/run/	unit	-run TestEventTicks
+internal/run/brokerloss.go	if t.At.Before(from) || !t.At.Before(to) {	if from.After(to) || !t.At.Before(to) {	./internal/run/	unit	-run TestEventTicks
+internal/run/brokerloss.go	range t.Snaps[:jmx]	range t.Snaps	./internal/run/	unit	-run TestEventTicks
+internal/run/brokerloss.go	sum > *peak	sum < *peak	./internal/run/	unit	-run TestEventTicks
+internal/run/brokerloss.go	host = append(host, t.Host)	host = append(host, hostload.Sample{})	./internal/run/	unit	-run TestEventTicks
+internal/window/kafka.go	return s.Get(replicaValue, "name", "UnderReplicatedPartitions")	return s.Get(replicaValue, "name", "LeaderCount")	./internal/run/	unit	-run TestEventTicks
+internal/run/brokerloss.go	f.Returned, f.Full = w.Left && !w.ReturnedAt.IsZero(), w.recovered()	f.Returned, f.Full = w.Left, w.recovered()	./internal/run/	unit	-run TestBrokerLossRecord
+internal/run/brokerloss.go	f.Recovery = w.IsrFullAt.Sub(w.LeftAt)	f.Recovery = w.IsrFullAt.Sub(w.DetectedAt)	./internal/run/	unit	-run TestBrokerLossRecord
+internal/run/brokerloss.go	f.Short, f.Gap = w.Short, w.LongestGap	f.Short, f.Gap = 0, w.LongestGap	./internal/run/	unit	-run TestBrokerLossRecord
+internal/run/brokerloss.go	if w.Left {\n\t\tid := w.Watched	if true {\n\t\tid := w.Watched	./internal/run/	unit	-run TestBrokerLossRecord
+internal/run/brokerloss.go	bl.IsrDroppedAt = &drop	_ = drop	./internal/run/	unit	-run TestBrokerLossRecord
+internal/run/brokerloss.go	out := w.ReturnedAt.Sub(w.DetectedAt).Seconds()	out := w.ReturnedAt.Sub(w.LeftAt).Seconds()	./internal/run/	unit	-run TestBrokerLossRecord
+internal/run/brokerloss.go	if f.Full {\n\t\t\tbl.IsrFullAt	if !w.ReturnedAt.IsZero() {\n\t\t\tbl.IsrFullAt	./internal/run/	unit	-run TestBrokerLossRecord
+internal/run/brokerloss.go	bl.RecoverySeconds = &rec	_ = rec	./internal/run/	unit	-run TestBrokerLossRecord
+internal/run/brokerloss.go	if f.Behind {\n\t\tbl.Sends.BehindWhy	if true {\n\t\tbl.Sends.BehindWhy	./internal/run/	unit	-run TestBrokerLossRecord
+internal/run/brokerloss.go	bl.Sends.BehindWhy = behindReason(f.Sends)	bl.Sends.BehindWhy = ""	./internal/run/	unit	-run TestBrokerLossRecord
+# mirror's sequence (PF4): broker-loss runs after catch-up when on and nothing was stopped; no-loss is skipped after a broker-loss signal.
+internal/run/replaymode.go	return m.brokerLossOn && !m.keepUpStopped && !m.catchUpStopped	return m.brokerLossOn && !m.keepUpStopped	./internal/run/	unit	-run TestMirrorOrder
+internal/run/replaymode.go	return m.brokerLossOn && !m.keepUpStopped && 	return m.brokerLossOn && 	./internal/run/	unit	-run TestMirrorOrder
+internal/run/replaymode.go	return m.brokerLossOn && 	return true && 	./internal/run/	unit	-run TestMirrorOrder
+internal/run/replaymode.go	 && !m.brokerLossStopped	 && true	./internal/run/	unit	-run TestMirrorOrder
+internal/run/replaymode.go	case m.brokerLossStopped:	case false:	./internal/run/	unit	-run TestMirrorOrder
+internal/run/replaymode.go	return m.brokerLossOn && !m.keepUpStopped && !m.catchUpStopped	return m.catchUpOn && m.brokerLossOn && !m.keepUpStopped && !m.catchUpStopped	./internal/run/	unit	-run TestMirrorOrder$
+# Task 5a-3 fix round 1. The event window (PF2) is [LeftAt, EndedAt) for the facts, host and URP peak: each bound is pinned by both tests.
+internal/run/brokerloss.go	return w.LeftAt, bl.EndedAt }	return w.LeftAt, bl.TailStarted }	./internal/run/	unit	-run TestEventFacts$
+internal/run/brokerloss.go	return w.LeftAt, bl.EndedAt }	return w.LeftAt, bl.TailStarted }	./internal/run/	unit	-run TestEventTicks$
+internal/run/brokerloss.go	return w.LeftAt, bl.EndedAt }	return w.DetectedAt, bl.EndedAt }	./internal/run/	unit	-run TestEventFacts$
+internal/run/brokerloss.go	return w.LeftAt, bl.EndedAt }	return w.DetectedAt, bl.EndedAt }	./internal/run/	unit	-run TestEventTicks$
+# PF24: a step that hasn't ended after the grace says so every brokerLossWaitLog, until it ends or a signal comes, and is waited for either way.
+internal/run/brokerloss.go	t := time.NewTimer(grace)	t := time.NewTimer(0)	./internal/run/	unit	-run TestAwaitStep
+internal/run/brokerloss.go	t.Reset(every)	t.Reset(time.Hour)	./internal/run/	unit	-run TestAwaitStep
+internal/run/brokerloss.go	Thousands(w.Sent-w.Acked-w.Failed)	Thousands(w.Sent-w.Acked)	./internal/run/	unit	-run TestAwaitStep
+internal/run/brokerloss.go	w := sends(since.Unix(), 	w := sends(0, 	./internal/run/	unit	-run TestAwaitStep
+internal/run/brokerloss.go	case <-ctx.Done():\n\t\t\treturn <-done	case <-make(chan struct{}):\n\t\t\treturn <-done	./internal/run/	unit	-run TestAwaitStep
+internal/run/brokerloss.go	return <-done	return nil	./internal/run/	unit	-run TestAwaitStep
+internal/run/brokerloss.go	case err := <-done:\n\t\t\treturn err	case <-done:\n\t\t\treturn nil	./internal/run/	unit	-run TestAwaitStep
+# mirror's notes: no-loss's broker note only when no-loss ran and the broker never came back.
+internal/run/replaymode.go	if note := noLossBrokerNote(bl); m.noLoss() && note != "" {	if note := noLossBrokerNote(bl); note != "" {	./internal/run/	unit	-run TestMirrorOrderNotes
+internal/run/replaymode.go	return []string{note}	return nil	./internal/run/	unit	-run TestMirrorOrderNotes
+# Task 5b, live on the 3-broker lab (the integration env in this file's header): the uncached poll (the detection bound), the
+# operator call, the event ending at full ISR, the step ended after broker-loss, preflight's check and its refusal, the
+# PreflightOnly wiring, and mirror's call sites. Each takes minutes (the operator row about 7): run them 3 times.
+internal/run/brokerloss.go	req.RequestWith(pctx, cl)	cl.RequestCachedMetadata(pctx, req, 0)	./internal/run/	integration	-run TestLab3BrokerLossRestartOfBroker2$
+internal/run/brokerloss.go	go op(ctx)	_ = op // no call	./internal/run/	integration	-run TestLab3BrokerLossRestartOfBroker2$
+internal/run/brokerloss.go	if w.recovered() || w.overLimit(last) {	if false || w.overLimit(last) {	./internal/run/	integration	-run TestLab3BrokerLossRestartOfBroker2$
+internal/run/brokerloss.go	\t\tendStep()\n	\t\t_ = endStep\n	./internal/run/	integration	-run TestLab3BrokerLossNotRunWithoutALeave$
+internal/run/engine.go	if mirror && *e.cfg.Tests.BrokerLoss.Enabled {	if false {	./internal/run/	integration	-run TestLab3BrokerLossRefusedWithoutTerminalOrFlag$
+internal/run/engine.go	if st == "fail" {	if false {	./internal/run/	integration	-run TestLab3BrokerLossRefusedWithoutTerminalOrFlag$
+internal/run/engine.go	PreflightOnly: e.o.PreflightOnly	PreflightOnly: false	./internal/run/	integration	-run TestLab3PreflightAloneSaysARunAsks$
+internal/run/replaymode.go	if m.brokerLoss() {	if false {	./internal/run/	integration	-run TestLab3BrokerLossNotRunWithoutALeave$
+internal/run/replaymode.go	m.brokerLossStopped = e.brokerLoss(ctx, s)	e.brokerLoss(ctx, s)	./internal/run/	integration	-run TestLab3SignalDuringBrokerLossAbortsTheRun$
+internal/run/replaymode.go	r.Notes = append(r.Notes, m.notes(r.BrokerLoss)...)	// no broker note	./internal/run/	integration	-run TestLab3BrokerLossBrokerNeverReturns$
+# The lab3 setup's plumbing in mirrorSetup (lag_integration_test.go): RF 3, the runtime cluster id, the watched broker and the three exporters.
+internal/run/lag_integration_test.go	int16(max(setup.rf, 1))	1	./internal/run/	integration	-run TestLab3PreflightAloneSaysARunAsks$
+internal/run/lag_integration_test.go	cmp.Or(setup.clusterID, "MkU3OEVBNTcwNTJENDM2Qk")	cmp.Or("", "MkU3OEVBNTcwNTJENDM2Qk")	./internal/run/	integration	-run TestLab3PreflightAloneSaysARunAsks$
+internal/run/lag_integration_test.go	if setup.broker > 0 {	if false {	./internal/run/	integration	-run TestLab3PreflightAloneSaysARunAsks$
+internal/run/lag_integration_test.go	exporters = setup.exporters	_ = setup.exporters	./internal/run/	integration	-run TestLab3PreflightAloneSaysARunAsks$
+# Fix wave, PF33 (a): the gap from the last good poll that saw the watched broker listed and in its ISRs to the leave counts in the longest gap.
+internal/run/brokerloss.go	w.noteSeen(p)	// no noteSeen	./internal/run/	unit	-run TestWatchGapBeforeTheLeave$
+internal/run/brokerloss.go	w.seen[id] = max(g, gap)	w.seen[id] = max(g, 0*gap)	./internal/run/	unit	-run TestWatchGapBeforeTheLeave$
+internal/run/brokerloss.go	w.seen[id] = 0	w.seen[id] += 0	./internal/run/	unit	-run TestWatchGapBeforeTheLeave$
+internal/run/brokerloss.go	w.LongestGap = g\n\t} else {	_ = g\n\t} else {	./internal/run/	unit	-run TestWatchGapBeforeTheLeave$
+internal/run/brokerloss.go	gap := p.At.Sub(w.lastGood)\n\tw.lastGood = p.At	gap := p.At.Sub(w.lastGood)	./internal/run/	unit	-run TestWatchGapBeforeTheLeave$
+# PF33 (b): a sign of the leave at the first good poll (never seen listed and in its ISRs) is inconclusive, numbers kept.
+internal/run/brokerloss.go	if p.listed(id) && !p.outOfEveryISR(id) {	if p.listed(id) {	./internal/run/	unit	-run TestWatchBrokerAbsentAtTheFirstPoll$
+internal/run/brokerloss.go	} else if g, ok := w.seen[id]; ok {	} else if g, ok := w.seen[id]; ok || true {	./internal/run/	unit	-run TestWatchBrokerAbsentAtTheFirstPoll$
+internal/run/brokerloss.go	if g, ok := w.seen[w.Watched]; ok {	if g, ok := w.seen[w.Watched]; ok || true {	./internal/run/	unit	-run TestWatchBrokerAbsentAtTheFirstPoll$
+internal/run/brokerloss.go	w.GoneAtStart = true	// not gone	./internal/run/	unit	-run TestWatchBrokerAbsentAtTheFirstPoll$
+internal/run/brokerloss.go	w.GoneAtStart = true	// not gone	./internal/run/	unit	-run TestWatchBrokerLossLeaveBeforeTheConfirmation$
+internal/run/brokerloss.go	f.GoneAtStart = w.GoneAtStart	f.GoneAtStart = false	./internal/run/	unit	-run TestWatchBrokerAbsentAtTheFirstPoll$
+internal/run/brokerloss.go	{f.GoneAtStart, false,	{false, false,	./internal/run/	unit	-run TestJudgeBrokerLoss$
+# PF33: the operator hook is called once, after the wait began and a good poll was read.
+internal/run/brokerloss.go	last, good = p.At, good || p.Err == nil	last, good = p.At, true	./internal/run/	unit	-run TestWatchBrokerLossOperatorAfterAGoodPoll$
+internal/run/brokerloss.go	if op != nil && good {	if op != nil {	./internal/run/	unit	-run TestWatchBrokerLossOperatorAfterAGoodPoll$
+internal/run/brokerloss.go	last, good = p.At, good || p.Err == nil\n\t\toperate()	last, good = p.At, good || p.Err == nil	./internal/run/	unit	-run TestWatchBrokerLossOperatorAfterAGoodPoll$
+internal/run/brokerloss.go	op = e.o.BrokerLossOperator\n\toperate()	op = e.o.BrokerLossOperator	./internal/run/	unit	-run TestWatchBrokerLossOperatorAfterAGoodPoll$
+internal/run/brokerloss.go	go op(ctx)\n\t\t\top = nil	go op(ctx)	./internal/run/	unit	-run TestWatchBrokerLossEvent$
+# PF34: an event with no per-second p99 and no stall (nothing due, nothing read) is inconclusive, after the fails, and only once a broker left.
+# PF38: a stall with no reads at all is measured, so it stays degraded (the Stall == 0 condition).
+internal/run/brokerloss.go	{!f.Peak.OK && f.Stall == 0, true,	{false, true,	./internal/run/	unit	-run TestJudgeBrokerLoss$
+internal/run/brokerloss.go	{!f.Peak.OK && f.Stall == 0, true,	{false, true,	./internal/run/	unit	-run TestJudgeBrokerLossQuietEvent$
+internal/run/brokerloss.go	{!f.Peak.OK && f.Stall == 0, true,	{!f.Peak.OK && f.Stall == 0, false,	./internal/run/	unit	-run TestJudgeBrokerLoss$
+internal/run/brokerloss.go	{!f.Peak.OK && f.Stall == 0, true,	{!f.Peak.OK, true,	./internal/run/	unit	-run TestJudgeBrokerLoss$
+# PF35: an empty line at the broker-loss prompt asks again, on the same reader and within the same wait.
+internal/run/confirm.go	case typed == "":	case false:	./internal/run/	unit	-run TestConfirmBrokerLoss$
+internal/run/confirm.go	fmt.Fprint(out, "\\n"+ask)	fmt.Fprint(out, "")	./internal/run/	unit	-run TestConfirmBrokerLoss$
+internal/run/confirm.go	line, err := rd.ReadString('\\n')	line, err := bufio.NewReader(in).ReadString('\\n'); _ = rd	./internal/run/	unit	-run TestConfirmBrokerLoss$
+internal/run/confirm.go	case typed == "":\n\t\t\t\tfmt.Fprint	case typed == "":\n\t\t\t\ttimer.Reset(wait)\n\t\t\t\tfmt.Fprint	./internal/run/	unit	-run TestConfirmBrokerLoss$
+# PF37 (M-b): an RF 1 replayAs topic warns at preflight even when its min.insync.replicas is unknown, and only once.
+internal/run/brokerloss.go	if len(risky) == n && t.ReplicationFactor < 2 {	if len(risky) == n && false {	./internal/run/	unit	-run TestBrokerLossCheck$
+internal/run/brokerloss.go	t.ReplicationFactor < 2 {	t.ReplicationFactor < 3 {	./internal/run/	unit	-run TestBrokerLossCheck$
+internal/run/brokerloss.go	len(risky) == n && t.ReplicationFactor	len(risky) >= n && t.ReplicationFactor	./internal/run/	unit	-run TestBrokerLossCheck$
+# PF37 (M-e): the tail starts with a line, records its start, and a signal ends it.
+internal/run/brokerloss.go	e.logf("broker-loss: tail for %s (one scrape interval)", Span(e.interval()))	_ = Span(e.interval()) // no line	./internal/run/	unit	-run TestBrokerLossTail$
+internal/run/brokerloss.go	case <-ctx.Done():\n\t\treturn true	case <-ctx.Done():\n\t\treturn false	./internal/run/	unit	-run TestBrokerLossTail$
+internal/run/brokerloss.go	bl.TailStarted = time.Now().UTC()	_ = time.Now().UTC()	./internal/run/	unit	-run TestBrokerLossTail$

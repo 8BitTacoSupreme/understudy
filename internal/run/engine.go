@@ -51,6 +51,12 @@ type Options struct {
 	// Prompt is where the operator types the target's key when it is marked production; nil
 	// when there is no terminal to ask on.
 	Prompt io.Reader
+	// ConfirmBrokerLoss is --confirm broker-loss: the operator confirms the broker-loss
+	// event ahead, so the run asks nothing.
+	ConfirmBrokerLoss bool
+	// BrokerLossOperator is a test hook, called once in its own goroutine when the wait for
+	// the leave has begun and a good metadata poll was read (PF33). Nil in the product.
+	BrokerLossOperator func(ctx context.Context)
 }
 
 // maxScrapeBytes caps one exporter response. The curated rules give ~80 KB per broker.
@@ -103,9 +109,10 @@ func Execute(ctx context.Context, o Options) (*Result, error) {
 	return r, nil
 }
 
-// Timing is a warmup and a step length, and how long catch-up's baseline measures after
-// its warmup (0: a minute).
-type Timing struct{ Warmup, Step, Baseline time.Duration }
+// Timing is a warmup and a step length, how long catch-up's baseline measures after
+// its warmup (0: a minute), and how long broker-loss waits for a broker to leave after
+// the operator confirms (0: 5 minutes).
+type Timing struct{ Warmup, Step, Baseline, LeaveWait time.Duration }
 
 // timing is Options.Timing when set, else the config's minutes.
 func (e *engine) timing() Timing {
@@ -119,6 +126,10 @@ func (e *engine) timing() Timing {
 // baseline is how long catch-up's baseline measures after its warmup: timing's Baseline
 // when set, else a minute.
 func (e *engine) baseline() time.Duration { return cmp.Or(e.timing().Baseline, time.Minute) }
+
+// leaveWait is how long broker-loss waits, from the confirmation, for a broker to leave
+// the metadata list: timing's LeaveWait when set, else 5 minutes.
+func (e *engine) leaveWait() time.Duration { return cmp.Or(e.timing().LeaveWait, 5*time.Minute) }
 
 type engine struct {
 	o       Options
@@ -234,6 +245,16 @@ func (e *engine) preflight(ctx context.Context) error {
 	if mirror && *e.cfg.Tests.CatchUp.Enabled {
 		st, d := catchUpRetention(e.r.Tunings, e.topics, *e.cfg.Tests.CatchUp.BacklogMinutes, err == nil)
 		e.check("catch-up retention", st, "%s", d)
+	}
+	if mirror && *e.cfg.Tests.BrokerLoss.Enabled {
+		st, d := brokerLossCheck(brokerLossPre{Terminal: e.o.Prompt != nil, PreflightOnly: e.o.PreflightOnly, Flag: e.o.ConfirmBrokerLoss, Broker: e.brokerLossBroker(),
+			Brokers: ids, Bootstrap: e.cluster.Brokers, Topics: cluster.Topics, Tunings: e.r.Tunings})
+		e.check("broker-loss", st, "%s", d)
+		// A fail refuses the run here, before anything is sent: with no terminal and no flag,
+		// broker-loss's prompt would have nothing to read.
+		if st == "fail" {
+			return fmt.Errorf("broker-loss: %s", d)
+		}
 	}
 	for _, t := range e.r.Tunings {
 		if t.Scope == "topic" && t.Key == "message.timestamp.type" && t.Value == "LogAppendTime" {

@@ -138,3 +138,9 @@ func BrokerWindow(snaps []*scrape.Snapshot, topics []string) Broker {
 	w.GCSecondsPerSec = p.perSecond(p.sumDelta(gcSeconds))
 	return w
 }
+
+// UnderReplicated is one scrape's UnderReplicatedPartitions gauge: broker-loss sums it over
+// the brokers at each tick.
+func UnderReplicated(s *scrape.Snapshot) (float64, bool) {
+	return s.Get(replicaValue, "name", "UnderReplicatedPartitions")
+}

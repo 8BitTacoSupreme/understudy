@@ -203,6 +203,8 @@ type Stats struct {
 	secs    map[int64]*SendSecond
 	newest  int64 // the newest second with a send or an ack
 	lastErr string
+	// sinceMark is the first produce error after the last MarkErrors ("" for none).
+	sinceMark string
 }
 
 // wrote packs the histograms of the seconds hdr.PackAfter behind sec, when sec (a send or
@@ -262,6 +264,24 @@ func (s *Stats) failed(at time.Time, err error) {
 	defer s.mu.Unlock()
 	s.bucket(at.Unix()).Failed++
 	s.lastErr = err.Error()
+	if s.sinceMark == "" {
+		s.sinceMark = s.lastErr
+	}
+}
+
+// MarkErrors forgets every produce error so far for FirstErrorSinceMark. LastError and the
+// failed counts are unchanged.
+func (s *Stats) MarkErrors() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sinceMark = ""
+}
+
+// FirstErrorSinceMark is the first produce error after the last MarkErrors, or "" if none.
+func (s *Stats) FirstErrorSinceMark() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.sinceMark
 }
 
 // throttled adds a broker's throttle (rounded up to a whole millisecond, so a short one

@@ -9,4 +9,12 @@ cmd/understudy/main.go	if u := cfg.Unsupported(); len(u) > 0 {	if u := cfg.Unsup
 cmd/understudy/main.go	cl.Hash(), cfg.Target.Cluster	cfg.Hash(), cfg.Target.Cluster	./cmd/understudy/
 cmd/understudy/main.go	case "validate":	case "validate-x":	./cmd/understudy/
 cmd/understudy/main.go	case "preflight":	case "preflight-x":	./cmd/understudy/
+cmd/understudy/main.go	if confirmTest != "" && confirmTest != "broker-loss" {	if false {	./cmd/understudy/
+cmd/understudy/main.go	ConfirmBrokerLoss: confirmTest == "broker-loss"	ConfirmBrokerLoss: false	./cmd/understudy/
 cmd/understudy/main.go	case "run":	case "run-x":	./cmd/understudy/
+cmd/understudy/main.go	case r.NoLoss != nil && r.NoLoss.Status == "fail":	case r.BrokerLoss != nil && r.BrokerLoss.Status == "fail", r.NoLoss != nil && r.NoLoss.Status == "fail":	./cmd/understudy/	unit	-run TestRunExitsZeroWhenBrokerLossFails
+# PF36: a terminal is what answers a termios read; /dev/null, a file and a pipe aren't. The terminal_darwin.go row runs on macOS only
+# (on Linux that file isn't built, so it would survive there).
+cmd/understudy/main.go	ioctlReadTermios); err == nil {	ioctlReadTermios); err == nil || true {	./cmd/understudy/	unit	-run TestTerminalIsNilForFilesAndPipes$
+cmd/understudy/main.go	if _, err := unix.IoctlGetTermios(int(f.Fd()), ioctlReadTermios); err == nil {	if _, err := unix.IoctlGetTermios(int(f.Fd()), ioctlReadTermios); err != nil {	./cmd/understudy/	unit	-run TestTerminalOnAPty$
+cmd/understudy/terminal_darwin.go	= unix.TIOCGETA	= unix.TIOCGETA * 0	./cmd/understudy/	unit	-run TestTerminalOnAPty$

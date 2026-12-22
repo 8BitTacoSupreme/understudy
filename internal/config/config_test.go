@@ -550,12 +550,15 @@ func TestUnsupported(t *testing.T) {
 	for _, want := range []string{
 		"source.conditions: only loop is built (jitterMs and events are not)",
 		"flink: not built yet",
-		"tests.brokerLoss: not built yet",
 		"output.formats: html is not built yet",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Unsupported() is missing %q; got:\n%s", want, got)
 		}
+	}
+	// Broker-loss is built for mirror mode, which the example is, with broker-loss on.
+	if !*ex.Tests.BrokerLoss.Enabled || strings.Contains(got, "brokerLoss") {
+		t.Errorf("broker-loss is built for mirror mode (example enables it: %v); got %q", *ex.Tests.BrokerLoss.Enabled, got)
 	}
 	// Catch-up is built for mirror mode, which the example is.
 	if strings.Contains(got, "catchUp") {
@@ -573,6 +576,11 @@ func TestUnsupported(t *testing.T) {
 	obs := edit(t, validObserve, "  noLoss:\n    enabled: false\n", "  noLoss:\n    enabled: true\n")
 	if got := strings.Join(mustLoad(t, obs, nil).Unsupported(), "\n"); !strings.Contains(got, "tests.noLoss: observe mode sends nothing to check (set enabled: false)") {
 		t.Errorf("no-loss in observe mode should be unsupported; got %q", got)
+	}
+	// Broker-loss in observe mode has no load of Understudy's to measure during the event.
+	bl := edit(t, validObserve, "  noLoss:\n    enabled: false\n", "  brokerLoss:\n    enabled: true\n  noLoss:\n    enabled: false\n")
+	if got := strings.Join(mustLoad(t, bl, nil).Unsupported(), "\n"); !strings.Contains(got, "tests.brokerLoss: observe mode sends no load of Understudy's to measure during the event (set enabled: false)") {
+		t.Errorf("broker-loss in observe mode should be unsupported with the observe text; got %q", got)
 	}
 	// The example's SASL_SSL with SCRAM-SHA-512 and a CA file is built.
 	if strings.Contains(got, "security") {
