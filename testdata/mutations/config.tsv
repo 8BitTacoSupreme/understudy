@@ -114,3 +114,6 @@ internal/config/config.go	if *c.Tests.BrokerLoss.Enabled && c.Source.Mode == "ob
 internal/config/config.go	add("tests.brokerLoss: observe mode sends no load of Understudy's to measure during the event (set enabled: false)")	// add(observe)	./internal/config/
 # Broker-loss is built (Task 5a-3): its "not built yet" entry is gone. The row restores it ahead of the text that follows it.
 internal/config/config.go	\tswitch {\n\tcase !*c.Tests.NoLoss.Enabled:	\tif *c.Tests.BrokerLoss.Enabled {\n\t\tadd("tests.brokerLoss: not built yet (set enabled: false)")\n\t}\n\tswitch {\n\tcase !*c.Tests.NoLoss.Enabled:	./internal/config/	unit	-run TestUnsupported$
+# lab/m4-brokerloss.yaml (Task 5b): the 3-broker lab's broker-loss config stays runnable, not production, with broker-loss on.
+lab/m4-brokerloss.yaml	production: false   # a lab	production: true   # a lab	./internal/config/	unit	-run TestRepoConfigsLoad$
+lab/m4-brokerloss.yaml	brokerLoss:\n    enabled: true	brokerLoss:\n    enabled: false	./internal/config/	unit	-run TestRepoConfigsLoad$

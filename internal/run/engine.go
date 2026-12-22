@@ -250,6 +250,11 @@ func (e *engine) preflight(ctx context.Context) error {
 		st, d := brokerLossCheck(brokerLossPre{Terminal: e.o.Prompt != nil, PreflightOnly: e.o.PreflightOnly, Flag: e.o.ConfirmBrokerLoss, Broker: e.brokerLossBroker(),
 			Brokers: ids, Bootstrap: e.cluster.Brokers, Topics: cluster.Topics, Tunings: e.r.Tunings})
 		e.check("broker-loss", st, "%s", d)
+		// A fail refuses the run here, before anything is sent: with no terminal and no flag,
+		// broker-loss's prompt would have nothing to read.
+		if st == "fail" {
+			return fmt.Errorf("broker-loss: %s", d)
+		}
 	}
 	for _, t := range e.r.Tunings {
 		if t.Scope == "topic" && t.Key == "message.timestamp.type" && t.Value == "LogAppendTime" {

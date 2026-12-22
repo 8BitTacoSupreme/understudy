@@ -38,7 +38,7 @@ IT_NETWORK := broker-1:29092,broker-2:29092,broker-3:29092
 # Static s390x test binaries + runner for a real s390x host (see scripts/s390x-kit-run.sh).
 KIT := dist/s390x-tests
 
-.PHONY: build cross release release-check test test-s390x test-darwin-amd64 it it-s390x it-aio it-seed s390x-kit vet fmt-check mutation-targets check clean
+.PHONY: build cross release release-check test test-s390x test-darwin-amd64 it it-s390x it-aio it-lab3 it-seed s390x-kit vet fmt-check mutation-targets check clean
 
 build:
 	CGO_ENABLED=0 $(GO) build $(BUILDFLAGS) -o bin/understudy ./cmd/understudy
@@ -111,6 +111,12 @@ it-aio:
 	  UNDERSTUDY_IT_SASL_BOOTSTRAP=localhost:9095 UNDERSTUDY_IT_SASL_CA=$(CURDIR)/lab/aio/secrets/ca.pem \
 	  UNDERSTUDY_IT_SASL_PASSWORD="$$(cat lab/aio/secrets/sasl.password)" \
 	  bash scripts/gotest-count.sh -tags integration -run TestLive -timeout 30m ./internal/...
+
+# The 3-broker lab (docker compose -f lab/compose.yaml up -d first; this brings nothing up):
+# broker-loss's live tests, which restart broker-2. Only TestLab3* run, with the count printed.
+it-lab3:
+	UNDERSTUDY_IT_LAB3=1 UNDERSTUDY_IT_BOOTSTRAP=$(IT_HOST) \
+	  bash scripts/gotest-count.sh -tags integration -run TestLab3 -timeout 30m ./internal/run/
 
 s390x-kit:
 	mkdir -p $(KIT)

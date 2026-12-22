@@ -166,3 +166,21 @@ internal/run/brokerloss.go	case err := <-done:\n\t\t\treturn err	case <-done:\n\
 # mirror's notes: no-loss's broker note only when no-loss ran and the broker never came back.
 internal/run/replaymode.go	if note := noLossBrokerNote(bl); m.noLoss() && note != "" {	if note := noLossBrokerNote(bl); note != "" {	./internal/run/	unit	-run TestMirrorOrderNotes
 internal/run/replaymode.go	return []string{note}	return nil	./internal/run/	unit	-run TestMirrorOrderNotes
+# Task 5b, live on the 3-broker lab (the integration env in this file's header): the uncached poll (the detection bound), the
+# operator call, the event ending at full ISR, the step ended after broker-loss, preflight's check and its refusal, the
+# PreflightOnly wiring, and mirror's call sites. Each takes minutes (the operator row about 7): run them 3 times.
+internal/run/brokerloss.go	req.RequestWith(pctx, cl)	cl.RequestCachedMetadata(pctx, req, 0)	./internal/run/	integration	-run TestLab3BrokerLossRestartOfBroker2$
+internal/run/brokerloss.go	go op(ctx)	_ = op // no call	./internal/run/	integration	-run TestLab3BrokerLossRestartOfBroker2$
+internal/run/brokerloss.go	if w.recovered() || w.overLimit(last) {	if false || w.overLimit(last) {	./internal/run/	integration	-run TestLab3BrokerLossRestartOfBroker2$
+internal/run/brokerloss.go	\t\tendStep()\n	\t\t_ = endStep\n	./internal/run/	integration	-run TestLab3BrokerLossNotRunWithoutALeave$
+internal/run/engine.go	if mirror && *e.cfg.Tests.BrokerLoss.Enabled {	if false {	./internal/run/	integration	-run TestLab3BrokerLossRefusedWithoutTerminalOrFlag$
+internal/run/engine.go	if st == "fail" {	if false {	./internal/run/	integration	-run TestLab3BrokerLossRefusedWithoutTerminalOrFlag$
+internal/run/engine.go	PreflightOnly: e.o.PreflightOnly	PreflightOnly: false	./internal/run/	integration	-run TestLab3PreflightAloneSaysARunAsks$
+internal/run/replaymode.go	if m.brokerLoss() {	if false {	./internal/run/	integration	-run TestLab3BrokerLossNotRunWithoutALeave$
+internal/run/replaymode.go	m.brokerLossStopped = e.brokerLoss(ctx, s)	e.brokerLoss(ctx, s)	./internal/run/	integration	-run TestLab3SignalDuringBrokerLossAbortsTheRun$
+internal/run/replaymode.go	r.Notes = append(r.Notes, m.notes(r.BrokerLoss)...)	// no broker note	./internal/run/	integration	-run TestLab3BrokerLossBrokerNeverReturns$
+# The lab3 setup's plumbing in mirrorSetup (lag_integration_test.go): RF 3, the runtime cluster id, the watched broker and the three exporters.
+internal/run/lag_integration_test.go	int16(max(setup.rf, 1))	1	./internal/run/	integration	-run TestLab3PreflightAloneSaysARunAsks$
+internal/run/lag_integration_test.go	cmp.Or(setup.clusterID, "MkU3OEVBNTcwNTJENDM2Qk")	cmp.Or("", "MkU3OEVBNTcwNTJENDM2Qk")	./internal/run/	integration	-run TestLab3PreflightAloneSaysARunAsks$
+internal/run/lag_integration_test.go	if setup.broker > 0 {	if false {	./internal/run/	integration	-run TestLab3PreflightAloneSaysARunAsks$
+internal/run/lag_integration_test.go	exporters = setup.exporters	_ = setup.exporters	./internal/run/	integration	-run TestLab3PreflightAloneSaysARunAsks$

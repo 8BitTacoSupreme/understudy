@@ -1,0 +1,69 @@
+# M4: broker-loss in mirror mode, on the 3-broker lab (lab/compose.yaml), not the all-in-one:
+# it needs brokers to lose. Keep-up's ladder and catch-up first; then broker-loss replays at 1x,
+# asks for a restart of broker-2 (node 12), and times it from the leave to full ISR. Understudy
+# restarts nothing: you do, from another shell.
+#
+#   docker compose -f lab/compose.yaml up -d
+#   bash lab/seed-brokerloss.sh     # RF 3 topics and a minute of records; prints the window
+#   export UNDERSTUDY_WINDOW_FROM=... UNDERSTUDY_WINDOW_TO=...   # as the script printed
+#   understudy run -c lab/m4-brokerloss.yaml --confirm broker-loss
+#   # when it prints "broker-loss: waiting up to 5 min for a broker to leave", from another shell:
+#   docker compose -f lab/compose.yaml restart broker-2
+#
+# Without --confirm broker-loss, the run asks you to type broker-loss at a terminal instead.
+version: 1
+name: m4-brokerloss
+
+source:
+  mode: mirror
+  cluster: lab3
+  topics:
+    # Both RF 3 (lab/seed-brokerloss.sh): with min.insync.replicas 2, a broker out stops no writes.
+    - name: understudy.m4.brokerloss
+      replayAs: understudy.m4.brokerloss.replay
+  window:
+    from: "${UNDERSTUDY_WINDOW_FROM}"
+    to: "${UNDERSTUDY_WINDOW_TO}"
+  conditions:
+    # A 1-minute window can't fill 2-minute steps without looping.
+    loop: true
+
+clusters:
+  lab3:
+    bootstrap: localhost:9092,localhost:9093,localhost:9094
+    security:
+      protocol: PLAINTEXT
+    metrics:
+      # broker-1, -2 and -3's exporters; the controller's (9410) isn't a broker's.
+      prometheus: ["localhost:9404", "localhost:9405", "localhost:9406"]
+      node: ["localhost:9100"]
+    production: false   # a lab: runs need no confirmation (the default, true, asks)
+    environmentTag: docker-desktop-arm64
+    placement:
+      observer: same-host
+
+target:
+  cluster: lab3
+  # The lab's fixed CLUSTER_ID (lab/compose.yaml), as preflight reports it.
+  allowClusterIds: ["emwuG11PTDqbjg8dLDtKWQ"]
+
+tests:
+  keepUp:
+    multiples: [1, 2]
+    warmupMinutes: 1
+    stepMinutes: 2
+    refineSteps: 0
+  catchUp:
+    enabled: true
+    # 3 minutes, not the default 60, so the whole run stays short on a laptop.
+    backlogMinutes: 3
+  brokerLoss:
+    enabled: true
+    # broker-2 in lab/compose.yaml is node 12. Another broker leaving is inconclusive.
+    broker: 12
+  noLoss:
+    enabled: true
+
+thresholds:
+  p99Ms: 100
+  recoverySeconds: 120
