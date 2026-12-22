@@ -371,8 +371,8 @@ func (e *engine) brokerLoss(ctx context.Context, s *session) (stopped bool) {
 		case <-time.After(time.Until(bl.EndedAt.Add(e.scrapeTimeout() + 200*time.Millisecond))):
 		}
 		f.Signal = f.Signal || ctx.Err() != nil
-		eventFacts(&f, w.LeftAt, bl.EndedAt, s.stats.Window, s.stats.FirstErrorSinceMark, s.obs.Seconds(), s.stats.Seconds())
-		bl.Host, bl.UrpPeak = eventTicks(s.sc.ticks(), len(e.jmx), w.LeftAt, bl.EndedAt)
+		eventFacts(&f, w, bl, s.stats.Window, s.stats.FirstErrorSinceMark, s.obs.Seconds(), s.stats.Seconds())
+		bl.Host, bl.UrpPeak = eventTicks(s.sc.ticks(), len(e.jmx), w, bl)
 	}
 	bl.Status, bl.Verdict, bl.Reasons = judgeBrokerLoss(f)
 	bl.record(f, w)
@@ -408,7 +408,7 @@ func (e *engine) brokerLossPhases(ctx context.Context, s *session, bl *BrokerLos
 	// Every way out ends the step and waits for it, so its 1x never runs on into no-loss.
 	defer func() {
 		endStep()
-		if err := <-stepDone; err != nil && ctx.Err() == nil && f.Err == "" {
+		if err := e.awaitStep(ctx, stepDone, s.stats.Window, bl.BaselineStarted, brokerLossStepGrace, brokerLossWaitLog); err != nil && ctx.Err() == nil && f.Err == "" {
 			f.Err = "replay error during broker-loss: " + err.Error()
 		}
 		bl.EndedAt = time.Now().UTC()
@@ -440,8 +440,36 @@ func (e *engine) brokerLossPhases(ctx context.Context, s *session, bl *BrokerLos
 	}
 }
 
-// brokerLossWaitLog is how often the wait for the leave says it is still waiting.
+// brokerLossWaitLog is how often broker-loss says it is still waiting: for the leave, and for a
+// step that hasn't ended (awaitStep).
 const brokerLossWaitLog = 30 * time.Second
+
+// brokerLossStepGrace is how long the step has to end once it is told to before awaitStep
+// says what it is waiting for.
+const brokerLossStepGrace = 5 * time.Second
+
+// awaitStep waits for broker-loss's step to end (done) after its until was cancelled, and
+// returns its error. With the watched broker still out and a partition that can't take writes
+// (RF 1, or below min.insync.replicas), the step's senders wait in Produce, under the run's
+// ctx, for acks that don't come, so the step doesn't end (PF24). So once grace has passed, it
+// says every `every` how many records sent since `since` are still waiting for an ack, until
+// the step ends or ctx does; either way it waits for the step.
+func (e *engine) awaitStep(ctx context.Context, done <-chan error, sends func(from, to int64) replay.SendWindow, since time.Time, grace, every time.Duration) error {
+	t := time.NewTimer(grace)
+	defer t.Stop()
+	for {
+		select {
+		case err := <-done:
+			return err
+		case <-ctx.Done():
+			return <-done
+		case <-t.C:
+			w := sends(since.Unix(), time.Now().Unix()+1)
+			e.logf("broker-loss: %s records still waiting for an ack; the run waits for them (Ctrl-C ends it)", Thousands(w.Sent-w.Acked-w.Failed))
+			t.Reset(every)
+		}
+	}
+}
 
 // pollEvery calls poll at once, then every brokerLossPoll, and sends each result on polls.
 // stop cancels a poll in flight and waits for the poller to end; calling it again is a no-op.
@@ -567,10 +595,15 @@ func (e *engine) watchBrokerLoss(ctx context.Context, polls <-chan brokerPoll, b
 	return true
 }
 
-// eventFacts fills f's sends, latency and behind from the event window [from, to): the leave
-// to the end of the tail (the spec's event window). sends is the producer's sends over whole
-// seconds, firstErr the first produce error since the baseline began.
-func eventFacts(f *brokerLossFacts, from, to time.Time, sends func(from, to int64) replay.SendWindow, firstErr func() string, secs []consume.Second, sendSecs []replay.SendSecond) {
+// eventWindow is the window the event's latency, sends, host load and URP peak read (PF2): the
+// leave to the end of the tail, [LeftAt, EndedAt). The "event" phase label stops at the tail.
+func eventWindow(w *watch, bl *BrokerLoss) (from, to time.Time) { return w.LeftAt, bl.EndedAt }
+
+// eventFacts fills f's sends, latency and behind from the event window (eventWindow). sends is
+// the producer's sends over whole seconds, firstErr the first produce error since the baseline
+// began.
+func eventFacts(f *brokerLossFacts, w *watch, bl *BrokerLoss, sends func(from, to int64) replay.SendWindow, firstErr func() string, secs []consume.Second, sendSecs []replay.SendSecond) {
+	from, to := eventWindow(w, bl)
 	f.Sends = sends(fullSeconds(from, to))
 	if f.Sends.Failed > 0 {
 		f.FirstErr = firstErr()
@@ -579,10 +612,11 @@ func eventFacts(f *brokerLossFacts, from, to time.Time, sends func(from, to int6
 	f.Behind = understudyBehind(f.Sends, to.Sub(from), f.P99Ms)
 }
 
-// eventTicks is the host load over the ticks in [from, to), and the highest per-tick sum over
-// the jmx endpoints (each tick's first jmx snapshots) of the scraped UnderReplicatedPartitions,
-// nil when no tick in the window has it.
-func eventTicks(ticks []tick, jmx int, from, to time.Time) (window.HostWindow, *float64) {
+// eventTicks is the host load over the ticks in the event window (eventWindow), and the highest
+// per-tick sum over the jmx endpoints (each tick's first jmx snapshots) of the scraped
+// UnderReplicatedPartitions, nil when no tick in the window has it.
+func eventTicks(ticks []tick, jmx int, w *watch, bl *BrokerLoss) (window.HostWindow, *float64) {
+	from, to := eventWindow(w, bl)
 	var host []hostload.Sample
 	var peak *float64
 	for _, t := range ticks {

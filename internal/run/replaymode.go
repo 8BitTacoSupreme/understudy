@@ -193,6 +193,15 @@ func (m mirrorOrder) noLoss() bool {
 	return m.noLossOn && !m.keepUpStopped && !m.catchUpStopped && !m.brokerLossStopped
 }
 
+// notes is what mirror's order adds to the run's notes: no-loss's broker note when no-loss ran
+// after a broker-loss whose broker was still out.
+func (m mirrorOrder) notes(bl *BrokerLoss) []string {
+	if note := noLossBrokerNote(bl); m.noLoss() && note != "" {
+		return []string{note}
+	}
+	return nil
+}
+
 // abortReason is the run's reason when a signal stopped one of its tests, or "".
 func (m mirrorOrder) abortReason() string {
 	switch {
@@ -235,10 +244,8 @@ func (e *engine) mirror(ctx context.Context) {
 	if m.noLoss() {
 		r.NoLoss = e.noLoss(ctx, s)
 		m.noLossStopped = ctx.Err() != nil
-		if note := noLossBrokerNote(r.BrokerLoss); note != "" {
-			r.Notes = append(r.Notes, note)
-		}
 	}
+	r.Notes = append(r.Notes, m.notes(r.BrokerLoss)...)
 	s.close(r)
 
 	r.Finished = time.Now().UTC()

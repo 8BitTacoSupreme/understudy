@@ -2,11 +2,13 @@ package run
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"reflect"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -44,6 +46,33 @@ func TestMirrorOrder(t *testing.T) {
 		if cu, bl, nl, why := c.m.catchUp(), c.m.brokerLoss(), c.m.noLoss(), c.m.abortReason(); cu != c.catchUp || bl != c.brokerLoss || nl != c.noLoss || why != c.reason {
 			t.Errorf("%s: catch-up %v, broker-loss %v, no-loss %v, reason %q; want %v, %v, %v, %q",
 				c.name, cu, bl, nl, why, c.catchUp, c.brokerLoss, c.noLoss, c.reason)
+		}
+	}
+}
+
+// mirror's notes: no-loss's broker note is added when no-loss ran after a broker-loss whose
+// broker never came back; not when it came back, when none left, or when no-loss didn't run.
+func TestMirrorOrderNotes(t *testing.T) {
+	out := &BrokerLoss{LeftBroker: ptr(12)}
+	back := &BrokerLoss{LeftBroker: ptr(12), ReturnedAt: at(13).UTC()}
+	note := "No-loss ran after broker-loss with broker 12 still out of the cluster: a record it held that is unread at the deadline is inconclusive, not lost."
+	ran := mirrorOrder{catchUpOn: true, brokerLossOn: true, noLossOn: true}
+	for _, c := range []struct {
+		name string
+		m    mirrorOrder
+		bl   *BrokerLoss
+		want []string
+	}{
+		{"never returned", ran, out, []string{note}},
+		{"never returned, no-loss stopped", mirrorOrder{catchUpOn: true, brokerLossOn: true, noLossOn: true, noLossStopped: true}, out, []string{note}},
+		{"returned", ran, back, nil},
+		{"no leave", ran, &BrokerLoss{}, nil},
+		{"broker-loss off", ran, nil, nil},
+		{"no-loss off", mirrorOrder{catchUpOn: true, brokerLossOn: true}, out, nil},
+		{"broker-loss stopped", mirrorOrder{catchUpOn: true, brokerLossOn: true, noLossOn: true, brokerLossStopped: true}, out, nil},
+	} {
+		if got := c.m.notes(c.bl); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: notes %q; want %q", c.name, got, c.want)
 		}
 	}
 }
@@ -131,6 +160,130 @@ func TestPollEvery(t *testing.T) {
 	if got := n.Load(); got != 3 {
 		t.Errorf("%d polls after stop returned; want none past the third", got-3)
 	}
+}
+
+// lockedOut is an io.Writer one goroutine can write while the test reads it.
+type lockedOut struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (o *lockedOut) Write(p []byte) (int, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.b.Write(p)
+}
+
+func (o *lockedOut) String() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.b.String()
+}
+
+func (o *lockedOut) lines() []string {
+	if s := strings.TrimSuffix(o.String(), "\n"); s != "" {
+		return strings.Split(s, "\n")
+	}
+	return nil
+}
+
+// PF24: with the watched broker still out and a partition that can't take writes, the step's
+// senders wait in Produce for acks that don't come, so the step doesn't end when until is
+// cancelled. awaitStep waits for it all the same, on every way out; once grace has passed it
+// says every `every` how many records sent since the baseline began are still waiting, until
+// the step ends or a signal comes.
+func TestAwaitStep(t *testing.T) {
+	since := time.Now().Add(-time.Minute)
+	var mu sync.Mutex
+	var from, to int64
+	sends := func(a, z int64) replay.SendWindow {
+		mu.Lock()
+		defer mu.Unlock()
+		from, to = a, z
+		return replay.SendWindow{Scheduled: 12500, Sent: 12345, Acked: 10000, Failed: 45}
+	}
+	const line = "broker-loss: 2,300 records still waiting for an ack; the run waits for them (Ctrl-C ends it)"
+	stepErr := errors.New("a step error")
+	// await runs awaitStep on a step that ends only when released.
+	await := func(ctx context.Context, out io.Writer, grace, every time.Duration) (release func(error), returned <-chan error) {
+		done, ret := make(chan error, 1), make(chan error, 1)
+		e := blEngine(out, Options{})
+		go func() { ret <- e.awaitStep(ctx, done, sends, since, grace, every) }()
+		return func(err error) { done <- err }, ret
+	}
+	waitLines := func(t *testing.T, out *lockedOut, n int) {
+		for deadline := time.Now().Add(3 * time.Second); len(out.lines()) < n; time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("%d lines in 3 s; want %d: %q", len(out.lines()), n, out.String())
+			}
+		}
+	}
+	notYet := func(t *testing.T, ret <-chan error) {
+		select {
+		case <-ret:
+			t.Fatal("awaitStep returned before the step ended: the step's 1x could run on into no-loss")
+		default:
+		}
+	}
+	ended := func(t *testing.T, ret <-chan error) error {
+		select {
+		case err := <-ret:
+			return err
+		case <-time.After(time.Second):
+			t.Fatal("awaitStep didn't return once the step ended")
+		}
+		return nil
+	}
+
+	t.Run("stuck", func(t *testing.T) {
+		out := &lockedOut{}
+		now := time.Now().Unix()
+		release, ret := await(context.Background(), out, 20*time.Millisecond, 30*time.Millisecond)
+		waitLines(t, out, 3)
+		notYet(t, ret)
+		release(stepErr)
+		if err := ended(t, ret); err != stepErr {
+			t.Errorf("returned %v; want the step's %v", err, stepErr)
+		}
+		for _, l := range out.lines() {
+			if l != line {
+				t.Errorf("line %q; want %q", l, line)
+			}
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if from != since.Unix() || to <= now {
+			t.Errorf("counted the sends in [%d, %d); want from the baseline's start (%d) through now (%d)", from, to, since.Unix(), now)
+		}
+	})
+
+	t.Run("ends within the grace", func(t *testing.T) {
+		out := &lockedOut{}
+		release, ret := await(context.Background(), out, time.Second, time.Second)
+		time.Sleep(100 * time.Millisecond)
+		release(nil)
+		if err := ended(t, ret); err != nil || out.String() != "" {
+			t.Errorf("a step that ended within the grace: returned %v, said %q; want nil, nothing", err, out.String())
+		}
+	})
+
+	t.Run("signal", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		out := &lockedOut{}
+		release, ret := await(ctx, out, 20*time.Millisecond, 30*time.Millisecond)
+		waitLines(t, out, 1)
+		cancel()
+		time.Sleep(50 * time.Millisecond) // a line due with the signal may still print
+		n := len(out.lines())
+		time.Sleep(200 * time.Millisecond)
+		if got := len(out.lines()); got != n {
+			t.Errorf("%d lines after the signal; want none", got-n)
+		}
+		notYet(t, ret)
+		release(context.Canceled)
+		ended(t, ret)
+	})
 }
 
 // blEngine is an engine for broker-loss's prompt, wait and event, against cluster "lab". Step
@@ -442,13 +595,15 @@ func TestWatchBrokerLossSignalDuringTheEvent(t *testing.T) {
 	}
 }
 
-// eventFacts reads the event window [LeftAt, EndedAt): the leave through the tail (PF2).
-// The tail's seconds count in the latency; the sends are the window's whole seconds; the
-// first error is kept only when a send in the window failed; behind is judged over the
-// window's length.
+// eventFacts reads the event window [LeftAt, EndedAt): the leave through the tail (PF2), so
+// from the ISR drop, not the detection, and to the tail's end, not its start. The tail's
+// seconds count in the latency; the sends are the window's whole seconds; the first error is
+// kept only when a send in the window failed; behind is judged over the window's length.
 func TestEventFacts(t *testing.T) {
 	ms := time.Millisecond
-	left, ended := at(10).Add(400*ms), at(40) // the tail is [35, 40)
+	// Out of every ISR at 10.4, off the list at 13; the tail is [35, 40).
+	w := &watch{Left: true, LeftAt: at(10).Add(400 * ms), DetectedAt: at(13)}
+	bl := &BrokerLoss{TailStarted: at(35), EndedAt: at(40)}
 	e2e := map[int]time.Duration{}
 	sent := map[int]int64{}
 	for s := 10; s < 40; s++ {
@@ -464,9 +619,10 @@ func TestEventFacts(t *testing.T) {
 	firstErr := func() string { return "NOT_ENOUGH_REPLICAS" }
 
 	f := brokerLossFacts{P99Ms: 100}
-	eventFacts(&f, left, ended, sendsIn(kept), firstErr, secs, sends)
+	eventFacts(&f, w, bl, sendsIn(kept), firstErr, secs, sends)
 	if from != at(11).Unix() || to != at(40).Unix() {
-		t.Errorf("sends window [%d, %d); want [11, 40): whole seconds from the leave through the tail", from-t0.Unix(), to-t0.Unix())
+		t.Errorf("sends window [%d, %d); want [11, 40): whole seconds from the leave (not the detection at 13) through the tail (not to its start at 35)",
+			from-t0.Unix(), to-t0.Unix())
 	}
 	if want := secs[28].Latency().P99; !f.Peak.OK || f.Peak.V != want || f.Over != 1 || f.Stall != 0 {
 		t.Errorf("peak %+v, over %d, stall %d; want the tail's %v ms, 1, 0", f.Peak, f.Over, f.Stall, want)
@@ -478,7 +634,7 @@ func TestEventFacts(t *testing.T) {
 	failed := kept
 	failed.Failed = 2
 	f = brokerLossFacts{P99Ms: 100}
-	eventFacts(&f, left, ended, sendsIn(failed), firstErr, secs, sends)
+	eventFacts(&f, w, bl, sendsIn(failed), firstErr, secs, sends)
 	if f.FirstErr != "NOT_ENOUGH_REPLICAS" {
 		t.Errorf("2 failed sends: first error %q; want NOT_ENOUGH_REPLICAS", f.FirstErr)
 	}
@@ -487,21 +643,22 @@ func TestEventFacts(t *testing.T) {
 	// back for 5% of the 29.6 s window (1.48 s).
 	behind := replay.SendWindow{Scheduled: 2900, Sent: 2000, Acked: 2000, Delay: hdr.Latency{OK: true, P99: 2400}, Ack: hdr.Latency{OK: true, P99: 12}}
 	f = brokerLossFacts{P99Ms: 100}
-	eventFacts(&f, left, ended, sendsIn(behind), firstErr, secs, sends)
+	eventFacts(&f, w, bl, sendsIn(behind), firstErr, secs, sends)
 	if !f.Behind {
 		t.Error("sent 2,000 of 2,900 with ack p99 12 ms: not behind; want behind")
 	}
 	behind.Throttle = 1500 * ms
 	f = brokerLossFacts{P99Ms: 100}
-	eventFacts(&f, left, ended, sendsIn(behind), firstErr, secs, sends)
+	eventFacts(&f, w, bl, sendsIn(behind), firstErr, secs, sends)
 	if f.Behind {
 		t.Error("throttled 1.5 s of a 29.6 s window: behind; want held back by the cluster")
 	}
 }
 
-// eventTicks: the host load over the ticks in [from, to), and the highest per-tick sum of the
-// jmx endpoints' UnderReplicatedPartitions; a node endpoint's series and a failed scrape add
-// nothing; nil when no tick in the window has it.
+// eventTicks reads the ticks in the event window [LeftAt, EndedAt) (PF2), so from the ISR
+// drop, not the detection, and to the tail's end, not its start: the host load over them, and
+// the highest per-tick sum of the jmx endpoints' UnderReplicatedPartitions; a node endpoint's
+// series and a failed scrape add nothing; nil when no tick in the window has it.
 func TestEventTicks(t *testing.T) {
 	urp := func(n, sec int) *scrape.Snapshot {
 		return ok(fmt.Sprintf("kafka_server_replicamanager_value{name=\"UnderReplicatedPartitions\"} %d\n", n), at(sec))
@@ -509,22 +666,41 @@ func TestEventTicks(t *testing.T) {
 	host := func(sec int, load float64) hostload.Sample {
 		return hostload.Sample{At: at(sec), Load1: load, CPU: time.Duration(sec) * time.Second / 2}
 	}
+	show := func(peak *float64) string {
+		if peak == nil {
+			return "nil"
+		}
+		return fmt.Sprint(*peak)
+	}
 	ticks := []tick{
-		{At: at(5), Snaps: []*scrape.Snapshot{urp(9, 5), urp(9, 5), urp(99, 5)}, Host: host(5, 9)},          // before
-		{At: at(10), Snaps: []*scrape.Snapshot{urp(2, 10), urp(3, 10), urp(99, 10)}, Host: host(10, 1)},     // 5
+		{At: at(5), Snaps: []*scrape.Snapshot{urp(9, 5), urp(9, 5), urp(99, 5)}, Host: host(5, 9)},          // before the leave
+		{At: at(10), Snaps: []*scrape.Snapshot{urp(2, 10), urp(3, 10), urp(99, 10)}, Host: host(10, 1)},     // the leave: 5
 		{At: at(15), Snaps: []*scrape.Snapshot{urp(4, 15), failed(at(15)), urp(99, 15)}, Host: host(15, 3)}, // 4
 		{At: at(20), Snaps: []*scrape.Snapshot{ok("c 1\n", at(20)), ok("c 1\n", at(20)), urp(99, 20)}, Host: host(20, 2)},
-		{At: at(25), Snaps: []*scrape.Snapshot{urp(50, 25), urp(50, 25), urp(99, 25)}, Host: host(25, 9)}, // at to: out
+		{At: at(22), Snaps: []*scrape.Snapshot{urp(4, 22), urp(4, 22), urp(99, 22)}, Host: host(22, 6)},   // in the tail: 8
+		{At: at(25), Snaps: []*scrape.Snapshot{urp(50, 25), urp(50, 25), urp(99, 25)}, Host: host(25, 9)}, // at EndedAt: out
 	}
-	h, peak := eventTicks(ticks, 2, at(10), at(25))
-	if peak == nil || *peak != 5 {
-		t.Errorf("urp peak %v; want 5 (2 + 3 at 10)", peak)
+	// event is a broker out of every ISR at left and off the list at detected, and a tail.
+	event := func(left, detected, tail, ended int) (*watch, *BrokerLoss) {
+		return &watch{Left: true, LeftAt: at(left), DetectedAt: at(detected)}, &BrokerLoss{TailStarted: at(tail), EndedAt: at(ended)}
 	}
-	if want := window.Host([]hostload.Sample{host(10, 1), host(15, 3), host(20, 2)}, runtime.NumCPU()); h != want {
-		t.Errorf("host %+v; want %+v", h, want)
+	w, bl := event(10, 12, 21, 25)
+	h, peak := eventTicks(ticks, 2, w, bl)
+	if peak == nil || *peak != 8 {
+		t.Errorf("urp peak %s; want 8 (4 + 4 at 22, in the tail)", show(peak))
 	}
-	if _, peak := eventTicks(ticks, 2, at(20), at(25)); peak != nil {
-		t.Errorf("no URP in [20, 25): peak %v; want nil", *peak)
+	// Load 1, 3, 2, 6: no other run of two or more of these ticks has a mean load of 3 (CPU
+	// is half the wall time in every run, so only the load tells them apart).
+	if want := window.Host([]hostload.Sample{host(10, 1), host(15, 3), host(20, 2), host(22, 6)}, runtime.NumCPU()); h != want {
+		t.Errorf("host %+v; want %+v: the ticks from the leave (10, not the detection at 12) through the tail (22)", h, want)
+	}
+	w, bl = event(10, 12, 14, 15)
+	if _, peak := eventTicks(ticks, 2, w, bl); peak == nil || *peak != 5 {
+		t.Errorf("urp peak in [10, 15), detected at 12: %s; want 5 (2 + 3 at the leave)", show(peak))
+	}
+	w, bl = event(20, 20, 21, 22)
+	if _, peak := eventTicks(ticks, 2, w, bl); peak != nil {
+		t.Errorf("no URP in [20, 22): peak %s; want nil", show(peak))
 	}
 }
 

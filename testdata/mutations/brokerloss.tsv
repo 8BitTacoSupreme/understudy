@@ -150,3 +150,19 @@ internal/run/replaymode.go	return m.brokerLossOn && !m.keepUpStopped && 	return 
 internal/run/replaymode.go	return m.brokerLossOn && 	return true && 	./internal/run/	unit	-run TestMirrorOrder
 internal/run/replaymode.go	 && !m.brokerLossStopped	 && true	./internal/run/	unit	-run TestMirrorOrder
 internal/run/replaymode.go	case m.brokerLossStopped:	case false:	./internal/run/	unit	-run TestMirrorOrder
+# Task 5a-3 fix round 1. The event window (PF2) is [LeftAt, EndedAt) for the facts, host and URP peak: each bound is pinned by both tests.
+internal/run/brokerloss.go	return w.LeftAt, bl.EndedAt }	return w.LeftAt, bl.TailStarted }	./internal/run/	unit	-run TestEventFacts$
+internal/run/brokerloss.go	return w.LeftAt, bl.EndedAt }	return w.LeftAt, bl.TailStarted }	./internal/run/	unit	-run TestEventTicks$
+internal/run/brokerloss.go	return w.LeftAt, bl.EndedAt }	return w.DetectedAt, bl.EndedAt }	./internal/run/	unit	-run TestEventFacts$
+internal/run/brokerloss.go	return w.LeftAt, bl.EndedAt }	return w.DetectedAt, bl.EndedAt }	./internal/run/	unit	-run TestEventTicks$
+# PF24: a step that hasn't ended after the grace says so every brokerLossWaitLog, until it ends or a signal comes, and is waited for either way.
+internal/run/brokerloss.go	t := time.NewTimer(grace)	t := time.NewTimer(0)	./internal/run/	unit	-run TestAwaitStep
+internal/run/brokerloss.go	t.Reset(every)	t.Reset(time.Hour)	./internal/run/	unit	-run TestAwaitStep
+internal/run/brokerloss.go	Thousands(w.Sent-w.Acked-w.Failed)	Thousands(w.Sent-w.Acked)	./internal/run/	unit	-run TestAwaitStep
+internal/run/brokerloss.go	w := sends(since.Unix(), 	w := sends(0, 	./internal/run/	unit	-run TestAwaitStep
+internal/run/brokerloss.go	case <-ctx.Done():\n\t\t\treturn <-done	case <-make(chan struct{}):\n\t\t\treturn <-done	./internal/run/	unit	-run TestAwaitStep
+internal/run/brokerloss.go	return <-done	return nil	./internal/run/	unit	-run TestAwaitStep
+internal/run/brokerloss.go	case err := <-done:\n\t\t\treturn err	case <-done:\n\t\t\treturn nil	./internal/run/	unit	-run TestAwaitStep
+# mirror's notes: no-loss's broker note only when no-loss ran and the broker never came back.
+internal/run/replaymode.go	if note := noLossBrokerNote(bl); m.noLoss() && note != "" {	if note := noLossBrokerNote(bl); note != "" {	./internal/run/	unit	-run TestMirrorOrderNotes
+internal/run/replaymode.go	return []string{note}	return nil	./internal/run/	unit	-run TestMirrorOrderNotes
