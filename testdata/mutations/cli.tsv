@@ -13,8 +13,15 @@ cmd/understudy/main.go	if confirmTest != "" && confirmTest != "broker-loss" {	if
 cmd/understudy/main.go	ConfirmBrokerLoss: confirmTest == "broker-loss"	ConfirmBrokerLoss: false	./cmd/understudy/
 cmd/understudy/main.go	case "run":	case "run-x":	./cmd/understudy/
 cmd/understudy/main.go	case r.NoLoss != nil && r.NoLoss.Status == "fail":	case r.BrokerLoss != nil && r.BrokerLoss.Status == "fail", r.NoLoss != nil && r.NoLoss.Status == "fail":	./cmd/understudy/	unit	-run TestRunExitsZeroWhenBrokerLossFails
-# PF36: a terminal is what answers a termios read; /dev/null, a file and a pipe aren't. The terminal_darwin.go row runs on macOS only
-# (on Linux that file isn't built, so it would survive there).
-cmd/understudy/main.go	ioctlReadTermios); err == nil {	ioctlReadTermios); err == nil || true {	./cmd/understudy/	unit	-run TestTerminalIsNilForFilesAndPipes$
-cmd/understudy/main.go	if _, err := unix.IoctlGetTermios(int(f.Fd()), ioctlReadTermios); err == nil {	if _, err := unix.IoctlGetTermios(int(f.Fd()), ioctlReadTermios); err != nil {	./cmd/understudy/	unit	-run TestTerminalOnAPty$
-cmd/understudy/terminal_darwin.go	= unix.TIOCGETA	= unix.TIOCGETA * 0	./cmd/understudy/	unit	-run TestTerminalOnAPty$
+# PF36: the prompts ask only on a terminal (it answers a termios read) whose foreground process group is this process's
+# (tcgetpgrp == getpgrp). /dev/null, a file and a pipe aren't terminals; a run started with & has one, but in a background
+# group. The terminal_darwin.go rows run on macOS only (on Linux that file isn't built, so they would survive there).
+cmd/understudy/main.go	inForeground(termiosErr, fg, fgErr, unix.Getpgrp()) {	inForeground(termiosErr, fg, fgErr, unix.Getpgrp()) || true {	./cmd/understudy/	unit	-run TestTerminalIsNilForFilesAndPipes$
+cmd/understudy/main.go	_, termiosErr := unix.IoctlGetTermios(fd, ioctlReadTermios)	_, termiosErr := unix.IoctlGetTermios(fd, ioctlReadTermios)\n\ttermiosErr = syscall.ENOTTY	./cmd/understudy/	unit	-run TestTerminalOnlyInTheForeground$
+cmd/understudy/terminal_darwin.go	= unix.TIOCGETA	= unix.TIOCGETA * 0	./cmd/understudy/	unit	-run TestTerminalOnlyInTheForeground$
+cmd/understudy/terminal_darwin.go	unix.IoctlGetInt(fd, unix.TIOCGPGRP)	unix.IoctlGetInt(fd, unix.TIOCGPGRP*0)	./cmd/understudy/	unit	-run TestTerminalOnlyInTheForeground$
+cmd/understudy/main.go	fg, fgErr := foregroundGroup(fd)	fg, fgErr := unix.Getpgrp(), error(nil)	./cmd/understudy/	unit	-run TestTerminalOnlyInTheForeground$
+cmd/understudy/main.go	inForeground(termiosErr, fg, fgErr, unix.Getpgrp())	inForeground(termiosErr, fg, fgErr, fg)	./cmd/understudy/	unit	-run TestTerminalOnlyInTheForeground$
+cmd/understudy/main.go	return termiosErr == nil && fgErr == nil && fg == pgrp	return termiosErr == nil && fgErr == nil	./cmd/understudy/	unit	-run TestInForeground$
+cmd/understudy/main.go	return termiosErr == nil && fgErr == nil && fg == pgrp	return termiosErr == nil && fg == pgrp	./cmd/understudy/	unit	-run TestInForeground$
+cmd/understudy/main.go	return termiosErr == nil && fgErr == nil && fg == pgrp	return fgErr == nil && fg == pgrp	./cmd/understudy/	unit	-run TestInForeground$
