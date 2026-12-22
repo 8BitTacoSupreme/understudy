@@ -4,7 +4,7 @@ Each row is a question a buyer asks about a Kafka benchmark. Each cell about ano
 the page or source file it rests on. All of them were read on **2026-12-17** from each project's
 default branch, not a pinned release, so they can go stale: check the link before relying on a cell.
 "Not in its docs" means we didn't find it in the linked pages, not that the tool can't do it.
-Understudy cells say **planned** for what isn't built yet (see the README's Status).
+Understudy cells say **planned** for what isn't built yet (see [STATUS.md](../STATUS.md)).
 
 | Question | Understudy | OpenMessaging Benchmark | kafka-producer-perf-test / kafka-consumer-perf-test | Trogdor | Dimster |
 | --- | --- | --- | --- | --- | --- |
