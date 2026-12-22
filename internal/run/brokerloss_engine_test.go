@@ -448,6 +448,54 @@ func TestWatchBrokerLossLeaveBeforeTheConfirmation(t *testing.T) {
 	}
 }
 
+// Polls are folded in from the prompt on, and the prompt loop doesn't stop at a recovery: the
+// broker leaves at 1, is back at 4 with every ISR full at 5, and leaves again at 6, all before
+// the answer. The full ISR at 5 doesn't count: the event runs on from the answer until the
+// broker is back (9) with every ISR full (10). Kept, it would end the event at once, with
+// the broker still out.
+func TestWatchBrokerLossLeavesAgainBeforeTheConfirmation(t *testing.T) {
+	ctx, _ := testCtx(t)
+	var out strings.Builder
+	pr, pw := io.Pipe()
+	t.Cleanup(func() { _ = pw.Close() })
+	e := blEngine(&out, Options{Prompt: pr})
+	base := time.Now()
+	ch := make(chan brokerPoll)
+	done := make(chan struct{})
+	t.Cleanup(func() { close(done) })
+	go func() {
+		send := func(ps ...brokerPoll) bool {
+			for _, p := range ps {
+				p.At = base.Add(p.At.Sub(t0))
+				select {
+				case ch <- p:
+				case <-done:
+					return false
+				}
+			}
+			return true
+		}
+		// Before the answer: the prompt loop is the only reader.
+		if !send(poll(0, all3, fullISR...)) || !send(span(1, 3, no12, short12)...) ||
+			!send(poll(4, all3, short12...), poll(5, all3, fullISR...)) || !send(span(6, 8, no12, short12)...) {
+			return
+		}
+		_, _ = pw.Write([]byte("broker-loss\n"))
+		send(poll(9, all3, short12...), poll(10, all3, fullISR...))
+	}()
+	bl, f, w := &BrokerLoss{}, blFacts(), newWatch(ptr(12), all3, 240*time.Second)
+	if !e.watchBrokerLoss(ctx, ch, bl, f, w) {
+		t.Fatalf("the event didn't run: signal %v, not run %q", f.Signal, f.NotRun)
+	}
+	if !w.recovered() || !w.LeftAt.Equal(base.Add(time.Second)) || !w.ReturnedAt.Equal(base.Add(9*time.Second)) || !w.IsrFullAt.Equal(base.Add(10*time.Second)) {
+		t.Errorf("recovered %v, left %v, returned %v, full %v; want true, 1s, 9s, 10s",
+			w.recovered(), w.LeftAt.Sub(base), w.ReturnedAt.Sub(base), w.IsrFullAt.Sub(base))
+	}
+	if want := "broker-loss: every replayAs partition has its full ISR, 9.0 s after the leave\n"; !strings.Contains(out.String(), want) {
+		t.Errorf("output %q lacks %q", out.String(), want)
+	}
+}
+
 // PF33: the wait calls the operator only once a good poll has been read, so its restart can't
 // come before the first poll the leave is judged against (it would read as gone at the start).
 // Three failed polls come first; the operator must wait for the good one after them.
@@ -708,8 +756,9 @@ func TestBrokerLossTail(t *testing.T) {
 	cancel()
 	bl := &BrokerLoss{}
 	before := time.Now()
-	if signal := e.brokerLossTail(ctx, bl); !signal {
-		t.Error("a signal during the tail: false; want true")
+	e.brokerLossTail(ctx, bl)
+	if took := time.Since(before); took > time.Second {
+		t.Errorf("a signal during the tail: it ended after %v; want at once, not after its 5 s", took)
 	}
 	if want := "broker-loss: tail for 5 s (one scrape interval)\n"; out.String() != want {
 		t.Errorf("output %q; want %q", out.String(), want)

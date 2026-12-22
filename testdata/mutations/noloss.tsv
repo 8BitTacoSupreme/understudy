@@ -36,6 +36,8 @@ internal/run/noloss.go	for end := time.Now().Add(bound); ; {	for end := time.Now
 internal/run/noloss.go	if was := a[t][p]; was != off {	if was := a[t][p]; was != off && false {	./internal/run/
 internal/run/result.go	v = append(v, r.NoLoss.Verdict)	// no-loss verdict not listed	./internal/run/
 internal/run/noloss.go	`json:"unsent_at_step_end"`	`json:"due_past_step_end"`	./internal/run/
+# The drain's bound, 30 s, as STATUS.md documents it.
+internal/run/noloss.go	noLossDrain = 30 * time.Second	noLossDrain = 3 * time.Second	./internal/run/	unit	-run TestNoLossDrainIsThirtySeconds$
 # The engine: preflight refuses a moving target; the tests end with the no-loss count.
 internal/run/replaymode.go	if *cfg.Tests.NoLoss.Enabled {\n\t\tif err := e.checkTargetStill(ctx, adm); err != nil {	if false {\n\t\tif err := e.checkTargetStill(ctx, adm); err != nil {	./internal/run/	integration	-run ^TestLiveProductionTargetNeedsConfirmation$
 internal/run/noloss.go	if moved := endsMoved(a, b); len(moved) > 0 {	if moved := endsMoved(a, b); len(moved) > 99 {	./internal/run/	integration	-run ^TestLiveProductionTargetNeedsConfirmation$
