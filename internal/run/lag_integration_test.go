@@ -428,7 +428,7 @@ func TestLiveConsumerQuotaFailsKeepUpOnLag(t *testing.T) {
 	var got []string
 	for _, s := range r.KeepUp.Steps {
 		got = append(got, fmt.Sprintf("%gx %s", s.Multiple, s.Verdict.Status))
-		t.Logf("%gx: %s %q; consumer %+v", s.Multiple, s.Verdict.Status, s.Verdict.Reasons, s.Consumer)
+		t.Logf("%gx: %s %q; consumer %+v; %s", s.Multiple, s.Verdict.Status, s.Verdict.Reasons, s.Consumer, groupSkew(s))
 	}
 	if len(r.KeepUp.Steps) != 3 || got[0] != "0.25x pass" || got[1] != "1x fail" || !r.KeepUp.Steps[2].Refine || r.KeepUp.Steps[2].Multiple != 0.63 {
 		t.Fatalf("steps = %v, want 0.25x pass, 1x fail, then the 0.63x refine step", got)

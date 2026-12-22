@@ -53,3 +53,9 @@ internal/report/markdown.go	dist(s.E2E.E2E, 2), groupE2ECell(s.GroupE2E),	dist(s
 internal/report/markdown.go	 | E2E p50 / p90 / p99 / max | Group E2E p50 / p90 / p99 / max | RH idle	 | E2E p50 / p90 / p99 / max | Group E2E p50 / p90 / p99 / mix | RH idle	./internal/report/
 internal/report/markdown.go	p("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")	p("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")	./internal/report/
 internal/run/brokerloss.go	func (e *engine) brokerLoss(ctx context.Context, s *session) (stopped bool) {	func (e *engine) brokerLoss(ctx context.Context, s *session) (stopped bool) {\n\ts.j.StartGroupTiming()	./internal/run/	unit	-run ^TestGroupIsTimedOnlyInKeepUpSteps$
+internal/replay/group.go	at := time.Now() // first	at := time.Now().Add(time.Millisecond) // first	./internal/run/	integration	-run ^TestLiveGroupE2EAgreesWithTheObserverAtOneMember$
+internal/replay/group.go	opts = append(opts, kgo.WithHooks(readHook{g.onRead}))	// no read hook	./internal/run/	integration	-run ^TestLiveGroupE2EAgreesWithTheObserverAtOneMember$
+internal/run/session.go	start, groupStartWait, s.j.GroupRead)	start, groupStartWait, nil)	./internal/run/	integration	-run ^TestLiveGroupE2EAgreesWithTheObserverAtOneMember$
+internal/run/session.go	s.j.SetGroupRecorder(s.groupE2E.RecordE2E)	s.j.SetGroupRecorder(func(time.Time, time.Duration) {})	./internal/run/	integration	-run ^TestLiveGroupE2EAgreesWithTheObserverAtOneMember$
+internal/run/replaymode.go	st.GroupE2E = stepGroupE2E(*cfg.Target.Consumers.Members, gsecs, st.WindowStart, st.WindowEnd, gt)	_, _ = gsecs, gt // group E2E not stored	./internal/run/	integration	-run ^TestLiveGroupE2EAgreesWithTheObserverAtOneMember$
+internal/run/replaymode.go	stepGroupE2E(*cfg.Target.Consumers.Members, gsecs	stepGroupE2E(0, gsecs	./internal/run/	integration	-run ^TestLiveGroupE2EAgreesWithTheObserverAtOneMember$
