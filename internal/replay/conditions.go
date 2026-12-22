@@ -156,8 +156,9 @@ func newShaper(s Schedule, c Conditions, topic string, partition int32, pass int
 }
 
 // sendTime is when a record is due, and the index of the event whose span holds it (-1:
-// none). Without conditions it is today's line, with no per-record work added (S6).
-func (k shaper) sendTime(start time.Time, clock *PartitionClock, ts time.Time, offset int64) (time.Time, int) {
+// none). Without conditions it is today's line, with no allocation, lock or atomic per record
+// (S6, R19). The receiver is a pointer so that a call doesn't copy the shaper.
+func (k *shaper) sendTime(start time.Time, clock *PartitionClock, ts time.Time, offset int64) (time.Time, int) {
 	if k.plain {
 		return start.Add(clock.Next(k.s.At(ts, k.pass))), -1
 	}

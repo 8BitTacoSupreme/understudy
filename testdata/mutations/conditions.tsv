@@ -51,3 +51,12 @@ internal/replay/conditions.go	t.mu.Lock()\n\tdefer t.mu.Unlock()	// no lock	./in
 # Replayer.PassLength (R10): one pass at the call's multiple, under its events.
 internal/replay/step.go	s.Multiple, s.Timeline = multiple, NewTimeline(c.Events)	s.Multiple = multiple	./internal/replay/	unit	-run ^TestReplayerPassLength$
 internal/replay/step.go	s.Multiple, s.Timeline = multiple, NewTimeline(c.Events)	s.Timeline = NewTimeline(c.Events)	./internal/replay/	unit	-run ^TestReplayerPassLength$
+# StepWith and StepUntil without a broker (R1, R10, S2): a replayer with no routes runs a call end to end. The senders' lines need records, so they stay live-only.
+internal/replay/step.go	s.Timeline, s.JitterMax = NewTimeline(c.Events), c.Jitter.Max	s.JitterMax = c.Jitter.Max	./internal/replay/	unit	-run ^TestStepWithSetsUpTheCall$
+internal/replay/step.go	NewTimeline(c.Events), c.Jitter.Max	NewTimeline(c.Events), 0	./internal/replay/	unit	-run ^TestStepWithSetsUpTheCall$
+internal/replay/step.go	if c.Once {	if false {	./internal/replay/	unit	-run ^TestStepWithSetsUpTheCall$
+internal/replay/step.go	ran.Started = start	_ = start	./internal/replay/	unit	-run ^TestStepWithSetsUpTheCall$
+internal/replay/step.go	ran.Passes = s.Passes(step)	// passes not recorded	./internal/replay/	unit	-run ^TestStepWithSetsUpTheCall$
+internal/replay/step.go	ran.Events = realized(ran.Started, c.Events, t.n)	// events not recorded	./internal/replay/	unit	-run ^TestStepWithSetsUpTheCall$
+internal/replay/step.go	multiple, step, c, &ran, t)	multiple, step, Conditions{}, &ran, t)	./internal/replay/	unit	-run ^TestStepWithSetsUpTheCall$
+internal/replay/step.go	step, Conditions{}, nil, nil)	step, Conditions{Once: true}, nil, nil)	./internal/replay/	unit	-run ^TestStepUntilTakesNoConditions$
