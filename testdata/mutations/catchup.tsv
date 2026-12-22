@@ -102,9 +102,9 @@ internal/run/catchup.go	f.Drain = run.end.At.Sub(cu.Rejoined)	f.Drain = 2 * run.
 internal/run/catchup.go	if p.Lag.OK || !v.OK {	if p.Lag.OK {	./internal/run/	unit	-run TestLastLag
 internal/run/catchup.go	s.rp.StepUntil(ctx, until, 1,	s.rp.StepUntil(ctx, context.WithoutCancel(until), 1,	./internal/run/	integration	-run TestLiveCatchUpWithoutAQuota -timeout 12m
 internal/run/catchup.go	f.ThrottledMs = float64(s.group.Throttle(	f.ThrottledMs = 0 * float64(s.group.Throttle(	./internal/run/	integration	-run TestLiveCatchUpDrainMatchesAConsumerQuota -timeout 12m
-internal/run/replaymode.go	if !aborted && *e.cfg.Tests.CatchUp.Enabled {	if *e.cfg.Tests.CatchUp.Enabled {	./internal/run/	integration	-run TestLiveSignalDuringKeepUpSkipsCatchUp -timeout 5m
-internal/run/replaymode.go	if !aborted && !cuStopped && *e.cfg.Tests.NoLoss.Enabled {	if !aborted && *e.cfg.Tests.NoLoss.Enabled {	./internal/run/	integration	-run TestLiveSignalDuringCatchUpAbortsTheRun -timeout 12m
-internal/run/replaymode.go	case cuStopped:	case false && cuStopped:	./internal/run/	integration	-run TestLiveSignalDuringCatchUpAbortsTheRun -timeout 12m
+internal/run/replaymode.go	return m.catchUpOn && !m.keepUpStopped	return m.catchUpOn	./internal/run/	integration	-run TestLiveSignalDuringKeepUpSkipsCatchUp -timeout 5m
+internal/run/replaymode.go	!m.catchUpStopped && !m.brokerLossStopped	!m.brokerLossStopped	./internal/run/	integration	-run TestLiveSignalDuringCatchUpAbortsTheRun -timeout 12m
+internal/run/replaymode.go	case m.catchUpStopped:	case false && m.catchUpStopped:	./internal/run/	integration	-run TestLiveSignalDuringCatchUpAbortsTheRun -timeout 12m
 internal/run/replaymode.go	return "catch-up:baseline"	return "between steps"	./internal/run/	unit	-run TestStepPhaseLabelsCatchUp
 internal/run/replaymode.go	return "catch-up:build"	return "between steps"	./internal/run/	unit	-run TestStepPhaseLabelsCatchUp
 internal/run/replaymode.go	return "catch-up:drain"	return "between steps"	./internal/run/	unit	-run TestStepPhaseLabelsCatchUp

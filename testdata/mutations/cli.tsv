@@ -12,3 +12,4 @@ cmd/understudy/main.go	case "preflight":	case "preflight-x":	./cmd/understudy/
 cmd/understudy/main.go	if confirmTest != "" && confirmTest != "broker-loss" {	if false {	./cmd/understudy/
 cmd/understudy/main.go	ConfirmBrokerLoss: confirmTest == "broker-loss"	ConfirmBrokerLoss: false	./cmd/understudy/
 cmd/understudy/main.go	case "run":	case "run-x":	./cmd/understudy/
+cmd/understudy/main.go	case r.NoLoss != nil && r.NoLoss.Status == "fail":	case r.BrokerLoss != nil && r.BrokerLoss.Status == "fail", r.NoLoss != nil && r.NoLoss.Status == "fail":	./cmd/understudy/	unit	-run TestRunExitsZeroWhenBrokerLossFails

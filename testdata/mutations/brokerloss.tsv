@@ -144,3 +144,9 @@ internal/run/brokerloss.go	if f.Full {\n\t\t\tbl.IsrFullAt	if !w.ReturnedAt.IsZe
 internal/run/brokerloss.go	bl.RecoverySeconds = &rec	_ = rec	./internal/run/	unit	-run TestBrokerLossRecord
 internal/run/brokerloss.go	if f.Behind {\n\t\tbl.Sends.BehindWhy	if true {\n\t\tbl.Sends.BehindWhy	./internal/run/	unit	-run TestBrokerLossRecord
 internal/run/brokerloss.go	bl.Sends.BehindWhy = behindReason(f.Sends)	bl.Sends.BehindWhy = ""	./internal/run/	unit	-run TestBrokerLossRecord
+# mirror's sequence (PF4): broker-loss runs after catch-up when on and nothing was stopped; no-loss is skipped after a broker-loss signal.
+internal/run/replaymode.go	return m.brokerLossOn && !m.keepUpStopped && !m.catchUpStopped	return m.brokerLossOn && !m.keepUpStopped	./internal/run/	unit	-run TestMirrorOrder
+internal/run/replaymode.go	return m.brokerLossOn && !m.keepUpStopped && 	return m.brokerLossOn && 	./internal/run/	unit	-run TestMirrorOrder
+internal/run/replaymode.go	return m.brokerLossOn && 	return true && 	./internal/run/	unit	-run TestMirrorOrder
+internal/run/replaymode.go	 && !m.brokerLossStopped	 && true	./internal/run/	unit	-run TestMirrorOrder
+internal/run/replaymode.go	case m.brokerLossStopped:	case false:	./internal/run/	unit	-run TestMirrorOrder

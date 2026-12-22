@@ -20,6 +20,34 @@ import (
 	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
 
+// mirror's sequence (PF4): a test runs when it is on and no test before it was stopped by a
+// signal; the first stop is the run's aborted reason.
+func TestMirrorOrder(t *testing.T) {
+	for _, c := range []struct {
+		name                        string
+		m                           mirrorOrder
+		catchUp, brokerLoss, noLoss bool
+		reason                      string
+	}{
+		{"all on", mirrorOrder{catchUpOn: true, brokerLossOn: true, noLossOn: true}, true, true, true, ""},
+		{"all off", mirrorOrder{}, false, false, false, ""},
+		{"broker-loss off", mirrorOrder{catchUpOn: true, noLossOn: true}, true, false, true, ""},
+		{"keep-up stopped", mirrorOrder{catchUpOn: true, brokerLossOn: true, noLossOn: true, keepUpStopped: true}, false, false, false,
+			"stopped by signal; the last step is not judged"},
+		{"catch-up stopped", mirrorOrder{catchUpOn: true, brokerLossOn: true, noLossOn: true, catchUpStopped: true}, true, false, false,
+			"stopped by signal during catch-up; its verdict is not judged"},
+		{"broker-loss stopped", mirrorOrder{catchUpOn: true, brokerLossOn: true, noLossOn: true, brokerLossStopped: true}, true, true, false,
+			"stopped by signal during broker-loss; its verdict is not judged"},
+		{"no-loss stopped", mirrorOrder{catchUpOn: true, brokerLossOn: true, noLossOn: true, noLossStopped: true}, true, true, true,
+			"stopped by signal during no-loss; its verdict is not judged"},
+	} {
+		if cu, bl, nl, why := c.m.catchUp(), c.m.brokerLoss(), c.m.noLoss(), c.m.abortReason(); cu != c.catchUp || bl != c.brokerLoss || nl != c.noLoss || why != c.reason {
+			t.Errorf("%s: catch-up %v, broker-loss %v, no-loss %v, reason %q; want %v, %v, %v, %q",
+				c.name, cu, bl, nl, why, c.catchUp, c.brokerLoss, c.noLoss, c.reason)
+		}
+	}
+}
+
 // engine.brokerLoss's gate runs before it touches the session: a gated broker-loss is "not
 // run", says why, logs it and returns. What the config asks for is still recorded.
 func TestBrokerLossNotRunWhenGated(t *testing.T) {

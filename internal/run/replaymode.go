@@ -175,8 +175,41 @@ func (e *engine) preflightReplay(ctx context.Context, adm *kadm.Client, dst *kad
 	return nil
 }
 
-// mirror runs the enabled tests in order on one session: keep-up, catch-up, then no-loss
-// (broker-loss once it is built).
+// mirrorOrder is mirror's sequence after keep-up: which tests are on, and which a signal
+// stopped. A test runs when it is on and no test before it was stopped; the first stop is
+// the run's aborted reason.
+type mirrorOrder struct {
+	catchUpOn, brokerLossOn, noLossOn                               bool
+	keepUpStopped, catchUpStopped, brokerLossStopped, noLossStopped bool
+}
+
+func (m mirrorOrder) catchUp() bool { return m.catchUpOn && !m.keepUpStopped }
+
+func (m mirrorOrder) brokerLoss() bool {
+	return m.brokerLossOn && !m.keepUpStopped && !m.catchUpStopped
+}
+
+func (m mirrorOrder) noLoss() bool {
+	return m.noLossOn && !m.keepUpStopped && !m.catchUpStopped && !m.brokerLossStopped
+}
+
+// abortReason is the run's reason when a signal stopped one of its tests, or "".
+func (m mirrorOrder) abortReason() string {
+	switch {
+	case m.keepUpStopped:
+		return "stopped by signal; the last step is not judged"
+	case m.catchUpStopped:
+		return "stopped by signal during catch-up; its verdict is not judged"
+	case m.brokerLossStopped:
+		return "stopped by signal during broker-loss; its verdict is not judged"
+	case m.noLossStopped:
+		return "stopped by signal during no-loss; its verdict is not judged"
+	}
+	return ""
+}
+
+// mirror runs the enabled tests in order on one session: keep-up, catch-up, broker-loss, then
+// no-loss.
 func (e *engine) mirror(ctx context.Context) {
 	r := e.r
 	r.E2E.Clock = r.Preflight.Clock
@@ -190,30 +223,33 @@ func (e *engine) mirror(ctx context.Context) {
 		r.Status, r.Reason, r.Finished = "failed", err.Error(), time.Now().UTC()
 		return
 	}
-	aborted := e.keepUp(ctx, s)
-	cuStopped := false
-	if !aborted && *e.cfg.Tests.CatchUp.Enabled {
-		cuStopped = e.catchUp(ctx, s)
+	t := e.cfg.Tests
+	m := mirrorOrder{catchUpOn: *t.CatchUp.Enabled, brokerLossOn: *t.BrokerLoss.Enabled, noLossOn: *t.NoLoss.Enabled}
+	m.keepUpStopped = e.keepUp(ctx, s)
+	if m.catchUp() {
+		m.catchUpStopped = e.catchUp(ctx, s)
 	}
-	noLossStopped := false
-	if !aborted && !cuStopped && *e.cfg.Tests.NoLoss.Enabled {
+	if m.brokerLoss() {
+		m.brokerLossStopped = e.brokerLoss(ctx, s)
+	}
+	if m.noLoss() {
 		r.NoLoss = e.noLoss(ctx, s)
-		noLossStopped = ctx.Err() != nil
+		m.noLossStopped = ctx.Err() != nil
+		if note := noLossBrokerNote(r.BrokerLoss); note != "" {
+			r.Notes = append(r.Notes, note)
+		}
 	}
 	s.close(r)
 
 	r.Finished = time.Now().UTC()
 	r.Status = "complete"
-	switch {
-	case aborted:
-		r.Status, r.Reason = "aborted", "stopped by signal; the last step is not judged"
-	case cuStopped:
-		r.Status, r.Reason = "aborted", "stopped by signal during catch-up; its verdict is not judged"
-	case noLossStopped:
-		r.Status, r.Reason = "aborted", "stopped by signal during no-loss; its verdict is not judged"
+	if why := m.abortReason(); why != "" {
+		r.Status, r.Reason = "aborted", why
+	}
+	if m.noLossStopped {
 		r.NoLoss.Status, r.NoLoss.Verdict = "inconclusive", "⚠️ No-loss: stopped by signal before the check finished."
 	}
-	r.Series = series(s.sc.ticks(), e.jmx, e.node, r.Preflight.JMXBroker, s.obs.Seconds(), s.stats.Seconds(), stepPhase(r.KeepUp.Steps, r.CatchUp, nil), e.topics)
+	r.Series = series(s.sc.ticks(), e.jmx, e.node, r.Preflight.JMXBroker, s.obs.Seconds(), s.stats.Seconds(), stepPhase(r.KeepUp.Steps, r.CatchUp, r.BrokerLoss), e.topics)
 	lagNote := fmt.Sprintf("Consumer lag: Understudy's own consumer group (%s) reads the replayAs topics through every step and drops what it reads, committing every target.consumers.commitIntervalMs, so it measures how well the cluster serves fetches, not how fast an application processes. Each scrape tick samples its committed lag (end offset minus commit, summed over partitions). A step's lag grew when the least-squares slope over the window is above thresholds.maxLagGrowthPerMin (records per minute) and the last sample is above what one commit interval explains (the landed rate times the commit interval). That fails the step when another check failed or a broker throttled Understudy's consumer for at least 5%% of the window; otherwise the step is inconclusive, since Understudy's consumer may be the limit. Each step starts the group at the topics' end; a rebalance in the window makes the lag check inconclusive. Groups in target.observeGroups are sampled the same way and reported, never judged.", r.Consumer.Group)
 	if r.Consumer.Group == "" {
 		lagNote = "Understudy's consumer group was off (target.consumers.members: 0): consumer lag was not judged."

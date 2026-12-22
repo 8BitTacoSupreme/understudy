@@ -824,9 +824,6 @@ func (c *Config) Unsupported() []string {
 	if *c.Tests.BrokerLoss.Enabled && c.Source.Mode == "observe" {
 		add("tests.brokerLoss: observe mode sends no load of Understudy's to measure during the event (set enabled: false)")
 	}
-	if *c.Tests.BrokerLoss.Enabled {
-		add("tests.brokerLoss: not built yet (set enabled: false)")
-	}
 	switch {
 	case !*c.Tests.NoLoss.Enabled:
 	case c.Source.Mode == "observe":

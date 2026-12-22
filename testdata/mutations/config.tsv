@@ -112,3 +112,5 @@ internal/config/config.go	(no-loss counts what it sends; catch-up builds its bac
 internal/config/config.go	if *c.Tests.BrokerLoss.Enabled && c.Source.Mode == "observe" {	if *c.Tests.BrokerLoss.Enabled && c.Source.Mode != "observe" {	./internal/config/
 internal/config/config.go	if *c.Tests.BrokerLoss.Enabled && c.Source.Mode == "observe" {	if c.Source.Mode == "observe" {	./internal/config/
 internal/config/config.go	add("tests.brokerLoss: observe mode sends no load of Understudy's to measure during the event (set enabled: false)")	// add(observe)	./internal/config/
+# Broker-loss is built (Task 5a-3): its "not built yet" entry is gone. The row restores it ahead of the text that follows it.
+internal/config/config.go	\tswitch {\n\tcase !*c.Tests.NoLoss.Enabled:	\tif *c.Tests.BrokerLoss.Enabled {\n\t\tadd("tests.brokerLoss: not built yet (set enabled: false)")\n\t}\n\tswitch {\n\tcase !*c.Tests.NoLoss.Enabled:	./internal/config/	unit	-run TestUnsupported$

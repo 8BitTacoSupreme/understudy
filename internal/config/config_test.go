@@ -550,12 +550,15 @@ func TestUnsupported(t *testing.T) {
 	for _, want := range []string{
 		"source.conditions: only loop is built (jitterMs and events are not)",
 		"flink: not built yet",
-		"tests.brokerLoss: not built yet",
 		"output.formats: html is not built yet",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Unsupported() is missing %q; got:\n%s", want, got)
 		}
+	}
+	// Broker-loss is built for mirror mode, which the example is, with broker-loss on.
+	if !*ex.Tests.BrokerLoss.Enabled || strings.Contains(got, "brokerLoss") {
+		t.Errorf("broker-loss is built for mirror mode (example enables it: %v); got %q", *ex.Tests.BrokerLoss.Enabled, got)
 	}
 	// Catch-up is built for mirror mode, which the example is.
 	if strings.Contains(got, "catchUp") {
