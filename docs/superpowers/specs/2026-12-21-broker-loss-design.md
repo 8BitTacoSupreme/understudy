@@ -285,7 +285,11 @@ pads with two for alignment.
 Inconclusive when: a different broker left (R2), a second broker left during the event, a
 signal stopped it, metadata was unreadable for over 5 s during the event, there was no
 baseline p99 (the observer read nothing in the baseline minute), or Understudy fell behind its
-own schedule (see the call below).
+own schedule (see the call below). Added in the final review (rulings PF33, PF34 and PF38): the
+watched broker was already gone at the first metadata poll, so when it left is unknown; the
+gap counts from the last poll that saw the broker listed and in its ISRs, so failed polls
+around the leave can't hide it; and nothing was due in the event, so no latency was measured
+(a read stall while records were due stays a measurement: degraded).
 
 Precedence (**designer's call**): not run; then inconclusive for the wrong or a second broker,
 a signal, or a metadata gap; then fail; then inconclusive for Understudy falling behind or a
