@@ -178,8 +178,10 @@ func TestRunExitsZeroWhenBrokerLossFails(t *testing.T) {
 	}
 }
 
-// The prompt asks only on a terminal: a file or a pipe on stdin (a script, CI) gives no
-// prompt, so a production target needs --confirm-target there.
+// The prompts ask only on a terminal: a file, a pipe or /dev/null on stdin (a script, CI,
+// nohup, a systemd unit) gives no prompt, so a production target needs --confirm-target there
+// and broker-loss --confirm broker-loss, or preflight refuses the run before anything is sent
+// (PF36). /dev/null is a character device, but not a terminal.
 func TestTerminalIsNilForFilesAndPipes(t *testing.T) {
 	f, err := os.CreateTemp(t.TempDir(), "stdin")
 	if err != nil {
@@ -192,10 +194,24 @@ func TestTerminalIsNilForFilesAndPipes(t *testing.T) {
 	}
 	defer r.Close()
 	defer w.Close()
-	for name, f := range map[string]*os.File{"file": f, "pipe": r} {
+	null, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer null.Close()
+	for name, f := range map[string]*os.File{"file": f, "pipe": r, os.DevNull: null} {
 		if got := terminal(f); got != nil {
 			t.Errorf("terminal(%s) = %v, want nil: nobody can answer a prompt there", name, got)
 		}
+	}
+}
+
+// A pseudo-terminal is a terminal (ptyTerminal, per OS): a wrong ioctl request would make
+// every real terminal look like none, and no prompt would ever ask (PF36).
+func TestTerminalOnAPty(t *testing.T) {
+	pty := ptyTerminal(t)
+	if got := terminal(pty); got == nil {
+		t.Errorf("terminal(%s) = nil, want the terminal: a real terminal would get no prompt", pty.Name())
 	}
 }
 

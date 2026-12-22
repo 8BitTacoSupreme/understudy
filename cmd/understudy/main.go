@@ -20,6 +20,8 @@ import (
 	"strings"
 	"syscall"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/8BitTacoSupreme/understudy/internal/config"
 	"github.com/8BitTacoSupreme/understudy/internal/report"
 	zrun "github.com/8BitTacoSupreme/understudy/internal/run"
@@ -32,12 +34,12 @@ var version = "dev"
 // execute is zrun.Execute; tests replace it to see the options run passes.
 var execute = zrun.Execute
 
-// terminal is f when it is a character device, so the production prompt can ask on it, and
-// nil for a file or a pipe (a script, CI), where a production target needs
-// --confirm-target. /dev/null is a character device too: there the prompt reads no answer
-// and the run is refused.
+// terminal is f when it is a terminal (it answers a termios read, as isatty asks), so the
+// prompts can ask on it, and nil for anything else: a file, a pipe or /dev/null (a script, CI,
+// nohup, a systemd unit). There a production target needs --confirm-target and broker-loss
+// --confirm broker-loss, or preflight refuses the run before anything is sent (PF36).
 func terminal(f *os.File) io.Reader {
-	if fi, err := f.Stat(); err == nil && fi.Mode()&os.ModeCharDevice != 0 {
+	if _, err := unix.IoctlGetTermios(int(f.Fd()), ioctlReadTermios); err == nil {
 		return f
 	}
 	return nil
