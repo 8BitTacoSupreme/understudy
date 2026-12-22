@@ -65,9 +65,10 @@ tests:
     stepMinutes: 20
   catchUp:
     backlogMinutes: 60
-  brokerLoss:
-    enabled: true
-    broker: 2
+  brokerLoss:                   # you restart a broker; Understudy restarts nothing, it watches and times it
+    enabled: true               # off by default: it needs an operator. Asks you to type broker-loss;
+                                # with no terminal, run --confirm broker-loss. Skipped on Confluent Cloud.
+    broker: 2                   # the broker you will restart; unset: the first one to leave
   noLoss:
     enabled: true
 
