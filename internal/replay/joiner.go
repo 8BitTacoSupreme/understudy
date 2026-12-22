@@ -20,7 +20,7 @@ type Joiner struct {
 	last       map[orderKey]Source
 	ledger     Ledger
 	impossible int // matches timed backwards
-	// g is the own consumer group's half of the join (groupjoin.go); it never touches the fields above.
+	// g is the own consumer group's half of the join (groupjoin.go); it never writes the fields above; StartGroupTiming only reads (clones) ackedTo under j.mu.
 	g groupSide
 }
 
