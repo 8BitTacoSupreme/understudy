@@ -104,3 +104,10 @@ internal/report/markdown.go	readRate, throttled, deleted, host = na(notSampled),
 internal/report/markdown.go	readRate, throttled, deleted, host = na(notSampled), na(notSampled), na(notSampled), na(notSampled)	readRate, throttled, deleted, host = na(notSampled), throttled, na(notSampled), na(notSampled)	./internal/report/
 internal/report/markdown.go	readRate, throttled, deleted, host = na(notSampled), na(notSampled), na(notSampled), na(notSampled)	readRate, throttled, deleted, host = na(notSampled), na(notSampled), deleted, na(notSampled)	./internal/report/
 internal/report/markdown.go	readRate, throttled, deleted, host = na(notSampled), na(notSampled), na(notSampled), na(notSampled)	readRate, throttled, deleted, host = na(notSampled), na(notSampled), na(notSampled), host	./internal/report/
+internal/report/markdown.go	bl := r.BrokerLoss\n\tif bl == nil {\n\t\treturn\n\t}	bl := r.BrokerLoss\n\tif bl == nil {\n\t\tbl = &run.BrokerLoss{}\n\t}	./internal/report/
+internal/report/markdown.go	if bl.Status == "not run" {	if false {	./internal/report/
+internal/report/markdown.go	if bl.IsrDroppedAt != nil {	if false {	./internal/report/
+internal/report/markdown.go	recovery := "n/a (not reached)"	recovery := "0 s"	./internal/report/
+internal/report/report.go	{"broker_loss_status", blStatus},	{"broker_loss_status", blStatus + "x"},	./internal/report/
+internal/report/report.go	{"broker_loss_recovery_seconds", blRecovery},	{"broker_loss_recovery_seconds", blRecovery + "0"},	./internal/report/
+internal/report/report.go	{"broker_loss_peak_p99_ms", blPeakP99},	{"broker_loss_peak_p99_ms", blPeakP99 + "0"},	./internal/report/

@@ -363,11 +363,133 @@ func TestMarkdownOpensWithTheVerdicts(t *testing.T) {
 
 	r := keepUpSample()
 	r.CatchUp = catchUpSample()
+	r.BrokerLoss = brokerLossSample()
 	r.NoLoss = &run.NoLoss{Verdict: "✅ No loss: every record landed."}
 	md = Markdown(r)
-	want := "```\n" + r.KeepUp.Verdict + "\n" + r.CatchUp.Verdict + "\n" + r.NoLoss.Verdict + "\n```\n"
+	want := "```\n" + r.KeepUp.Verdict + "\n" + r.CatchUp.Verdict + "\n" + r.BrokerLoss.Verdict + "\n" + r.NoLoss.Verdict + "\n```\n"
 	if !strings.Contains(md, want) {
-		t.Errorf("verdict block should read keep-up, catch-up, no-loss; report.md:\n%s", clip(md))
+		t.Errorf("verdict block should read keep-up, catch-up, broker-loss, no-loss; report.md:\n%s", clip(md))
+	}
+}
+
+// brokerLossSample is a degraded broker-loss: broker 2 dropped out of its ISRs at the clock
+// start, left the broker list 2.4 s later, was back 20 s in and had its full ISR at 31.5 s.
+func brokerLossSample() *run.BrokerLoss {
+	left := t0.Add(10 * time.Minute)
+	at := func(s float64) time.Time { return left.Add(time.Duration(s * float64(time.Second))) }
+	broker, asked := int32(2), int32(2)
+	urp, dropped := 6.0, left
+	recovery, out := 31.5, 17.6
+	return &run.BrokerLoss{
+		Status: "degraded", Verdict: "⚠️ Broker loss: degraded. Recovered in 32 s.",
+		Broker: &asked, LeftBroker: &broker, ConfirmedBy: "prompt",
+		ConfirmedAt: at(-1.5), IsrDroppedAt: &dropped, DetectedAt: at(2.4), LeftAt: left,
+		ReturnedAt: at(20), IsrFullAt: at(31.5), EndedAt: at(36.5),
+		RecoverySeconds: &recovery, OutSeconds: &out, LimitSeconds: 240, RecoveryThresholdSeconds: 120,
+		BaselineP99Ms: ok(5.2), PeakP99Ms: ok(180.4), P99ThresholdMs: 100, SecondsOverP99: 12, LongestNoReadSeconds: 3,
+		Sends:           run.BrokerLossSends{Scheduled: 1010, Sent: 1000, Acked: 990, Failed: 4, FirstError: "record too large"},
+		PartitionsShort: 1, UrpPeak: &urp, PollIntervalMs: 1000, PollErrors: 2, LongestPollGapSeconds: 2,
+		OtherBrokersLeft: []int32{1, 3},
+		Host:             window.HostWindow{Load1: ok(2), Cores: ok(4)},
+	}
+}
+
+const brokerLossNote = "Understudy restarted nothing: the operator did, and Understudy watched. It reads cluster metadata every second, uncached, and starts the clock at the first sign of the leave: the broker dropping out of every ISR it replicates, or out of the broker list. Full ISR means every partition of the replayAs topics, not the cluster's other topics; the scraped under-replicated count is beside it. Failed sends count only non-retriable errors: the producer retries the rest without limit, so a broker going away delays sends rather than failing them. Leadership stays off the restarted broker until the cluster's preferred-leader election runs (leader.imbalance.check.interval.seconds, 300 s by default), and no-loss runs through that."
+
+func TestMarkdownBrokerLoss(t *testing.T) {
+	r := keepUpSample()
+	if strings.Contains(Markdown(r), "## Broker loss") {
+		t.Error("no broker-loss result: no section")
+	}
+
+	r.CatchUp = catchUpSample()
+	r.BrokerLoss = brokerLossSample()
+	r.BrokerLoss.Reasons = []string{"p99 stayed over 100 ms for 12 s"}
+	md := Markdown(r)
+	for _, want := range []string{
+		"## Broker loss\n\n**" + r.BrokerLoss.Verdict + "**\n\n| t (s) | Event | Source |\n|---|---|---|\n" +
+			"| -1.5 | confirmed (prompt) | operator |\n" +
+			"| +0.0 | broker 2 out of every ISR it replicates | metadata |\n" +
+			"| +2.4 | broker 2 gone from the broker list | metadata |\n" +
+			"| +20.0 | broker 2 back in the broker list | metadata |\n" +
+			"| +31.5 | every replayAs partition has its full ISR | metadata |\n" +
+			"| +36.5 | measurement ended | Understudy |\n\n" +
+			"| Row | Value |\n|---|---|\n",
+		"| Status | degraded |",
+		"| Broker | 2 (asked: 2) |",
+		"| Recovery | 32 s (threshold 120 s; watched up to 240 s) |",
+		"| Out of the broker list | 17.6 s |",
+		"| E2E p99 | baseline 5 ms; peak 180 ms; 12 s over 100 ms |",
+		"| No reads | longest run 3 s |",
+		"| Sends in the event | 1000 sent, 990 acked, 4 failed of 1010 scheduled; first error record too large |",
+		"| Partitions short at the end | 1 |",
+		"| URP peak (scrape) | 6 |",
+		"| Metadata polls | every 1000 ms; 2 failed; longest gap 2.0 s |",
+		"| Other brokers left | 1, 3 |",
+		"| Host | 2.0 / 4.0 |",
+		"\n- p99 stayed over 100 ms for 12 s\n",
+		"\n" + brokerLossNote + "\n",
+	} {
+		if !strings.Contains(md, want) {
+			t.Errorf("report.md is missing %q:\n%s", want, clip(md))
+		}
+	}
+	if i, j, k, l := strings.Index(md, "## Keep-up"), strings.Index(md, "## Catch-up"), strings.Index(md, "## Broker loss"), strings.Index(md, "## Preflight"); !(i < j && j < k && k < l) {
+		t.Errorf("section order: keep-up %d, catch-up %d, broker loss %d, preflight %d", i, j, k, l)
+	}
+
+	// No ISR drop: the clock started at the broker list, and the row is omitted.
+	r.BrokerLoss.IsrDroppedAt = nil
+	r.BrokerLoss.LeftAt = r.BrokerLoss.DetectedAt
+	md = Markdown(r)
+	if strings.Contains(md, "| broker 2 out of every ISR it replicates |") || !strings.Contains(md, "| +0.0 | broker 2 gone from the broker list | metadata |") {
+		t.Errorf("no ISR drop: the row should be omitted and the list absence be t = 0:\n%s", clip(md))
+	}
+
+	// A recovery that wasn't reached, a broker that never left, a first-to-leave ask, no scrape.
+	r.BrokerLoss = brokerLossSample()
+	r.BrokerLoss.RecoverySeconds, r.BrokerLoss.OutSeconds, r.BrokerLoss.UrpPeak = nil, nil, nil
+	r.BrokerLoss.Broker, r.BrokerLoss.OtherBrokersLeft = nil, nil
+	r.BrokerLoss.IsrFullAt = time.Time{}
+	md = Markdown(r)
+	for _, want := range []string{
+		"| Recovery | n/a (not reached) (threshold 120 s; watched up to 240 s) |",
+		"| Out of the broker list | n/a (never returned) |",
+		"| Broker | 2 (asked: the first to leave) |",
+		"| URP peak (scrape) | n/a (no scrape) |",
+		"| Other brokers left | none |",
+	} {
+		if !strings.Contains(md, want) {
+			t.Errorf("report.md is missing %q:\n%s", want, clip(md))
+		}
+	}
+	if strings.Contains(md, "full ISR |") {
+		t.Errorf("no full ISR time: the row should be omitted:\n%s", clip(md))
+	}
+
+	r.BrokerLoss.LeftBroker = nil
+	if md = Markdown(r); !strings.Contains(md, "| Broker | n/a (no broker left) (asked: the first to leave) |") {
+		t.Errorf("no broker left:\n%s", clip(md))
+	}
+
+	// Unknown p99 values say why, never 0.
+	r.BrokerLoss.BaselineP99Ms, r.BrokerLoss.PeakP99Ms = unknown("no reads"), unknown("no reads")
+	if md = Markdown(r); !strings.Contains(md, "| E2E p99 | baseline n/a (no reads); peak n/a (no reads); 12 s over 100 ms |") {
+		t.Errorf("unknown p99:\n%s", clip(md))
+	}
+}
+
+func TestMarkdownBrokerLossNotRun(t *testing.T) {
+	r := keepUpSample()
+	r.BrokerLoss = &run.BrokerLoss{Status: "not run", Verdict: "⚠️ Broker loss: not run: catch-up never passed.", Reasons: []string{"catch-up never passed"}}
+	md := Markdown(r)
+	if !strings.Contains(md, "## Broker loss\n\n**"+r.BrokerLoss.Verdict+"**\n") {
+		t.Errorf("not run: missing the verdict line:\n%s", clip(md))
+	}
+	for _, not := range []string{"| t (s) |", "| Row | Value |", "- catch-up never passed", brokerLossNote} {
+		if strings.Contains(md, not) {
+			t.Errorf("not run must not contain %q", not)
+		}
 	}
 }
 
@@ -628,6 +750,39 @@ func TestMarkdownCatchUpSaysWhatWasntMeasured(t *testing.T) {
 	}
 }
 
+func TestSummaryCSVBrokerLossColumns(t *testing.T) {
+	cells := func(r *run.Result) (head []string, last map[string]string) {
+		rows := summary(r)
+		last = map[string]string{}
+		for i, k := range rows[0] {
+			last[k] = rows[1][i]
+		}
+		return rows[0], last
+	}
+
+	r := keepUpSample()
+	r.BrokerLoss = brokerLossSample()
+	head, got := cells(r)
+	n := len(head)
+	if g := strings.Join(head[n-3:], ","); g != "broker_loss_status,broker_loss_recovery_seconds,broker_loss_peak_p99_ms" {
+		t.Fatalf("summary.csv ends with columns %q", g)
+	}
+	if got["broker_loss_status"] != "degraded" || got["broker_loss_recovery_seconds"] != "31.5" || got["broker_loss_peak_p99_ms"] != "180.4" {
+		t.Errorf("broker-loss cells = %q, %q, %q", got["broker_loss_status"], got["broker_loss_recovery_seconds"], got["broker_loss_peak_p99_ms"])
+	}
+
+	r.BrokerLoss.RecoverySeconds, r.BrokerLoss.PeakP99Ms = nil, unknown("no reads")
+	if _, got = cells(r); got["broker_loss_status"] != "degraded" || got["broker_loss_recovery_seconds"] != "" || got["broker_loss_peak_p99_ms"] != "" {
+		t.Errorf("unknown values: cells = %q, %q, %q; want degraded and empty", got["broker_loss_status"], got["broker_loss_recovery_seconds"], got["broker_loss_peak_p99_ms"])
+	}
+
+	r.BrokerLoss = nil
+	if head, got = cells(r); len(head) != n || got["broker_loss_status"] != "" || got["broker_loss_recovery_seconds"] != "" || got["broker_loss_peak_p99_ms"] != "" {
+		t.Errorf("no broker-loss: %d columns (want %d), cells %q, %q, %q; want empty", len(head), n,
+			got["broker_loss_status"], got["broker_loss_recovery_seconds"], got["broker_loss_peak_p99_ms"])
+	}
+}
+
 func TestSummaryCSVCatchUpColumns(t *testing.T) {
 	cells := func(r *run.Result) (head []string, last map[string]string) {
 		rows := summary(r)
@@ -644,8 +799,9 @@ func TestSummaryCSVCatchUpColumns(t *testing.T) {
 	n := len(head)
 	// The drain stays raw, as in run.json, with the resolution beside it: a spreadsheet's 1.37
 	// must not stand alone when the sampling can't resolve under 6 s (R11).
-	if g := strings.Join(head[n-3:], ","); g != "catch_up_status,catch_up_drain_seconds,catch_up_resolution_seconds" {
-		t.Fatalf("summary.csv ends with columns %q", g)
+	// Broker-loss's three columns follow catch-up's, appended and never reordered.
+	if g := strings.Join(head[n-6:n-3], ","); g != "catch_up_status,catch_up_drain_seconds,catch_up_resolution_seconds" {
+		t.Fatalf("summary.csv's columns before broker-loss's are %q", g)
 	}
 	if got["catch_up_status"] != "pass" || got["catch_up_drain_seconds"] != "120" || got["catch_up_resolution_seconds"] != "35" {
 		t.Errorf("catch-up cells = %q, %q, %q", got["catch_up_status"], got["catch_up_drain_seconds"], got["catch_up_resolution_seconds"])

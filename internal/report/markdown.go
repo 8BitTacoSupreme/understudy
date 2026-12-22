@@ -105,6 +105,7 @@ func Markdown(r *run.Result) string {
 	if r.KeepUp != nil {
 		keepUpMarkdown(p, r)
 		catchUpMarkdown(p, r)
+		brokerLossMarkdown(p, r)
 	} else {
 		headline(p, r)
 	}
@@ -405,6 +406,108 @@ func catchUpMarkdown(p func(string, ...any), r *run.Result) {
 		p("")
 	}
 	p("Understudy's consumer group drops what it reads, so the drain time is how fast the cluster hands a backlog to a consumer that does no work: a best case for a real application, which also processes what it reads.")
+	p("")
+}
+
+// brokerLossMarkdown is the broker-loss section, after catch-up's: the verdict line, and
+// unless the test didn't run, the event's timeline from the clock start and what was measured.
+func brokerLossMarkdown(p func(string, ...any), r *run.Result) {
+	bl := r.BrokerLoss
+	if bl == nil {
+		return
+	}
+	p("## Broker loss")
+	p("")
+	p("**%s**", bl.Verdict)
+	p("")
+	if bl.Status == "not run" {
+		return
+	}
+
+	// The timeline reads in event order; a row appears only when its time was set. t is from
+	// the clock start (LeftAt), so a confirmation before the leave is negative.
+	id := "?"
+	if bl.LeftBroker != nil {
+		id = fmt.Sprint(*bl.LeftBroker)
+	}
+	p("| t (s) | Event | Source |")
+	p("|---|---|---|")
+	row := func(at time.Time, event, source string) {
+		if at.IsZero() {
+			return
+		}
+		t := "n/a"
+		if !bl.LeftAt.IsZero() {
+			t = fmt.Sprintf("%+.1f", at.Sub(bl.LeftAt).Seconds())
+		}
+		p("| %s | %s | %s |", t, event, source)
+	}
+	row(bl.ConfirmedAt, "confirmed ("+esc(bl.ConfirmedBy)+")", "operator")
+	if bl.IsrDroppedAt != nil {
+		row(*bl.IsrDroppedAt, "broker "+id+" out of every ISR it replicates", "metadata")
+	}
+	row(bl.DetectedAt, "broker "+id+" gone from the broker list", "metadata")
+	row(bl.ReturnedAt, "broker "+id+" back in the broker list", "metadata")
+	row(bl.IsrFullAt, "every replayAs partition has its full ISR", "metadata")
+	row(bl.EndedAt, "measurement ended", "Understudy")
+	p("")
+
+	broker := "n/a (no broker left)"
+	if bl.LeftBroker != nil {
+		broker = id
+	}
+	if bl.Broker != nil {
+		broker += fmt.Sprintf(" (asked: %d)", *bl.Broker)
+	} else {
+		broker += " (asked: the first to leave)"
+	}
+	recovery := "n/a (not reached)"
+	if bl.RecoverySeconds != nil {
+		recovery = fmt.Sprintf("%.0f s", math.Ceil(*bl.RecoverySeconds))
+	}
+	recovery += fmt.Sprintf(" (threshold %g s; watched up to %g s)", bl.RecoveryThresholdSeconds, bl.LimitSeconds)
+	out := "n/a (never returned)"
+	if bl.OutSeconds != nil {
+		out = fmt.Sprintf("%.1f s", *bl.OutSeconds)
+	}
+	sends := fmt.Sprintf("%d sent, %d acked, %d failed of %d scheduled", bl.Sends.Sent, bl.Sends.Acked, bl.Sends.Failed, bl.Sends.Scheduled)
+	if bl.Sends.FirstError != "" {
+		sends += "; first error " + bl.Sends.FirstError
+	}
+	urp := "n/a (no scrape)"
+	if bl.UrpPeak != nil {
+		urp = fmt.Sprintf("%.0f", *bl.UrpPeak)
+	}
+	others := "none"
+	if len(bl.OtherBrokersLeft) > 0 {
+		ids := make([]string, len(bl.OtherBrokersLeft))
+		for i, b := range bl.OtherBrokersLeft {
+			ids[i] = fmt.Sprint(b)
+		}
+		others = strings.Join(ids, ", ")
+	}
+	p("| Row | Value |")
+	p("|---|---|")
+	p("| Status | %s |", esc(bl.Status))
+	p("| Broker | %s |", broker)
+	p("| Recovery | %s |", recovery)
+	p("| Out of the broker list | %s |", out)
+	p("| E2E p99 | baseline %s; peak %s; %d s over %g ms |", esc(v(bl.BaselineP99Ms, " ms", 1, 0)), esc(v(bl.PeakP99Ms, " ms", 1, 0)), bl.SecondsOverP99, bl.P99ThresholdMs)
+	p("| No reads | longest run %d s |", bl.LongestNoReadSeconds)
+	p("| Sends in the event | %s |", esc(sends))
+	p("| Partitions short at the end | %d |", bl.PartitionsShort)
+	p("| URP peak (scrape) | %s |", urp)
+	p("| Metadata polls | every %d ms; %d failed; longest gap %.1f s |", bl.PollIntervalMs, bl.PollErrors, bl.LongestPollGapSeconds)
+	p("| Other brokers left | %s |", others)
+	p("| Host | %s |", esc(hostCell(bl.Host)))
+	p("")
+	for _, reason := range bl.Reasons {
+		p("- %s", reason)
+	}
+	if len(bl.Reasons) > 0 {
+		p("")
+	}
+	p("Understudy restarted nothing: the operator did, and Understudy watched. It reads cluster metadata every second, uncached, and starts the clock at the first sign of the leave: the broker dropping out of every ISR it replicates, or out of the broker list. Full ISR means every partition of the replayAs topics, not the cluster's other topics; the scraped under-replicated count is beside it. Failed sends count only non-retriable errors: the producer retries the rest without limit, so a broker going away delays sends rather than failing them. Leadership stays off the restarted broker until the cluster's preferred-leader election runs (leader.imbalance.check.interval.seconds, 300 s by default), and no-loss runs through that.")
 	p("")
 }
 
