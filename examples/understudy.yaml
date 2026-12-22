@@ -52,6 +52,7 @@ target:
     batchBytes: 131072
   consumers:                    # Understudy's own group reads the replay so lag can be judged (mirror mode)
     members: 1                  # each member is its own client; 0 turns the group off and lag isn't judged
+                                # the group's own end-to-end latency is reported per keep-up step, beside the observer's (never judged)
     commitIntervalMs: 5000      # how often members commit (Java's auto.commit.interval.ms default)
   observeGroups: ["payments-enricher"]   # read-only: lag reported, never judged
 
