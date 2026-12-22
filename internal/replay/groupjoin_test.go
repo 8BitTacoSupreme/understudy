@@ -16,7 +16,47 @@ func newGroupJoiner(limit int) (j *Joiner, obs, grp *[]sample) {
 	if limit > 0 {
 		j.g.limit = limit
 	}
+	j.g.now = func() time.Time { return j0 } // timing starts at j0, on the tests' clock
 	return j, obs, &g
+}
+
+// An ack of a record sent before timing started is an earlier step's, acked late: never
+// held, refused, matched or missed. A read of it is dropped, or waits in early, which is
+// never missed and is emptied at the stop.
+func TestJoinerGroupSkipsAcksSentBeforeStart(t *testing.T) {
+	j, _, grp := newGroupJoiner(0)
+	j.StartGroupTiming()
+	j.Acked("t", 0, 10, j0.Add(-ms(1)), Source{}) // the last step's, acked after the start
+	j.Acked("t", 2, 30, j0.Add(-ms(2)), Source{}) // the last step's; the group reset past it
+	j.g.mu.Lock()
+	held := len(j.g.held)
+	j.g.mu.Unlock()
+	if held != 0 {
+		t.Errorf("held %d after an ack sent before the start, want 0", held)
+	}
+	j.GroupRead("t", 0, 10, j0.Add(ms(2)))        // read after that ack: below ackedTo
+	j.GroupRead("t", 1, 20, j0.Add(ms(1)))        // read before its late ack: waits in early
+	j.Acked("t", 1, 20, j0.Add(-ms(5)), Source{}) // the last step's, so it never matches
+	j.Acked("t", 0, 11, j0, Source{})             // this step's
+	j.GroupRead("t", 0, 11, j0.Add(ms(3)))
+	wantSamples(t, "group", grp, []sample{{j0.Add(ms(3)), ms(3)}})
+	if got := j.StopGroupTiming(); got != (GroupTiming{}) {
+		t.Errorf("Stop = %+v, want zero: the last step's acks are never this step's missed", got)
+	}
+}
+
+// NewJoiner's own clock starts the timing: a record sent an hour before is skipped, one sent
+// after is held until the stop.
+func TestJoinerGroupStartsOnTheWallClock(t *testing.T) {
+	j, _ := newTestJoiner()
+	j.SetGroupRecorder(func(time.Time, time.Duration) {})
+	j.StartGroupTiming()
+	now := time.Now()
+	j.Acked("t", 0, 1, now.Add(-time.Hour), Source{})
+	j.Acked("t", 0, 2, now.Add(time.Millisecond), Source{})
+	if got := j.StopGroupTiming(); got.Missed != 1 {
+		t.Errorf("Stop = %+v, want missed 1: only the record sent after the start", got)
+	}
 }
 
 func ms(n int) time.Duration { return time.Duration(n) * time.Millisecond }

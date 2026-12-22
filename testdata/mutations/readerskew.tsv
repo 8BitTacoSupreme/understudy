@@ -15,6 +15,9 @@ internal/replay/groupjoin.go	int64(len(j.g.held) + j.g.refusedAcks)	int64(len(j.
 internal/replay/groupjoin.go	j.g.refusedAcks+j.g.refusedReads > 0	j.g.refusedAcks > 0	./internal/replay/
 internal/replay/groupjoin.go	j.g.held, j.g.early, j.g.ackedTo = nil, nil, nil	// kept	./internal/replay/
 internal/replay/groupjoin.go	if readAt.Before(sentAt) {	if false {	./internal/replay/
+internal/replay/groupjoin.go	if sentAt.Before(j.g.startedAt) {	if false {	./internal/replay/	unit	-run ^TestJoinerGroupSkipsAcksSentBeforeStart$
+internal/replay/groupjoin.go	j.g.startedAt = start	j.g.startedAt = time.Time{}; _ = start	./internal/replay/	unit	-run ^TestJoinerGroupSkipsAcksSentBeforeStart$
+internal/replay/joiner.go	j.g.now = time.Now	j.g.now = func() time.Time { return time.Time{} }	./internal/replay/	unit	-run ^TestJoinerGroupStartsOnTheWallClock$
 internal/replay/group.go	at := time.Now() // first	at := time.Now().Add(time.Millisecond) // first	./internal/replay/	unit	-run ^TestReadHookTimesTheBufferedRecord$
 internal/run/readerskew.go	if members == 0 {	if members < 0 {	./internal/run/	unit	-run ^TestStepGroupE2E$
 internal/run/readerskew.go	consume.Summarize(secs, a, z).E2E	consume.Summarize(secs, a-1, z+1).E2E	./internal/run/	unit	-run ^TestStepGroupE2E$

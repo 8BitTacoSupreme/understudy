@@ -300,8 +300,8 @@ func (e *engine) keepUp(ctx context.Context, s *session) (aborted bool) {
 		st.WindowStart = st.Started.Add(tm.Warmup)
 		st.WindowEnd = st.WindowStart.Add(tm.Step)
 		e.logf("  step %d: %gx%s", i, m, map[bool]string{true: " (narrowing the range)"}[refine])
-		// Time the group's reads for this step only: after the reset, with the last step's
-		// acks and reads landed, so nothing in flight is timed.
+		// Time the group's reads for this step only, after the reset. An ack still in flight
+		// from the last step is never timed: the joiner skips acks of records sent before this.
 		if s.group != nil {
 			s.j.StartGroupTiming()
 		}

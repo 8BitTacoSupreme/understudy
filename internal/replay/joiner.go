@@ -42,6 +42,7 @@ func NewJoiner(record func(readAt time.Time, e2e time.Duration)) *Joiner {
 	j := &Joiner{record: record, sent: map[recordKey]time.Time{}, read: map[recordKey]time.Time{},
 		readTo: map[partitionKey]int64{}, ackedTo: map[partitionKey]int64{}, last: map[orderKey]Source{}}
 	j.g.limit = maxGroupHeld
+	j.g.now = time.Now
 	return j
 }
 

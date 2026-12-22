@@ -16,6 +16,8 @@ type groupSide struct {
 	timed                                 atomic.Bool // the lock-free fast path; under mu, nil maps also mean "not timed"
 	mu                                    sync.Mutex
 	limit                                 int                                       // maxGroupHeld; a test lowers it
+	now                                   func() time.Time                          // the clock StartGroupTiming reads; a test replaces it
+	startedAt                             time.Time                                 // when timing started: an ack of a record sent before it is an earlier step's
 	record                                func(readAt time.Time, e2e time.Duration) // the group's E2E store
 	held                                  map[recordKey]time.Time                   // acked while timed, not yet read by the group
 	early                                 map[recordKey]time.Time                   // read by the group while timed, not yet acked
@@ -25,7 +27,7 @@ type groupSide struct {
 
 // GroupTiming is what one timed span of the group's reads left.
 type GroupTiming struct {
-	Missed     int64 // acked while timed and not matched by the stop: held sends left + acks refused at the cap
+	Missed     int64 // sent and acked while timed, and not matched by the stop: held sends left + acks refused at the cap
 	CapReached bool  // the cap refused an ack or a read
 	Impossible int64 // group reads timed before their send: a bug, never a latency
 }
@@ -38,8 +40,10 @@ func (j *Joiner) SetGroupRecorder(record func(readAt time.Time, e2e time.Duratio
 }
 
 // StartGroupTiming begins a timed span: the group's reads are joined with acks from now until
-// StopGroupTiming. Reads of offsets the observer's side had already seen acked are dropped.
+// StopGroupTiming. Reads of offsets the observer's side had already seen acked are dropped,
+// and so are acks of records sent before now: an earlier step's, acked late.
 func (j *Joiner) StartGroupTiming() {
+	start := j.g.now()
 	j.mu.Lock()
 	ack := maps.Clone(j.ackedTo)
 	j.mu.Unlock()
@@ -48,6 +52,7 @@ func (j *Joiner) StartGroupTiming() {
 	j.g.held = map[recordKey]time.Time{}
 	j.g.early = map[recordKey]time.Time{}
 	j.g.ackedTo = ack
+	j.g.startedAt = start
 	j.g.timed.Store(true)
 }
 
@@ -119,6 +124,12 @@ func (j *Joiner) groupAcked(k recordKey, sentAt time.Time) {
 	}
 	if p := (partitionKey{k.topic, k.partition}); k.offset >= j.g.ackedTo[p] {
 		j.g.ackedTo[p] = k.offset + 1
+	}
+	// Sent before timing started: an earlier step's record, not this step's to time. Never
+	// held, refused or missed. ackedTo still moves past it, so a later read of it is dropped;
+	// a read before this ack stays in early, which is never missed and is emptied at the stop.
+	if sentAt.Before(j.g.startedAt) {
+		return
 	}
 	if readAt, ok := j.g.early[k]; ok {
 		delete(j.g.early, k)
