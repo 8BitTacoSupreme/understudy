@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -170,5 +171,64 @@ func TestGroupIsTimedOnlyInKeepUpSteps(t *testing.T) {
 		if got := calls[name]; !slices.Equal(got, []string{"keepUp"}) {
 			t.Errorf("%s is called in %q, want exactly once, in keepUp", name, got)
 		}
+	}
+}
+
+// A signal ends keep-up's step loop with `if ctx.Err() != nil { ... break }`, so the group's
+// timing stops first: StopGroupTiming is a statement of the loop's own body (not inside a
+// branch a signal can skip), before that break.
+func TestKeepUpStopsGroupTimingBeforeTheSignalBreak(t *testing.T) {
+	f, err := parser.ParseFile(token.NewFileSet(), "replaymode.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var loops []*ast.ForStmt
+	for _, d := range f.Decls {
+		if fd, ok := d.(*ast.FuncDecl); ok && fd.Name.Name == "keepUp" {
+			for _, s := range fd.Body.List {
+				if l, ok := s.(*ast.ForStmt); ok {
+					loops = append(loops, l)
+				}
+			}
+		}
+	}
+	if len(loops) != 1 {
+		t.Fatalf("keepUp in replaymode.go has %d top-level for loops, want 1: the step loop", len(loops))
+	}
+	isStop := func(s ast.Stmt) bool {
+		var e ast.Expr
+		switch s := s.(type) {
+		case *ast.AssignStmt:
+			if len(s.Rhs) == 1 {
+				e = s.Rhs[0]
+			}
+		case *ast.ExprStmt:
+			e = s.X
+		}
+		c, ok := e.(*ast.CallExpr)
+		if !ok {
+			return false
+		}
+		sel, ok := c.Fun.(*ast.SelectorExpr)
+		return ok && sel.Sel.Name == "StopGroupTiming"
+	}
+	isSignalBreak := func(s ast.Stmt) bool {
+		ifs, ok := s.(*ast.IfStmt)
+		return ok && types.ExprString(ifs.Cond) == "ctx.Err() != nil" && slices.ContainsFunc(ifs.Body.List, func(b ast.Stmt) bool {
+			br, ok := b.(*ast.BranchStmt)
+			return ok && br.Tok == token.BREAK
+		})
+	}
+	stop, brk := -1, -1
+	for i, s := range loops[0].Body.List {
+		if stop < 0 && isStop(s) {
+			stop = i
+		}
+		if brk < 0 && isSignalBreak(s) {
+			brk = i
+		}
+	}
+	if stop < 0 || brk < 0 || stop > brk {
+		t.Errorf("keepUp's step loop: StopGroupTiming is statement %d of its body, `if ctx.Err() != nil { ... break }` is statement %d (-1: not a statement of the body); want both, the stop first", stop, brk)
 	}
 }
