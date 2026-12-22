@@ -1,0 +1,25 @@
+# Mutations for traffic conditions (M5 5.1): the Timeline, jitter, the send-time line, the fit checks, keep-up's calls and the outputs.
+# Columns (TAB-separated): file, old, new, package[, tags[, go test args]].
+# Rows tagged integration need the all-in-one lab and UNDERSTUDY_IT_BOOTSTRAP=localhost:9092. Run them 3 times.
+# The Timeline (U1-U3, Review Focus 1). The two `g += e.Compress - e.Into` lines are the same text in T and In, so each row anchors on its branch's return.
+internal/replay/conditions.go	float64(e.Into)/float64(e.Compress)	float64(e.Compress)/float64(e.Into)	./internal/replay/
+internal/replay/conditions.go	return e.At + time.Duration(float64(y-s)*float64(e.Into)/float64(e.Compress)), i\n\t\t}\n\t\tg += e.Compress - e.Into	return e.At + time.Duration(float64(y-s)*float64(e.Into)/float64(e.Compress)), i\n\t\t}\n\t\t// g not accumulated	./internal/replay/
+internal/replay/conditions.go	return e.At + g + time.Duration(float64(t-e.At)*float64(e.Compress)/float64(e.Into))\n\t\t}\n\t\tg += e.Compress - e.Into	return e.At + g + time.Duration(float64(t-e.At)*float64(e.Compress)/float64(e.Into))\n\t\t}\n\t\t// g not accumulated	./internal/replay/
+internal/replay/conditions.go	return e.At + e.Pause, i	return e.At, i	./internal/replay/
+internal/replay/conditions.go	s := e.At + g	s := e.At	./internal/replay/
+internal/replay/conditions.go	if t < e.At+e.Pause {	if false {	./internal/replay/
+internal/replay/conditions.go	if t < e.At+e.Into {	if false {	./internal/replay/
+# The zero Timeline is the identity: no event row reaches its path, and an identity stub passed it.
+internal/replay/conditions.go	}\n\treturn y - g, -1	}\n\treturn 0, -1	./internal/replay/
+internal/replay/conditions.go	}\n\treturn t + g	}\n\treturn 0	./internal/replay/
+# The schedule follows the Timeline (U3, U4).
+internal/replay/schedule.go	s.Timeline.In(step)	step	./internal/replay/
+internal/replay/schedule.go	if !s.Loop {	if false {	./internal/replay/
+internal/replay/schedule.go	pass+s.JitterMax {	pass {	./internal/replay/
+internal/replay/schedule.go	t, _ := s.Timeline.T(s.Period())	t := s.Period()	./internal/replay/
+# The jitter draw (U8).
+internal/replay/conditions.go	0xbf58476d1ce4e5b9	0xbf58476d1ce4e5b8	./internal/replay/
+internal/replay/conditions.go	uint64(offset), uint64(pass)}	uint64(offset)}	./internal/replay/
+internal/replay/conditions.go	uint64(j.Max/time.Microsecond)+1)	uint64(j.Max/time.Microsecond))	./internal/replay/
+# `j.Max <= 0` -> `j.Max < 0` is an equivalent mutant (at Max 0 the modulus is 1, so the draw is 0 either way): this row shows Max 0 takes the guard instead.
+internal/replay/conditions.go	if j.Max <= 0 {\n\t\treturn 0	if j.Max <= 0 {\n\t\treturn time.Microsecond	./internal/replay/

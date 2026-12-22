@@ -13,6 +13,10 @@ type Schedule struct {
 	Length   time.Duration // source.window.to − From
 	Multiple float64
 	Loop     bool // source.conditions.loop: replay the window again when it runs out
+	Timeline Timeline
+	// JitterMax is the call's jitterMs: Check allows it past one pass, so a record's own
+	// jitter doesn't drop it.
+	JitterMax time.Duration
 }
 
 // At is how long after the step starts a record recorded at ts is sent, in pass pass
@@ -27,24 +31,38 @@ func (s Schedule) Period() time.Duration {
 	return time.Duration(float64(s.Length) / s.Multiple)
 }
 
-// Passes is how many passes a step of length step needs. Config guarantees a window of
-// positive length and a positive multiple, so the period is never zero.
+// PassLength is how long one pass through the window takes in step time, T(Period): what a
+// call that doesn't loop lasts, less its jitter allowance (Ruling R10).
+func (s Schedule) PassLength() time.Duration {
+	t, _ := s.Timeline.T(s.Period())
+	return t
+}
+
+// Passes is how many passes a step of length step needs: one if the window doesn't loop,
+// else enough to cover the schedule time the step uses, In(step), which a burst makes longer
+// than the step. Config guarantees a window of positive length and a positive multiple, so
+// the period is never zero.
 func (s Schedule) Passes(step time.Duration) int {
-	p := s.Period()
-	n := int(step / p)
-	if step%p != 0 {
+	if !s.Loop {
+		return 1
+	}
+	p, in := s.Period(), s.Timeline.In(step)
+	n := int(in / p)
+	if in%p != 0 {
 		n++
 	}
 	return n
 }
 
-// Check refuses a step longer than the window can cover, unless the window loops.
+// Check refuses a step longer than the window can cover, unless the window loops: one pass
+// in step time, plus the jitter, which can carry the pass's last records past it.
 func (s Schedule) Check(step time.Duration) error {
-	if s.Loop || step <= s.Period() {
+	pass := s.PassLength()
+	if s.Loop || step <= pass+s.JitterMax {
 		return nil
 	}
 	return fmt.Errorf("at %gx the %v window lasts %v, but the step needs %v: lengthen source.window or set source.conditions.loop",
-		s.Multiple, s.Length, s.Period(), step)
+		s.Multiple, s.Length, pass+s.JitterMax, step)
 }
 
 // CheckSameTraffic refuses a window whose single pass at the lowest multiple is longer than

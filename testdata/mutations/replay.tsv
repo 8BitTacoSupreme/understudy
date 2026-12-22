@@ -16,9 +16,9 @@ internal/replay/schedule.go	off := max(ts.Sub(s.From), 0)	off := ts.Sub(s.From)	
 internal/replay/schedule.go	return time.Duration(float64(off+time.Duration(pass)*s.Length) / s.Multiple)	return time.Duration(float64(off+time.Duration(pass)*s.Length) * s.Multiple)	./internal/replay/
 internal/replay/schedule.go	off+time.Duration(pass)*s.Length	off	./internal/replay/
 internal/replay/schedule.go	return time.Duration(float64(s.Length) / s.Multiple)	return s.Length	./internal/replay/
-internal/replay/schedule.go	if step%p != 0 {	if false {	./internal/replay/
-internal/replay/schedule.go	if s.Loop || step <= s.Period() {	if s.Loop || step < s.Period() {	./internal/replay/
-internal/replay/schedule.go	if s.Loop || step <= s.Period() {	if step <= s.Period() {	./internal/replay/
+internal/replay/schedule.go	if in%p != 0 {	if false {	./internal/replay/
+internal/replay/schedule.go	step <= pass+s.JitterMax	step < pass+s.JitterMax	./internal/replay/
+internal/replay/schedule.go	if s.Loop || step <=	if step <=	./internal/replay/
 internal/replay/schedule.go	at = max(at, p.last)	_ = p.last	./internal/replay/
 internal/replay/schedule.go	if s.Period() <= step {	if true {	./internal/replay/
 internal/replay/schedule.go	p.last = at	_ = at	./internal/replay/
