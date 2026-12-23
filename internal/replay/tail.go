@@ -1,10 +1,19 @@
 package replay
 
 import (
+	"cmp"
 	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"math"
+	"slices"
+	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 
@@ -195,4 +204,382 @@ func (pt *tailPart) rest() int64 {
 // hold: shares halves its budget for two.
 func tailShares(budget int64, n int) (share, fetch int64) {
 	return shares(2*budget, n)
+}
+
+// Tail tails the source topics live (shadow mode, goal 2). Each call starts at the source
+// partitions' end offsets, with no group, no commits and no seek back, and sends every
+// record it receives as M copies. It never writes to the source cluster. Make one with
+// NewTail.
+type Tail struct {
+	Source       []kgo.Opt          // reaches the source cluster (kconn.Opts)
+	Rack         string             // clusters.<source>.rack; "" fetches from leaders (goal 7)
+	Partitions   map[string][]int32 // preflight's source partitions: the tail reads only these
+	Routes       []Route
+	QuotaPercent float64 // source.quotaPercent (goal 6, S2)
+	Producer     *Producer
+	Budget       int64 // bytes held at most; 0 is readAheadBytes (goal 9)
+
+	readerConnects atomic.Int64
+	source         *Stats       // throttle the source's brokers returned to the tail, by second (S4)
+	copies         int64        // copy numbers earlier calls used
+	adm            *kadm.Client // the session's source admin client, made on the first call
+	cl             *kgo.Client  // the running call's reader: tick resumes partitions through it
+	mu             sync.Mutex
+	last           *tailSamples // the last call's, for Window
+	hooks          []kgo.Hook   // tests only: added to the tail's clients
+}
+
+// NewTail is the session's tail, with its throttle record made, so neither the throttle
+// hook nor Window ever reads a nil one.
+func NewTail(source []kgo.Opt, rack string, partitions map[string][]int32, routes []Route, quotaPercent float64,
+	p *Producer, budget int64) *Tail {
+	return &Tail{Source: source, Rack: rack, Partitions: partitions, Routes: routes, QuotaPercent: quotaPercent,
+		Producer: p, Budget: budget, source: NewStats()}
+}
+
+// TailWindow is the tail over a keep-up step's window: run.json's steps[].tail.
+type TailWindow struct {
+	LagStart            int64 `json:"lag_start"`
+	LagEnd              int64 `json:"lag_end"`
+	Arrived             int64 `json:"arrived"`
+	BudgetPausedSeconds int64 `json:"budget_paused_seconds"`
+	CapPausedSeconds    int64 `json:"cap_paused_seconds"`
+	SourceThrottledMs   int64 `json:"source_throttled_ms"`
+}
+
+// tailTick is one grid tick's sample.
+type tailTick struct {
+	at             int64                      // the tick's whole second
+	ends           map[string]map[int32]int64 // a failed read appends no tick
+	lag            int64
+	budget, capped bool // any partition so paused during second at-1
+}
+
+// tailSamples is one call's ticks.
+type tailSamples struct {
+	start     time.Time
+	startEnds map[string]map[int32]int64
+	ticks     []tailTick
+	parts     []*tailPart // their fetched-by-second and maxTake, for the live tests
+}
+
+// StepWith is Step under c: keep-up's call, the only one with conditions (R1). On a live tail
+// every condition is a delay (D8). It returns the call's start and each event as it ran: a
+// zero start and no events when the call never started.
+func (t *Tail) StepWith(ctx context.Context, multiple float64, step time.Duration, c Conditions) (Ran, error) {
+	return t.stepUntil(ctx, context.Background(), multiple, step, c)
+}
+
+// Step tails the source for step at multiple, starting now. Each partition has its own
+// sender, which keeps the partition's log order and sends each record's copies when they're
+// due. Sending stops when the step ends; records the producer still holds are acked after
+// it. Step returns the call's error, if any.
+func (t *Tail) Step(ctx context.Context, multiple float64, step time.Duration) error {
+	return t.StepUntil(ctx, context.Background(), multiple, step)
+}
+
+// StepUntil is Step, but the call also ends when until does, as at the step's deadline. ctx
+// stays the producer's, so records already handed to it are still sent and acked.
+func (t *Tail) StepUntil(ctx, until context.Context, multiple float64, step time.Duration) error {
+	_, err := t.stepUntil(ctx, until, multiple, step, Conditions{})
+	return err
+}
+
+// stepUntil is one call: StepUntil under c. It reads one source client from the
+// partitions' end offsets, queues each record's copies at fetch (S1), samples the source's
+// end offsets on the whole-second grid for the lag and the cap, and returns once the step
+// has ended and every sender has stopped. A fetch error or 10 failed samples in a row end it.
+func (t *Tail) stepUntil(ctx, until context.Context, m float64, step time.Duration, c Conditions) (Ran, error) {
+	base := t.nextCopies(m)
+	if t.adm == nil {
+		cl, err := kgo.NewClient(slices.Concat(t.Source, []kgo.Opt{kgo.ClientID("understudy-replay-reader"),
+			kgo.WithHooks(append([]kgo.Hook{countConnects{&t.readerConnects}}, t.hooks...)...)})...)
+		if err != nil {
+			return Ran{}, err
+		}
+		t.adm = kadm.NewClient(cl)
+	}
+	read := map[string][]int32{}
+	for _, rt := range t.Routes {
+		read[rt.Source] = t.Partitions[rt.Source]
+	}
+	startEnds, err := t.endOffsets(ctx, read)
+	if err != nil {
+		return Ran{}, fmt.Errorf("replay tail: reading the source's start offsets: %w", err)
+	}
+	start := time.Now()
+	end := start.Add(step)
+	sctx, cancel := context.WithDeadline(ctx, end)
+	defer cancel()
+	defer context.AfterFunc(until, cancel)()
+
+	from, n := map[string]map[int32]kgo.Offset{}, 0
+	for tp, ps := range startEnds {
+		from[tp] = map[int32]kgo.Offset{}
+		for p, o := range ps {
+			from[tp][p] = kgo.NewOffset().At(o)
+			n++
+		}
+	}
+	share, fetch := tailShares(cmp.Or(t.Budget, readAheadBytes), n)
+	opts := slices.Concat(t.Source, []kgo.Opt{kgo.ClientID("understudy-replay-reader"),
+		kgo.ConsumePartitions(from), kgo.FetchIsolationLevel(kgo.ReadUncommitted()),
+		kgo.FetchMaxWait(fetchMaxWait), kgo.FetchMaxPartitionBytes(int32(fetch)),
+		kgo.ConnIdleTimeout(connIdleTimeout),
+		kgo.WithHooks(append([]kgo.Hook{countConnects{&t.readerConnects}, throttleHook{t.source}}, t.hooks...)...)})
+	if t.Rack != "" {
+		opts = append(opts, kgo.Rack(t.Rack))
+	}
+	cl, err := kgo.NewClient(opts...)
+	if err != nil {
+		return Ran{}, err
+	}
+	defer cl.Close()
+	t.cl = cl
+
+	call := &tailCall{start: start, end: end, m: m, events: c.Events, jitter: c.Jitter, stats: t.Producer.stats}
+	s := &tailSamples{start: start, startEnds: startEnds}
+	byTP := map[string]map[int32]*tailPart{}
+	var wg sync.WaitGroup
+	for _, rt := range t.Routes {
+		byTP[rt.Source] = map[int32]*tailPart{}
+		for _, p := range read[rt.Source] {
+			pt := newTailPart(rt.Source, p, share, startEnds[rt.Source][p], len(c.Events))
+			byTP[rt.Source][p] = pt
+			s.parts = append(s.parts, pt)
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for {
+					h, ok := pt.pop(sctx)
+					if !ok {
+						return
+					}
+					t.Producer.sendCopiesAt(ctx, sctx, end, h.rec, rt, h.due, base, h.n)
+					pt.sent(cl, h)
+				}
+			}()
+		}
+	}
+	var serr error
+	sampled := make(chan struct{})
+	go func() {
+		defer close(sampled)
+		serr = sampleLoop(sctx, start, end, time.Second,
+			func(ctx context.Context) (map[string]map[int32]int64, error) { return t.endOffsets(ctx, read) },
+			func(at time.Time, ends map[string]map[int32]int64) { t.tick(call, s.parts, s, at, ends) })
+		if serr != nil {
+			cancel()
+		}
+	}()
+	perr := t.poll(sctx, cl, call, byTP)
+	cancel() // a fetch error ends the call: the senders and the sampler stop
+	wg.Wait()
+	<-sampled
+	// pop stops once the call has ended, even with records queued: their copies were
+	// scheduled at fetch, so they count past the step's end.
+	counts := &tally{n: make([]int64, len(c.Events))}
+	for _, pt := range s.parts {
+		t.Producer.pastEnd.Add(pt.rest())
+		pt.mu.Lock()
+		counts.add(pt.counts)
+		pt.mu.Unlock()
+	}
+	t.mu.Lock()
+	t.last = s
+	t.mu.Unlock()
+	ran := Ran{Started: start, Events: liveRealized(start, c.Events, counts.n)}
+	if perr != nil {
+		return ran, perr
+	}
+	return ran, serr
+}
+
+// poll is the call's fetch loop, until ctx ends or a fetch fails. Each wait for a fetch is
+// bounded by pollEvery, and a resumed partition is fetched without one (franz-go's
+// ResumeFetchPartitions starts its broker's next fetch), so a partition that sent or a tick
+// resumes never waits on the loop. There is no stuckAfter: an idle partition is normal
+// (goal 10).
+func (t *Tail) poll(ctx context.Context, cl *kgo.Client, c *tailCall, byTP map[string]map[int32]*tailPart) error {
+	for {
+		pctx, pcancel := context.WithTimeout(ctx, pollEvery)
+		fs := cl.PollFetches(pctx)
+		pcancel()
+		if ctx.Err() != nil {
+			return nil // the call ended
+		}
+		for _, fe := range fs.Errors() {
+			if !errors.Is(fe.Err, context.DeadlineExceeded) && !errors.Is(fe.Err, context.Canceled) {
+				return fmt.Errorf("replay tail: %s[%d]: %w", fe.Topic, fe.Partition, fe.Err)
+			}
+		}
+		now := time.Now() // one fetch's records arrived together
+		fs.EachPartition(func(fp kgo.FetchTopicPartition) {
+			if pt := byTP[fp.Topic][fp.Partition]; pt != nil {
+				pt.take(cl, c, fp.Records, now)
+			}
+		})
+	}
+}
+
+// endOffsets is read's end offsets (read_uncommitted's high watermarks, D1) through the
+// session's admin client. A partition that fails, or isn't listed, fails the read.
+func (t *Tail) endOffsets(ctx context.Context, read map[string][]int32) (map[string]map[int32]int64, error) {
+	l, err := t.adm.ListEndOffsets(ctx, slices.Collect(maps.Keys(read))...)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]map[int32]int64{}
+	for tp, ps := range read {
+		out[tp] = map[int32]int64{}
+		for _, p := range ps {
+			o, ok := l.Lookup(tp, p)
+			switch {
+			case !ok:
+				return nil, fmt.Errorf("%s[%d]: no end offset listed", tp, p)
+			case o.Err != nil:
+				return nil, fmt.Errorf("%s[%d]: %w", tp, p, o.Err)
+			}
+			out[tp][p] = o.Offset
+		}
+	}
+	return out, nil
+}
+
+// PassLength is 0: a live tail has no pass.
+func (t *Tail) PassLength(multiple float64, c Conditions) time.Duration { return 0 }
+
+// ReaderConnects is how many broker connections the tail's clients have opened so far.
+func (t *Tail) ReaderConnects() int64 { return t.readerConnects.Load() }
+
+// Window is the last call's tail over the unix seconds [from, to). The lags and the end
+// offsets are the ticks' at from and at to, or the nearest earlier one's (the call's start
+// before the first tick). The paused seconds count the ticks in (from, to]: each reports the
+// second before it. The throttle is the most any one source broker returned in [from, to).
+func (t *Tail) Window(from, to int64) TailWindow {
+	w := TailWindow{SourceThrottledMs: t.source.Window(from, to).Throttle.Milliseconds()}
+	t.mu.Lock()
+	s := t.last
+	t.mu.Unlock()
+	if s == nil {
+		return w
+	}
+	ends0, lag0 := s.at(from)
+	ends1, lag1 := s.at(to)
+	w.LagStart, w.LagEnd = lag0, lag1
+	for tp, ps := range ends1 {
+		for p, e := range ps {
+			w.Arrived += e - ends0[tp][p]
+		}
+	}
+	for _, tk := range s.ticks {
+		if tk.at <= from || tk.at > to {
+			continue
+		}
+		if tk.budget {
+			w.BudgetPausedSeconds++
+		}
+		if tk.capped {
+			w.CapPausedSeconds++
+		}
+	}
+	return w
+}
+
+// at is the tick at second sec, or the nearest earlier one: its end offsets and lag. Before
+// the first tick it is the call's start: its start offsets, and a lag of 0 by construction.
+func (s *tailSamples) at(sec int64) (map[string]map[int32]int64, int64) {
+	for i := len(s.ticks) - 1; i >= 0; i-- {
+		if tk := s.ticks[i]; tk.at <= sec {
+			return tk.ends, tk.lag
+		}
+	}
+	return s.startEnds, 0
+}
+
+// Close closes the admin client, if made.
+func (t *Tail) Close() {
+	if t.adm != nil {
+		t.adm.Close()
+	}
+}
+
+// TailSettings are the tail's memory, connection, rack and cap settings, for tunings.csv.
+func TailSettings(rack string, quotaPercent float64) map[string]string {
+	clientRack := "none (Rack unset: each partition's leader serves the tail)"
+	if rack != "" {
+		clientRack = rack + " (Rack)"
+	}
+	return map[string]string{
+		"read.ahead.bytes":          strconv.Itoa(readAheadBytes) + " (the whole call: one even share per partition)",
+		"fetch.max.partition.bytes": "a 32nd of the share, at most 1048576 (FetchMaxPartitionBytes)",
+		"connections.max.idle.ms":   strconv.FormatInt(connIdleTimeout.Milliseconds(), 10) + " (ConnIdleTimeout)",
+		"client.rack":               clientRack,
+		"fetch.cap": fmt.Sprintf("%g%% over each partition's arrival rate, over a trailing 10 s "+
+			"(source.quotaPercent: Understudy's own cap, not a broker quota)", quotaPercent),
+	}
+}
+
+// nextCopies is this call's copy base. It advances the count by ceil(m), so no copy number repeats.
+func (t *Tail) nextCopies(m float64) int64 {
+	base := t.copies
+	t.copies += int64(math.Ceil(m))
+	return base
+}
+
+// sampleLoop runs tick at each multiple of every after start, through the last one at or
+// before end. It reads ends under step and stops when step is done. A failed read skips its
+// tick; 10 in a row end the loop with
+// "replay tail: reading the source's end offsets failed 10 times in a row: <err>".
+// A read the step's end cut short is no failure of the source's.
+func sampleLoop(step context.Context, start, end time.Time, every time.Duration,
+	ends func(context.Context) (map[string]map[int32]int64, error),
+	tick func(at time.Time, ends map[string]map[int32]int64)) error {
+	misses := 0
+	// The first multiple after start, as the scraper's gridStart is for a second.
+	for at := start.Truncate(every).Add(every); !at.After(end); at = at.Add(every) {
+		timer := time.NewTimer(time.Until(at))
+		select {
+		case <-timer.C:
+		case <-step.Done():
+			timer.Stop()
+			return nil
+		}
+		e, err := ends(step)
+		if err == nil {
+			misses = 0
+			tick(at, e)
+			continue
+		}
+		if misses++; misses >= 10 && step.Err() == nil {
+			return fmt.Errorf("replay tail: reading the source's end offsets failed 10 times in a row: %w", err)
+		}
+	}
+	return nil
+}
+
+// tick is one grid tick (S1, S2, S4). Each partition's lag is max(0, end − next). The tick
+// adds adjustment(c.m, last lag, lag) to the second just ended, sets each partition's
+// allowance from its arrivals, and appends a tailTick. An adjustment of 0 adds no second, so
+// an idle source adds no empty rows to timeseries.csv.
+func (t *Tail) tick(c *tailCall, parts []*tailPart, s *tailSamples, at time.Time, ends map[string]map[int32]int64) {
+	sec := at.Unix()
+	back, _ := s.at(sec - capSeconds) // the end offsets 10 s ago, or at the call's start if sooner
+	tk := tailTick{at: sec, ends: ends}
+	for _, pt := range parts {
+		end := ends[pt.topic][pt.p]
+		allow := allowance(end-back[pt.topic][pt.p], end-s.startEnds[pt.topic][pt.p], at.Sub(s.start), t.QuotaPercent)
+		next, budget, capped := pt.tick(t.cl, sec, end, allow)
+		tk.lag += max(0, end-next)
+		tk.budget = tk.budget || budget
+		tk.capped = tk.capped || capped
+	}
+	var prev int64 // the lag at the last tick: 0 at the call's start, by construction
+	if n := len(s.ticks); n > 0 {
+		prev = s.ticks[n-1].lag
+	}
+	if adj := adjustment(c.m, prev, tk.lag); adj != 0 {
+		c.stats.addScheduled(sec-1, adj)
+	}
+	s.ticks = append(s.ticks, tk)
 }

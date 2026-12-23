@@ -69,3 +69,29 @@ internal/replay/tail.go	n += int64(h.n)	n += int64(min(h.n, 1))	./internal/repla
 internal/replay/tail.go	case pt.more <- struct{}{}:	case <-make(chan struct{}):	./internal/replay/	unit	-run ^TestTailPartPopsInLogOrderUntilTheCallEnds$
 internal/replay/tail.go	if ctx.Err() == nil && len(pt.queue) > 0 {	if len(pt.queue) > 0 {	./internal/replay/	unit	-run ^TestTailPartPopsInLogOrderUntilTheCallEnds$
 internal/replay/tail.go	return shares(2*budget, n)	return shares(budget, n)	./internal/replay/	unit	-run ^TestTailShares$
+# Task 4: the tail's call: its grid samples (the lag's adjustment S1, the allowance S2), the sampler's misses, the window keep-up reads (S4), its settings and copy numbers.
+internal/replay/tail.go	c.stats.addScheduled(sec-1, adj)	// c.stats.addScheduled(sec-1, adj)	./internal/replay/	unit	-run ^TestTailTickSchedulesTheLagsGrowth$
+internal/replay/tail.go	c.stats.addScheduled(sec-1, adj)	c.stats.addScheduled(sec, adj)	./internal/replay/	unit	-run ^TestTailTickSchedulesTheLagsGrowth$
+internal/replay/tail.go	prev = s.ticks[n-1].lag	prev = 0	./internal/replay/	unit	-run ^TestTailTickSchedulesTheLagsGrowth$
+internal/replay/tail.go	; adj != 0 {	; true {	./internal/replay/	unit	-run ^TestTailTickClampsALagBelowZero$
+internal/replay/tail.go	tk.lag += max(0, end-next)	tk.lag += end - next	./internal/replay/	unit	-run ^TestTailTickClampsALagBelowZero$
+internal/replay/tail.go	at.Sub(s.start), t.QuotaPercent)	at.Sub(s.start), 0)	./internal/replay/	unit	-run ^TestTailTickSetsEachPartitionsAllowance$
+internal/replay/tail.go	back, _ := s.at(sec - capSeconds)	back := s.startEnds	./internal/replay/	unit	-run ^TestTailTickSetsEachPartitionsAllowance$
+internal/replay/tail.go	start.Truncate(every).Add(every)	start.Add(every)	./internal/replay/	unit	-run ^TestSampleLoopTicksOnTheGrid$
+internal/replay/tail.go	misses >= 10	misses >= 11	./internal/replay/	unit	-run ^TestSampleLoopFailsAfterTenMisses$
+internal/replay/tail.go	misses = 0	// misses = 0	./internal/replay/	unit	-run ^TestSampleLoopFailsAfterTenMisses$
+internal/replay/tail.go	case <-step.Done():	case <-make(chan struct{}):	./internal/replay/	unit	-run ^TestSampleLoopStopsWhenTheStepDoes$
+internal/replay/tail.go	misses >= 10 && step.Err() == nil	misses >= 10	./internal/replay/	unit	-run ^TestSampleLoopStopsWhenTheStepDoes$
+internal/replay/tail.go	w.Arrived += e - ends0[tp][p]	w.Arrived += ends0[tp][p] - e	./internal/replay/	unit	-run ^TestTailWindow$
+internal/replay/tail.go	if tk := s.ticks[i]; tk.at <= sec {	if tk := s.ticks[i]; tk.at == sec {	./internal/replay/	unit	-run ^TestTailWindow$
+internal/replay/tail.go	if tk.at <= from || tk.at > to {	if tk.at < from || tk.at >= to {	./internal/replay/	unit	-run ^TestTailWindow$
+internal/replay/tail.go	Producer: p, Budget: budget, source: NewStats()}	Producer: p, Budget: budget}	./internal/replay/	unit	-run ^TestTailWindow$
+internal/replay/tail.go	" (the whole call: one even share per partition)"	" (the whole call)"	./internal/replay/	unit	-run ^TestTailSettings$
+internal/replay/tail.go	"a 32nd of the share, at most 1048576 (FetchMaxPartitionBytes)"	"a 16th of the share, at most 1048576 (FetchMaxPartitionBytes)"	./internal/replay/	unit	-run ^TestTailSettings$
+internal/replay/tail.go	" (ConnIdleTimeout)"	" (ConnIdleTimeout: kept)"	./internal/replay/	unit	-run ^TestTailSettings$
+internal/replay/tail.go	clientRack = rack + " (Rack)"	clientRack = rack	./internal/replay/	unit	-run ^TestTailSettings$
+internal/replay/tail.go	"none (Rack unset: each partition's leader serves the tail)"	"none"	./internal/replay/	unit	-run ^TestTailSettings$
+internal/replay/tail.go	"%g%% over each partition's arrival rate	"%g over each partition's arrival rate	./internal/replay/	unit	-run ^TestTailSettings$
+internal/replay/tail.go	t.copies += int64(math.Ceil(m))	t.copies += int64(math.Floor(m))	./internal/replay/	unit	-run ^TestTailCopyNumbersContinueAcrossCalls$
+internal/replay/tail.go	func (t *Tail) PassLength(multiple float64, c Conditions) time.Duration { return 0 }	func (t *Tail) PassLength(multiple float64, c Conditions) time.Duration { return time.Second }	./internal/replay/	unit	-run ^TestTailPassLengthIsZero$
+internal/replay/tail.go	if err != nil {\n\t\treturn Ran{}, fmt.Errorf("replay tail: reading the source's start offsets	if false {\n\t\treturn Ran{}, fmt.Errorf("replay tail: reading the source's start offsets	./internal/replay/	unit	-run ^TestTailCallFailsWithoutASource$

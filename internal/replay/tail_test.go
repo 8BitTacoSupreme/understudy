@@ -2,6 +2,9 @@ package replay
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"maps"
 	"reflect"
 	"slices"
 	"testing"
@@ -433,5 +436,349 @@ func TestTailShares(t *testing.T) {
 		if share, fetch := tailShares(c.budget, c.n); share != c.share || fetch != c.fetch {
 			t.Errorf("tailShares(%d, %d) = (%d, %d), want (%d, %d)", c.budget, c.n, share, fetch, c.share, c.fetch)
 		}
+	}
+}
+
+// offsetsOf is a one-topic end-offset map: topic "t", partition i at offs[i].
+func offsetsOf(offs ...int64) map[string]map[int32]int64 {
+	ps := map[int32]int64{}
+	for i, o := range offs {
+		ps[int32(i)] = o
+	}
+	return map[string]map[int32]int64{"t": ps}
+}
+
+// offlineTail is a tail with fetch cap q and an offline client for tick's resumes.
+func offlineTail(t *testing.T, q float64) *Tail {
+	tl := NewTail(nil, "", nil, nil, q, nil, 0)
+	tl.cl = offlineClient(t)
+	return tl
+}
+
+// allowOf is the partition's allowance, as the last tick set it.
+func allowOf(pt *tailPart) int64 {
+	pt.mu.Lock()
+	defer pt.mu.Unlock()
+	return pt.allow
+}
+
+// S1, goal 5: each tick adds m × the lag's growth since the last tick to the second just
+// ended, so a tail that fell behind has the records it never read scheduled. A tick whose
+// lag didn't move adds nothing, not even an empty second (an all-zero timeseries.csv row).
+func TestTailTickSchedulesTheLagsGrowth(t *testing.T) {
+	tl, c := offlineTail(t, 20), newTailCall(2)
+	pt := newTailPart("t", 0, 1<<20, 100, 0)
+	parts := []*tailPart{pt}
+	s := &tailSamples{start: tailT0, startEnds: offsetsOf(100)}
+	s1 := tailT0.Add(time.Second)
+	tl.tick(c, parts, s, s1, offsetsOf(150))
+	if len(s.ticks) != 1 || s.ticks[0].lag != 50 {
+		t.Fatalf("tick at s1, end 150, next 100: ticks %+v; want one, with lag 50", s.ticks)
+	}
+	if got := scheduledIn(c, tailT0); got != 100 {
+		t.Errorf("tick at s1, the lag 0 then 50, at 2x: Scheduled %d in s1-1, want 100", got)
+	}
+	pt.next = 160 // the tail read what it was behind, and what arrived since
+	tl.tick(c, parts, s, s1.Add(time.Second), offsetsOf(160))
+	if len(s.ticks) != 2 || s.ticks[1].lag != 0 {
+		t.Fatalf("tick at s2, end 160, next 160: ticks %+v; want two, the second with lag 0", s.ticks)
+	}
+	if got := scheduledIn(c, s1); got != -100 {
+		t.Errorf("tick at s2, the lag 50 then 0, at 2x: Scheduled %d in s2-1, want -100", got)
+	}
+	tl.tick(c, parts, s, s1.Add(2*time.Second), offsetsOf(160))
+	if secs := c.stats.Seconds(); len(secs) != 2 {
+		t.Errorf("tick at s3, the lag still 0: Stats holds %d seconds, want 2: an adjustment of 0 adds no second", len(secs))
+	}
+}
+
+// Review Focus 3: an end offset read below the tail's next offset (a record arrived after
+// ListOffsets answered, or the log was truncated) is a lag of 0, never negative, and adds
+// nothing to Scheduled.
+func TestTailTickClampsALagBelowZero(t *testing.T) {
+	tl, c := offlineTail(t, 20), newTailCall(2)
+	pt := newTailPart("t", 0, 1<<20, 170, 0)
+	s := &tailSamples{start: tailT0, startEnds: offsetsOf(160)}
+	tl.tick(c, []*tailPart{pt}, s, tailT0.Add(time.Second), offsetsOf(160))
+	if len(s.ticks) != 1 || s.ticks[0].lag != 0 {
+		t.Fatalf("end 160 below next 170: ticks %+v; want one, with lag 0", s.ticks)
+	}
+	if secs := c.stats.Seconds(); len(secs) != 0 {
+		t.Errorf("end 160 below next 170: Stats holds %+v; want nothing: no phantom adjustment, and no empty second", secs)
+	}
+}
+
+// S2: each tick sets each partition's allowance from its own arrivals: what arrived on it
+// over the trailing 10 s (since the start, if sooner), plus q% of its mean arrival rate since
+// the start over that span. An idle partition's is the floor, one record.
+func TestTailTickSetsEachPartitionsAllowance(t *testing.T) {
+	tl, c := offlineTail(t, 20), newTailCall(1)
+	p0, p1 := newTailPart("t", 0, 1<<20, 1000, 0), newTailPart("t", 1, 1<<20, 7, 0)
+	s := &tailSamples{start: tailT0, startEnds: offsetsOf(1000, 7)}
+	for k := int64(1); k <= 20; k++ {
+		tl.tick(c, []*tailPart{p0, p1}, s, tailT0.Add(time.Duration(k)*time.Second), offsetsOf(1000+100*k, 7))
+		switch k {
+		case 5:
+			if got := allowOf(p0); got != 600 {
+				t.Errorf("tick 5: p0's allowance %d, want 600: the 500 that arrived since the start, plus 20%% of 100/s over 5 s", got)
+			}
+		case 20:
+			if got := allowOf(p0); got != 1200 {
+				t.Errorf("tick 20: p0's allowance %d, want 1200: the 1000 that arrived over the trailing 10 s, plus 20%% of 100/s over 10 s", got)
+			}
+			if got := allowOf(p1); got != 1 {
+				t.Errorf("tick 20: idle p1's allowance %d, want 1", got)
+			}
+		}
+	}
+}
+
+// S1: the sampler ticks on the grid of whole multiples of every since the epoch (the
+// scraper's gridStart grid, for a second): from the first multiple after start through the
+// last at or before end.
+func TestSampleLoopTicksOnTheGrid(t *testing.T) {
+	const every = 20 * time.Millisecond
+	start := time.Now()
+	end := start.Add(70 * time.Millisecond)
+	var ats []int64
+	ends := func(context.Context) (map[string]map[int32]int64, error) { return offsetsOf(1), nil }
+	err := sampleLoop(context.Background(), start, end, every, ends,
+		func(at time.Time, _ map[string]map[int32]int64) { ats = append(ats, at.UnixNano()) })
+	if err != nil {
+		t.Fatalf("sampleLoop: %v", err)
+	}
+	first := (start.UnixNano()/int64(every) + 1) * int64(every)
+	last := end.UnixNano() / int64(every) * int64(every)
+	if len(ats) == 0 || ats[0] != first || ats[len(ats)-1] != last {
+		t.Fatalf("start %d, end %d: ticks at %v (ns); want every %v from %d through %d", start.UnixNano(), end.UnixNano(), ats, every, first, last)
+	}
+	for i, at := range ats {
+		if at%int64(every) != 0 || i > 0 && at-ats[i-1] != int64(every) {
+			t.Errorf("ticks at %v (ns): tick %d is off the %v grid", ats, i, every)
+		}
+	}
+}
+
+// The planner's failed-sample rule: a failed read skips its tick, and 10 in a row end the
+// loop. A success in between starts the count again, and reaches tick.
+func TestSampleLoopFailsAfterTenMisses(t *testing.T) {
+	const every = 20 * time.Millisecond
+	boom := errors.New("boom")
+	calls := 0
+	failing := func(context.Context) (map[string]map[int32]int64, error) { calls++; return nil, boom }
+	start := time.Now()
+	err := sampleLoop(context.Background(), start, start.Add(10*time.Second), every, failing,
+		func(time.Time, map[string]map[int32]int64) {})
+	if took := time.Since(start); err == nil || took > 300*time.Millisecond {
+		t.Fatalf("every read fails: sampleLoop returned %v after %v; want the 10-misses error within 300 ms", err, took)
+	}
+	if want := "replay tail: reading the source's end offsets failed 10 times in a row: boom"; err.Error() != want || !errors.Is(err, boom) {
+		t.Errorf("every read fails: error %q (wraps boom: %v); want %q, wrapping boom", err, errors.Is(err, boom), want)
+	}
+	if calls != 10 {
+		t.Errorf("every read fails: %d reads before the error, want 10", calls)
+	}
+
+	calls = 0
+	flaky := func(context.Context) (map[string]map[int32]int64, error) {
+		switch calls++; {
+		case calls == 10:
+			return offsetsOf(10), nil
+		case calls >= 20:
+			return offsetsOf(20), nil
+		}
+		return nil, boom
+	}
+	var ticked []map[string]map[int32]int64
+	start = time.Now()
+	err = sampleLoop(context.Background(), start, start.Add(500*time.Millisecond), every, flaky,
+		func(_ time.Time, ends map[string]map[int32]int64) { ticked = append(ticked, ends) })
+	if err != nil {
+		t.Fatalf("9 reads fail, the 10th succeeds, 9 more fail: %v; want no error: a success starts the count again", err)
+	}
+	if len(ticked) == 0 || !reflect.DeepEqual(ticked[0], offsetsOf(10)) {
+		t.Errorf("9 reads fail, then one succeeds: the ticks got %v; want the 10th read's %v first", ticked, offsetsOf(10))
+	}
+}
+
+// Review Focus 4: the sampler doesn't wait out a blocked read. A step that ends mid-read ends
+// the loop at once and with no error, even when that read would have been the 10th failure
+// in a row: the step cut it short, the source didn't fail it.
+func TestSampleLoopStopsWhenTheStepDoes(t *testing.T) {
+	const every = 20 * time.Millisecond
+	// loop runs sampleLoop with a read that fails fails times, then blocks until its ctx is
+	// done. blocked receives once a read blocks.
+	loop := func(fails int) (cancel context.CancelFunc, blocked <-chan struct{}, done <-chan error) {
+		step, cancel := context.WithCancel(context.Background())
+		b, d := make(chan struct{}, 1), make(chan error, 1)
+		calls := 0
+		ends := func(ctx context.Context) (map[string]map[int32]int64, error) {
+			if calls++; calls <= fails {
+				return nil, errors.New("boom")
+			}
+			select {
+			case b <- struct{}{}:
+			default:
+			}
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		start := time.Now()
+		go func() {
+			d <- sampleLoop(step, start, start.Add(10*time.Second), every, ends, func(time.Time, map[string]map[int32]int64) {})
+		}()
+		return cancel, b, d
+	}
+	stopped := func(what string, done <-chan error, cancelled time.Time) {
+		t.Helper()
+		select {
+		case err := <-done:
+			if took := time.Since(cancelled); err != nil || took > 100*time.Millisecond {
+				t.Errorf("%s: sampleLoop returned %v, %v after the step ended; want nil within 100 ms", what, err, took)
+			}
+		case <-time.After(time.Second):
+			t.Errorf("%s: still sampling 1 s after the step ended", what)
+		}
+	}
+
+	start := time.Now()
+	cancel, blocked, done := loop(0)
+	defer cancel()
+	select {
+	case <-blocked:
+	case <-time.After(time.Second):
+		t.Fatal("no read blocked within 1 s: the loop never read the end offsets")
+	}
+	time.Sleep(time.Until(start.Add(50 * time.Millisecond)))
+	cancel()
+	stopped("a read blocked, the step ended at 50 ms", done, time.Now())
+
+	cancel, blocked, done = loop(9)
+	defer cancel()
+	select {
+	case <-blocked:
+	case <-time.After(2 * time.Second):
+		t.Fatal("no 10th read blocked within 2 s")
+	}
+	cancel()
+	stopped("9 reads failed, the step ended during the 10th", done, time.Now())
+}
+
+// S4, goal 5: the window keep-up reads. The lag and the end offsets are the ticks' at from
+// and at to, or the nearest earlier one's: before the first tick, the call's start, with its
+// start offsets and a lag of 0. The paused seconds are the ticks in (from, to], each of
+// which reports the second before it. The throttle is the most any one source broker
+// returned over [from, to).
+func TestTailWindow(t *testing.T) {
+	tl := NewTail(nil, "", nil, nil, 20, nil, 0)
+	if tl.source == nil {
+		t.Fatal("NewTail left the throttle record nil: the throttle hook's first report, or Window, would dereference it")
+	}
+	s := &tailSamples{start: time.Unix(99, 500_000_000), startEnds: offsetsOf(990, 497)}
+	budget, capped := map[int64]bool{102: true, 104: true}, map[int64]bool{105: true, 106: true, 109: true, 110: true}
+	for k := int64(100); k <= 110; k++ {
+		if k == 108 {
+			continue // a failed read: no tick
+		}
+		s.ticks = append(s.ticks, tailTick{at: k, ends: offsetsOf(1000+10*(k-100), 500+3*(k-100)), lag: k - 100,
+			budget: budget[k], capped: capped[k]})
+	}
+	tl.last = s
+	tl.source.throttled(time.Unix(103, 0), 1, 450*time.Millisecond)
+	tl.source.throttled(time.Unix(104, 0), 2, 300*time.Millisecond)
+	for _, c := range []struct {
+		why      string
+		from, to int64
+		want     TailWindow
+	}{
+		{"both ticks there", 102, 109, TailWindow{LagStart: 2, LagEnd: 9, Arrived: 70 + 21,
+			BudgetPausedSeconds: 1, CapPausedSeconds: 3, SourceThrottledMs: 450}},
+		{"no tick at to: 107's", 103, 108, TailWindow{LagStart: 3, LagEnd: 7, Arrived: 40 + 12,
+			BudgetPausedSeconds: 1, CapPausedSeconds: 2, SourceThrottledMs: 450}},
+		{"from before the first tick: the call's start", 95, 101, TailWindow{LagEnd: 1, Arrived: 20 + 6}},
+	} {
+		if got := tl.Window(c.from, c.to); got != c.want {
+			t.Errorf("%s: Window(%d, %d) = %+v, want %+v", c.why, c.from, c.to, got, c.want)
+		}
+	}
+	b, err := json.Marshal(tl.Window(102, 109))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"lag_start":2,"lag_end":9,"arrived":91,"budget_paused_seconds":1,"cap_paused_seconds":3,"source_throttled_ms":450}`; string(b) != want {
+		t.Errorf("Window(102, 109) marshals to %s, want %s", b, want)
+	}
+}
+
+// tunings.csv's rows for the tail, through ReplayInfo.Reader.
+func TestTailSettings(t *testing.T) {
+	for _, c := range []struct {
+		rack string
+		q    float64
+		want map[string]string
+	}{
+		{"rack-12", 20, map[string]string{
+			"read.ahead.bytes":          "268435456 (the whole call: one even share per partition)",
+			"fetch.max.partition.bytes": "a 32nd of the share, at most 1048576 (FetchMaxPartitionBytes)",
+			"connections.max.idle.ms":   "540000 (ConnIdleTimeout)",
+			"client.rack":               "rack-12 (Rack)",
+			"fetch.cap":                 "20% over each partition's arrival rate, over a trailing 10 s (source.quotaPercent: Understudy's own cap, not a broker quota)",
+		}},
+		{"", 50, map[string]string{
+			"read.ahead.bytes":          "268435456 (the whole call: one even share per partition)",
+			"fetch.max.partition.bytes": "a 32nd of the share, at most 1048576 (FetchMaxPartitionBytes)",
+			"connections.max.idle.ms":   "540000 (ConnIdleTimeout)",
+			"client.rack":               "none (Rack unset: each partition's leader serves the tail)",
+			"fetch.cap":                 "50% over each partition's arrival rate, over a trailing 10 s (source.quotaPercent: Understudy's own cap, not a broker quota)",
+		}},
+	} {
+		if got := TailSettings(c.rack, c.q); !maps.Equal(got, c.want) {
+			t.Errorf("TailSettings(%q, %g) = %v, want %v", c.rack, c.q, got, c.want)
+		}
+	}
+}
+
+// Review Focus 5: copy numbers never repeat across calls, so no-loss never sees a reused
+// (offset, copy). 2.5x uses copies 0-2, and the next call starts at 3.
+func TestTailCopyNumbersContinueAcrossCalls(t *testing.T) {
+	tl := NewTail(nil, "", nil, nil, 20, nil, 0)
+	var got []int64
+	for _, m := range []float64{2.5, 1, 0.5, 1} {
+		got = append(got, tl.nextCopies(m))
+	}
+	if want := []int64{0, 3, 4, 5}; !slices.Equal(got, want) {
+		t.Errorf("calls at 2.5x, 1x, 0.5x and 1x: copy bases %v, want %v", got, want)
+	}
+}
+
+// A live tail has no pass: keep-up's loop: false branch never sizes a call from it.
+func TestTailPassLengthIsZero(t *testing.T) {
+	c := Conditions{Events: []Event{{At: time.Second, Pause: 2 * time.Second}}}
+	if got := NewTail(nil, "", nil, nil, 20, nil, 0).PassLength(2, c); got != 0 {
+		t.Errorf("PassLength(2, a pause) = %v, want 0", got)
+	}
+}
+
+// Review Focus 4: a source that can't be reached fails the call, within about a second of
+// its context ending, with nothing started, and Close then returns.
+func TestTailCallFailsWithoutASource(t *testing.T) {
+	tl := NewTail([]kgo.Opt{kgo.SeedBrokers("127.0.0.1:1")}, "", map[string][]int32{"t": {0}},
+		[]Route{{Source: "t", Target: "t-copy"}}, 20, &Producer{stats: NewStats()}, 0)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	begin := time.Now()
+	ran, err := tl.StepWith(ctx, 1, time.Minute, Conditions{})
+	if took := time.Since(begin); err == nil || took > 3*time.Second {
+		t.Errorf("no source, a 2 s context: StepWith returned %v after %v; want an error within 3 s", err, took)
+	}
+	if !ran.Started.IsZero() || ran.Events != nil {
+		t.Errorf("no source: Ran %+v; want a zero start and no events", ran)
+	}
+	closed := make(chan struct{})
+	go func() { tl.Close(); close(closed) }()
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close still waits after 5 s")
 	}
 }
