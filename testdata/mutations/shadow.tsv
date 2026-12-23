@@ -35,3 +35,32 @@ internal/replay/shadow.go	for i := range int64(n) {	for i := range int64(min(n, 
 internal/replay/joiner.go	if j.perCopy {	if false {	./internal/replay/	unit	-run ^TestJoinerOrdersEachCopyOnItsOwn$
 internal/replay/joiner.go	if j.perCopy {	if true {	./internal/replay/	unit	-run ^TestJoinerOrdersEachCopyOnItsOwn$
 internal/replay/joiner.go	o.copy = src.Copy	o.copy = src.Offset	./internal/replay/	unit	-run ^TestJoinerOrdersEachCopyOnItsOwn$
+# Task 3: the tail's partitions: copies queued at fetch, the memory share (goal 9) and the cap (S2).
+internal/replay/tail.go	if n == 0 {	if false {	./internal/replay/	unit	-run ^TestTailPartQueuesCopies$
+internal/replay/tail.go	pt.next = rec.Offset + 1\n\t\tn := copies(c.m, pt.th, pt.p, rec.Offset)\n\t\tif n == 0 {\n\t\t\tcontinue // a fractional multiple's unselected record (D2)\n\t\t}	n := copies(c.m, pt.th, pt.p, rec.Offset)\n\t\tif n == 0 {\n\t\t\tcontinue // a fractional multiple's unselected record (D2)\n\t\t}\n\t\tpt.next = rec.Offset + 1	./internal/replay/	unit	-run ^TestTailPartQueuesCopies$
+internal/replay/tail.go	pt.fetched[sec] += int64(len(recs))	pt.fetched[sec]++	./internal/replay/	unit	-run ^TestTailPartQueuesCopies$
+internal/replay/tail.go	pt.maxTake = max(pt.maxTake, int64(len(recs)))	pt.maxTake = int64(len(recs))	./internal/replay/	unit	-run ^TestTailPartQueuesCopies$
+internal/replay/tail.go	due := c.start.Add(pt.clock.Next(at))	due := c.start.Add(at)	./internal/replay/	unit	-run ^TestTailPartDueFollowsTheLiveTimeline$
+internal/replay/tail.go	liveAt(c.events, x+	liveAt(nil, x+	./internal/replay/	unit	-run ^TestTailPartDueFollowsTheLiveTimeline$
+internal/replay/tail.go	x+c.jitter.draw(pt.th, pt.p, rec.Offset, 0)	x	./internal/replay/	unit	-run ^TestTailPartDueFollowsTheLiveTimeline$
+internal/replay/tail.go	c.stats.addScheduled(due.Unix(), int64(n))	c.stats.addScheduled(now.Unix(), int64(n))	./internal/replay/	unit	-run ^TestTailPartDueFollowsTheLiveTimeline$
+internal/replay/tail.go	pt.counts[ev] += int64(n)	pt.counts[ev]++	./internal/replay/	unit	-run ^TestTailPartDueFollowsTheLiveTimeline$
+internal/replay/tail.go	if due.Before(c.end) {	if true {	./internal/replay/	unit	-run ^TestTailPartSchedulesOnlyBeforeTheEnd$
+internal/replay/tail.go	if pt.queued >= pt.share {	if pt.queued > pt.share {	./internal/replay/	unit	-run ^TestTailPartPausesAtItsShare$
+internal/replay/tail.go	allow: math.MaxInt64	allow: min(math.MaxInt64, 1)	./internal/replay/	unit	-run ^TestTailPartPausesAtItsShare$
+internal/replay/tail.go	pt.queued <= pt.share/2	pt.queued <= pt.share/4	./internal/replay/	unit	-run ^TestTailPartPausesAtItsShare$
+internal/replay/tail.go	if pt.recent(sec) >= pt.allow {	if pt.recent(sec) > pt.allow {	./internal/replay/	unit	-run ^TestTailPartCapPausesUntilTheWindowSlides$
+internal/replay/tail.go	for s := sec - capSeconds + 1; s <= sec; s++ {	for s := sec - capSeconds + 2; s <= sec; s++ {	./internal/replay/	unit	-run ^TestTailPartCapPausesUntilTheWindowSlides$
+internal/replay/tail.go	for s := sec - capSeconds + 1; s <= sec; s++ {	for s := sec - capSeconds; s <= sec; s++ {	./internal/replay/	unit	-run ^TestTailPartCapPausesUntilTheWindowSlides$
+internal/replay/tail.go	if pt.capped && pt.recent(sec) < allow {	if false {	./internal/replay/	unit	-run ^TestTailPartCapPausesUntilTheWindowSlides$
+internal/replay/tail.go	if !pt.budget {	if true {	./internal/replay/	unit	-run ^TestTailPartBothReasonsHold$
+internal/replay/tail.go	if !pt.capped {	if true {	./internal/replay/	unit	-run ^TestTailPartBothReasonsHold$
+internal/replay/tail.go	pt.budget, pt.wasBudget = true, true	pt.budget, pt.wasBudget = true, false	./internal/replay/	unit	-run ^TestTailPartCountsPausedSeconds$
+internal/replay/tail.go	pt.capped, pt.wasCapped = true, true	pt.capped, pt.wasCapped = true, false	./internal/replay/	unit	-run ^TestTailPartCountsPausedSeconds$
+internal/replay/tail.go	pt.wasBudget = pt.budget	// the share's flag not reset	./internal/replay/	unit	-run ^TestTailPartCountsPausedSeconds$
+internal/replay/tail.go	pt.wasCapped = pt.capped	// the cap's flag not reset	./internal/replay/	unit	-run ^TestTailPartCountsPausedSeconds$
+internal/replay/tail.go	pt.wasCapped = pt.capped	pt.wasCapped = !pt.capped	./internal/replay/	unit	-run ^TestTailPartIdleNeverPauses$
+internal/replay/tail.go	n += int64(h.n)	n += int64(min(h.n, 1))	./internal/replay/	unit	-run ^TestTailPartRestCountsQueuedCopies$
+internal/replay/tail.go	case pt.more <- struct{}{}:	case <-make(chan struct{}):	./internal/replay/	unit	-run ^TestTailPartPopsInLogOrderUntilTheCallEnds$
+internal/replay/tail.go	if ctx.Err() == nil && len(pt.queue) > 0 {	if len(pt.queue) > 0 {	./internal/replay/	unit	-run ^TestTailPartPopsInLogOrderUntilTheCallEnds$
+internal/replay/tail.go	return shares(2*budget, n)	return shares(budget, n)	./internal/replay/	unit	-run ^TestTailShares$
