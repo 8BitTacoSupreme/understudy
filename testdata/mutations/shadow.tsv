@@ -47,12 +47,17 @@ internal/replay/tail.go	c.stats.addScheduled(due.Unix(), int64(n))	c.stats.addSc
 internal/replay/tail.go	pt.counts[ev] += int64(n)	pt.counts[ev]++	./internal/replay/	unit	-run ^TestTailPartDueFollowsTheLiveTimeline$
 internal/replay/tail.go	if due.Before(c.end) {	if true {	./internal/replay/	unit	-run ^TestTailPartSchedulesOnlyBeforeTheEnd$
 internal/replay/tail.go	if pt.queued >= pt.share {	if pt.queued > pt.share {	./internal/replay/	unit	-run ^TestTailPartPausesAtItsShare$
-internal/replay/tail.go	allow: math.MaxInt64	allow: min(math.MaxInt64, 1)	./internal/replay/	unit	-run ^TestTailPartPausesAtItsShare$
+internal/replay/tail.go	end: next,	end: next + 10,	./internal/replay/	unit	-run ^TestTailPartPausesAtItsShare$
 internal/replay/tail.go	pt.queued <= pt.share/2	pt.queued <= pt.share/4	./internal/replay/	unit	-run ^TestTailPartPausesAtItsShare$
-internal/replay/tail.go	if pt.recent(sec) >= pt.allow {	if pt.recent(sec) > pt.allow {	./internal/replay/	unit	-run ^TestTailPartCapPausesUntilTheWindowSlides$
+internal/replay/tail.go	pt.recent(sec) >= pt.allow {	pt.recent(sec) > pt.allow {	./internal/replay/	unit	-run ^TestTailPartCapPausesUntilTheWindowSlides$
 internal/replay/tail.go	for s := sec - capSeconds + 1; s <= sec; s++ {	for s := sec - capSeconds + 2; s <= sec; s++ {	./internal/replay/	unit	-run ^TestTailPartCapPausesUntilTheWindowSlides$
 internal/replay/tail.go	for s := sec - capSeconds + 1; s <= sec; s++ {	for s := sec - capSeconds; s <= sec; s++ {	./internal/replay/	unit	-run ^TestTailPartCapPausesUntilTheWindowSlides$
-internal/replay/tail.go	if pt.capped && pt.recent(sec) < allow {	if false {	./internal/replay/	unit	-run ^TestTailPartCapPausesUntilTheWindowSlides$
+internal/replay/tail.go	if pt.capped && (pt.next >= end || pt.recent(sec) < allow) {	if false {	./internal/replay/	unit	-run ^TestTailPartCapPausesUntilTheWindowSlides$
+internal/replay/tail.go	if pt.next < pt.end && pt.recent(sec) >= pt.allow {	if pt.recent(sec) >= pt.allow {	./internal/replay/	unit	-run ^TestTailPartCaughtUpNeverMeetsTheCap$
+internal/replay/tail.go	pt.next < pt.end &&	pt.next <= pt.end &&	./internal/replay/	unit	-run ^TestTailPartCaughtUpNeverMeetsTheCap$
+internal/replay/tail.go	pt.next < pt.end &&	pt.next >= pt.end &&	./internal/replay/	unit	-run ^TestTailPartWithBacklogMeetsTheCap$
+internal/replay/tail.go	pt.end = end	// the sampled end not kept	./internal/replay/	unit	-run ^TestTailPartWithBacklogMeetsTheCap$
+internal/replay/tail.go	(pt.next >= end || pt.recent(sec) < allow)	(pt.recent(sec) < allow)	./internal/replay/	unit	-run ^TestTailPartWithBacklogMeetsTheCap$
 internal/replay/tail.go	if !pt.budget {	if true {	./internal/replay/	unit	-run ^TestTailPartBothReasonsHold$
 internal/replay/tail.go	if !pt.capped {	if true {	./internal/replay/	unit	-run ^TestTailPartBothReasonsHold$
 internal/replay/tail.go	pt.budget, pt.wasBudget = true, true	pt.budget, pt.wasBudget = true, false	./internal/replay/	unit	-run ^TestTailPartCountsPausedSeconds$

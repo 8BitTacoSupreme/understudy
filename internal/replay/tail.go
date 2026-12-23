@@ -2,7 +2,6 @@ package replay
 
 import (
 	"context"
-	"math"
 	"sync"
 	"time"
 
@@ -42,9 +41,13 @@ type tailPart struct {
 	queue  []held
 	queued int64 // bytes taken and not yet sent (size): popped records count until sent
 	next   int64 // one past the last offset taken: the tail's lag is the end offset minus it
-	allow  int64 // records it may fetch over the trailing 10 s; math.MaxInt64 until the first tick
+	// end is the end offset sampled at the last tick (the call's start offset before one).
+	// The partition has backlog while next is below it, and the cap applies only then
+	// (RS-T3a): records past it arrived after the sample, live traffic and not surplus.
+	end    int64
+	allow  int64 // records it may fetch over the trailing 10 s, set by each tick (before the first, end is next: no cap)
 	budget bool  // paused at its share, until half of it is sent
-	capped bool  // paused by the cap, until a tick finds its trailing fetches under allow
+	capped bool  // paused by the cap, until a tick finds it caught up or its trailing fetches under allow
 	// wasBudget and wasCapped: so paused at any moment since the last tick.
 	wasBudget, wasCapped bool
 	fetched              map[int64]int64 // records fetched by unix second, copies or not
@@ -55,16 +58,17 @@ type tailPart struct {
 
 func newTailPart(topic string, p int32, share, next int64, events int) *tailPart {
 	return &tailPart{topic: topic, th: topicHash(topic), p: p, share: share, more: make(chan struct{}, 1),
-		next: next, allow: math.MaxInt64, fetched: map[int64]int64{}, counts: make([]int64, events)}
+		next: next, end: next, fetched: map[int64]int64{}, counts: make([]int64, events)}
 }
 
 // take queues one fetch's records, each with copies(c.m, …) and due = c.start +
 // clock.Next(liveAt(c.events, now - c.start + its jitter draw)). One now serves the whole
 // fetch: its records arrived together. It skips a record with no copies but still counts it
 // fetched. It schedules a record's copies in due's second when due is before c.end, and adds
-// them to the event's count. It pauses the partition once its queue holds its share, or once
-// its fetches over the trailing 10 s reach its allowance. Franz-go calls are made under the
-// lock, as mirror's partition.take makes them, so pauses and resumes keep their order.
+// them to the event's count. It pauses the partition once its queue holds its share, or, while
+// it has backlog, once its fetches over the trailing 10 s reach its allowance: a caught-up
+// tail never meets the cap (goal 6, S2). Franz-go calls are made under the lock, as mirror's
+// partition.take makes them, so pauses and resumes keep their order.
 func (pt *tailPart) take(cl *kgo.Client, c *tailCall, recs []*kgo.Record, now time.Time) {
 	pt.mu.Lock()
 	defer pt.mu.Unlock()
@@ -92,7 +96,7 @@ func (pt *tailPart) take(cl *kgo.Client, c *tailCall, recs []*kgo.Record, now ti
 	if pt.queued >= pt.share {
 		pt.budget, pt.wasBudget = true, true
 	}
-	if pt.recent(sec) >= pt.allow {
+	if pt.next < pt.end && pt.recent(sec) >= pt.allow {
 		pt.capped, pt.wasCapped = true, true
 	}
 	if fetching && (pt.budget || pt.capped) {
@@ -151,16 +155,18 @@ func (pt *tailPart) sent(cl *kgo.Client, h held) {
 	}
 }
 
-// tick is the grid's call at whole second sec. It sets the allowance to allow, and resumes
-// a partition the cap held once its fetches over the trailing 10 s are under allow (and its
-// share doesn't hold it). It returns the next offset and whether the partition was paused at
-// its share, and by the cap, at any moment of second sec-1.
-func (pt *tailPart) tick(cl *kgo.Client, sec, allow int64) (next int64, budget, capped bool) {
+// tick is the grid's call at whole second sec, with end the partition's end offset sampled
+// there. It keeps end and sets the allowance to allow. It resumes a partition the cap held
+// once it has no backlog (next at or past end), or once its fetches over the trailing 10 s
+// are under allow, unless its share holds it. It returns the next offset and whether the
+// partition was paused at its share, and by the cap, at any moment of second sec-1.
+func (pt *tailPart) tick(cl *kgo.Client, sec, end, allow int64) (next int64, budget, capped bool) {
 	pt.mu.Lock()
 	defer pt.mu.Unlock()
 	next, budget, capped = pt.next, pt.wasBudget, pt.wasCapped
+	pt.end = end
 	pt.allow = allow
-	if pt.capped && pt.recent(sec) < allow {
+	if pt.capped && (pt.next >= end || pt.recent(sec) < allow) {
 		pt.capped = false
 		if !pt.budget {
 			cl.ResumeFetchPartitions(map[string][]int32{pt.topic: {pt.p}})

@@ -186,13 +186,17 @@ func TestTailPartPausesAtItsShare(t *testing.T) {
 	}
 }
 
-// S2: a partition whose fetches over the trailing 10 s reach its allowance stops being
-// fetched until they're under it: once its fetches leave the window, or a tick raises it.
+// tailBehind is an end offset sampled far past every offset taken below: the partition has
+// backlog, so the cap applies (RS-T3a).
+const tailBehind = 100
+
+// S2: a partition with backlog whose fetches over the trailing 10 s reach its allowance stops
+// being fetched until they're under it: once its fetches leave the window, or a tick raises it.
 func TestTailPartCapPausesUntilTheWindowSlides(t *testing.T) {
 	cl := offlineClient(t)
 	s0 := tailT0.Unix()
 	c, pt := newTailCall(1), newTailPart("t", 0, 1<<20, 0, 0)
-	pt.tick(cl, s0, 5)
+	pt.tick(cl, s0, tailBehind, 5)
 	pt.take(cl, c, records(0, 1, 2, 3), tailT0)
 	if p := pausedInClient(cl); len(p) != 0 {
 		t.Fatalf("4 of 5 fetched: the client pauses %v, want none", p)
@@ -202,22 +206,72 @@ func TestTailPartCapPausesUntilTheWindowSlides(t *testing.T) {
 		t.Fatalf("5 of 5 fetched in s0: the client pauses %v, want %v", p, pausedT0)
 	}
 	for _, s := range []int64{s0 + 1, s0 + 9} {
-		pt.tick(cl, s, 5)
+		pt.tick(cl, s, tailBehind, 5)
 		if p := pausedInClient(cl); !reflect.DeepEqual(p, pausedT0) {
 			t.Errorf("tick at s0+%d, s0's 5 fetches still in the trailing 10 s: the client pauses %v, want %v", s-s0, p, pausedT0)
 		}
 	}
-	pt.tick(cl, s0+10, 5)
+	pt.tick(cl, s0+10, tailBehind, 5)
 	if p := pausedInClient(cl); len(p) != 0 {
 		t.Errorf("tick at s0+10, s0 out of the trailing 10 s: the client pauses %v, want none", p)
 	}
 
 	cl, pt = offlineClient(t), newTailPart("t", 0, 1<<20, 0, 0)
-	pt.tick(cl, s0, 5)
+	pt.tick(cl, s0, tailBehind, 5)
 	pt.take(cl, c, records(0, 1, 2, 3, 4), tailT0)
-	pt.tick(cl, s0+1, 6)
+	pt.tick(cl, s0+1, tailBehind, 6)
 	if p := pausedInClient(cl); len(p) != 0 {
 		t.Errorf("5 fetched, then a tick raises the allowance to 6: the client pauses %v, want none", p)
+	}
+}
+
+// RS-T3a, goal 6: a caught-up tail never meets the cap. What it fetches past the end offset
+// sampled at the last tick arrived after the sample: live traffic, not surplus. A partition
+// at or past that end fetches far over its allowance with no pause and no cap second.
+func TestTailPartCaughtUpNeverMeetsTheCap(t *testing.T) {
+	cl, s0 := offlineClient(t), tailT0.Unix()
+	c, pt := newTailCall(1), newTailPart("t", 0, 1<<20, 0, 0)
+	var next int64
+	for i := range int64(20) {
+		end := next // s0 to s0+9: each second's 3 records arrive past the sampled end
+		if i >= 10 {
+			end = next + 3 // then each second's fetch reaches the sampled end exactly
+		}
+		if _, _, capped := pt.tick(cl, s0+i, end, 1); capped {
+			t.Fatalf("tick at s0+%d: a cap second for a caught-up partition", i)
+		}
+		pt.take(cl, c, records(next, next+1, next+2), tailT0.Add(time.Duration(i)*time.Second))
+		next += 3
+		if p := pausedInClient(cl); len(p) != 0 {
+			t.Fatalf("s0+%d: next %d, the sampled end %d, 3 fetched a second against an allowance of 1: the client pauses %v, want none",
+				i, next, end, p)
+		}
+	}
+	if _, _, capped := pt.tick(cl, s0+20, next, 1); capped {
+		t.Error("tick at s0+20: a cap second for a caught-up partition")
+	}
+}
+
+// RS-T3a, S2: a partition with backlog (next below the end offset sampled at the last tick)
+// still meets the cap at its allowance. The cap holds it until a tick finds it caught up,
+// even with its fetches over the trailing 10 s still at the allowance.
+func TestTailPartWithBacklogMeetsTheCap(t *testing.T) {
+	cl, s0 := offlineClient(t), tailT0.Unix()
+	c, pt := newTailCall(1), newTailPart("t", 0, 1<<20, 0, 0)
+	pt.tick(cl, s0, 10, 5) // 10 records behind
+	pt.take(cl, c, records(0, 1, 2, 3, 4), tailT0)
+	if p := pausedInClient(cl); !reflect.DeepEqual(p, pausedT0) {
+		t.Fatalf("5 of 5 fetched, next 5 below the sampled end 10: the client pauses %v, want %v", p, pausedT0)
+	}
+	pt.take(cl, c, records(5, 6, 7, 8, 9), tailT0) // a fetch in flight at the pause reaches the end
+	if _, _, capped := pt.tick(cl, s0+1, 10, 5); !capped {
+		t.Error("capped during s0: tick at s0+1 says no cap second")
+	}
+	if p := pausedInClient(cl); len(p) != 0 {
+		t.Errorf("tick at s0+1, next 10 at the sampled end 10, 10 fetched against 5: the client pauses %v, want none: no backlog", p)
+	}
+	if _, _, capped := pt.tick(cl, s0+2, 12, 5); capped {
+		t.Error("resumed at s0+1: tick at s0+2 says a cap second")
 	}
 }
 
@@ -227,7 +281,7 @@ func TestTailPartBothReasonsHold(t *testing.T) {
 	s0 := tailT0.Unix()
 	both := func() (*kgo.Client, *tailPart) {
 		cl, pt := offlineClient(t), newTailPart("t", 0, 2*recordOverhead, 0, 0)
-		pt.tick(cl, s0, 2)
+		pt.tick(cl, s0, tailBehind, 2)
 		pt.take(cl, newTailCall(1), records(0, 1), tailT0)
 		if p := pausedInClient(cl); !reflect.DeepEqual(p, pausedT0) {
 			t.Fatalf("2 records, its share and its allowance: the client pauses %v, want %v", p, pausedT0)
@@ -240,13 +294,13 @@ func TestTailPartBothReasonsHold(t *testing.T) {
 	if p := pausedInClient(cl); !reflect.DeepEqual(p, pausedT0) {
 		t.Errorf("half the share sent, the cap still holding it: the client pauses %v, want %v", p, pausedT0)
 	}
-	pt.tick(cl, s0+10, 2)
+	pt.tick(cl, s0+10, tailBehind, 2)
 	if p := pausedInClient(cl); len(p) != 0 {
 		t.Errorf("then a tick frees the cap: the client pauses %v, want none", p)
 	}
 
 	cl, pt = both()
-	pt.tick(cl, s0+10, 2)
+	pt.tick(cl, s0+10, tailBehind, 2)
 	if p := pausedInClient(cl); !reflect.DeepEqual(p, pausedT0) {
 		t.Errorf("a tick frees the cap, the share still full: the client pauses %v, want %v", p, pausedT0)
 	}
@@ -262,33 +316,33 @@ func TestTailPartBothReasonsHold(t *testing.T) {
 func TestTailPartCountsPausedSeconds(t *testing.T) {
 	s := tailT0.Unix()
 	cl, pt := offlineClient(t), newTailPart("t", 0, 2*recordOverhead, 0, 0)
-	flags := func(sec, allow int64) [2]bool {
-		_, budget, capped := pt.tick(cl, sec, allow)
+	flags := func(sec, end, allow int64) [2]bool {
+		_, budget, capped := pt.tick(cl, sec, end, allow)
 		return [2]bool{budget, capped}
 	}
-	pt.take(cl, newTailCall(1), records(0, 1), tailT0) // paused at its share during s
-	if got := flags(s+1, 100); got != [2]bool{true, false} {
+	pt.take(cl, newTailCall(1), records(0, 1), tailT0) // paused at its share during s, caught up
+	if got := flags(s+1, 2, 100); got != [2]bool{true, false} {
 		t.Errorf("paused at its share during s: tick at s+1 says (share, cap) %v, want [true false]", got)
 	}
 	h, _ := pt.pop(context.Background())
 	pt.sent(cl, h) // resumed during s+1
-	if got := flags(s+2, 100); got != [2]bool{true, false} {
+	if got := flags(s+2, 2, 100); got != [2]bool{true, false} {
 		t.Errorf("resumed during s+1: tick at s+2 says %v, want [true false]", got)
 	}
-	if got := flags(s+3, 100); got != [2]bool{false, false} {
+	if got := flags(s+3, 2, 100); got != [2]bool{false, false} {
 		t.Errorf("fetched all of s+2: tick at s+3 says %v, want [false false]", got)
 	}
 
 	cl, pt = offlineClient(t), newTailPart("t", 0, 1<<20, 0, 0)
-	flags(s, 1)
-	pt.take(cl, newTailCall(1), records(0), tailT0) // capped during s
-	if got := flags(s+1, 1); got != [2]bool{false, true} {
+	flags(s, tailBehind, 1)
+	pt.take(cl, newTailCall(1), records(0), tailT0) // capped during s, with backlog
+	if got := flags(s+1, tailBehind, 1); got != [2]bool{false, true} {
 		t.Errorf("capped during s: tick at s+1 says %v, want [false true]", got)
 	}
-	if got := flags(s+10, 1); got != [2]bool{false, true} {
+	if got := flags(s+10, tailBehind, 1); got != [2]bool{false, true} {
 		t.Errorf("capped until the tick at s+10 freed it: that tick says %v, want [false true]", got)
 	}
-	if got := flags(s+11, 1); got != [2]bool{false, false} {
+	if got := flags(s+11, tailBehind, 1); got != [2]bool{false, false} {
 		t.Errorf("fetched all of s+10: tick at s+11 says %v, want [false false]", got)
 	}
 }
@@ -299,7 +353,7 @@ func TestTailPartCountsPausedSeconds(t *testing.T) {
 func TestTailPartIdleNeverPauses(t *testing.T) {
 	cl, pt := offlineClient(t), newTailPart("t", 0, 1<<20, 42, 0)
 	for i := range int64(40) {
-		next, budget, capped := pt.tick(cl, tailT0.Unix()+i, 1)
+		next, budget, capped := pt.tick(cl, tailT0.Unix()+i, 42, 1)
 		if next != 42 || budget || capped {
 			t.Fatalf("tick %d: next offset %d, paused at its share %v, by the cap %v; want 42, false, false", i, next, budget, capped)
 		}
