@@ -31,14 +31,15 @@ Early (0.x). The config format may change before 1.0.
 - Two local labs ([`lab/`](lab/README.md)): cp-all-in-one 8.4.1 with Datagen, or ShadowTraffic with your own licence, and a 3-broker cluster for the integration tests; plus scripts for a Linode cluster.
 
 This build runs `observe` and `mirror` mode. `understudy validate` lists anything else a file asks for
-that isn't built yet, and any cluster it uses that has no `metrics.prometheus`, and `run` refuses such a file.
+that isn't built yet, and a target cluster that has no `metrics.prometheus`, and `run` refuses such a file. A separate
+`source.cluster` needs no metrics, because only the target's are read, so a run can replay from Confluent Cloud or MSK.
 
 **Not built yet:**
-- running without Understudy's broker metrics: every cluster a run uses (the target, and a separate `source.cluster`) needs a
-  Prometheus endpoint, and the target's must serve the metric names of [Understudy's exporter rules](telemetry/kafka-broker-rules.yaml).
-  `validate` and `run` refuse a cluster with no endpoint; with other names (Confluent for Kubernetes', CP Ansible's or your own
+- running without Understudy's broker metrics on the target: the target cluster needs a Prometheus endpoint that serves the
+  metric names of [Understudy's exporter rules](telemetry/kafka-broker-rules.yaml).
+  `validate` and `run` refuse a target with no endpoint; with other names (Confluent for Kubernetes', CP Ansible's or your own
   rules) keep-up can't judge request-handler idle, under-replicated partitions or ISR shrinks, so every step is inconclusive at
-  best, and catch-up and broker-loss don't run. So **Confluent Cloud can't be tested, or replayed from, yet**: it has no JMX exporter;
+  best, and catch-up and broker-loss don't run. So **Confluent Cloud can't be tested yet**: it has no JMX exporter;
 - `shadow` replay, and traffic conditions other than `loop`;
 - `init`, `rerun` and `report`, and naming tests on `understudy run`;
 - the HTML report and the TUI;
