@@ -116,7 +116,7 @@
         "conditions": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Replay modes only. Shapes timing, never content.",
+          "description": "Replay modes only. Applied to every keep-up step, timed from the start of its measured window; catch-up and broker-loss replay without them. Shapes timing, never content.",
           "properties": {
             "jitterMs": {
               "type": "integer",
