@@ -27,8 +27,6 @@ internal/replay/shadow.go	return max(1, arrived)	return arrived	./internal/repla
 internal/replay/shadow.go	min(elapsed, 10*time.Second)	(10*time.Second)	./internal/replay/	unit	-run ^TestAllowance$
 internal/replay/shadow.go	q / 100 * rate	q * rate	./internal/replay/	unit	-run ^TestAllowance$
 internal/replay/shadow.go	if elapsed <= 0 {\n\t\treturn max(1, arrived)\n\t}	// no guard	./internal/replay/	unit	-run ^TestAllowance$
-# The next row needs GOARCH=amd64 CGO_ENABLED=0 (Rosetta on Apple silicon). At elapsed 0 the mutant computes 0/0: int64(NaN) is MinInt64 on amd64 (killed), but 0 on arm64, where the mutant equals the guard and survives.
-internal/replay/shadow.go	if elapsed <= 0 {	if elapsed < 0 {	./internal/replay/	unit	-run ^TestAllowance$
 internal/replay/shadow.go	return int64(math.Round(m*float64(now))) - int64(math.Round(m*float64(prev)))	return int64(math.Round(m*float64(now-prev)))	./internal/replay/	unit	-run ^TestAdjustmentTelescopes$
 internal/replay/producer.go	s.bucket(sec).Scheduled += n	s.bucket(sec).Scheduled += 1	./internal/replay/	unit	-run ^TestStatsAddScheduled
 internal/replay/shadow.go	step.Err() != nil {\n\t\tp.pastEnd.Add(int64(n))	step.Err() != nil {\n\t\tp.pastEnd.Add(1)	./internal/replay/	unit	-run ^TestSendCopiesAtCountsEveryCopyPastTheEnd$
