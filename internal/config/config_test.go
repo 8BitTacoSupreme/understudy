@@ -549,12 +549,17 @@ func TestUnsupported(t *testing.T) {
 		t.Errorf("mirror mode is built; got %q", got)
 	}
 	for _, want := range []string{
-		"source.conditions: only loop is built (jitterMs and events are not)",
 		"flink: not built yet",
 		"output.formats: html is not built yet",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Unsupported() is missing %q; got:\n%s", want, got)
+		}
+	}
+	// Traffic conditions are built (R18): the example's burst and pause list nothing.
+	for _, u := range ex.Unsupported() {
+		if strings.HasPrefix(u, "source.conditions") {
+			t.Errorf("Unsupported() lists %q: source.conditions is built", u)
 		}
 	}
 	// Broker-loss is built for mirror mode, which the example is, with broker-loss on.
@@ -606,18 +611,21 @@ func TestUnsupported(t *testing.T) {
 	if u := mustLoad(t, loop, benchEnv).Unsupported(); len(u) != 0 {
 		t.Errorf("mirror with loop should be runnable, got %q", u)
 	}
-	// Keep-up replays the same window at every step; replaying a longer stretch instead
-	// (loop: false) isn't built.
+	// loop: false replays the window once per keep-up step (R10): runnable.
 	stretch := edit(t, loop, "    loop: true\n", "    loop: false\n")
-	if got := strings.Join(mustLoad(t, stretch, benchEnv).Unsupported(), "\n"); !strings.Contains(got, "source.conditions.loop: false is not built") {
-		t.Errorf("loop: false should be unsupported; got %q", got)
+	if u := mustLoad(t, stretch, benchEnv).Unsupported(); len(u) != 0 {
+		t.Errorf("mirror with loop: false should be runnable, got %q", u)
 	}
 	if c := mustLoad(t, edit(t, loop, "  conditions:\n    loop: true\n", "  conditions: {}\n"), benchEnv); !*c.Source.Conditions.Loop {
 		t.Error("loop defaults to true in mirror mode")
 	}
 	events := edit(t, loop, "    loop: true\n", "    loop: true\n    events:\n      - at: 1m\n        pause: 10s\n")
-	if got := strings.Join(mustLoad(t, events, benchEnv).Unsupported(), "\n"); !strings.Contains(got, "source.conditions: only loop is built") {
-		t.Errorf("events without jitter should be unsupported; got %q", got)
+	if u := mustLoad(t, events, benchEnv).Unsupported(); len(u) != 0 {
+		t.Errorf("mirror with events should be runnable, got %q", u)
+	}
+	all := edit(t, events, "    loop: true\n", "    jitterMs: 20\n    loop: false\n")
+	if u := mustLoad(t, all, benchEnv).Unsupported(); len(u) != 0 {
+		t.Errorf("mirror with jitter, events and loop: false should be runnable, got %q", u)
 	}
 	shadow := edit(t, edit(t, validMirror, "  mode: mirror\n", "  mode: shadow\n  cluster: other\n"),
 		"  window:\n    from: \"2026-10-31T21:00:00Z\"\n    to: \"2026-11-01T01:00:00Z\"\n", "")
@@ -655,7 +663,9 @@ func TestConditionsFit(t *testing.T) {
 		return Event{At: at, Burst: &Burst{Compress: compress, Into: into}}
 	}
 	window := func(d time.Duration) func(*Fit) { return func(f *Fit) { f.Window = d } }
+	multiples := func(m ...float64) func(*Fit) { return func(f *Fit) { f.Multiples = m } }
 	const late = ": its flush or burst would land as the window closes"
+	const longer = ": a burst compresses traffic from the rest of its step"
 	for _, c := range []struct {
 		name   string
 		once   bool // loop: false
@@ -678,6 +688,20 @@ func TestConditionsFit(t *testing.T) {
 		{"a pause ending at the boundary", false, nil, []Event{pause("17m", "60s")}, nil},
 		{"a burst past the tail guard", false, nil, []Event{burst("17m59s", "60s", "2s")},
 			[]string{"events[0]: ends at 18m1s, in the last tenth of the 20m0s window (after 18m0s)" + late}},
+		// RS-T3c, RS-T4a: a burst brings forward the traffic of the rest of its step, so its
+		// compress may be no longer than that. Compress is schedule time, a record's recorded
+		// offset over the multiple (Schedule.At; U2), and so is the rest of the step: 18m of
+		// schedule time is 9m of the recording at 0.5x and 90m at 5x, either way all the step
+		// has left. The bound is the same at every multiple.
+		{"compress is the rest of its step, at 0.5x", false, multiples(0.5), []Event{burst("2m", "18m", "10s")}, nil},
+		{"compress past the rest of its step, at 0.5x", false, multiples(0.5), []Event{burst("2m", "1081s", "10s")},
+			[]string{"events[0].burst: compress (18m1s) is longer than the 18m0s left in the 20m0s window after at (2m0s)" + longer}},
+		{"compress is the rest of its step, at 5x", false, multiples(5), []Event{burst("2m", "18m", "10s")}, nil},
+		{"compress past the rest of its step, at 5x", false, multiples(5), []Event{burst("2m", "1081s", "10s")},
+			[]string{"events[0].burst: compress (18m1s) is longer than the 18m0s left in the 20m0s window after at (2m0s)" + longer}},
+		// A pause has no compress: one past the step gets only the tail's refusal.
+		{"a pause past the step", false, nil, []Event{pause("21m", "1m")},
+			[]string{"events[0]: ends at 22m0s, in the last tenth of the 20m0s window (after 18m0s)" + late}},
 		{"once: past one pass's tail at 5x", true, nil, []Event{pause("1m45s", "10s")},
 			[]string{"events[0]: ends at 1m55s, in the last tenth of the shortest window (one pass at 5x: 2m0s)" + late}},
 		{"once: ending at the boundary", true, nil, []Event{pause("1m38s", "10s")}, nil},
@@ -724,6 +748,23 @@ func TestConditionsFit(t *testing.T) {
 	if got := used.CheckFit(f); len(got) == 0 || !strings.HasPrefix(got[0], "source.conditions.loop: at 5x one pass of the 10m0s window lasts -") {
 		t.Errorf("two bursts past the pass: CheckFit = %q, want the loop refusal first", got)
 	}
+	// loop: false's pass fit is about the measured window, which is one pass long (R10's
+	// window_end). The jitter allowance lengthens the window's call (one pass plus jitterMs, so
+	// its last records aren't dropped), not the window: jitter neither rescues a pass under two
+	// scrapes nor refuses one that holds them. At 5x a 45 s window's pass is 9 s, a 50 s one's 10 s.
+	for _, c := range []struct {
+		window time.Duration
+		want   []string
+	}{
+		{45 * time.Second, []string{"source.conditions.loop: at 5x one pass of the 45s window lasts 9s, under the two scrape intervals (10s) a window needs"}},
+		{50 * time.Second, nil},
+	} {
+		jittered := &Conditions{Loop: ptr(false), JitterMs: 5000}
+		f := Fit{Step: 20 * time.Minute, Window: c.window, Multiples: []float64{1, 5}, Scrape: 5 * time.Second}
+		if got := jittered.CheckFit(f); !slices.Equal(got, c.want) {
+			t.Errorf("a %v window with 5 s of jitter: CheckFit = %q, want %q", c.window, got, c.want)
+		}
+	}
 }
 
 // Load runs the fit checks against the file's own timing, so validate catches an event that
@@ -744,6 +785,11 @@ func TestLoadChecksConditionsFit(t *testing.T) {
 	_, err = load(t, edit(t, late, "      - at: 25m\n        pause: 3m\n", "      - at: 2562047h\n        pause: 2562047h\n"), benchEnv)
 	if want := "source.conditions.events[0].pause: at plus pause ends after the longest time Understudy can hold (2562047h47m16.854775807s): an event must end within its keep-up step"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("an event whose end overflows a duration: Load error = %v\nwant it to contain %q", err, want)
+	}
+	// RS-T4a: validate catches a burst whose compress runs past the rest of its step.
+	_, err = load(t, edit(t, late, "      - at: 25m\n        pause: 3m\n", "      - at: 2m\n        burst: { compress: 1081s, into: 10s }\n"), benchEnv)
+	if want := "source.conditions.events[0].burst: compress (18m1s) is longer than the 18m0s left in the 20m0s window after at (2m0s): a burst compresses traffic from the rest of its step"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("a burst whose compress runs past its step: Load error = %v\nwant it to contain %q", err, want)
 	}
 }
 
@@ -773,7 +819,7 @@ func TestConditionsReadings(t *testing.T) {
 			t.Errorf("Readings(%v, %v) =\n  %q\nwant\n  %q", c.multiples, c.rate, got, c.want)
 		}
 	}
-	// A looped burst's compress has no bound, and at 5x it covers more of the window than a
+	// A burst's compress is bounded only by its step, and at 5x it covers more of the window than a
 	// duration holds: the reading says so instead of a saturated or wrapped time.
 	huge := &Conditions{Events: []Event{{At: "1m", Burst: &Burst{Compress: "2562047h", Into: "5s"}}}}
 	want := "events[0]: burst at 1m0s, 2562047h0m0s of step time's traffic into 5s: 2562047h0m0s of the recorded window at 1x, over 2562047h47m16.854775807s at 5x"

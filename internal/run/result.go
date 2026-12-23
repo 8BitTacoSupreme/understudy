@@ -28,8 +28,11 @@ import (
 // drain). 8: broker_loss (mirror mode: broker-loss's status, verdict, the event's times,
 // recovery, latency and sends). 9: steps[].group_e2e (mirror mode: Understudy's own group's
 // E2E in each keep-up step's window, beside the observer's, with missed: records acked during
-// the step and not fetched by the group by the step's end; reported, never judged).
-const ResultSchemaVersion = 9
+// the step and not fetched by the group by the step's end; reported, never judged). 10:
+// keep_up.seed (the jitter seed, when source.conditions.jitterMs > 0) and steps[].events (each
+// source.conditions event as it ran in that keep-up step: kind, start, end, and the records it
+// held or sent).
+const ResultSchemaVersion = 10
 
 // Result is everything a run produced. It is written as run.json, and every other output
 // file is derived from it.

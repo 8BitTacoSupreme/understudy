@@ -664,6 +664,14 @@ func (cd *Conditions) CheckFit(f Fit) []string {
 		if end := sp.End(); end > window*9/10 {
 			errs.add(fmt.Sprintf("source.conditions.events[%d]", i), "ends at %v, in the last tenth of %s: its flush or burst would land as the window closes", end, which)
 		}
+		// Rulings RS-T3c, RS-T4a: a burst brings forward the traffic of the rest of its step, so
+		// a compress longer than that is refused: a huge one would have a looped step plan
+		// billions of passes. Compress and the step are both schedule time at the step's
+		// multiple, so the bound holds at every multiple.
+		if cd.Events[i].Burst != nil && sp.Compress > f.Step-sp.At {
+			errs.add(fmt.Sprintf("source.conditions.events[%d].burst", i), "compress (%v) is longer than the %v left in the %v window after at (%v): a burst compresses traffic from the rest of its step",
+				sp.Compress, f.Step-sp.At, f.Step, sp.At)
+		}
 	}
 	return errs
 }
@@ -676,8 +684,8 @@ func (cd *Conditions) Readings(multiples []float64, recsPerSec float64) []string
 		parts := make([]string, len(multiples))
 		for j, m := range multiples {
 			records := recsPerSec * d.Seconds() * m
-			// A looped burst's compress has no bound: past a duration's range, say so rather
-			// than print a saturated or wrapped time.
+			// A burst's compress is bounded only by its step: past a duration's range, say so
+			// rather than print a saturated or wrapped time.
 			recorded := fmt.Sprintf("over %v", time.Duration(math.MaxInt64))
 			if x := float64(d) * m; x < math.MaxInt64 {
 				recorded = time.Duration(x).String()
@@ -965,12 +973,6 @@ func (c *Config) Unsupported() []string {
 	add := func(format string, a ...any) { u = append(u, fmt.Sprintf(format, a...)) }
 	if c.Source.Mode == "shadow" {
 		add("source.mode: shadow is not built yet (observe and mirror are)")
-	}
-	if cd := c.Source.Conditions; cd != nil && (cd.JitterMs != 0 || len(cd.Events) > 0) {
-		add("source.conditions: only loop is built (jitterMs and events are not)")
-	}
-	if cd := c.Source.Conditions; c.Source.Mode == "mirror" && cd != nil && !*cd.Loop {
-		add("source.conditions.loop: false is not built: keep-up replays the same window at every step, looping it")
 	}
 	if c.Flink != nil {
 		add("flink: not built yet")

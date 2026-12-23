@@ -1,6 +1,7 @@
 package run
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -66,6 +67,44 @@ func (sh shape) runSeed() *uint64 {
 	return &sh.jitter.Seed
 }
 
+// stepper is the replayer as keepUpStep uses it; *replay.Replayer satisfies it.
+type stepper interface {
+	StepWith(ctx context.Context, multiple float64, step time.Duration, c replay.Conditions) (replay.Ran, error)
+	PassLength(multiple float64, c replay.Conditions) time.Duration
+}
+
+// keepUpStep replays one keep-up step at m under sh, and sets st's window and events (Rulings
+// R1, R10, S1, S2). It is the only caller of StepWith.
+func keepUpStep(ctx context.Context, rp stepper, sh shape, st *Step, m float64, tm Timing) error {
+	st.WindowStart = st.Started.Add(tm.Warmup)
+	st.WindowEnd = st.WindowStart.Add(tm.Step)
+	if !sh.once {
+		ran, err := rp.StepWith(ctx, m, tm.Warmup+tm.Step, sh.looped(tm.Warmup))
+		st.Events = ran.Events
+		return err
+	}
+	// loop: false: the warmup loops the window, jittered, with no events. Then the window replays
+	// it once from its first record, timed from that call's own start, with its draws continuing
+	// the warmup's pass count.
+	base := 0
+	if tm.Warmup > 0 {
+		w, err := rp.StepWith(ctx, m, tm.Warmup, sh.warmup())
+		if err != nil || ctx.Err() != nil {
+			return err // stopped before the window: the default window, and no events
+		}
+		base = w.Passes
+	}
+	c := sh.pass(base)
+	n := rp.PassLength(m, c)
+	ran, err := rp.StepWith(ctx, m, n+sh.jitter.Max, c) // the jitter can carry the pass's last records past it
+	if !ran.Started.IsZero() {
+		st.WindowStart = ran.Started.UTC()
+		st.WindowEnd = st.WindowStart.Add(n)
+	}
+	st.Events = ran.Events
+	return err
+}
+
 // sessionWindow is the window the session's replayer holds: catch-up, broker-loss and
 // no-loss's drain replay it plain and looped, whatever source.conditions.loop says (R1).
 func sessionWindow(from, to time.Time) replay.Schedule {
@@ -82,22 +121,15 @@ func (e *engine) preflightConditions(windowRecords int64, windowLength time.Dura
 	}
 	fit := config.Fit{Step: tm.Step, Window: windowLength, Multiples: ku.Multiples, Scrape: e.interval()}
 	errs := cd.CheckFit(fit)
-	// Ruling RS-T3c: Load bounds a burst's end, not its compress, and a looped window always has
-	// more traffic. A burst brings forward the traffic of the rest of its step, so a compress
-	// past that is refused: a huge one would have the step plan billions of passes.
-	for i, ev := range cd.Events {
-		sp, _ := ev.Span()
-		if ev.Burst != nil && sp.Compress > tm.Step-sp.At {
-			errs = append(errs, fmt.Sprintf("source.conditions.events[%d].burst: compress (%v) is longer than the %v left in the %v window after at (%v): a burst compresses traffic from the rest of its step",
-				i, sp.Compress, tm.Step-sp.At, tm.Step, sp.At))
-		}
-	}
 	if len(errs) > 0 {
 		e.check("conditions", "fail", "%s", strings.Join(errs, "; "))
 		return shape{}, errors.New(strings.Join(errs, "; ")) // each already names its field (C-F10)
 	}
 	// R8: a seed per run, only with jitter. 53 bits, so jq and JavaScript read run.json's exactly.
 	seed := e.o.Seed
+	if cd.JitterMs <= 0 {
+		seed = 0 // no jitter, no seed, whatever Options.Seed says: a call with no events is then the zero Conditions (S6)
+	}
 	if seed == 0 && cd.JitterMs > 0 {
 		seed = rand.Uint64() & (1<<53 - 1)
 	}

@@ -1,10 +1,16 @@
 package run
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -125,6 +131,194 @@ func TestShapeCalls(t *testing.T) {
 	}
 }
 
+// stepCall is one call a fakeStepper took.
+type stepCall struct {
+	m    float64
+	step time.Duration
+	c    replay.Conditions
+}
+
+// fakeStepper is the replayer as keepUpStep sees it. It records each call and returns the
+// scripted Rans and errors in order; cancel, when set, runs during the first call (a signal
+// in it). One pass lasts 100s, whatever it is asked.
+type fakeStepper struct {
+	rans   []replay.Ran
+	errs   []error
+	cancel func()
+	calls  []stepCall
+	passes []stepCall // PassLength's arguments, step unused
+}
+
+func (f *fakeStepper) StepWith(_ context.Context, m float64, step time.Duration, c replay.Conditions) (replay.Ran, error) {
+	i := len(f.calls)
+	f.calls = append(f.calls, stepCall{m, step, c})
+	if i == 0 && f.cancel != nil {
+		f.cancel()
+	}
+	var ran replay.Ran
+	var err error
+	if i < len(f.rans) {
+		ran = f.rans[i]
+	}
+	if i < len(f.errs) {
+		err = f.errs[i]
+	}
+	return ran, err
+}
+
+func (f *fakeStepper) PassLength(m float64, c replay.Conditions) time.Duration {
+	f.passes = append(f.passes, stepCall{m: m, c: c})
+	return 100 * time.Second
+}
+
+// keepUpStep's calls (R1, R10, S1, S2, S6; Review Focus 2 and 3). The step starts at T0, with a
+// 5 s warmup and a 20 s window; the shape has jitter {7, 20ms} and a pause at 8s for 3s. The
+// fake's starts are in another zone, as time.Now's are: the window is in UTC.
+func TestKeepUpStepCalls(t *testing.T) {
+	T0 := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	zone := time.FixedZone("EST", -5*3600)
+	tm := Timing{Warmup: 5 * time.Second, Step: 20 * time.Second}
+	jit := replay.Jitter{Seed: 7, Max: 20 * time.Millisecond}
+	pause := []config.Span{{At: 8 * time.Second, Pause: 3 * time.Second}}
+	looped, once := shape{jitter: jit, events: pause}, shape{once: true, jitter: jit, events: pause}
+	at := func(d time.Duration) []replay.Event { return []replay.Event{{At: d, Pause: 3 * time.Second}} }
+	held := []replay.Realized{{Kind: "pause", Start: T0.Add(13 * time.Second), End: T0.Add(16 * time.Second), Records: 600}}
+	boom := errors.New("the reader failed")
+	// The window's call: one pass at its own start, its draws after the warmup's passes (S2),
+	// and the jitter allowance past the pass.
+	pass := func(base int) stepCall {
+		return stepCall{2, 100*time.Second + 20*time.Millisecond, replay.Conditions{Once: true, Events: at(8 * time.Second), Jitter: jit, PassBase: base}}
+	}
+	warmup := stepCall{2, 5 * time.Second, replay.Conditions{Jitter: jit}}
+	for _, c := range []struct {
+		name       string
+		sh         shape
+		tm         Timing
+		rans       []replay.Ran
+		errs       []error
+		stop       bool // a signal during the first call
+		calls      []stepCall
+		start, end time.Time
+		events     []replay.Realized
+		err        error
+	}{
+		{name: "looped: one call, the events after the warmup", sh: looped, tm: tm,
+			rans:  []replay.Ran{{Started: T0.Add(3 * time.Millisecond).In(zone), Passes: 1, Events: held}},
+			calls: []stepCall{{2, 25 * time.Second, replay.Conditions{Events: at(13 * time.Second), Jitter: jit}}},
+			start: T0.Add(5 * time.Second), end: T0.Add(25 * time.Second), events: held},
+		{name: "once, warmup 5s: the window is the second call's pass", sh: once, tm: tm,
+			rans: []replay.Ran{{Started: T0.Add(2 * time.Millisecond).In(zone), Passes: 3},
+				{Started: T0.Add(5200 * time.Millisecond).In(zone), Passes: 1, Events: held}},
+			calls: []stepCall{warmup, pass(3)},
+			start: T0.Add(5200 * time.Millisecond), end: T0.Add(105200 * time.Millisecond), events: held},
+		{name: "once, no warmup: one call, its draws from pass 0", sh: once, tm: Timing{Step: 20 * time.Second},
+			rans:  []replay.Ran{{Started: T0.Add(3 * time.Millisecond).In(zone), Passes: 1, Events: held}},
+			calls: []stepCall{pass(0)},
+			start: T0.Add(3 * time.Millisecond), end: T0.Add(100003 * time.Millisecond), events: held},
+		{name: "once, stopped in the warmup: no second call, the default window, no events", sh: once, tm: tm, stop: true,
+			rans:  []replay.Ran{{Started: T0.Add(2 * time.Millisecond).In(zone), Passes: 3}, {Started: T0.Add(5200 * time.Millisecond).In(zone), Events: held}},
+			calls: []stepCall{warmup},
+			start: T0.Add(5 * time.Second), end: T0.Add(25 * time.Second)},
+		{name: "once, the warmup fails: no second call", sh: once, tm: tm,
+			rans:  []replay.Ran{{Started: T0.Add(2 * time.Millisecond).In(zone), Passes: 3}, {Started: T0.Add(5200 * time.Millisecond).In(zone), Events: held}},
+			errs:  []error{boom},
+			calls: []stepCall{warmup},
+			start: T0.Add(5 * time.Second), end: T0.Add(25 * time.Second), err: boom},
+		{name: "once, the window's call fails before it starts: the default window", sh: once, tm: tm,
+			rans:  []replay.Ran{{Started: T0.Add(2 * time.Millisecond).In(zone), Passes: 3}, {}},
+			errs:  []error{nil, boom},
+			calls: []stepCall{warmup, pass(3)},
+			start: T0.Add(5 * time.Second), end: T0.Add(25 * time.Second), err: boom},
+		{name: "no conditions: the plain call (S6)", sh: shape{}, tm: tm,
+			rans:  []replay.Ran{{Started: T0.Add(3 * time.Millisecond).In(zone), Passes: 2}},
+			calls: []stepCall{{2, 25 * time.Second, replay.Conditions{}}},
+			start: T0.Add(5 * time.Second), end: T0.Add(25 * time.Second)},
+	} {
+		ctx, cancel := context.WithCancel(context.Background())
+		f := &fakeStepper{rans: c.rans, errs: c.errs}
+		if c.stop {
+			f.cancel = cancel
+		}
+		st := Step{Started: T0}
+		err := keepUpStep(ctx, f, c.sh, &st, 2, c.tm)
+		cancel()
+		if !reflect.DeepEqual(f.calls, c.calls) {
+			t.Errorf("%s: calls =\n  %+v\nwant\n  %+v", c.name, f.calls, c.calls)
+		}
+		// == compares the location too: the window is UTC.
+		if st.WindowStart != c.start || st.WindowEnd != c.end {
+			t.Errorf("%s: window = [%v, %v], want [%v, %v]", c.name, st.WindowStart, st.WindowEnd, c.start, c.end)
+		}
+		if !reflect.DeepEqual(st.Events, c.events) {
+			t.Errorf("%s: events = %+v, want %+v", c.name, st.Events, c.events)
+		}
+		if err != c.err {
+			t.Errorf("%s: error = %v, want %v", c.name, err, c.err)
+		}
+		// The pass's length is asked at the step's multiple, under the window's own conditions.
+		if len(c.calls) > 0 && c.calls[len(c.calls)-1].c.Once {
+			if want := []stepCall{{m: 2, c: c.calls[len(c.calls)-1].c}}; !reflect.DeepEqual(f.passes, want) {
+				t.Errorf("%s: PassLength asked %+v, want %+v", c.name, f.passes, want)
+			}
+		}
+	}
+}
+
+// U14: keep-up's steps are the only shaped calls. Every StepWith call is in keepUpStep, and
+// keepUpStep is called once, from keepUp: catch-up, broker-loss and no-loss's drain call Step or
+// StepUntil, which take no conditions.
+func TestConditionsReachOnlyKeepUpSteps(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stepWith, keepUpSteps []string // the FuncDecl each call is in
+	fset := token.NewFileSet()
+	parsed := 0
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parsed++
+		for _, d := range f.Decls {
+			fd, ok := d.(*ast.FuncDecl)
+			if !ok {
+				continue
+			}
+			ast.Inspect(fd, func(n ast.Node) bool {
+				c, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				switch fun := c.Fun.(type) {
+				case *ast.SelectorExpr:
+					if fun.Sel.Name == "StepWith" {
+						stepWith = append(stepWith, fd.Name.Name)
+					}
+				case *ast.Ident:
+					if fun.Name == "keepUpStep" {
+						keepUpSteps = append(keepUpSteps, fd.Name.Name)
+					}
+				}
+				return true
+			})
+		}
+	}
+	if parsed == 0 {
+		t.Fatal("no non-test .go files parsed")
+	}
+	if len(stepWith) == 0 || slices.ContainsFunc(stepWith, func(fn string) bool { return fn != "keepUpStep" }) {
+		t.Errorf("StepWith is called in %q, want at least once, and only in keepUpStep", stepWith)
+	}
+	if !slices.Equal(keepUpSteps, []string{"keepUp"}) {
+		t.Errorf("keepUpStep is called in %q, want exactly once, in keepUp", keepUpSteps)
+	}
+}
+
 // U14: catch-up, broker-loss and no-loss's drain replay the session's window, which loops
 // and carries no conditions. sessionWindow takes no config, so a config's loop: false can't
 // reach it: the window below is one's.
@@ -232,6 +426,13 @@ func TestPreflightConditions(t *testing.T) {
 		{name: "jitter with Options.Seed", conditions: "\n    jitterMs: 20", seed: 99, records: 1000, length: 10 * time.Second,
 			checks: []Check{{"conditions", "pass", "jitter up to 20 ms (seed 99); keep-up steps only"}},
 			shape:  shape{jitter: replay.Jitter{Seed: 99, Max: 20 * time.Millisecond}}},
+		// Options.Seed without jitter is no jitter: the shape's Jitter is zero, seed and all, so
+		// loop: false's warmup call, with no events, is the zero Conditions (S6).
+		{name: "a pause with Options.Seed and no jitter", conditions: pauseAt("8s", "3s"), seed: 99, records: 1000, length: 10 * time.Second,
+			checks: []Check{{"conditions", "pass", "pause at 8s (3s); keep-up steps only"}}, shape: pause8s},
+		{name: "loop: false with Options.Seed and no jitter", conditions: "\n    loop: false", seed: 99, records: 1000, length: 40 * time.Second,
+			checks: []Check{{"conditions", "pass", "each step's window replays the window once; keep-up steps only"}},
+			shape:  shape{once: true}},
 		// 100,000 records in 10 s: the pause holds 60,000 at 2x.
 		{name: "a pause past the producer's buffer", conditions: pauseAt("8s", "3s"), records: 100000, length: 10 * time.Second,
 			checks: []Check{{"conditions", "pass", "pause at 8s (3s); keep-up steps only"},
@@ -241,9 +442,10 @@ func TestPreflightConditions(t *testing.T) {
 		{name: "loop: false alone", conditions: "\n    loop: false", records: 1000, length: 40 * time.Second,
 			checks: []Check{{"conditions", "pass", "each step's window replays the window once; keep-up steps only"}},
 			shape:  shape{once: true}},
-		// RS-T3c: Load bounds a burst's end, not its compress.
-		{name: "a burst whose compress runs past the step", conditions: burstAt("2s", "2562047h", "5s"), records: 1000, length: 10 * time.Second,
-			checks: []Check{{"conditions", "fail", "source.conditions.events[0].burst: compress (2562047h0m0s) is longer than the 18s left in the 20s window after at (2s): a burst compresses traffic from the rest of its step"}},
+		// RS-T3c, RS-T4a: CheckFit bounds a burst's compress by the rest of its step, which Load
+		// checked against the file's 20-minute step and preflight checks against the run's 20 s.
+		{name: "a burst whose compress runs past the step", conditions: burstAt("2s", "19s", "5s"), records: 1000, length: 10 * time.Second,
+			checks: []Check{{"conditions", "fail", "source.conditions.events[0].burst: compress (19s) is longer than the 18s left in the 20s window after at (2s): a burst compresses traffic from the rest of its step"}},
 			failed: true},
 		{name: "a burst whose compress ends with the step", conditions: burstAt("14s", "6s", "1s"), records: 1000, length: 10 * time.Second,
 			checks: []Check{{"conditions", "pass", "burst at 14s (6s into 1s); keep-up steps only"}},

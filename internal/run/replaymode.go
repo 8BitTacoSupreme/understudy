@@ -32,6 +32,7 @@ type KeepUp struct {
 	CapacityLow  float64 `json:"capacity_low"`
 	CapacityHigh float64 `json:"capacity_high"`
 	Verdict      string  `json:"verdict"`
+	Seed         *uint64 `json:"seed,omitempty"` // the jitter seed: present only when jitterMs > 0 (R8, R15)
 }
 
 // ReplayInfo is what the replay read and where it wrote.
@@ -285,6 +286,7 @@ func (e *engine) keepUp(ctx context.Context, s *session) (aborted bool) {
 	tm := e.timing()
 	e.logf("keep-up: %d records in the window; steps of %v warmup + %v window; scrape every %v (Ctrl-C stops and writes a partial report)",
 		p.ranges.Offsets(), tm.Warmup, tm.Step, e.interval())
+	r.KeepUp.Seed = p.shape.runSeed()
 	ku := cfg.Tests.KeepUp
 	for i := 0; ; i++ {
 		m, refine, ok := nextMultiple(ku.Multiples, *ku.RefineSteps, r.KeepUp.Steps)
@@ -294,8 +296,6 @@ func (e *engine) keepUp(ctx context.Context, s *session) (aborted bool) {
 		// Before the step's clock starts, so the reset doesn't eat its warmup.
 		rerr := s.resetGroup(ctx, e.topics)
 		st := Step{Index: i, Multiple: m, Refine: refine, Started: time.Now().UTC()}
-		st.WindowStart = st.Started.Add(tm.Warmup)
-		st.WindowEnd = st.WindowStart.Add(tm.Step)
 		e.logf("  step %d: %gx%s", i, m, map[bool]string{true: " (narrowing the range)"}[refine])
 		// Time the group's reads for this step only, after the reset. An ack still in flight
 		// from the last step is never timed: the joiner skips acks of records sent before this.
@@ -303,7 +303,7 @@ func (e *engine) keepUp(ctx context.Context, s *session) (aborted bool) {
 			s.j.StartGroupTiming()
 		}
 		connects := s.rp.ReaderConnects()
-		serr := s.rp.Step(ctx, m, tm.Warmup+tm.Step)
+		serr := keepUpStep(ctx, s.rp, p.shape, &st, m, tm)
 		st.ReaderConnections = s.rp.ReaderConnects() - connects
 		// Let the window's last scrape, acks and reads land.
 		select {
