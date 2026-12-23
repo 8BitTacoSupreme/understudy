@@ -1110,3 +1110,138 @@ func TestMarkdownGroupE2ECell(t *testing.T) {
 		t.Errorf("report.md lacks the group note as its own paragraph")
 	}
 }
+
+// conditionsSample is keepUpSample run under jitter 20 (seed 99), a pause at 8s for 3s and a
+// burst at 14s (4s into 1s), looped or not.
+func conditionsSample(loop bool) *run.Result {
+	r := keepUpSample()
+	r.Config.Source.Conditions = &config.Conditions{JitterMs: 20, Loop: &loop, Events: []config.Event{
+		{At: "8s", Pause: "3s"}, {At: "14s", Burst: &config.Burst{Compress: "4s", Into: "1s"}}}}
+	seed := uint64(99)
+	r.KeepUp.Seed = &seed
+	return r
+}
+
+// conditionsNote is the keep-up section's note on conditions; its last sentence is C-F14's.
+const conditionsNote = "Conditions shape keep-up's steps only, timed from the start of each step's window: catch-up, broker-loss and no-loss's drain replay without them. A pause holds the records due during it and sends them at its end, in each partition's order; a burst sends compress of the step's traffic within into and brings the rest forward. Jitter delays each record by up to jitterMs before either, and since a partition never sends a record before the one ahead of it, jitter wider than a partition's gap between records clumps them. Send delay is measured against the shaped schedule. Time to ack and E2E start when a record is handed to Understudy's producer, so a pause's hold is in neither; a flush that fills the producer's buffer (50,000 records or 32 MB) shows as send delay and in the kept schedule, and what waits in the buffer is in time to ack and E2E too. Steps are judged as usual." +
+	" A record gets the same jitter in every looped step; with loop: false, each window's draws continue from its warmup's passes, so a record's jitter can differ between steps."
+
+// R16: right after the "Replayed …" line, one sentence names the conditions, the seed with the
+// jitter; with loop: false it says the windows differ in length. The Replayed line and the
+// reader's sentence agree with it (final review I2): with loop: false a step's window is one
+// pass of the source window, not stepMinutes, and a warmup opens a second reader client.
+func TestKeepUpConditionsSentence(t *testing.T) {
+	const differ = " Windows differ in length by multiple (steps.csv's window_seconds)."
+	const looped, once = "in steps of 5 s warmup + 20 s window.", "in steps of 5 s warmup + one pass of the window at the step's multiple."
+	const oneClient, twoClients = "(one client per step; steps.csv has each step's count).", "(two clients per step, the warmup's and the window's pass; steps.csv has each step's count)."
+	for _, c := range []struct {
+		name             string
+		loop             bool
+		warmup           float64
+		replayed, reader string
+		want             string
+	}{
+		{"looped", true, 5, looped, oneClient, "Each keep-up step ran under source.conditions, timed from its window's start: jitter up to 20 ms (seed 99), pause at 8s (3s), burst at 14s (4s into 1s). Catch-up and broker-loss replay without them."},
+		{"loop: false", false, 5, once, twoClients, "Each keep-up step ran under source.conditions, timed from its window's start: jitter up to 20 ms (seed 99), pause at 8s (3s), burst at 14s (4s into 1s), each step's window replays the window once. Catch-up and broker-loss replay without them." + differ},
+		{"loop: false, no warmup: one call, so one client", false, 0, strings.Replace(once, "5 s warmup", "0 s warmup", 1), oneClient,
+			"Each keep-up step ran under source.conditions, timed from its window's start: jitter up to 20 ms (seed 99), pause at 8s (3s), burst at 14s (4s into 1s), each step's window replays the window once. Catch-up and broker-loss replay without them." + differ},
+	} {
+		r := conditionsSample(c.loop)
+		r.KeepUp.WarmupSeconds = c.warmup
+		md := Markdown(r)
+		if want := c.replayed + "\n" + c.want + "\nThe replay reader opened 5 broker connections on cluster g " + c.reader + "\n"; !strings.Contains(md, want) {
+			t.Errorf("%s: report.md lacks the Replayed line's end, the sentence and the reader's:\n  %q", c.name, want)
+		}
+		if got := strings.Count(md, differ); got != map[bool]int{true: 0, false: 1}[c.loop] {
+			t.Errorf("%s: %q appears %d times", c.name, differ, got)
+		}
+	}
+}
+
+// R16: after the keep-up table and the group E2E note, the events as each step ran them (UTC,
+// to the millisecond, whatever zone they carry), then the note. With jitter alone there is no
+// event, so no table, but the note stays.
+func TestKeepUpConditionsTable(t *testing.T) {
+	r := conditionsSample(true)
+	r.KeepUp.Steps[0].GroupE2E = run.GroupE2E{Members: 1}
+	t0 := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	at := func(d time.Duration) time.Time { return t0.Add(d).In(time.FixedZone("EST", -5*3600)) }
+	r.KeepUp.Steps[0].Events = []replay.Realized{
+		{Kind: "pause", Start: at(13 * time.Second), End: at(16 * time.Second), Records: 600},
+		{Kind: "burst", Start: at(19 * time.Second), End: at(20 * time.Second), Records: 200}}
+	r.KeepUp.Steps[1].Events = []replay.Realized{
+		{Kind: "pause", Start: at(63 * time.Second), End: at(66 * time.Second), Records: 1200},
+		{Kind: "burst", Start: at(69500 * time.Millisecond), End: at(70500 * time.Millisecond), Records: 400}}
+	const table = "**Conditions per step**\n\n" +
+		"| Step | Multiple | Event | From | To | Records |\n" +
+		"|---|---|---|---|---|---|\n" +
+		"| 0 | 1x | pause 3s, then flush | 12:00:13.000Z | 12:00:16.000Z | 600 |\n" +
+		"| 0 | 1x | burst 4s into 1s | 12:00:19.000Z | 12:00:20.000Z | 200 |\n" +
+		"| 1 | 2x | pause 3s, then flush | 12:01:03.000Z | 12:01:06.000Z | 1200 |\n" +
+		"| 1 | 2x | burst 4s into 1s | 12:01:09.500Z | 12:01:10.500Z | 400 |\n\n"
+	md := Markdown(r)
+	group, tbl, note, preflight := strings.Index(md, "Group E2E is Understudy's own"), strings.Index(md, table), strings.Index(md, "\n\n"+conditionsNote+"\n\n"), strings.Index(md, "## Preflight")
+	if tbl < 0 {
+		t.Errorf("report.md lacks the table:\n%s", table)
+	}
+	if note < 0 {
+		t.Errorf("report.md lacks the note as its own paragraph:\n  %q", conditionsNote)
+	}
+	if !(group >= 0 && group < tbl && tbl < note && note < preflight) {
+		t.Errorf("positions: group note %d, table %d, note %d, Preflight %d; want them in that order", group, tbl, note, preflight)
+	}
+
+	// A Result whose config doesn't list a step's event, with no conditions or fewer events than
+	// the step ran, names that event by its kind alone rather than panicking.
+	for _, c := range []struct {
+		name string
+		cd   *config.Conditions
+		want string
+	}{
+		{"no conditions", nil, "| 0 | 1x | pause | 12:00:13.000Z | 12:00:16.000Z | 600 |\n| 0 | 1x | burst | 12:00:19.000Z | 12:00:20.000Z | 200 |\n"},
+		{"fewer events than the step ran", &config.Conditions{Events: r.Config.Source.Conditions.Events[:1]},
+			"| 0 | 1x | pause 3s, then flush | 12:00:13.000Z | 12:00:16.000Z | 600 |\n| 0 | 1x | burst | 12:00:19.000Z | 12:00:20.000Z | 200 |\n"},
+	} {
+		unlisted := conditionsSample(true)
+		unlisted.KeepUp.Steps[0].Events = r.KeepUp.Steps[0].Events
+		unlisted.Config.Source.Conditions = c.cd
+		if md := Markdown(unlisted); !strings.Contains(md, c.want) {
+			t.Errorf("%s: report.md lacks the rows:\n%s", c.name, c.want)
+		}
+	}
+
+	md = Markdown(conditionsSample(true)) // jitter, but no step carries events
+	if strings.Contains(md, "Conditions per step") {
+		t.Error("a table with no events")
+	}
+	if !strings.Contains(md, "\n\n"+conditionsNote+"\n\n") {
+		t.Error("the note is missing when no step carries events")
+	}
+}
+
+// Review Focus 5: conditions: {} or loop: true alone is no conditions, so report.md is byte for
+// byte the one without a conditions block.
+func TestKeepUpWithoutConditionsIsUnchanged(t *testing.T) {
+	plain := Markdown(keepUpSample())
+	looped := true
+	for _, c := range []struct {
+		name string
+		cd   *config.Conditions
+	}{
+		{"no conditions block", nil},
+		{"conditions: {}", &config.Conditions{}},
+		{"loop: true only", &config.Conditions{Loop: &looped}},
+	} {
+		r := keepUpSample()
+		r.Config.Source.Conditions = c.cd
+		md := Markdown(r)
+		for _, s := range []string{"source.conditions", "Conditions per step", "Conditions shape"} {
+			if strings.Contains(md, s) {
+				t.Errorf("%s: report.md contains %q", c.name, s)
+			}
+		}
+		if md != plain {
+			t.Errorf("%s: report.md differs from the run without a conditions block", c.name)
+		}
+	}
+}

@@ -1,0 +1,334 @@
+# Mutations for traffic conditions (M5 5.1): the Timeline, jitter, the send-time line, the fit checks, keep-up's calls and the outputs.
+# Columns (TAB-separated): file, old, new, package[, tags[, go test args]].
+# Rows tagged integration need the all-in-one lab and UNDERSTUDY_IT_BOOTSTRAP=localhost:9092. Run them 3 times.
+# The Timeline (U1-U3, Review Focus 1). The two `g += e.Compress - e.Into` lines are the same text in T and In, so each row anchors on its branch's return.
+internal/replay/conditions.go	float64(e.Into)/float64(e.Compress)	float64(e.Compress)/float64(e.Into)	./internal/replay/
+internal/replay/conditions.go	return e.At + time.Duration(float64(y-s)*float64(e.Into)/float64(e.Compress)), i\n\t\t}\n\t\tg += e.Compress - e.Into	return e.At + time.Duration(float64(y-s)*float64(e.Into)/float64(e.Compress)), i\n\t\t}\n\t\t// g not accumulated	./internal/replay/
+internal/replay/conditions.go	return e.At + g + time.Duration(float64(t-e.At)*float64(e.Compress)/float64(e.Into))\n\t\t}\n\t\tg += e.Compress - e.Into	return e.At + g + time.Duration(float64(t-e.At)*float64(e.Compress)/float64(e.Into))\n\t\t}\n\t\t// g not accumulated	./internal/replay/
+internal/replay/conditions.go	return e.At + e.Pause, i	return e.At, i	./internal/replay/
+internal/replay/conditions.go	s := e.At + g	s := e.At	./internal/replay/
+internal/replay/conditions.go	if t < e.At+e.Pause {	if false {	./internal/replay/
+internal/replay/conditions.go	if t < e.At+e.Into {	if false {	./internal/replay/
+# The zero Timeline is the identity: no event row reaches its path, and an identity stub passed it.
+internal/replay/conditions.go	}\n\treturn y - g, -1	}\n\treturn 0, -1	./internal/replay/
+internal/replay/conditions.go	}\n\treturn t + g	}\n\treturn 0	./internal/replay/
+# The schedule follows the Timeline (U3, U4).
+internal/replay/schedule.go	s.Timeline.In(step)	step	./internal/replay/
+internal/replay/schedule.go	if !s.Loop {	if false {	./internal/replay/
+internal/replay/schedule.go	pass+s.JitterMax {	pass {	./internal/replay/
+internal/replay/schedule.go	t, _ := s.Timeline.T(s.Period())	t := s.Period()	./internal/replay/
+# The jitter draw (U8).
+internal/replay/conditions.go	0xbf58476d1ce4e5b9	0xbf58476d1ce4e5b8	./internal/replay/
+internal/replay/conditions.go	uint64(offset), uint64(pass)}	uint64(offset)}	./internal/replay/
+internal/replay/conditions.go	uint64(j.Max/time.Microsecond)+1)	uint64(j.Max/time.Microsecond))	./internal/replay/
+# `j.Max <= 0` -> `j.Max < 0` is an equivalent mutant (at Max 0 the modulus is 1, so the draw is 0 either way): this row shows Max 0 takes the guard instead.
+internal/replay/conditions.go	if j.Max <= 0 {\n\t\treturn 0	if j.Max <= 0 {\n\t\treturn time.Microsecond	./internal/replay/
+# The send-time line (S6, U9): with no conditions a due time is today's byte for byte. S6's known-bad, an always-on 1 µs (replay.tsv's send-time row zeroes it).
+internal/replay/conditions.go	return start.Add(clock.Next(k.s.At(ts, k.pass))), -1	return start.Add(clock.Next(k.s.At(ts, k.pass)) + time.Microsecond), -1	./internal/replay/	unit	-run ^TestPlainSendTimeIsTodays$
+# The shaped line (S2, S6, U5-U7). Each row below runs only the test that must kill it.
+# No row turns the plain branch off (`if k.plain {` -> `if false {`): without conditions the shaped line gives the same due times, so only the cost differs (R19's A/B gate). The plain line's two rows die only when that branch is taken, which shows it is.
+internal/replay/conditions.go	c.Jitter.Max <= 0 && !c.Once,	c.Jitter.Max <= 0,	./internal/replay/	unit	-run ^TestShaperIsPlainOnlyWithoutConditions$
+internal/replay/conditions.go	len(c.Events) == 0 && c.Jitter.Max	c.Jitter.Max	./internal/replay/	unit	-run ^TestShaperIsPlainOnlyWithoutConditions$
+internal/replay/conditions.go	0 && c.Jitter.Max <= 0 && !c.Once	0 && !c.Once	./internal/replay/	unit	-run ^TestShaperIsPlainOnlyWithoutConditions$
+internal/replay/conditions.go	return clock.Next(t), ev	return t, ev	./internal/replay/	unit	-run ^TestJitterClumpsAndNeverReorders$
+internal/replay/conditions.go	t, ev := tl.T(x + draw)\n\treturn clock.Next(t), ev	t, ev := tl.T(x)\n\treturn clock.Next(t + draw), ev	./internal/replay/	unit	-run ^TestJitterComesBeforeEvents$
+internal/replay/conditions.go	return e.At + e.Pause, i	return y - g + e.Pause, i	./internal/replay/	unit	-run ^TestPauseKeepsLogOrder$
+internal/replay/conditions.go	drawPass: c.PassBase + pass,	drawPass: pass,	./internal/replay/	unit	-run ^TestShapedSendTimeContinuesThePassCount$
+internal/replay/conditions.go	topic:    topicHash(topic),	topic:    0,	./internal/replay/	unit	-run ^TestShapedSendTimeContinuesThePassCount$
+internal/replay/conditions.go	part:     partition,	part:     0,	./internal/replay/	unit	-run ^TestShapedSendTimeContinuesThePassCount$
+internal/replay/conditions.go	jit:      c.Jitter,	jit:      Jitter{},	./internal/replay/	unit	-run ^TestShapedSendTimeContinuesThePassCount$
+internal/replay/conditions.go	k.jit.draw(k.topic, k.part, offset, k.drawPass)	k.jit.draw(k.topic, k.part, 0, k.drawPass)	./internal/replay/	unit	-run ^TestShapedSendTimeContinuesThePassCount$
+internal/replay/conditions.go	at, ev := shapedAt(clock, k.s.Timeline,	at, ev := shapedAt(clock, Timeline{},	./internal/replay/	unit	-run ^TestShapedSendTimeFollowsTheEvents$
+internal/replay/conditions.go	return start.Add(at), ev	return start.Add(at), min(ev, -1)	./internal/replay/	unit	-run ^TestShapedSendTimeFollowsTheEvents$
+# Realized events and the tally (U13, R15, R19).
+internal/replay/conditions.go	at := start.Add(e.At).UTC()	at := time.Time{}.Add(e.At).UTC()	./internal/replay/	unit	-run ^TestRealizedEvents$
+internal/replay/conditions.go	at := start.Add(e.At).UTC()	at := start.Add(e.At)	./internal/replay/	unit	-run ^TestRealizedEvents$
+internal/replay/conditions.go	End: at.Add(e.Pause)	End: at.Add(e.Into)	./internal/replay/	unit	-run ^TestRealizedEvents$
+internal/replay/conditions.go	End: at.Add(e.Into)	End: at.Add(e.Compress)	./internal/replay/	unit	-run ^TestRealizedEvents$
+internal/replay/conditions.go	if start.IsZero() || len(events) == 0 {	if len(events) == 0 {	./internal/replay/	unit	-run ^TestRealizedEvents$
+internal/replay/conditions.go	t.n[i] += c	t.n[i] = c	./internal/replay/	unit	-run ^TestTallyAddsEachSendersCounts$
+internal/replay/conditions.go	t.mu.Lock()\n\tdefer t.mu.Unlock()	// no lock	./internal/replay/	unit	-race -run ^TestTallyAddsEachSendersCounts$
+# Replayer.PassLength (R10): one pass at the call's multiple, under its events.
+internal/replay/step.go	s.Multiple, s.Timeline = multiple, NewTimeline(c.Events)	s.Multiple = multiple	./internal/replay/	unit	-run ^TestReplayerPassLength$
+internal/replay/step.go	s.Multiple, s.Timeline = multiple, NewTimeline(c.Events)	s.Timeline = NewTimeline(c.Events)	./internal/replay/	unit	-run ^TestReplayerPassLength$
+# StepWith and StepUntil without a broker (R1, R10, S2): a replayer with no routes runs a call end to end. The senders' lines need records, so they stay live-only.
+internal/replay/step.go	s.Timeline, s.JitterMax = NewTimeline(c.Events), c.Jitter.Max	s.JitterMax = c.Jitter.Max	./internal/replay/	unit	-run ^TestStepWithSetsUpTheCall$
+internal/replay/step.go	NewTimeline(c.Events), c.Jitter.Max	NewTimeline(c.Events), 0	./internal/replay/	unit	-run ^TestStepWithSetsUpTheCall$
+internal/replay/step.go	if c.Once {	if false {	./internal/replay/	unit	-run ^TestStepWithSetsUpTheCall$
+internal/replay/step.go	ran.Started = start	_ = start	./internal/replay/	unit	-run ^TestStepWithSetsUpTheCall$
+internal/replay/step.go	ran.Passes = s.Passes(step)	// passes not recorded	./internal/replay/	unit	-run ^TestStepWithSetsUpTheCall$
+internal/replay/step.go	ran.Events = realized(ran.Started, c.Events, t.n)	// events not recorded	./internal/replay/	unit	-run ^TestStepWithSetsUpTheCall$
+internal/replay/step.go	multiple, step, c, &ran, t)	multiple, step, Conditions{}, &ran, t)	./internal/replay/	unit	-run ^TestStepWithSetsUpTheCall$
+internal/replay/step.go	step, Conditions{}, nil, nil)	step, Conditions{Once: true}, nil, nil)	./internal/replay/	unit	-run ^TestStepUntilTakesNoConditions$
+# The fit checks (U10, R13, R14, S1, S2, S7, Review Focus 4). The looped and once tail guards share one line, so its two rows cover both.
+internal/config/config.go	errs.add(p+".burst.into", "must be longer than 0")	// no into check	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	sp.Into >= sp.Compress:	sp.Into > sp.Compress:	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	errs.add(p+".pause", "must be longer than 0")	// no pause check	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	spans[i].At < end {	spans[i].At <= end {	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	spans[i].At < end {	false {	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	end > window*9/10 {	end >= window*9/10 {	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	end > window*9/10 {	end > window*9/10 && false {	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	top = slices.Max(f.Multiples)	top = slices.Min(f.Multiples)	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	pass -= sp.Compress - sp.Into	_ = sp	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	if pass < 2*f.Scrape {	if pass < 1*f.Scrape {	./internal/config/	unit	-run ^TestConditionsFit$
+# Without the parse error's early return, the overflow rows gain a second message (the shape check on the unparsed span).
+internal/config/config.go	errs = append(errs, fmt.Sprintf("source.conditions.events[%d].%v", i, err))\n\t\t\treturn errs	errs = append(errs, fmt.Sprintf("source.conditions.events[%d].%v", i, err))	./internal/config/	unit	-run ^TestConditionsFit$
+# C-F11 (a nil Loop is looped), a nil Conditions, and no Multiples as 1x.
+internal/config/config.go	if cd.Loop != nil && !*cd.Loop {	if cd.Loop == nil || !*cd.Loop {	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	if cd == nil {\n\t\treturn nil	if cd == nil {\n\t\treturn []string{"nil"}	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	top := 1.0	top := 0.5	./internal/config/	unit	-run ^TestConditionsFit$
+# Span and End: each event's end, and the field a duration that overflows is named by.
+internal/config/config.go	return s.At + s.Pause + s.Into	return s.At + s.Pause	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	return s.At + s.Pause + s.Into	return s.At + s.Into	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	fmt.Errorf("at: %w", err)	fmt.Errorf("pause: %w", err)	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	fmt.Errorf("pause: %w", err)	fmt.Errorf("at: %w", err)	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	fmt.Errorf("burst: %w", err)	fmt.Errorf("burst.into: %w", err)	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	s.Into, err = time.ParseDuration(e.Burst.Into)	s.Into, err = time.ParseDuration(e.Burst.Compress)	./internal/config/	unit	-run ^TestConditionsFit$
+# Load runs the fit checks against the file's own timing (S5).
+internal/config/config.go	errs = append(errs, c.Source.Conditions.CheckFit(Fit{Step: time.Duration(*k.StepMinutes) * time.Minute, Window: to.Sub(from), Multiples: k.Multiples, Scrape: ScrapeInterval})...)	_, _, _ = k, from, to // Load's fit check removed	./internal/config/	unit	-run ^TestLoadChecksConditionsFit$
+# The readings (S8): in records with a rate, in recorded time without one; the multiple scales both.
+internal/config/config.go	case recsPerSec > 0 && j == 0:	case false:	./internal/config/	unit	-run ^TestConditionsReadings$
+internal/config/config.go	case recsPerSec > 0:	case false:	./internal/config/	unit	-run ^TestConditionsReadings$
+internal/config/config.go	if x := float64(d) * m;	if x := float64(d);	./internal/config/	unit	-run ^TestConditionsReadings$
+internal/config/config.go	records := recsPerSec * d.Seconds() * m	records := recsPerSec * d.Seconds()	./internal/config/	unit	-run ^TestConditionsReadings$
+cmd/understudy/main.go	fmt.Fprintf(stdout, "event    %s\\n", line)	_ = line	./cmd/understudy/	unit	-run ^TestValidatePrintsEachEventInStepTime$
+# Fix round 1: no duration wraps. An event's end that overflows is refused (Review Focus 4), a used-up pass stops subtracting, and a reading past a duration's range says so.
+internal/config/config.go	if s.End() < s.At {	if false {	./internal/config/	unit	-run ^TestLoadChecksConditionsFit$
+internal/config/config.go	if s.End() < s.At {	if false {	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	field, length = "burst", "into"	field, length = "pause", "pause"	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	if pass < 0 {	if false {	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	x < math.MaxInt64 {	true {	./internal/config/	unit	-run ^TestConditionsReadings$
+# Fix wave (final review M1): each fit refusal says what to change, and none prints a negative time. Bursts that use up loop: false's pass get their own refusal, naming the pass before them, and no tail guard runs against the used-up pass.
+internal/config/config.go	if pass >= 0 {\n\t\t\t\terrs.add("source.conditions.loop"	if true {\n\t\t\t\terrs.add("source.conditions.loop"	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	if pass >= 0 {\n\t\t\t\terrs.add("source.conditions.loop"	if false {\n\t\t\t\terrs.add("source.conditions.loop"	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	which lasts %v: shorten their compress, %s",\n\t\t\t\t\ttop, f.Window, full, fix)	which lasts %v: shorten their compress, %s",\n\t\t\t\t\ttop, f.Window, pass, fix)	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	window >= 0 && end > window*9/10 {	true && end > window*9/10 {	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	const fix = "lengthen source.window, lower the highest multiple, or set loop: true"	const fix = "x"	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	" or lengthen tests.keepUp.stepMinutes"	" "	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	", lengthen source.window or lower the highest multiple"	" or lengthen tests.keepUp.stepMinutes"	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	end, which, window*9/10, change)	end, which, window, change)	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	" or lengthen tests.keepUp.stepMinutes"	" "	./internal/run/	unit	-run ^TestPreflightConditions$
+# Task 4: preflight approves the conditions (U11, U14, S3, S5, S8, R8, RS-T3c, Review Focus 5). The session's window always loops; keep-up's shape places the events per call.
+internal/run/conditions.go	Length: to.Sub(from), Loop: true}	Length: to.Sub(from), Loop: false}	./internal/run/	unit	-run ^TestSessionWindowAlwaysLoops$
+internal/run/conditions.go	At: off + sp.At,	At: sp.At,	./internal/run/	unit	-run ^TestShapeCalls$
+internal/run/conditions.go	sh.eventsFrom(warmup)	sh.eventsFrom(0)	./internal/run/	unit	-run ^TestShapeCalls$
+internal/run/conditions.go	Events: sh.eventsFrom(0),	Events: sh.eventsFrom(time.Second),	./internal/run/	unit	-run ^TestShapeCalls$
+internal/run/conditions.go	Once: true,	Once: false,	./internal/run/	unit	-run ^TestShapeCalls$
+internal/run/conditions.go	PassBase: passBase}	PassBase: 0}	./internal/run/	unit	-run ^TestShapeCalls$
+internal/run/conditions.go	{ return replay.Conditions{Jitter: sh.jitter} }	{ return replay.Conditions{} }	./internal/run/	unit	-run ^TestShapeCalls$
+internal/run/conditions.go	Events: sh.eventsFrom(warmup), Jitter: sh.jitter}	Events: sh.eventsFrom(warmup)}	./internal/run/	unit	-run ^TestShapeCalls$
+internal/run/conditions.go	once: cd.Loop != nil && !*cd.Loop,	once: false,	./internal/run/	unit	-run ^TestShapeCalls$
+internal/run/conditions.go	Max: time.Duration(cd.JitterMs) * time.Millisecond	Max: time.Duration(cd.JitterMs) * time.Microsecond	./internal/run/	unit	-run ^TestShapeCalls$
+internal/run/conditions.go	sh.events = append(sh.events, sp)	_ = sp	./internal/run/	unit	-run ^TestShapeCalls$
+internal/run/conditions.go	if sh.jitter.Max <= 0 {	if false {	./internal/run/	unit	-run ^TestShapeCalls$
+internal/run/conditions.go	var out []replay.Event	out := []replay.Event{}	./internal/run/	unit	-run ^TestShapeCalls$
+internal/run/conditions.go	replay.Jitter{Seed: seed,	replay.Jitter{Seed: 0,	./internal/run/	unit	-run ^TestShapeCalls$
+# preflightConditions: no check without conditions, CheckFit on the run's timing (S5), its compress bound on the run's step (RS-T3c, moved into CheckFit by RS-T4a), one refusal without a doubled prefix (C-F10), the seed (R8), readings (S8) and S3's warnings.
+internal/run/conditions.go	if !ConditionsSet(cd) {	if ConditionsSet(cd) {	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	if !ConditionsSet(cd) {	if cd == nil {	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	errs := cd.CheckFit(fit)	errs, _ := []string(nil), fit	./internal/run/	unit	-run ^TestPreflightConditions$
+# Task 5 moved the compress bound into CheckFit, so tm is used only here: the mutant keeps it used (0*tm.Step) so that it builds.
+internal/run/conditions.go	Step: tm.Step,	Step: time.Duration(*ku.StepMinutes)*time.Minute + 0*tm.Step,	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/config/config.go	sp.Compress > f.Step-sp.At {	sp.Compress < 0 {	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/config/config.go	sp.Compress > f.Step-sp.At {	sp.Compress >= f.Step-sp.At {	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/config/config.go	if cd.Events[i].Burst != nil &&	if true &&	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	e.check("conditions", "fail", "%s", strings.Join(errs, "; "))	// no fail check	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	errors.New(strings.Join(errs, "; "))	fmt.Errorf("source.conditions: %w", errors.New(strings.Join(errs, "; ")))	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	errors.New(strings.Join(errs, "; "))	errors.Unwrap(errors.New(strings.Join(errs, "; ")))	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	seed := e.o.Seed	seed := uint64(0)	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	if seed == 0 && cd.JitterMs > 0 {	if seed == 0 {	./internal/run/	unit	-run ^TestPreflightConditions$
+# C-F13: without the 53-bit mask, a drawn seed is 2^53 or more in 1 - 2^-11 (about 99.95%) of draws, so this row dies on the bound almost every run. Run it 3 times.
+internal/run/conditions.go	rand.Uint64() & (1<<53 - 1)	rand.Uint64()	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	e.check("conditions", "pass", "%s; keep-up steps only", strings.Join(ConditionParts(cd, sh.runSeed()), ", "))	// no pass check	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	ConditionParts(cd, sh.runSeed())	ConditionParts(cd, nil)	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	e.logf("  %-4s %-22s %s", "", "", line)	_ = line	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	float64(windowRecords) / windowLength.Seconds()	float64(windowRecords)	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	e.check("conditions", "warn", "%s", w)	_ = w	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	|| (cd.Loop != nil && !*cd.Loop))	|| false)	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	(cd.JitterMs > 0 || len	(len	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	len(cd.Events) > 0 || (cd.Loop	(cd.Loop	./internal/run/	unit	-run ^TestPreflightConditions$
+# flushWarnings (S3 as the planner amended it): records only, more than the buffer, at the highest multiple, pauses only.
+internal/run/conditions.go	held > replay.MaxBufferedRecords {	held >= replay.MaxBufferedRecords {	./internal/run/	unit	-run ^TestFlushWarnings$
+internal/run/conditions.go	top := slices.Max(multiples)	top := slices.Min(multiples)	./internal/run/	unit	-run ^TestFlushWarnings$
+internal/run/conditions.go	sp.Pause.Seconds()	(sp.Pause + sp.Compress).Seconds()	./internal/run/	unit	-run ^TestFlushWarnings$
+internal/replay/producer.go	const MaxBufferedRecords = maxBufferedRecords	const MaxBufferedRecords = maxBufferedRecords + 1	./internal/run/	unit	-run ^TestFlushWarnings$
+# ConditionParts: each format, the seed only when given, durations as Span parsed them.
+internal/run/conditions.go	"jitter up to %d ms"	"jitter up to %d s"	./internal/run/	unit	-run ^TestConditionParts$
+internal/run/conditions.go	if seed != nil {	if false {	./internal/run/	unit	-run ^TestConditionParts$
+internal/run/conditions.go	" (seed %d)"	" (seed %x)"	./internal/run/	unit	-run ^TestConditionParts$
+internal/run/conditions.go	"pause at %v (%v)"	"pause at %v for %v"	./internal/run/	unit	-run ^TestConditionParts$
+internal/run/conditions.go	"burst at %v (%v into %v)"	"burst at %v (%v in %v)"	./internal/run/	unit	-run ^TestConditionParts$
+internal/run/conditions.go	"each step's window replays the window once"	"loop: false"	./internal/run/	unit	-run ^TestConditionParts$
+internal/run/conditions.go	if cd.Loop != nil && !*cd.Loop {\n\t\tparts	if false {\n\t\tparts	./internal/run/	unit	-run ^TestConditionParts$
+internal/run/conditions.go	sp.At, sp.Pause))	e.At, e.Pause))	./internal/run/	unit	-run ^TestConditionParts$
+internal/run/conditions.go	sp.At, sp.Compress, sp.Into))	e.At, e.Burst.Compress, e.Burst.Into))	./internal/run/	unit	-run ^TestConditionParts$
+# Task 5: keep-up steps run under the conditions (R1, R10, S1, S2, S6; Review Focus 2 and 3). keepUpStep's every line, against a fake replayer.
+internal/run/conditions.go	st.WindowStart = st.Started.Add(tm.Warmup)	st.WindowStart = st.Started	./internal/run/	unit	-run ^TestKeepUpStepCalls$
+internal/run/conditions.go	st.WindowEnd = st.WindowStart.Add(tm.Step)	st.WindowEnd = st.WindowStart	./internal/run/	unit	-run ^TestKeepUpStepCalls$
+internal/run/conditions.go	if !sh.once {	if true {	./internal/run/	unit	-run ^TestKeepUpStepCalls$
+internal/run/conditions.go	tm.Warmup+tm.Step, sh.looped	tm.Step, sh.looped	./internal/run/	unit	-run ^TestKeepUpStepCalls$
+internal/run/conditions.go	sh.looped(tm.Warmup)	sh.looped(0)	./internal/run/	unit	-run ^TestKeepUpStepCalls$
+internal/run/conditions.go	sh.looped(tm.Warmup))\n\t\tst.Events = ran.Events	sh.looped(tm.Warmup))\n\t\t_ = ran	./internal/run/	unit	-run ^TestKeepUpStepCalls$
+internal/run/conditions.go	if tm.Warmup > 0 {	if true {	./internal/run/	unit	-run ^TestKeepUpStepCalls$
+internal/run/conditions.go	rp.StepWith(ctx, m, tm.Warmup, sh.warmup())	rp.StepWith(ctx, m, tm.Warmup, replay.Conditions{})	./internal/run/	unit	-run ^TestKeepUpStepCalls$
+internal/run/conditions.go	if err != nil || ctx.Err() != nil {	if err != nil {	./internal/run/	unit	-run ^TestKeepUpStepCalls$
+internal/run/conditions.go	if err != nil || ctx.Err() != nil {	if ctx.Err() != nil {	./internal/run/	unit	-run ^TestKeepUpStepCalls$
+internal/run/conditions.go	base = w.Passes	_ = w	./internal/run/	unit	-run ^TestKeepUpStepCalls$
+internal/run/conditions.go	sh.pass(base)	sh.pass(0 * base)	./internal/run/	unit	-run ^TestKeepUpStepCalls$
+internal/run/conditions.go	n := rp.PassLength(m, c)	n := rp.PassLength(m, replay.Conditions{})	./internal/run/	unit	-run ^TestKeepUpStepCalls$
+internal/run/conditions.go	n+sh.jitter.Max	n	./internal/run/	unit	-run ^TestKeepUpStepCalls$
+internal/run/conditions.go	if !ran.Started.IsZero() {	if true {	./internal/run/	unit	-run ^TestKeepUpStepCalls$
+internal/run/conditions.go	st.WindowStart = ran.Started.UTC()	// window start not taken	./internal/run/	unit	-run ^TestKeepUpStepCalls$
+internal/run/conditions.go	ran.Started.UTC()	ran.Started	./internal/run/	unit	-run ^TestKeepUpStepCalls$
+internal/run/conditions.go	st.WindowStart.Add(n)	st.WindowStart.Add(tm.Step)	./internal/run/	unit	-run ^TestKeepUpStepCalls$
+# Fix wave (S2): with loop: false steps[].started keeps call 1's start; the window alone follows call 2.
+internal/run/conditions.go	st.WindowStart = ran.Started.UTC()	st.WindowStart = ran.Started.UTC()\n\t\tst.Started = ran.Started.UTC()	./internal/run/	unit	-run ^TestKeepUpStepCalls$
+internal/run/conditions.go	st.WindowEnd = st.WindowStart.Add(n)\n\t}\n\tst.Events = ran.Events	st.WindowEnd = st.WindowStart.Add(n)\n\t}\n\t// no events	./internal/run/	unit	-run ^TestKeepUpStepCalls$
+# U14: StepWith is called only in keepUpStep, and keepUpStep only from keepUp. The live row (keepUp's call shaping a real step) is Task 8's.
+internal/run/catchup.go	go func() { stepDone <- s.rp.StepUntil(ctx, until, 1, f.Limit+groupStartWait) }()	go func() { stepDone <- s.rp.StepUntil(ctx, until, 1, f.Limit+groupStartWait) }()\n\t_, _ = s.rp.StepWith(ctx, 1, 0, replay.Conditions{})	./internal/run/	unit	-run ^TestConditionsReachOnlyKeepUpSteps$
+internal/run/brokerloss.go	stepDone <- s.rp.StepUntil(ctx, until, 1, length+brokerLossAnswerWait+e.leaveWait()+f.Limit+e.interval()+time.Minute)	stepDone <- s.rp.StepUntil(ctx, until, 1, length+brokerLossAnswerWait+e.leaveWait()+f.Limit+e.interval()+time.Minute)\n\t\t_, _ = s.rp.StepWith(ctx, 1, 0, replay.Conditions{})	./internal/run/	unit	-run ^TestConditionsReachOnlyKeepUpSteps$
+internal/run/replaymode.go	serr := keepUpStep(ctx, s.rp, p.shape, &st, m, tm)	serr := s.rp.Step(ctx, m, tm.Warmup+tm.Step)	./internal/run/	unit	-run ^TestConditionsReachOnlyKeepUpSteps$
+# Options.Seed without jitter is no seed: a call with no events is then the zero Conditions, the plain call (S6). It is zeroed before the draw, so the draw's own guard (`seed == 0 && cd.JitterMs > 0`: no draw without jitter) stays observable.
+internal/run/conditions.go	if cd.JitterMs <= 0 {\n\t\tseed = 0	if false {\n\t\tseed = 0	./internal/run/	unit	-run ^TestPreflightConditions$
+# run.json schema 10 (R15, U15). The live row (keepUp storing the run's seed) is Task 8's.
+internal/run/result.go	const ResultSchemaVersion = 10	const ResultSchemaVersion = 9	./internal/run/	unit	-run ^TestResultSchemaVersionIs10$
+internal/run/keepup.go	`json:"events,omitempty"`	`json:"event,omitempty"`	./internal/run/	unit	-run ^TestConditionsJSON$
+internal/run/keepup.go	`json:"events,omitempty"`	`json:"events"`	./internal/run/	unit	-run ^TestConditionsJSON$
+internal/run/replaymode.go	`json:"seed,omitempty"`	`json:"seed"`	./internal/run/	unit	-run ^TestConditionsJSON$
+internal/run/replaymode.go	`json:"seed,omitempty"`	`json:"jitter_seed,omitempty"`	./internal/run/	unit	-run ^TestConditionsJSON$
+# U12, R18: neither Unsupported entry for conditions comes back.
+internal/config/config.go	add("flink: not built yet")\n\t}	add("flink: not built yet")\n\t}\n\tif cd := c.Source.Conditions; cd != nil && (cd.JitterMs != 0 || len(cd.Events) > 0) {\n\t\tadd("source.conditions: only loop is built (jitterMs and events are not)")\n\t}	./internal/config/	unit	-run ^TestUnsupported$
+internal/config/config.go	add("flink: not built yet")\n\t}	add("flink: not built yet")\n\t}\n\tif cd := c.Source.Conditions; c.Source.Mode == "mirror" && cd != nil && !*cd.Loop {\n\t\tadd("source.conditions.loop: false is not built: keep-up replays the same window at every step, looping it")\n\t}	./internal/config/	unit	-run ^TestUnsupported$
+# RS-T4a: CheckFit holds RS-T3c's compress bound, so validate (Load) and preflight run one rule with one message. Compress and the rest of the step are both schedule time at the step's multiple, so the bound doesn't scale with it: each scaling dies at 0.5x and at 5x.
+internal/config/config.go	sp.Compress > f.Step-sp.At {	sp.Compress < 0 {	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	sp.Compress > f.Step-sp.At {	sp.Compress >= f.Step-sp.At {	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	if cd.Events[i].Burst != nil &&	if true &&	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	sp.Compress > f.Step-sp.At {	float64(sp.Compress) > float64(f.Step-sp.At)*slices.Max(f.Multiples) {	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	sp.Compress > f.Step-sp.At {	float64(sp.Compress) > float64(f.Step-sp.At)/slices.Max(f.Multiples) {	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	sp.Compress > f.Step-sp.At {	sp.Compress < 0 {	./internal/config/	unit	-run ^TestLoadChecksConditionsFit$
+# M1: a burst at or past its step's end is refused without a negative time. At the end (left 0) needs the strict >; past it, the bare branch prints "-1m0s left".
+internal/config/config.go	left := f.Step - sp.At; left > 0 {	left := f.Step - sp.At; left >= 0 {	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	left := f.Step - sp.At; left > 0 {	left := f.Step - sp.At; true {	./internal/config/	unit	-run ^TestConditionsFit$
+# loop: false's pass fit is the measured window's, which is one pass long; the jitter allowance lengthens only the window's call (keepUpStep's n+jitter). Jitter added to the fit either way dies.
+internal/config/config.go	if pass < 2*f.Scrape {	if pass+time.Duration(cd.JitterMs)*time.Millisecond < 2*f.Scrape {	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	if pass < 2*f.Scrape {	if pass < 2*f.Scrape+time.Duration(cd.JitterMs)*time.Millisecond {	./internal/config/	unit	-run ^TestConditionsFit$
+# Task 6: the outputs say when steps ran under conditions (R16, S3, U15; Review Focus 5). flushReason: one reason per pause that held records, on a step that didn't pass, never a status change.
+internal/run/conditions.go	if v.Status == "pass" {\n\t\treturn v	if false {\n\t\treturn v	./internal/run/	unit	-run ^TestFlushReason$
+internal/run/conditions.go	ev.Kind == "pause" && ev.Records > 0	ev.Records > 0	./internal/run/	unit	-run ^TestFlushReason$
+internal/run/conditions.go	ev.Kind == "pause" && ev.Records > 0	ev.Kind == "pause" && ev.Records >= 0	./internal/run/	unit	-run ^TestFlushReason$
+internal/run/conditions.go	if delay.OK {	if true {	./internal/run/	unit	-run ^TestFlushReason$
+internal/run/conditions.go	"%.0f ms", delay.P99	"%.1f ms", delay.P99	./internal/run/	unit	-run ^TestFlushReason$
+internal/run/conditions.go	v.Reasons = append(v.Reasons, why+": send delay p99 "+p99)	v.Status = "fail"\n\t\t\tv.Reasons = append(v.Reasons, why+": send delay p99 "+p99)	./internal/run/	unit	-run ^TestFlushReason$
+# Fix wave (final review I1): the reason names the pause by its at and says what it did; only a hold past the producer's buffer (over 50,000 records) says the flush queued in Understudy's own producer.
+internal/run/conditions.go	, so the flush queued in Understudy's own producer", replay.MaxBufferedRecords)	", replay.MaxBufferedRecords)	./internal/run/	unit	-run ^TestFlushReason$
+internal/run/conditions.go	if ev.Records > replay.MaxBufferedRecords {	if ev.Records >= replay.MaxBufferedRecords {	./internal/run/	unit	-run ^TestFlushReason$
+internal/run/conditions.go	if ev.Records > replay.MaxBufferedRecords {	if ev.Records > replay.MaxBufferedRecords+1 {	./internal/run/	unit	-run ^TestFlushReason$
+internal/run/conditions.go	spans[i].At, ev.Records)	spans[i-i].At, ev.Records)	./internal/run/	unit	-run ^TestFlushReason$
+internal/run/conditions.go	held about %d records and flushed them at its end"	held %d records"	./internal/run/	unit	-run ^TestFlushReason$
+# conditionsSentence and keepUpVerdict: each part, in order, the "a, b and c" join, and the suffix only with conditions and only when a step ran.
+internal/run/conditions.go	if ConditionsSet(cd) {\n\t\tparts := sentenceParts(cd)	if cd != nil {\n\t\tparts := sentenceParts(cd)	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	+ " and " +	+ ", " +	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	if n := len(parts); n > 1 {	if n := len(parts); n > 2 {	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	" Steps ran under source.conditions: "	" Ran under source.conditions: "	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	out := ConditionParts(&config.Conditions{JitterMs: cd.JitterMs}, nil)	out := []string(nil)	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	if e.Burst != nil {\n\t\t\tbursts++	if e.Burst == nil {\n\t\t\tbursts++	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	case k.n == 1:	case false:	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	case k.n > 1:	case false:	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	fmt.Sprintf("%d %s", k.n, k.many)	k.many	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	{{bursts, "a burst", "bursts"}, {pauses, "a pause", "pauses"}}	{{pauses, "a pause", "pauses"}, {bursts, "a burst", "bursts"}}	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	"a burst", "bursts"}	"one burst", "bursts"}	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	"a burst", "bursts"}	"a burst", "burst"}	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	"a pause", "pauses"}	"one pause", "pauses"}	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	"a pause", "pauses"}	"a pause", "pause"}	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	if cd.Loop != nil && !*cd.Loop {\n\t\tout	if false {\n\t\tout	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	"the window replayed once per step"	"loop: false"	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	if len(steps) == 0 {\n\t\treturn verdictLine(steps)	if false {\n\t\treturn verdictLine(steps)	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	return verdictLine(steps) + conditionsSentence(cd)	return verdictLine(steps) + conditionsSentence(&config.Conditions{JitterMs: 1})	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	return verdictLine(steps) + conditionsSentence(cd)	return verdictLine(steps)	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+# conditionsLine: the terminal line only with conditions, with the run's seed. Its call in keepUp is live-only (see Task 6's report).
+internal/run/conditions.go	if ConditionsSet(cd) {\n\t\treturn "keep-up:	if cd != nil {\n\t\treturn "keep-up:	./internal/run/	unit	-run ^TestConditionsLine$
+internal/run/conditions.go	ConditionParts(cd, seed), ", ") + "; catch-up	ConditionParts(cd, nil), ", ") + "; catch-up	./internal/run/	unit	-run ^TestConditionsLine$
+internal/run/conditions.go	"keep-up: conditions on every step, timed from each window's start: "	"keep-up: conditions: "	./internal/run/	unit	-run ^TestConditionsLine$
+# report.md (R16): the sentence after the Replayed line, the per-step table in UTC, and the note (its last sentence is C-F14's). TestKeepUpWithoutConditionsIsUnchanged is a pin (C-F5): its kills are the two cd != nil rows.
+internal/report/markdown.go	if run.ConditionsSet(cd) {\n\t\t\tdiffer := ""	if cd != nil {\n\t\t\tdiffer := ""	./internal/report/	unit	-run ^TestKeepUpWithoutConditionsIsUnchanged$
+internal/report/markdown.go	if run.ConditionsSet(cd) {\n\t\t\tdiffer := ""	if false {\n\t\t\tdiffer := ""	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
+internal/report/markdown.go	if cd.Loop != nil && !*cd.Loop {\n\t\t\t\tdiffer	if false {\n\t\t\t\tdiffer	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
+internal/report/markdown.go	if cd.Loop != nil && !*cd.Loop {\n\t\t\t\tdiffer	if true {\n\t\t\t\tdiffer	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
+internal/report/markdown.go	run.ConditionParts(cd, ku.Seed)	run.ConditionParts(cd, nil)	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
+internal/report/markdown.go	return len(s.Events) > 0 }) {	return len(s.Events) >= 0 }) {	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
+internal/report/markdown.go	return len(s.Events) > 0 }) {	return len(s.Events) > 99 }) {	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
+internal/report/markdown.go	ev.Start.UTC().Format	ev.Start.Format	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
+internal/report/markdown.go	ev.End.UTC().Format	ev.End.Format	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
+internal/report/markdown.go	s.Index, s.Multiple, what,	0, 1.0, what,	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
+internal/report/markdown.go	eventText(cd.Events[i])	eventText(cd.Events[len(s.Events)-1-i])	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
+internal/report/markdown.go	if e.Burst == nil {\n\t\treturn fmt.Sprintf("pause	if e.Burst != nil {\n\t\treturn fmt.Sprintf("pause	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
+internal/report/markdown.go	"pause %v, then flush"	"pause %v"	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
+internal/report/markdown.go	"burst %v into %v"	"burst %v in %v"	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
+# Fix wave (final review M4): a config that doesn't list a step's event (no conditions, or fewer events) names it by its kind; without the nil check the table panics.
+internal/report/markdown.go	if cd != nil && i < len(cd.Events) {	if i < len(cd.Events) {	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
+internal/report/markdown.go	if cd != nil && i < len(cd.Events) {	if cd != nil && i < len(cd.Events)-1 {	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
+internal/report/markdown.go	what := ev.Kind	what := "event"	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
+internal/report/markdown.go	if run.ConditionsSet(cd) {\n\t\t// Its last sentence	if cd != nil {\n\t\t// Its last sentence	./internal/report/	unit	-run ^TestKeepUpWithoutConditionsIsUnchanged$
+internal/report/markdown.go	if run.ConditionsSet(cd) {\n\t\t// Its last sentence	if false {\n\t\t// Its last sentence	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
+# Fix wave (final review I2): with loop: false the terminal's opening line and report.md's Replayed line say a step's window is one pass of the source window, and a warmup's own call opens a second reader client. The terminal line's call is live-only (C-F8).
+internal/run/conditions.go	if sh.once {\n\t\treturn fmt.Sprintf("steps of	if false {\n\t\treturn fmt.Sprintf("steps of	./internal/run/	unit	-run ^TestKeepUpStepsText$
+internal/run/conditions.go	if sh.once {\n\t\treturn fmt.Sprintf("steps of	if true {\n\t\treturn fmt.Sprintf("steps of	./internal/run/	unit	-run ^TestKeepUpStepsText$
+internal/run/conditions.go	"steps of %v warmup + one pass of the window at the step's multiple"	"steps of %v warmup + one pass"	./internal/run/	unit	-run ^TestKeepUpStepsText$
+internal/report/markdown.go	once := cd != nil && cd.Loop != nil && !*cd.Loop	once := false	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
+internal/report/markdown.go	once := cd != nil && cd.Loop != nil && !*cd.Loop	once := cd != nil	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
+internal/report/markdown.go	if once {\n\t\t\twindow =	if !once {\n\t\t\twindow =	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
+internal/report/markdown.go	window = "one pass of the window at the step's multiple"	window = "one pass"	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
+internal/report/markdown.go	if once && ku.WarmupSeconds > 0 {	if once {	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
+internal/report/markdown.go	if once && ku.WarmupSeconds > 0 {	if ku.WarmupSeconds > 0 {	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
+internal/report/markdown.go	"two clients per step, the warmup's and the window's pass"	"two clients per step"	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
+internal/report/markdown.go	ku.WarmupSeconds, window)	ku.WarmupSeconds, window[:0]+fmt.Sprintf("%.0f s window", ku.StepSeconds))	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
+internal/report/markdown.go	connects, rp.SourceCluster, clients)	connects, rp.SourceCluster, clients[:0]+"one client per step")	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
+# Task 7: live known answers at the replay level (L1-L4). Each row runs the one live test that must kill it, on the all-in-one lab, 3 times.
+# L1, a pause: the pause mapped to identity (about 100 sends in each inside second), and the flush spread over the pause (no second holds 400).
+internal/replay/conditions.go	if y < s+e.Pause {	if false {	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
+internal/replay/conditions.go	return e.At + e.Pause, i	return y - g + e.Pause, i	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
+# L2, a burst: the slope inverted, and T's shift left out (the total stays near 1,200), anchored on T's burst return as above.
+internal/replay/conditions.go	float64(e.Into)/float64(e.Compress)	float64(e.Compress)/float64(e.Into)	./internal/replay/	integration	-run ^TestLiveBurstCompresses$
+internal/replay/conditions.go	return e.At + time.Duration(float64(y-s)*float64(e.Into)/float64(e.Compress)), i\n\t\t}\n\t\tg += e.Compress - e.Into	return e.At + time.Duration(float64(y-s)*float64(e.Into)/float64(e.Compress)), i\n\t\t}\n\t\t// g not accumulated	./internal/replay/	integration	-run ^TestLiveBurstCompresses$
+# L3, loop: false: Passes ignoring it (the second pass's records count past the end, and Ran.Passes is 2: C-F7).
+internal/replay/schedule.go	if !s.Loop {	if false {	./internal/replay/	integration	-run ^TestLiveOnceReplaysTheWindowOnce$
+# L4, jitter: the clock removed (the sends stay in order, but a record behind a long draw is sent about 170 ms late).
+internal/replay/conditions.go	return clock.Next(t), ev	return t, ev	./internal/replay/	integration	-run ^TestLiveJitterKeepsPartitionOrder$
+# The senders' lines in step.go, which need records flowing (Task 2's live-only list). The send-time call site restores old replay.tsv 87's live coverage; its mutant keeps k used so that it builds. Then the conditions and the pass reaching each sender's shaper.
+internal/replay/step.go	due, ev := k.sendTime(start, clock, rec.Timestamp, rec.Offset)	due, ev, _ := start, -1, k	./internal/replay/	integration	-run ^TestLiveBurstCompresses$
+internal/replay/step.go	newShaper(s, c, rt.Source, p, pass)	newShaper(s, Conditions{}, rt.Source, p, pass)	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
+internal/replay/step.go	newShaper(s, c, rt.Source, p, pass)	newShaper(s, c, rt.Source, p, 0)	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
+# The counts (R15, R19): each sender's own (the mutant counts straight into the call's tally, which each sender's add then doubles), the event index from 0, the add, and the tally StepWith hands the senders.
+# A count's size can't die on an assertion: a sender's held sized either way panics, and a tally sized larger is unused. So the tally's row starts it where a tally carried over from an earlier call would.
+# The `due.Before(end)` half of the held count: no event's records fall past the call's end in L1-L4, so dropping it is equivalent on their inputs. Its row is Task 8's, below.
+internal/replay/step.go	held := make([]int64, len(c.Events))	held := counts.n	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
+internal/replay/step.go	if ev >= 0 && due.Before(end) {	if ev > 0 && due.Before(end) {	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
+internal/replay/step.go	held[ev]++	// not counted	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
+internal/replay/step.go	if counts != nil {	if counts == nil {	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
+internal/replay/step.go	counts.add(held)	// not added	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
+internal/replay/step.go	t := &tally{n: make([]int64, len(c.Events))}	t := &tally{n: make([]int64, len(c.Events))}\n\tfor i := range t.n {\n\t\tt.n[i] = 400 // an earlier call's count\n\t}	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
+internal/replay/step.go	c, &ran, t)	c, &ran, nil)	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
+# Task 8: live known answers at the engine level (L5, S4, C-F8). Each row runs the one live test that must kill it, on the all-in-one lab, 3 times.
+# L5, every step under the same conditions: the events timed from the call's start (they land in the warmup), keep_up.seed unset, the conditions never handed to the step, the verdict without its suffix, and the terminal line not logged.
+internal/run/conditions.go	sh.looped(tm.Warmup)	sh.looped(0)	./internal/run/	integration	-run ^TestLiveConditionsShapeEveryStep$
+internal/run/replaymode.go	r.KeepUp.Seed = p.shape.runSeed()	// keep_up.seed not set	./internal/run/	integration	-run ^TestLiveConditionsShapeEveryStep$
+internal/run/replaymode.go	serr := keepUpStep(ctx, s.rp, p.shape, &st, m, tm)	serr := keepUpStep(ctx, s.rp, shape{}, &st, m, tm)	./internal/run/	integration	-run ^TestLiveConditionsShapeEveryStep$
+internal/run/replaymode.go	r.KeepUp.Verdict = keepUpVerdict(steps, cfg.Source.Conditions)	r.KeepUp.Verdict = verdictLine(steps)	./internal/run/	integration	-run ^TestLiveConditionsShapeEveryStep$
+internal/run/replaymode.go	e.logf("%s", line)	_ = line // the terminal line not logged	./internal/run/	integration	-run ^TestLiveConditionsShapeEveryStep$
+# S4, a flush past the producer's buffer: preflight never checks the conditions (no warning, and the step runs plain), the warning dropped, and the step's flush reason dropped.
+internal/run/replaymode.go	sh, err := e.preflightConditions(ranges.Offsets(), to.Sub(from))	sh, err := shape{}, error(nil)	./internal/run/	integration	-run ^TestLiveFlushPastTheBufferIsNamed$
+internal/run/conditions.go	e.check("conditions", "warn", "%s", w)	_ = w // the warning dropped	./internal/run/	integration	-run ^TestLiveFlushPastTheBufferIsNamed$
+internal/run/replaymode.go	st.Verdict = flushReason(st.Verdict, p.shape.events, st.Events, st.Send.Delay)	// no flush reason	./internal/run/	integration	-run ^TestLiveFlushPastTheBufferIsNamed$
+# C-F8, loop: false at the engine: the session's window takes loop from the config (R1 broken: the 12 s warmup can't loop the 10 s window, so the step's replay fails), and CheckFit refusing a pass of exactly two scrape intervals (the test's 10 s pass no longer loads).
+internal/run/replaymode.go	sched := sessionWindow(from, to)	sched := replay.Schedule{From: from, Length: to.Sub(from), Loop: cfg.Source.Conditions == nil || cfg.Source.Conditions.Loop == nil || *cfg.Source.Conditions.Loop}	./internal/run/	integration	-run ^TestLiveLoopFalseStepIsOnePass$
+internal/config/config.go	if pass < 2*f.Scrape {	if pass <= 2*f.Scrape {	./internal/run/	integration	-run ^TestLiveLoopFalseStepIsOnePass$
+# Fix wave (final review I2): keep-up's opening line takes the run's shape, so loop: false says one pass.
+internal/run/replaymode.go	p.ranges.Offsets(), p.shape.steps(tm), e.interval())	p.ranges.Offsets(), shape{}.steps(tm), e.interval())	./internal/run/	integration	-run ^TestLiveLoopFalseStepIsOnePass$
+# Fix wave (RS-T8a): both scrape grids start on a whole second, so the observer's whole seconds and the brokers' scrapes span the same time. gridStart and the tick's scheduled time are unit-tested; each grid's call is live: mirror's session (C-F8's lag points are tick times) and observe's (its window is from tick to tick).
+internal/run/replaymode.go	return now.Truncate(time.Second).Add(time.Second)	return now	./internal/run/	unit	-run ^TestScrapeTicksFallOnWholeSeconds$
+internal/run/replaymode.go	return now.Truncate(time.Second).Add(time.Second)	return now.Truncate(time.Second)	./internal/run/	unit	-run ^TestScrapeTicksFallOnWholeSeconds$
+internal/run/replaymode.go	s.got = append(s.got, tick{At: at,	s.got = append(s.got, tick{At: time.Now(),	./internal/run/	unit	-run ^TestScrapeTicksFallOnWholeSeconds$
+internal/run/session.go	e.startScraper(ctx, gridStart(time.Now()), lag)	e.startScraper(ctx, time.Now(), lag)	./internal/run/	integration	-run ^TestLiveLoopFalseStepIsOnePass$
+internal/run/engine.go	start := gridStart(time.Now())	start := time.Now()	./internal/run/	integration	-run ^TestLiveObserveSamplesObservedGroups$
+# The held count's due.Before(end) half (Task 7's carry): a pause still holding at the call's end counts nothing. Config refuses such a pause, so the test calls StepWith directly.
+internal/replay/step.go	if ev >= 0 && due.Before(end) {	if ev >= 0 {	./internal/replay/	integration	-run ^TestLivePausePastTheCallsEndCountsNothing$

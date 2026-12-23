@@ -32,6 +32,7 @@ type KeepUp struct {
 	CapacityLow  float64 `json:"capacity_low"`
 	CapacityHigh float64 `json:"capacity_high"`
 	Verdict      string  `json:"verdict"`
+	Seed         *uint64 `json:"seed,omitempty"` // the jitter seed: present only when jitterMs > 0 (R8, R15)
 }
 
 // ReplayInfo is what the replay read and where it wrote.
@@ -64,6 +65,7 @@ type replayPlan struct {
 	ranges   replay.Ranges
 	srcConn  []kgo.Opt // reaches the source cluster (kconn.Opts)
 	window   replay.Schedule
+	shape    shape // source.conditions, for keep-up's steps only (R1)
 }
 
 // missingTopics lists topics the cluster doesn't have. A failed listing returns none:
@@ -83,7 +85,8 @@ func missingTopics(ctx context.Context, adm *kadm.Client, topics []string) []str
 }
 
 // preflightReplay runs the replay's own checks: the source topics, the guards
-// (ADR-0004), the window's offsets, and whether every step fits in the window.
+// (ADR-0004), the window's offsets, whether every step fits in the window, and
+// source.conditions against the run's timing.
 func (e *engine) preflightReplay(ctx context.Context, adm *kadm.Client, dst *kadmin.Cluster) error {
 	cfg := e.cfg
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -145,9 +148,9 @@ func (e *engine) preflightReplay(ctx context.Context, adm *kadm.Client, dst *kad
 	}
 	e.check("window", "pass", "%d records between %s and %s", ranges.Offsets(), cfg.Source.Window.From, cfg.Source.Window.To)
 
-	// Without a conditions block, loop takes its mirror-mode default: true.
-	loop := cfg.Source.Conditions == nil || *cfg.Source.Conditions.Loop
-	sched := replay.Schedule{From: from, Length: to.Sub(from), Loop: loop}
+	// Catch-up, broker-loss and no-loss's drain replay this plain looped window; keep-up's
+	// steps add source.conditions per call (Ruling R1).
+	sched := sessionWindow(from, to)
 	tm := e.timing()
 	// Every step must replay the whole window at least once, so each multiple sees the same
 	// traffic.
@@ -155,20 +158,15 @@ func (e *engine) preflightReplay(ctx context.Context, adm *kadm.Client, dst *kad
 		e.check("window length", "fail", "%v", err)
 		return err
 	}
-	// The highest multiple has the shortest pass; refined multiples lie below it.
-	check := sched
-	for _, m := range cfg.Tests.KeepUp.Multiples {
-		check.Multiple = max(check.Multiple, m)
-	}
-	if err := check.Check(tm.Warmup + tm.Step); err != nil {
-		e.check("window length", "fail", "%v", err)
+	sh, err := e.preflightConditions(ranges.Offsets(), to.Sub(from))
+	if err != nil {
 		return err
 	}
 	same := src.ClusterID == dst.ClusterID
 	if same {
 		e.check("replay read load", "warn", "the source topics are on the target cluster: reading them adds outbound load equal to the replay rate (ADR-0004)")
 	}
-	e.replay = &replayPlan{approved: a, ranges: ranges, srcConn: srcConn, window: sched}
+	e.replay = &replayPlan{approved: a, ranges: ranges, srcConn: srcConn, window: sched, shape: sh}
 	e.r.Replay = &ReplayInfo{SourceCluster: srcKey, SourceClusterID: src.ClusterID, TargetClusterID: dst.ClusterID,
 		SameCluster: same, Routes: a.Routes(), WindowOffsets: ranges, WindowRecords: ranges.Offsets(),
 		Producer: replay.ProducerSettings(cfg.Target.Producer, cfg.Target.Timestamps), Reader: replay.ReaderSettings()}
@@ -286,8 +284,12 @@ func stepSweep(j *replay.Joiner, noLoss bool) {
 func (e *engine) keepUp(ctx context.Context, s *session) (aborted bool) {
 	r, cfg, p := e.r, e.cfg, e.replay
 	tm := e.timing()
-	e.logf("keep-up: %d records in the window; steps of %v warmup + %v window; scrape every %v (Ctrl-C stops and writes a partial report)",
-		p.ranges.Offsets(), tm.Warmup, tm.Step, e.interval())
+	e.logf("keep-up: %d records in the window; %s; scrape every %v (Ctrl-C stops and writes a partial report)",
+		p.ranges.Offsets(), p.shape.steps(tm), e.interval())
+	r.KeepUp.Seed = p.shape.runSeed()
+	if line := conditionsLine(cfg.Source.Conditions, r.KeepUp.Seed); line != "" {
+		e.logf("%s", line)
+	}
 	ku := cfg.Tests.KeepUp
 	for i := 0; ; i++ {
 		m, refine, ok := nextMultiple(ku.Multiples, *ku.RefineSteps, r.KeepUp.Steps)
@@ -297,8 +299,6 @@ func (e *engine) keepUp(ctx context.Context, s *session) (aborted bool) {
 		// Before the step's clock starts, so the reset doesn't eat its warmup.
 		rerr := s.resetGroup(ctx, e.topics)
 		st := Step{Index: i, Multiple: m, Refine: refine, Started: time.Now().UTC()}
-		st.WindowStart = st.Started.Add(tm.Warmup)
-		st.WindowEnd = st.WindowStart.Add(tm.Step)
 		e.logf("  step %d: %gx%s", i, m, map[bool]string{true: " (narrowing the range)"}[refine])
 		// Time the group's reads for this step only, after the reset. An ack still in flight
 		// from the last step is never timed: the joiner skips acks of records sent before this.
@@ -306,7 +306,7 @@ func (e *engine) keepUp(ctx context.Context, s *session) (aborted bool) {
 			s.j.StartGroupTiming()
 		}
 		connects := s.rp.ReaderConnects()
-		serr := s.rp.Step(ctx, m, tm.Warmup+tm.Step)
+		serr := keepUpStep(ctx, s.rp, p.shape, &st, m, tm)
 		st.ReaderConnections = s.rp.ReaderConnects() - connects
 		// Let the window's last scrape, acks and reads land.
 		select {
@@ -323,13 +323,14 @@ func (e *engine) keepUp(ctx context.Context, s *session) (aborted bool) {
 		gsecs := s.groupSeconds()
 		st.GroupE2E = stepGroupE2E(*cfg.Target.Consumers.Members, gsecs, st.WindowStart, st.WindowEnd, gt)
 		st.Verdict = stepVerdict(serr, rerr, judge(st, *cfg.Thresholds.P99Ms, lagRule{On: s.group != nil, MaxGrowthPerMin: *cfg.Thresholds.MaxLagGrowthPerMin}))
+		st.Verdict = flushReason(st.Verdict, p.shape.events, st.Events, st.Send.Delay)
 		r.KeepUp.Steps = append(r.KeepUp.Steps, st)
 		e.logf("  step %d: %gx %s, landed %d / sent %d / scheduled %d, ack p99 %.1f ms, E2E p99 %s%s%s", i, m, st.Verdict.Status,
 			st.Send.Acked, st.Send.Sent, st.Send.Scheduled, st.Send.Ack.P99, p99String(st.E2E.E2E), groupProgress(st.GroupE2E), reasonsString(st.Verdict.Reasons))
 	}
 	steps := r.KeepUp.Steps
 	r.KeepUp.CapacityLow, r.KeepUp.CapacityHigh = capacity(steps)
-	r.KeepUp.Verdict = verdictLine(steps)
+	r.KeepUp.Verdict = keepUpVerdict(steps, cfg.Source.Conditions)
 	if len(steps) > 0 {
 		r.WindowStart, r.WindowEnd = steps[0].WindowStart, steps[len(steps)-1].WindowEnd
 	}
@@ -475,6 +476,12 @@ type scraper struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 }
+
+// gridStart is a scrape grid's first tick: the next whole second after now. Every tick then
+// falls on a whole second (ScrapeInterval is whole), as the observer's seconds do, so
+// reconcile's observer span, whole seconds from the first window tick to the last, is the
+// brokers' span (RS-T8a). Observe's window starts up to a second later for it.
+func gridStart(now time.Time) time.Time { return now.Truncate(time.Second).Add(time.Second) }
 
 func (e *engine) startScraper(parent context.Context, start time.Time, lag func(context.Context) map[string]lagSample) *scraper {
 	ctx, cancel := context.WithCancel(parent)

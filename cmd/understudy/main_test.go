@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -205,6 +207,33 @@ func TestSameTestOnBothLabClusters(t *testing.T) {
 	}
 	if fiveX, _ := validateLines(t, "-c", "../../lab/m1-datagen-5x.yaml"); fiveX == laptopTest {
 		t.Error("the 5x test has the same hash as the 1x test")
+	}
+}
+
+// validate prints each event's reading (S8), so that `at` and the event's length being step
+// time, after the multiple, shows before a run. validate reads no records, so the reading is
+// in recorded time. The exit code isn't asserted: it follows what Unsupported lists.
+func TestValidatePrintsEachEventInStepTime(t *testing.T) {
+	b, err := os.ReadFile("../../lab/m2-keepup.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const loop = "    loop: true\n"
+	if n := strings.Count(string(b), loop); n != 1 {
+		t.Fatalf("fixture edit: %q occurs %d times in lab/m2-keepup.yaml, need exactly 1", loop, n)
+	}
+	body := strings.Replace(string(b), loop, loop+"    events:\n      - at: 30s\n        pause: 10s\n", 1)
+	path := filepath.Join(t.TempDir(), "m2-keepup-pause.yaml")
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("UNDERSTUDY_WINDOW_FROM", "2026-12-05T10:00:00Z")
+	t.Setenv("UNDERSTUDY_WINDOW_TO", "2026-12-05T10:03:00Z")
+	var out, errOut bytes.Buffer
+	code := run([]string{"validate", "-c", path}, &out, &errOut)
+	const want = "event    events[0]: pause at 30s for 10s of step time: holds 10s of the recorded window at 1x, 20s at 2x, 30s at 3x, 50s at 5x"
+	if !strings.Contains(out.String(), "\n"+want+"\n") {
+		t.Errorf("validate (exit %d): stdout\n%s\nwant the line\n%s\nstderr %q", code, out.String(), want, errOut.String())
 	}
 }
 

@@ -116,21 +116,22 @@
         "conditions": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Replay modes only. Shapes timing, never content.",
+          "description": "Replay modes only. Applied to every keep-up step, timed from the start of its measured window; catch-up and broker-loss replay without them. Shapes timing, never content.",
           "properties": {
             "jitterMs": {
               "type": "integer",
               "minimum": 0,
               "default": 0,
-              "description": "Random delay added to each send."
+              "description": "Random delay of 0 to jitterMs added to each record's send time before events; each partition still sends in log order. The seed is drawn per run and stored in run.json."
             },
             "loop": {
               "type": "boolean",
               "default": true,
-              "description": "Mirror only: repeat the window until the test step ends, so every keep-up step replays the same traffic. Make the window just the peak. Shadow mode must set false."
+              "description": "Mirror only. true: repeat the window until the test step ends, so every keep-up step replays the same traffic; make the window just the peak. false: each keep-up step's window replays the window once and ends with it. Shadow mode must set false."
             },
             "events": {
               "type": "array",
+              "description": "Keep-up steps only. Listed in order of at, not overlapping; each must end by nine tenths of the step's window (with loop: false, of one pass at the highest multiple).",
               "items": {
                 "type": "object",
                 "additionalProperties": false,
@@ -141,7 +142,7 @@
                   "at": {
                     "type": "string",
                     "pattern": "^[0-9]+(ms|s|m|h)$",
-                    "description": "Start time from the beginning of the run."
+                    "description": "Start time from the start of each keep-up step's measured window (after its warmup), in step time: wall-clock time at the step's multiple."
                   },
                   "burst": {
                     "type": "object",
@@ -160,12 +161,12 @@
                         "pattern": "^[0-9]+(ms|s|m|h)$"
                       }
                     },
-                    "description": "Replay `compress` worth of traffic within `into`."
+                    "description": "Send `compress` of the step's traffic within `into`; everything after comes `compress − into` earlier."
                   },
                   "pause": {
                     "type": "string",
                     "pattern": "^[0-9]+(ms|s|m|h)$",
-                    "description": "Hold sends for this long, then flush."
+                    "description": "Hold the records due in this span, then send them all at its end."
                   }
                 },
                 "oneOf": [

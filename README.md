@@ -8,7 +8,7 @@
 - **No loss:** checks every acknowledged record by topic, partition and offset: each is read back once and in its source partition's order.
 - **One binary:** a self-contained Go build for Linux (amd64, arm64, s390x; statically linked) and macOS (Apple silicon, Intel; linked only to macOS's own system libraries); connects over PLAINTEXT, TLS or SASL (PLAIN, SCRAM-SHA-256/512).
 
-What is built and what isn't is in [STATUS.md](STATUS.md). The rest of this README also describes parts that aren't built yet: `understudy init`, `rerun` and `report`, and naming tests on `understudy run`; the TUI and `run --headless`; the HTML report (a run writes `report.md`, `run.json` and CSVs to `results/<run_id>/`, with no `report.html`, `summary.md`, `run.yaml` or `results.json`, and there is no `results/latest`); `shadow` mode and its follower fetching; traffic conditions other than looping the window (bursts, pauses, jitter); Flink (its REST metrics, and any `flink:` in the config); and testing Confluent Cloud, or any target cluster whose brokers don't serve Understudy's exporter metric names to Prometheus (details below).
+What is built and what isn't is in [STATUS.md](STATUS.md). The rest of this README also describes parts that aren't built yet: `understudy init`, `rerun` and `report`, and naming tests on `understudy run`; the TUI and `run --headless`; the HTML report (a run writes `report.md`, `run.json` and CSVs to `results/<run_id>/`, with no `report.html`, `summary.md`, `run.yaml` or `results.json`, and there is no `results/latest`); `shadow` mode and its follower fetching; Flink (its REST metrics, and any `flink:` in the config); and testing Confluent Cloud, or any target cluster whose brokers don't serve Understudy's exporter metric names to Prometheus (details below).
 
 Understudy is a single binary that replays or observes your real production traffic against a Confluent Platform cluster, runs four plain-English tests, and gives you a verdict you can take to a change board.
 
@@ -54,24 +54,31 @@ Records pass through as opaque bytes. **Payloads are never written to disk, logs
 
 ## Traffic conditions
 
-In `mirror` and `shadow` mode, Understudy is the producer, so it can shape the traffic: bursts, pause-then-flush (a CDC agent restarting after a batch window), jitter, rate multiples and looping the peak window (mirror only). It shapes **timing, never content**: keys, values and headers stay exactly as they were.
+In `mirror` mode (and in `shadow` mode, once it's built), Understudy is the producer, so it can shape the traffic of keep-up's steps: bursts, pause-then-flush (a CDC agent restarting after a batch window), jitter, rate multiples, and looping the peak window or replaying it once. It shapes **timing, never content**: keys, values and headers stay exactly as they were.
 
 ```yaml
 source:
   mode: mirror
   conditions:
+    jitterMs: 20                             # each send up to 20 ms late, never out of partition order
     events:
       - at: 10m
-        burst: { compress: 60s, into: 5s }   # one minute of traffic in five seconds
-      - at: 25m
+        burst: { compress: 60s, into: 5s }   # one minute of the step's traffic in five seconds
+      - at: 15m
         pause: 3m                            # upstream outage, then flush
 ```
+
+- Every keep-up step gets the same shape. `at` counts from the start of the step's measured window, after its warmup, in step time at the step's multiple. Catch-up's backlog and broker-loss's steady 1× are not shaped.
+- Each event must end by nine tenths of its window, so a flush or burst never lands as the window closes. Events are listed in order of `at` and may not overlap. `understudy validate` refuses an event that doesn't fit, says what to change, and prints what each event covers of the recorded window at each multiple.
+- `loop: false` replays the window once per step instead of looping it, so a step's window is one pass and its length differs between multiples.
+- `preflight` warns when a pause would hold more than 50,000 records (more than Understudy's producer buffers). When a step with a pause doesn't pass, its reasons name the pause and about how many records it held and flushed.
+- The jitter seed is drawn per run and stored in `run.json` (`keep_up.seed`), and each step's `events` holds the events as they ran. The report adds a conditions table.
 
 In `observe` mode, whoever produces controls these conditions, so set them in your generator.
 
 ## Same data, same conditions, different platform
 
-Every results bundle records the exact source offsets and the conditions as they actually ran (never the payloads). `understudy rerun results/<run>/` replays the same records with the same timing, against the same cluster or a different one. Use it to compare x86 and LinuxONE, two Confluent Platform versions, or a cluster before and after a config change.
+Every results bundle records the exact source offsets and the conditions as they actually ran (in `run.json`: the jitter seed and each step's events; never the payloads). `understudy rerun results/<run>/` replays the same records with the same timing, against the same cluster or a different one. Use it to compare x86 and LinuxONE, two Confluent Platform versions, or a cluster before and after a config change.
 
 ## Quick start
 

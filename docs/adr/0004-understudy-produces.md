@@ -36,6 +36,10 @@ Two ways to get a controllable rate:
      3×" would compare different traffic. So the window should be just the peak.
    - Replaying a longer stretch faster (`loop: false`) is not built. Clearing a long
      recording as fast as possible is what `catch-up` measures.
+     *Note, 2026-12-22 (slice 5.1):* `loop: false` is built, with a different meaning: each
+     keep-up step replays the window once instead of looping it, so a step's measured window
+     is one pass and its length differs between multiples. It is a traffic condition, not a
+     way to clear a long recording; that is still `catch-up`.
 3. **Record timestamps are the send time by default** (`target.timestamps: send`).
    - The broker deletes segments whose newest timestamp is older than `retention.ms`.
      Replaying a month-old window with its original timestamps into a topic with 7-day

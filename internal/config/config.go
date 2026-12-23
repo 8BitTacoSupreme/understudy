@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -325,6 +326,15 @@ func Load(path string, lookup func(string) (string, bool)) (*Config, error) {
 		}
 		seen[f] = true
 	}
+	// R13, S5: the events must fit the file's own timing, so validate refuses one that can't
+	// before a run; preflight checks again with the run's. Only on an otherwise valid file: the
+	// window parsed and the multiples are set.
+	if c.Source.Mode == "mirror" && len(errs) == 0 {
+		from, _ := time.Parse(time.RFC3339Nano, c.Source.Window.From)
+		to, _ := time.Parse(time.RFC3339Nano, c.Source.Window.To)
+		k := c.Tests.KeepUp
+		errs = append(errs, c.Source.Conditions.CheckFit(Fit{Step: time.Duration(*k.StepMinutes) * time.Minute, Window: to.Sub(from), Multiples: k.Multiples, Scrape: ScrapeInterval})...)
+	}
 	if err := errs.err(path); err != nil {
 		return nil, err
 	}
@@ -545,6 +555,181 @@ func checkDuration(errs *fieldErrors, field, v string) {
 	if !durationPattern.MatchString(v) {
 		errs.add(field, "%q must look like 90s, 10m or 1h", v)
 	}
+}
+
+// Span is an event read as durations: At from each keep-up step's window start, in step time
+// (S1, R3); a pause's Pause, or a burst's Compress and Into.
+type Span struct{ At, Pause, Compress, Into time.Duration }
+
+// Span parses the event's durations. The schema's pattern still lets a duration overflow
+// (9999999999h), or each field parse and the event's end overflow (at and pause both
+// 2562047h), so the error names the field: at, pause or burst.
+func (e Event) Span() (Span, error) {
+	var s Span
+	var err error
+	if s.At, err = time.ParseDuration(e.At); err != nil {
+		return s, fmt.Errorf("at: %w", err)
+	}
+	field, length := "pause", "pause"
+	if e.Burst == nil {
+		if s.Pause, err = time.ParseDuration(e.Pause); err != nil {
+			return s, fmt.Errorf("pause: %w", err)
+		}
+	} else {
+		field, length = "burst", "into"
+		if s.Compress, err = time.ParseDuration(e.Burst.Compress); err == nil {
+			s.Into, err = time.ParseDuration(e.Burst.Into)
+		}
+		if err != nil {
+			return s, fmt.Errorf("burst: %w", err)
+		}
+	}
+	// A wrapped end is negative: it would pass the tail guard and hide an overlap.
+	if s.End() < s.At {
+		return s, fmt.Errorf("%s: at plus %s ends after the longest time Understudy can hold (%v): an event must end within its keep-up step",
+			field, length, time.Duration(math.MaxInt64))
+	}
+	return s, nil
+}
+
+// End is when the event ends in step time: a pause's flush, or the end of a burst's sending.
+func (s Span) End() time.Duration { return s.At + s.Pause + s.Into }
+
+// Fit is what source.conditions must fit: the file's own timing at Load, and the run's at
+// preflight, whose answer wins (Rulings R13, S5).
+type Fit struct {
+	Step      time.Duration // the measured window (stepMinutes, or the run's Timing.Step)
+	Window    time.Duration // source.window's length, in recorded time
+	Multiples []float64
+	Scrape    time.Duration // ScrapeInterval: a window needs two scrapes
+}
+
+// CheckFit gives "field: message" (fieldErrors' form) for each refusal, in event order. A nil
+// cd gives nil, a nil Loop is looped (Load defaults it), and no Multiples is [1].
+func (cd *Conditions) CheckFit(f Fit) []string {
+	if cd == nil {
+		return nil
+	}
+	var errs fieldErrors
+	spans := make([]Span, len(cd.Events))
+	for i, e := range cd.Events {
+		sp, err := e.Span()
+		if err != nil {
+			errs = append(errs, fmt.Sprintf("source.conditions.events[%d].%v", i, err))
+			return errs
+		}
+		spans[i] = sp
+	}
+	for i, e := range cd.Events {
+		p, sp := fmt.Sprintf("source.conditions.events[%d]", i), spans[i]
+		switch {
+		case e.Burst == nil && sp.Pause <= 0:
+			errs.add(p+".pause", "must be longer than 0")
+		case e.Burst != nil && sp.Into <= 0:
+			errs.add(p+".burst.into", "must be longer than 0")
+		case e.Burst != nil && sp.Into >= sp.Compress:
+			errs.add(p+".burst", "into (%v) must be shorter than compress (%v)", sp.Into, sp.Compress)
+		}
+	}
+	// S7: one error names both rules, since a pair out of order also overlaps.
+	for i := 1; i < len(spans); i++ {
+		if end := spans[i-1].End(); spans[i].At < end {
+			errs.add(fmt.Sprintf("source.conditions.events[%d]", i), "starts at %v, before events[%d] ends at %v: events are listed in order of at and may not overlap",
+				spans[i].At, i-1, end)
+		}
+	}
+	// R14's tail guard: an event ends by nine tenths of its window. Looped, the window is the
+	// step. Once (S2), it is one pass at the highest multiple, whose pass is the shortest: refine
+	// multiples lie below it. Each refusal says what to change (final review M1).
+	window, which, change := f.Step, fmt.Sprintf("the %v window (after %v)", f.Step, f.Step*9/10), " or lengthen tests.keepUp.stepMinutes"
+	if cd.Loop != nil && !*cd.Loop {
+		top := 1.0
+		if len(f.Multiples) > 0 {
+			top = slices.Max(f.Multiples)
+		}
+		full := time.Duration(float64(f.Window) / top)
+		pass := full
+		for _, sp := range spans {
+			pass -= sp.Compress - sp.Into
+			if pass < 0 {
+				break // used up, so refused below; another huge burst could wrap it positive
+			}
+		}
+		const fix = "lengthen source.window, lower the highest multiple, or set loop: true"
+		if pass < 2*f.Scrape {
+			if pass >= 0 {
+				errs.add("source.conditions.loop", "at %vx one pass of the %v window lasts %v, under the two scrape intervals (%v) a window needs: %s",
+					top, f.Window, pass, 2*f.Scrape, fix)
+			} else {
+				// Never a negative length: bursts that bring forward more than the pass leave no
+				// window, so no tail guard runs against one either.
+				errs.add("source.conditions.loop", "at %vx its bursts bring forward more than one pass of the %v window, which lasts %v: shorten their compress, %s",
+					top, f.Window, full, fix)
+			}
+		}
+		window, which, change = pass, fmt.Sprintf("the shortest window (one pass at %vx: %v)", top, pass), ", lengthen source.window or lower the highest multiple"
+	}
+	for i, sp := range spans {
+		if end := sp.End(); window >= 0 && end > window*9/10 {
+			errs.add(fmt.Sprintf("source.conditions.events[%d]", i), "ends at %v, in the last tenth of %s: its flush or burst would land as the window closes: end it by %v%s",
+				end, which, window*9/10, change)
+		}
+		// Rulings RS-T3c, RS-T4a: a burst brings forward the traffic of the rest of its step, so
+		// a compress longer than that is refused: a huge one would have a looped step plan
+		// billions of passes. Compress and the step are both schedule time at the step's
+		// multiple, so the bound holds at every multiple.
+		if cd.Events[i].Burst != nil && sp.Compress > f.Step-sp.At {
+			if left := f.Step - sp.At; left > 0 {
+				errs.add(fmt.Sprintf("source.conditions.events[%d].burst", i), "compress (%v) is longer than the %v left in the %v window after at (%v): a burst compresses traffic from the rest of its step",
+					sp.Compress, left, f.Step, sp.At)
+			} else {
+				// Never a negative length (final review M1): at or past the step's end, there is
+				// no rest of the step to compress.
+				errs.add(fmt.Sprintf("source.conditions.events[%d].burst", i), "starts at %v, at or past the end of the %v window, so it has no traffic left to compress: start it before %v",
+					sp.At, f.Step, f.Step)
+			}
+		}
+	}
+	return errs
+}
+
+// Readings is one line per event (S8): in recorded time when recsPerSec is 0 (validate), in
+// records otherwise (preflight). An event's times are step time, so the multiple scales what
+// it covers: a 10 s pause at 5x holds 50 s of the recorded window.
+func (cd *Conditions) Readings(multiples []float64, recsPerSec float64) []string {
+	covers := func(d time.Duration) string {
+		parts := make([]string, len(multiples))
+		for j, m := range multiples {
+			records := recsPerSec * d.Seconds() * m
+			// A burst's compress is bounded only by its step: past a duration's range, say so
+			// rather than print a saturated or wrapped time.
+			recorded := fmt.Sprintf("over %v", time.Duration(math.MaxInt64))
+			if x := float64(d) * m; x < math.MaxInt64 {
+				recorded = time.Duration(x).String()
+			}
+			switch {
+			case recsPerSec > 0 && j == 0:
+				parts[j] = fmt.Sprintf("about %.0f records at %vx", records, m)
+			case recsPerSec > 0:
+				parts[j] = fmt.Sprintf("%.0f at %vx", records, m)
+			case j == 0:
+				parts[j] = fmt.Sprintf("%v of the recorded window at %vx", recorded, m)
+			default:
+				parts[j] = fmt.Sprintf("%v at %vx", recorded, m)
+			}
+		}
+		return strings.Join(parts, ", ")
+	}
+	var lines []string
+	for i, e := range cd.Events {
+		sp, _ := e.Span() // Load refuses an event whose durations don't parse
+		if e.Burst == nil {
+			lines = append(lines, fmt.Sprintf("events[%d]: pause at %v for %v of step time: holds %s", i, sp.At, sp.Pause, covers(sp.Pause)))
+		} else {
+			lines = append(lines, fmt.Sprintf("events[%d]: burst at %v, %v of step time's traffic into %v: %s", i, sp.At, sp.Compress, sp.Into, covers(sp.Compress)))
+		}
+	}
+	return lines
 }
 
 func (c *Config) checkClusters(errs *fieldErrors, path string, lookup func(string) (string, bool)) {
@@ -805,12 +990,6 @@ func (c *Config) Unsupported() []string {
 	add := func(format string, a ...any) { u = append(u, fmt.Sprintf(format, a...)) }
 	if c.Source.Mode == "shadow" {
 		add("source.mode: shadow is not built yet (observe and mirror are)")
-	}
-	if cd := c.Source.Conditions; cd != nil && (cd.JitterMs != 0 || len(cd.Events) > 0) {
-		add("source.conditions: only loop is built (jitterMs and events are not)")
-	}
-	if cd := c.Source.Conditions; c.Source.Mode == "mirror" && cd != nil && !*cd.Loop {
-		add("source.conditions.loop: false is not built: keep-up replays the same window at every step, looping it")
 	}
 	if c.Flink != nil {
 		add("flink: not built yet")

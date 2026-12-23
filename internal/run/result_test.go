@@ -5,6 +5,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/8BitTacoSupreme/understudy/internal/replay"
 )
 
 // The README's verdict block: one line per test that ran. Observe mode judges nothing, so
@@ -40,10 +42,43 @@ func TestVerdictsOrder(t *testing.T) {
 	}
 }
 
-// run.json version 8 adds broker_loss.
-func TestResultSchemaVersionIs9(t *testing.T) {
-	if ResultSchemaVersion != 9 {
-		t.Errorf("ResultSchemaVersion = %d, want 9 (group_e2e)", ResultSchemaVersion)
+// run.json version 10 adds keep_up.seed and steps[].events.
+func TestResultSchemaVersionIs10(t *testing.T) {
+	if ResultSchemaVersion != 10 {
+		t.Errorf("ResultSchemaVersion = %d, want 10 (keep_up.seed, steps[].events)", ResultSchemaVersion)
+	}
+}
+
+// U15: keep_up.seed is written only when there is one, 0 included; steps[].events only when the
+// step has events, each under the spec's names (R15).
+func TestConditionsJSON(t *testing.T) {
+	keys := func(v any) map[string]json.RawMessage {
+		t.Helper()
+		out, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]json.RawMessage
+		if err := json.Unmarshal(out, &m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	if s, ok := keys(KeepUp{})["seed"]; ok {
+		t.Errorf("KeepUp without a seed writes seed %s, want no seed key", s)
+	}
+	zero := uint64(0)
+	if s := keys(KeepUp{Seed: &zero})["seed"]; string(s) != "0" {
+		t.Errorf("KeepUp with seed 0 writes seed %q, want 0", s)
+	}
+	at := time.Date(2026, 12, 22, 12, 0, 8, 0, time.UTC)
+	st := Step{Events: []replay.Realized{{Kind: "pause", Start: at, End: at.Add(3 * time.Second), Records: 600}}}
+	want := `[{"kind":"pause","start":"2026-12-22T12:00:08Z","end":"2026-12-22T12:00:11Z","records":600}]`
+	if e := keys(st)["events"]; string(e) != want {
+		t.Errorf("a step's events = %q, want %s", e, want)
+	}
+	if e, ok := keys(Step{})["events"]; ok {
+		t.Errorf("a step without events writes events %s, want no events key", e)
 	}
 }
 

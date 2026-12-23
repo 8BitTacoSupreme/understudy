@@ -54,8 +54,36 @@ func (r *Replayer) Step(ctx context.Context, multiple float64, step time.Duratio
 // reader returns nil, as at the step's deadline. ctx stays the producer's, so records
 // already handed to it are still sent and acked.
 func (r *Replayer) StepUntil(ctx, until context.Context, multiple float64, step time.Duration) error {
+	return r.stepUntil(ctx, until, multiple, step, Conditions{}, nil, nil)
+}
+
+// StepWith is Step under c: keep-up's call, the only one with conditions (Ruling R1). It
+// returns the call's start, the passes it planned and each event as it ran.
+func (r *Replayer) StepWith(ctx context.Context, multiple float64, step time.Duration, c Conditions) (Ran, error) {
+	var ran Ran
+	t := &tally{n: make([]int64, len(c.Events))}
+	err := r.stepUntil(ctx, context.Background(), multiple, step, c, &ran, t)
+	ran.Events = realized(ran.Started, c.Events, t.n) // every sender is done: stepUntil waits for them
+	return ran, err
+}
+
+// PassLength is one pass's step time at multiple under c: r.Window, with c's Timeline, at
+// multiple.
+func (r *Replayer) PassLength(multiple float64, c Conditions) time.Duration {
+	s := r.Window
+	s.Multiple, s.Timeline = multiple, NewTimeline(c.Events)
+	return s.PassLength()
+}
+
+// stepUntil is StepUntil under c. When ran isn't nil it gets the call's start and passes;
+// when counts isn't nil, each sender adds its events' records to it once it is done.
+func (r *Replayer) stepUntil(ctx, until context.Context, multiple float64, step time.Duration, c Conditions, ran *Ran, counts *tally) error {
 	s := r.Window
 	s.Multiple = multiple
+	s.Timeline, s.JitterMax = NewTimeline(c.Events), c.Jitter.Max
+	if c.Once {
+		s.Loop = false
+	}
 	if err := s.Check(step); err != nil {
 		return err
 	}
@@ -76,6 +104,10 @@ func (r *Replayer) StepUntil(ctx, until context.Context, multiple float64, step 
 	rd.passStarted = r.passStarted
 	start := time.Now()
 	end := start.Add(step)
+	if ran != nil {
+		ran.Started = start
+		ran.Passes = s.Passes(step)
+	}
 	sctx, cancel := context.WithDeadline(ctx, end)
 	defer cancel()
 	defer context.AfterFunc(until, cancel)()
@@ -119,9 +151,18 @@ func (r *Replayer) StepUntil(ctx, until context.Context, multiple float64, step 
 					if after != nil {
 						<-after
 					}
+					k := newShaper(s, c, rt.Source, p, pass)
+					// Each event's records, counted here and added up once, below: no per-record lock (R19).
+					held := make([]int64, len(c.Events))
 					for rec := range ch { // past the step: drain until the reader stops
-						due := start.Add(clock.Next(s.At(rec.Timestamp, pass)))
+						due, ev := k.sendTime(start, clock, rec.Timestamp, rec.Offset)
+						if ev >= 0 && due.Before(end) {
+							held[ev]++
+						}
 						r.Producer.sendAt(ctx, sctx, end, rec, rt, due, base+int64(pass))
+					}
+					if counts != nil {
+						counts.add(held)
 					}
 				}(rt, p, clocks[rt.Source][p], ch, pass, prev[rt.Source][p], d)
 			}

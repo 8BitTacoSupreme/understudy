@@ -25,6 +25,10 @@ const ClientID = "understudy-replay"
 // send delay shows it.
 const maxBufferedRecords = 50000
 
+// MaxBufferedRecords is the same buffer, for S3's warning: it compares a pause's held records
+// with it.
+const MaxBufferedRecords = maxBufferedRecords
+
 // maxBufferedBytes caps the same buffer in bytes, as the Java client's buffer.memory does
 // (and with its default): franz-go's is unlimited, so 50,000 records of 1 MB could hold
 // 50 GB. Produce blocks at whichever limit comes first.

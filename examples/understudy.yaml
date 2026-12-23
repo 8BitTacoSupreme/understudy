@@ -13,12 +13,12 @@ source:
   window:                       # slice of history to replay (mirror mode)
     from: "2026-10-31T21:00:00Z"
     to:   "2026-11-01T01:00:00Z"
-  conditions:                   # replay modes only: shapes timing, never content
-    jitterMs: 20
+  conditions:                   # every keep-up step, timed from its measured window's start; shapes timing, never content
+    jitterMs: 20                # each send up to 20 ms late, never out of partition order
     events:
       - at: 10m
-        burst: { compress: 60s, into: 5s }   # one minute of traffic in five seconds
-      - at: 25m
+        burst: { compress: 60s, into: 5s }   # one minute of the step's traffic in five seconds
+      - at: 15m
         pause: 3m                            # upstream outage, then flush
 
 clusters:

@@ -3,9 +3,11 @@ package report
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/8BitTacoSupreme/understudy/internal/config"
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
 	"github.com/8BitTacoSupreme/understudy/internal/run"
 	"github.com/8BitTacoSupreme/understudy/internal/window"
@@ -243,7 +245,7 @@ type labelled[T any] struct {
 
 // keepUpMarkdown is the keep-up section: the verdict, what was replayed, and one row per step.
 func keepUpMarkdown(p func(string, ...any), r *run.Result) {
-	ku, rp := r.KeepUp, r.Replay
+	ku, rp, cd := r.KeepUp, r.Replay, r.Config.Source.Conditions
 	p("## Keep-up")
 	p("")
 	p("**%s**", ku.Verdict)
@@ -253,13 +255,31 @@ func keepUpMarkdown(p func(string, ...any), r *run.Result) {
 		for _, rt := range rp.Routes {
 			src, dst = append(src, rt.Source), append(dst, rt.Target)
 		}
-		p("Replayed %d records from %s (cluster %s) into %s, in steps of %.0f s warmup + %.0f s window.",
-			rp.WindowRecords, strings.Join(src, ", "), rp.SourceCluster, strings.Join(dst, ", "), ku.WarmupSeconds, ku.StepSeconds)
+		// With loop: false a step's window is one pass of the source window, not step_seconds, and
+		// a warmup is a call of its own, with its own reader client (final review I2).
+		once := cd != nil && cd.Loop != nil && !*cd.Loop
+		window, clients := fmt.Sprintf("%.0f s window", ku.StepSeconds), "one client per step"
+		if once {
+			window = "one pass of the window at the step's multiple"
+		}
+		if once && ku.WarmupSeconds > 0 {
+			clients = "two clients per step, the warmup's and the window's pass"
+		}
+		p("Replayed %d records from %s (cluster %s) into %s, in steps of %.0f s warmup + %s.",
+			rp.WindowRecords, strings.Join(src, ", "), rp.SourceCluster, strings.Join(dst, ", "), ku.WarmupSeconds, window)
+		if run.ConditionsSet(cd) {
+			differ := ""
+			if cd.Loop != nil && !*cd.Loop {
+				differ = " Windows differ in length by multiple (steps.csv's window_seconds)."
+			}
+			p("Each keep-up step ran under source.conditions, timed from its window's start: %s. Catch-up and broker-loss replay without them.%s",
+				strings.Join(run.ConditionParts(cd, ku.Seed), ", "), differ)
+		}
 		var connects int64
 		for _, s := range ku.Steps {
 			connects += s.ReaderConnections
 		}
-		p("The replay reader opened %d broker connections on cluster %s (one client per step; steps.csv has each step's count).", connects, rp.SourceCluster)
+		p("The replay reader opened %d broker connections on cluster %s (%s; steps.csv has each step's count).", connects, rp.SourceCluster, clients)
 		if rp.SameCluster {
 			p("")
 			p("The source topics are on the target cluster, so reading them added outbound load equal to the replay rate (ADR-0004).")
@@ -299,6 +319,39 @@ func keepUpMarkdown(p func(string, ...any), r *run.Result) {
 			break
 		}
 	}
+	// Each step's events as it ran them, in config order: event i is config event i.
+	if slices.ContainsFunc(ku.Steps, func(s run.Step) bool { return len(s.Events) > 0 }) {
+		p("**Conditions per step**")
+		p("")
+		p("| Step | Multiple | Event | From | To | Records |")
+		p("|---|---|---|---|---|---|")
+		for _, s := range ku.Steps {
+			for i, ev := range s.Events {
+				what := ev.Kind // a config that doesn't list the event: its kind alone
+				if cd != nil && i < len(cd.Events) {
+					what = eventText(cd.Events[i])
+				}
+				p("| %d | %gx | %s | %s | %s | %d |", s.Index, s.Multiple, what,
+					ev.Start.UTC().Format("15:04:05.000Z"), ev.End.UTC().Format("15:04:05.000Z"), ev.Records)
+			}
+		}
+		p("")
+	}
+	if run.ConditionsSet(cd) {
+		// Its last sentence is C-F14's: R9's same draw holds for looped steps only.
+		p("Conditions shape keep-up's steps only, timed from the start of each step's window: catch-up, broker-loss and no-loss's drain replay without them. A pause holds the records due during it and sends them at its end, in each partition's order; a burst sends compress of the step's traffic within into and brings the rest forward. Jitter delays each record by up to jitterMs before either, and since a partition never sends a record before the one ahead of it, jitter wider than a partition's gap between records clumps them. Send delay is measured against the shaped schedule. Time to ack and E2E start when a record is handed to Understudy's producer, so a pause's hold is in neither; a flush that fills the producer's buffer (50,000 records or 32 MB) shows as send delay and in the kept schedule, and what waits in the buffer is in time to ack and E2E too. Steps are judged as usual. A record gets the same jitter in every looped step; with loop: false, each window's draws continue from its warmup's passes, so a record's jitter can differ between steps.")
+		p("")
+	}
+}
+
+// eventText is a config event as the conditions table names it: "pause 3s, then flush" or
+// "burst 4s into 1s", its durations as Span parsed them.
+func eventText(e config.Event) string {
+	sp, _ := e.Span() // Load refused any that doesn't parse
+	if e.Burst == nil {
+		return fmt.Sprintf("pause %v, then flush", sp.Pause)
+	}
+	return fmt.Sprintf("burst %v into %v", sp.Compress, sp.Into)
 }
 
 // lagGrowthCell is "+120 (3400)": the lag's growth per minute and, in brackets, the lag

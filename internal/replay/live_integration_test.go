@@ -1361,3 +1361,338 @@ func TestLiveStepUntilEndsWhenUntilEnds(t *testing.T) {
 		t.Errorf("%d records scheduled in whole seconds starting a second after until ended; want 0", after)
 	}
 }
+
+// shapedRig replays seedWindow's 300 records (100 a second over 3 s, round-robin over 3
+// partitions, so each partition's records are 30 ms apart), looped, into an empty target:
+// the conditions' known answers at the replay level (L1-L4).
+type shapedRig struct {
+	rp    *Replayer
+	prod  *Producer
+	stats *Stats
+	cl    *kgo.Client
+	dst   string
+	ends  map[int32]int64 // the target's end offsets, taken before any send
+}
+
+// liveShaped is TestLiveShortStepSendsOnlyWhatFits's setup, with a window that loops.
+func liveShaped(t *testing.T, ctx context.Context) *shapedRig {
+	t.Helper()
+	boot := liveBootstrap(t)
+	cl, err := kgo.NewClient(kgo.SeedBrokers(boot), kgo.RecordPartitioner(kgo.ManualPartitioner()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cl.Close)
+	adm := kadm.NewClient(cl)
+	src, dst := liveTopics(t, adm, 3)
+	from, to, _ := seedWindow(t, ctx, cl, src)
+	cfg := liveConfig(t, boot, src, dst, from, to)
+	desc, err := kadmin.Describe(ctx, adm, []string{src, dst})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := Guard(cfg, desc, desc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ranges, _, err := WindowOffsets(ctx, adm, []string{src}, from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, err := adm.ListEndOffsets(ctx, dst)
+	if err == nil {
+		err = listed.Error()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	ends := map[int32]int64{}
+	listed.Each(func(o kadm.ListedOffset) { ends[o.Partition] = o.Offset })
+	stats := NewStats()
+	prod, err := NewProducer(ctx, []kgo.Opt{kgo.SeedBrokers(boot)}, a, cfg.Target, NewJoiner(func(time.Time, time.Duration) {}), stats)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rp := &Replayer{Source: []kgo.Opt{kgo.SeedBrokers(boot)}, Ranges: ranges, Routes: a.Routes(),
+		Window: Schedule{From: from, Length: to.Sub(from), Loop: true}, Producer: prod}
+	return &shapedRig{rp: rp, prod: prod, stats: stats, cl: cl, dst: dst, ends: ends}
+}
+
+// wholeSeconds are the unix seconds u wholly inside [from, to): u ≥ ceil(from), u+1 ≤ to.
+func wholeSeconds(from, to time.Time) []int64 {
+	u := from.Unix()
+	if from.After(time.Unix(u, 0)) {
+		u++
+	}
+	var out []int64
+	for ; !time.Unix(u+1, 0).After(to); u++ {
+		out = append(out, u)
+	}
+	return out
+}
+
+// bySecond is st's seconds by unix second. A second missing from it is the zero SendSecond:
+// nothing scheduled or sent.
+func bySecond(st *Stats) map[int64]SendSecond {
+	out := map[int64]SendSecond{}
+	for _, s := range st.Seconds() {
+		out[s.Unix] = s
+	}
+	return out
+}
+
+// L1. A pause holds its records, sending none, then flushes them at once. At 1x, the pause
+// at 4 s for 4 s holds the 4 s of records due in it (400) and sends them at 8 s. The 12 s
+// call still schedules its 1,200 records: a pause moves records, it drops none. Both counts
+// are exact by the schedule; the ±3 only absorbs a record at a pass edge read after the
+// call's end.
+func TestLivePauseHoldsThenFlushes(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	r := liveShaped(t, ctx)
+	ran, err := r.rp.StepWith(ctx, 1, 12*time.Second, Conditions{Events: []Event{{At: 4 * time.Second, Pause: 4 * time.Second}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.prod.Close(10 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if len(ran.Events) != 1 {
+		t.Fatalf("realized events %+v; want the one pause", ran.Events)
+	}
+	secs := bySecond(r.stats)
+	held := ran.Events[0].Records
+	// The first whole second inside can start within a send latency of the pause's start, so
+	// a record due just before the pause can land in it: it is skipped.
+	inside := wholeSeconds(ran.Started.Add(4*time.Second), ran.Started.Add(8*time.Second))
+	if len(inside) > 0 {
+		inside = inside[1:]
+	}
+	var in []string
+	for _, u := range inside {
+		in = append(in, fmt.Sprintf("%d/%d", secs[u].Sent, secs[u].Scheduled))
+	}
+	before := secs[ran.Started.Add(3*time.Second).Unix()] // wholly before the pause
+	flush := ran.Started.Add(8 * time.Second).Unix()
+	flushed := secs[flush].Sent + secs[flush+1].Sent
+	all := r.stats.Window(0, 1<<62)
+	t.Logf("passes %d; held %d; inside seconds sent/scheduled %s; the second before sent %d; the flush second and the next sent %d+%d; scheduled %d, sent %d; send delay max %.2f ms",
+		ran.Passes, held, strings.Join(in, " "), before.Sent, secs[flush].Sent, secs[flush+1].Sent, all.Scheduled, all.Sent, all.Delay.Max)
+
+	if len(inside) < 2 {
+		t.Errorf("%d whole seconds inside the 4 s pause after the first; want at least 2", len(inside))
+	}
+	for _, u := range inside {
+		if s := secs[u]; s.Sent != 0 || s.Scheduled != 0 {
+			t.Errorf("second %d, inside the pause, sent %d and scheduled %d; want 0 and 0", u, s.Sent, s.Scheduled)
+		}
+	}
+	if before.Sent == 0 {
+		t.Error("the second before the pause sent nothing: the series is empty, so its zeros prove nothing")
+	}
+	if held < 397 || held > 403 {
+		t.Errorf("the pause held %d records; want 397 to 403 (400: its 4 s at 100 a second)", held)
+	}
+	if flushed < held {
+		t.Errorf("the second holding the flush and the next sent %d; want at least the %d held", flushed, held)
+	}
+	if all.Delay.Max >= 1000 {
+		t.Errorf("send delay max %.2f ms; want under 1000: the hold isn't send delay", all.Delay.Max)
+	}
+	if all.Scheduled < 1197 || all.Scheduled > 1203 {
+		t.Errorf("the 12 s call scheduled %d; want 1197 to 1203 (1,200: a pause drops nothing)", all.Scheduled)
+	}
+}
+
+// L2. A burst compresses as configured. At 1x, the burst at 3 s plays 6 s of the schedule
+// (600 records) into 2 s: 300 a second, then 100 a second after it. The 12 s call schedules
+// 1,600: the burst brought 4 s of traffic forward. ±3 as in L1.
+func TestLiveBurstCompresses(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	r := liveShaped(t, ctx)
+	ran, err := r.rp.StepWith(ctx, 1, 12*time.Second, Conditions{Events: []Event{{At: 3 * time.Second, Compress: 6 * time.Second, Into: 2 * time.Second}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.prod.Close(10 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if len(ran.Events) != 1 {
+		t.Fatalf("realized events %+v; want the one burst", ran.Events)
+	}
+	secs := bySecond(r.stats)
+	in := ran.Events[0].Records
+	during := wholeSeconds(ran.Started.Add(3*time.Second), ran.Started.Add(5*time.Second))
+	after := wholeSeconds(ran.Started.Add(5*time.Second), ran.Started.Add(12*time.Second))
+	sent := func(us []int64) string {
+		var out []string
+		for _, u := range us {
+			out = append(out, strconv.FormatInt(secs[u].Sent, 10))
+		}
+		return strings.Join(out, " ")
+	}
+	all := r.stats.Window(0, 1<<62)
+	t.Logf("passes %d; the burst sent %d; whole seconds sent during it %s, after it %s; scheduled %d, sent %d; send delay max %.2f ms",
+		ran.Passes, in, sent(during), sent(after), all.Scheduled, all.Sent, all.Delay.Max)
+
+	if in < 597 || in > 603 {
+		t.Errorf("the burst sent %d records; want 597 to 603 (600: its 6 s at 100 a second)", in)
+	}
+	if len(during) < 1 || len(after) < 6 {
+		t.Errorf("%d whole seconds during the burst and %d after it; want at least 1 and 6", len(during), len(after))
+	}
+	for _, u := range during {
+		if n := secs[u].Sent; n < 270 || n > 330 {
+			t.Errorf("second %d, during the burst, sent %d; want 270 to 330 (3x the 100 a second)", u, n)
+		}
+	}
+	for _, u := range after {
+		if n := secs[u].Sent; n < 90 || n > 110 {
+			t.Errorf("second %d, after the burst, sent %d; want 90 to 110", u, n)
+		}
+	}
+	if all.Scheduled < 1597 || all.Scheduled > 1603 {
+		t.Errorf("the 12 s call scheduled %d; want 1597 to 1603 (1,600: the burst brought 4 s forward)", all.Scheduled)
+	}
+}
+
+// L3. loop: false replays the window once. At 3x a pass is 1 s; the call is the pass plus
+// its 50 ms of jitter (Planner ruling: without the jitter the call is exactly one pass, and
+// Passes is 1 whether or not it honours loop: false, so the known-bad couldn't fail). Every
+// record is due within the call, and no second pass starts.
+func TestLiveOnceReplaysTheWindowOnce(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	r := liveShaped(t, ctx)
+	c := Conditions{Once: true, Jitter: Jitter{Seed: 1, Max: 50 * time.Millisecond}}
+	step := r.rp.PassLength(3, c) + 50*time.Millisecond
+	if step != 1050*time.Millisecond {
+		t.Fatalf("setup: the call is %v; want 1.05 s (a 1 s pass at 3x, plus 50 ms)", step)
+	}
+	ran, err := r.rp.StepWith(ctx, 3, step, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.prod.Close(10 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	all := r.stats.Window(0, 1<<62)
+	past := r.prod.PastStepEnd()
+	t.Logf("a %v call: passes %d; scheduled %d, sent %d, acked %d; past the end %d; send delay max %.2f ms",
+		step, ran.Passes, all.Scheduled, all.Sent, all.Acked, past, all.Delay.Max)
+	if all.Scheduled != liveN || all.Sent != liveN || all.Acked != liveN {
+		t.Errorf("scheduled %d, sent %d and acked %d; want %d of each: the window once", all.Scheduled, all.Sent, all.Acked, liveN)
+	}
+	if past != 0 {
+		t.Errorf("%d records counted as due past the call's end; want 0: no second pass", past)
+	}
+	if ran.Passes != 1 {
+		t.Errorf("the call planned %d passes; want 1", ran.Passes)
+	}
+}
+
+// L4. Jitter keeps each partition's order. At 1x, up to 200 ms of jitter against each
+// partition's 30 ms gaps: the partition's clock holds a record that drew less than the one
+// ahead of it until that one is due. Removing the clock can't invert sends (one goroutine per
+// partition sends in log order whatever the due times say), but then a record behind a long
+// draw is sent after it and measured late, about 170 ms. So the send delay stays under
+// 100 ms, and the order read back is the end-to-end property (Planner ruling).
+func TestLiveJitterKeepsPartitionOrder(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	r := liveShaped(t, ctx)
+	c := Conditions{Once: true, Jitter: Jitter{Seed: 1, Max: 200 * time.Millisecond}}
+	step := r.rp.PassLength(1, c) + 200*time.Millisecond
+	ran, err := r.rp.StepWith(ctx, 1, step, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.prod.Close(10 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	delay := r.stats.Window(0, 1<<62).Delay
+	// Read the target back from its end offsets before the call (as TestLiveReplayRoundTrip).
+	at := map[int32]kgo.Offset{}
+	for p, o := range r.ends {
+		at[p] = kgo.NewOffset().At(o)
+	}
+	rd, err := kgo.NewClient(kgo.SeedBrokers(liveBootstrap(t)), kgo.ConsumePartitions(map[string]map[int32]kgo.Offset{r.dst: at}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rd.Close()
+	type read struct {
+		offset int64
+		seq    int
+	}
+	got := map[int32][]read{}
+	n := 0
+	for n < liveN {
+		fctx, fcancel := context.WithTimeout(ctx, 10*time.Second)
+		fs := rd.PollFetches(fctx)
+		timedOut := fctx.Err() != nil
+		fcancel()
+		if timedOut {
+			t.Fatalf("read back %d of %d records", n, liveN)
+		}
+		fs.EachRecord(func(rec *kgo.Record) {
+			seq := -1
+			if len(rec.Headers) == 1 && rec.Headers[0].Key == "seq" {
+				seq, _ = strconv.Atoi(string(rec.Headers[0].Value))
+			}
+			got[rec.Partition] = append(got[rec.Partition], read{rec.Offset, seq})
+			n++
+		})
+	}
+	t.Logf("a %v call: passes %d; read back %d records over %d partitions; send delay p99 %.2f ms, max %.2f ms",
+		step, ran.Passes, n, len(got), delay.P99, delay.Max)
+	if n != liveN {
+		t.Errorf("read back %d records; want %d", n, liveN)
+	}
+	for p, rs := range got {
+		for i := 1; i < len(rs); i++ {
+			if rs[i].offset <= rs[i-1].offset || rs[i].seq <= rs[i-1].seq {
+				t.Errorf("partition %d: seq %d at offset %d, then seq %d at offset %d; want seq to rise with the offset",
+					p, rs[i-1].seq, rs[i-1].offset, rs[i].seq, rs[i].offset)
+			}
+		}
+	}
+	if delay.Max >= 100 {
+		t.Errorf("send delay max %.2f ms; want under 100: each partition's clock holds a record until the one ahead of it is due", delay.Max)
+	}
+}
+
+// A pause still holding when its call ends counts none of its records: they are due at its
+// flush, after the end, so they are never sent. At 1x, an 8 s call with a pause at 4 s for
+// 10 s reads two passes: the 400 records before 4 s are sent, and the 200 in [4 s, 6 s) are
+// held for a flush at 14 s and count past the end. Config refuses such a pause (R14's tail
+// guard), so only a direct call reaches it: this is the held count's due.Before(end) half
+// (Task 8). ±3 as in L1.
+func TestLivePausePastTheCallsEndCountsNothing(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	r := liveShaped(t, ctx)
+	ran, err := r.rp.StepWith(ctx, 1, 8*time.Second, Conditions{Events: []Event{{At: 4 * time.Second, Pause: 10 * time.Second}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.prod.Close(10 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if len(ran.Events) != 1 {
+		t.Fatalf("realized events %+v; want the one pause", ran.Events)
+	}
+	all := r.stats.Window(0, 1<<62)
+	past := r.prod.PastStepEnd()
+	t.Logf("passes %d; the pause counted %d; scheduled %d, sent %d; past the end %d", ran.Passes, ran.Events[0].Records, all.Scheduled, all.Sent, past)
+	if n := ran.Events[0].Records; n != 0 {
+		t.Errorf("the pause counted %d records; want 0: what it held is due at its flush, after the call's end", n)
+	}
+	if all.Scheduled < 397 || all.Scheduled > 403 {
+		t.Errorf("the 8 s call scheduled %d; want 397 to 403 (400: the 4 s before the pause)", all.Scheduled)
+	}
+	if past < 197 || past > 203 {
+		t.Errorf("%d records counted as due past the call's end; want 197 to 203 (200: the pause's 2 s of the second pass)", past)
+	}
+}
