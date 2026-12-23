@@ -246,3 +246,28 @@ internal/report/markdown.go	"pause %v, then flush"	"pause %v"	./internal/report/
 internal/report/markdown.go	"burst %v into %v"	"burst %v in %v"	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
 internal/report/markdown.go	if run.ConditionsSet(cd) {\n\t\t// Its last sentence	if cd != nil {\n\t\t// Its last sentence	./internal/report/	unit	-run ^TestKeepUpWithoutConditionsIsUnchanged$
 internal/report/markdown.go	if run.ConditionsSet(cd) {\n\t\t// Its last sentence	if false {\n\t\t// Its last sentence	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
+# Task 7: live known answers at the replay level (L1-L4). Each row runs the one live test that must kill it, on the all-in-one lab, 3 times.
+# L1, a pause: the pause mapped to identity (about 100 sends in each inside second), and the flush spread over the pause (no second holds 400).
+internal/replay/conditions.go	if y < s+e.Pause {	if false {	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
+internal/replay/conditions.go	return e.At + e.Pause, i	return y - g + e.Pause, i	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
+# L2, a burst: the slope inverted, and T's shift left out (the total stays near 1,200), anchored on T's burst return as above.
+internal/replay/conditions.go	float64(e.Into)/float64(e.Compress)	float64(e.Compress)/float64(e.Into)	./internal/replay/	integration	-run ^TestLiveBurstCompresses$
+internal/replay/conditions.go	return e.At + time.Duration(float64(y-s)*float64(e.Into)/float64(e.Compress)), i\n\t\t}\n\t\tg += e.Compress - e.Into	return e.At + time.Duration(float64(y-s)*float64(e.Into)/float64(e.Compress)), i\n\t\t}\n\t\t// g not accumulated	./internal/replay/	integration	-run ^TestLiveBurstCompresses$
+# L3, loop: false: Passes ignoring it (the second pass's records count past the end, and Ran.Passes is 2: C-F7).
+internal/replay/schedule.go	if !s.Loop {	if false {	./internal/replay/	integration	-run ^TestLiveOnceReplaysTheWindowOnce$
+# L4, jitter: the clock removed (the sends stay in order, but a record behind a long draw is sent about 170 ms late).
+internal/replay/conditions.go	return clock.Next(t), ev	return t, ev	./internal/replay/	integration	-run ^TestLiveJitterKeepsPartitionOrder$
+# The senders' lines in step.go, which need records flowing (Task 2's live-only list). The send-time call site restores old replay.tsv 87's live coverage; its mutant keeps k used so that it builds. Then the conditions and the pass reaching each sender's shaper.
+internal/replay/step.go	due, ev := k.sendTime(start, clock, rec.Timestamp, rec.Offset)	due, ev, _ := start, -1, k	./internal/replay/	integration	-run ^TestLiveBurstCompresses$
+internal/replay/step.go	newShaper(s, c, rt.Source, p, pass)	newShaper(s, Conditions{}, rt.Source, p, pass)	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
+internal/replay/step.go	newShaper(s, c, rt.Source, p, pass)	newShaper(s, c, rt.Source, p, 0)	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
+# The counts (R15, R19): each sender's own (the mutant counts straight into the call's tally, which each sender's add then doubles), the event index from 0, the add, and the tally StepWith hands the senders.
+# A count's size can't die on an assertion: a sender's held sized either way panics, and a tally sized larger is unused. So the tally's row starts it where a tally carried over from an earlier call would.
+# The `due.Before(end)` half of the held count has no row: no event's records fall past the call's end in L1-L4, so dropping it is equivalent on their inputs.
+internal/replay/step.go	held := make([]int64, len(c.Events))	held := counts.n	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
+internal/replay/step.go	if ev >= 0 && due.Before(end) {	if ev > 0 && due.Before(end) {	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
+internal/replay/step.go	held[ev]++	// not counted	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
+internal/replay/step.go	if counts != nil {	if counts == nil {	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
+internal/replay/step.go	counts.add(held)	// not added	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
+internal/replay/step.go	t := &tally{n: make([]int64, len(c.Events))}	t := &tally{n: make([]int64, len(c.Events))}\n\tfor i := range t.n {\n\t\tt.n[i] = 400 // an earlier call's count\n\t}	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
+internal/replay/step.go	c, &ran, t)	c, &ran, nil)	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
