@@ -1021,7 +1021,9 @@ func (c *Config) Unsupported() []string {
 		if sa := cl.Security.SASL; sa != nil && (sa.Mechanism == "OAUTHBEARER" || sa.Mechanism == "GSSAPI") {
 			add("%s.security.sasl.mechanism: %s is not built yet (PLAIN and SCRAM are; the schema has no token or keytab fields)", p, sa.Mechanism)
 		}
-		if len(cl.Metrics.Prometheus) == 0 {
+		// Only the target's broker metrics are scraped, so a source that can't serve them
+		// (Confluent Cloud, MSK) is fine. A source that is also the target still needs them.
+		if name == c.Target.Cluster && len(cl.Metrics.Prometheus) == 0 {
 			add("%s.metrics.prometheus: running without broker metrics is not built yet (capacity is judged from them)", p)
 		}
 		if len(cl.Metrics.Jolokia) > 0 {

@@ -226,3 +226,20 @@ internal/run/brokerloss.go	len(risky) == n && t.ReplicationFactor	len(risky) >= 
 internal/run/brokerloss.go	e.logf("broker-loss: tail for %s (one scrape interval)", Span(e.interval()))	_ = Span(e.interval()) // no line	./internal/run/	unit	-run TestBrokerLossTail$
 internal/run/brokerloss.go	case <-ctx.Done():\n\tcase <-time.After(e.interval()):	case <-(<-chan struct{})(nil):\n\tcase <-time.After(e.interval()):	./internal/run/	unit	-run TestBrokerLossTail$ -timeout 60s
 internal/run/brokerloss.go	bl.TailStarted = time.Now().UTC()	_ = time.Now().UTC()	./internal/run/	unit	-run TestBrokerLossTail$
+# A run moved to the background after it started (Ctrl-Z, then bg): the prompt asks only in the foreground, checked every
+# foregroundPoll. There it writes one line, and only without stty tostop; it asks when the run is back, and again after a
+# move there mid-wait; a wait that ends there is no answer, saying so. Any other reader is always in the foreground.
+internal/run/confirm.go	if t, ok := in.(*tty); ok {	if t, ok := in.(*tty); ok && false {	./internal/run/	unit	-run TestConfirmBrokerLossInTheBackground$
+internal/run/confirm.go	foreground, tostop = t.foreground, t.tostop	foreground, tostop = t.foreground, t.foreground	./internal/run/	unit	-run TestConfirmBrokerLossInTheBackground$
+internal/run/confirm.go	case fg && !asked:	case !asked:	./internal/run/	unit	-run TestConfirmBrokerLossInTheBackground$
+internal/run/confirm.go	asked, away = true, false	asked, away = false, false	./internal/run/	unit	-run TestConfirmBrokerLossInTheBackground$
+internal/run/confirm.go	asked, away = true, false	asked, away = true, true	./internal/run/	unit	-run TestConfirmBrokerLossInTheBackground$
+internal/run/confirm.go	case !fg && !away:	case !fg && (!away || true):	./internal/run/	unit	-run TestConfirmBrokerLossInTheBackground$
+internal/run/confirm.go	if !tostop() {	if !tostop() || true {	./internal/run/	unit	-run TestConfirmBrokerLossInTheBackground$
+internal/run/confirm.go	if !tostop() {	if !tostop() && false {	./internal/run/	unit	-run TestConfirmBrokerLossInTheBackground$
+internal/run/confirm.go	asked, away = false, true	asked, away = true, true	./internal/run/	unit	-run TestConfirmBrokerLossInTheBackground$
+internal/run/confirm.go	Span(time.Until(end))	Span(wait + 0*time.Until(end))	./internal/run/	unit	-run TestConfirmBrokerLossInTheBackground$
+internal/run/confirm.go	if foreground() {	if true {	./internal/run/	unit	-run TestConfirmBrokerLossInTheBackground$
+internal/run/confirm.go	if !foreground() {	if false {	./internal/run/	unit	-run TestConfirmBrokerLossInTheBackground$
+internal/run/confirm.go	if !foreground() {	if true {	./internal/run/	unit	-run TestConfirmBrokerLoss$
+internal/run/confirm.go	case <-poll.C:	case <-(<-chan time.Time)(nil):	./internal/run/	unit	-run TestConfirmBrokerLossInTheBackground$

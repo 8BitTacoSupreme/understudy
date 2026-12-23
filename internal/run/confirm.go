@@ -59,6 +59,13 @@ func confirm(ctx context.Context, out io.Writer, in io.Reader, key, id string, p
 // broker-loss, no prompt) or "prompt"; otherwise notRun says why the event doesn't run. A
 // cancelled ctx is err. What was typed is never repeated. An empty line asks again, within the
 // same wait (PF35): the terminal keeps an Enter typed during hours of keep-up and catch-up.
+//
+// On a terminal (Terminal), the run may have been moved to the background since it started
+// (Ctrl-Z, then bg), where nobody can answer: a read there fails with EIO (Terminal ignores
+// SIGTTIN). So it asks only in the foreground, which it checks every foregroundPoll. In the
+// background it writes nothing but one line saying so, and only without stty tostop; it asks
+// as soon as the run is back (fg), within the same wait, and asks again if it is moved there
+// while it waits. A wait that ends in the background is no answer, and says so.
 func confirmBrokerLoss(ctx context.Context, out io.Writer, in io.Reader, key string, broker *int32, flag bool, wait time.Duration) (by, notRun string, err error) {
 	if flag {
 		return "flag", "", nil
@@ -68,7 +75,11 @@ func confirmBrokerLoss(ctx context.Context, out io.Writer, in io.Reader, key str
 		which = fmt.Sprintf(" (broker %d, as tests.brokerLoss.broker says)", *broker)
 	}
 	const ask = "Type broker-loss when you are about to restart it: "
-	fmt.Fprintf(out, "Broker loss: restart one broker of cluster %s now%s.\nUnderstudy restarts nothing; it watches cluster metadata and measures.\n%s", key, which, ask)
+	// Any other reader (a test's) is always in the foreground.
+	foreground, tostop := func() bool { return true }, func() bool { return true }
+	if t, ok := in.(*tty); ok {
+		foreground, tostop = t.foreground, t.tostop
+	}
 	type reply struct {
 		line string
 		err  error
@@ -95,15 +106,35 @@ func confirmBrokerLoss(ctx context.Context, out io.Writer, in io.Reader, key str
 	}()
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
+	poll := time.NewTicker(foregroundPoll)
+	defer poll.Stop()
+	end := time.Now().Add(wait)
 	cancelled := ctx.Done()
+	asked, away := false, false // the question is up in the foreground; the run is in the background
 	for {
+		switch fg := foreground(); {
+		case fg && !asked:
+			fmt.Fprintf(out, "Broker loss: restart one broker of cluster %s now%s.\nUnderstudy restarts nothing; it watches cluster metadata and measures.\n%s", key, which, ask)
+			asked, away = true, false
+		case !fg && !away:
+			if !tostop() {
+				fmt.Fprintf(out, "\nBroker loss: the run is in the background, where it can't ask: bring it back with fg within %s to answer.\n", Span(time.Until(end)))
+			}
+			asked, away = false, true
+		}
 		select {
 		case <-cancelled:
-			fmt.Fprintln(out)
+			if foreground() {
+				fmt.Fprintln(out)
+			}
 			return "", "", fmt.Errorf("broker-loss prompt for %s: %w", key, ctx.Err())
 		case <-timer.C:
+			if !foreground() {
+				return "", "no answer at the prompt, with the run in the background", nil
+			}
 			fmt.Fprintln(out)
 			return "", "no answer at the prompt", nil
+		case <-poll.C:
 		case a := <-answer:
 			typed := strings.TrimSpace(a.line)
 			switch {

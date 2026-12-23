@@ -35,7 +35,7 @@ clusters:
         passwordEnv: UNDERSTUDY_BENCH_PASSWORD   # secrets come from env vars, never inline
       tls:
         caFile: /etc/understudy/ca.pem
-    metrics:
+    metrics:                    # required on the target: capacity is judged from it. A source needs none.
       prometheus:
         - http://kafka-bench-0.example.internal:7778/metrics
         - http://kafka-bench-1.example.internal:7778/metrics

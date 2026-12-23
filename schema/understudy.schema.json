@@ -617,7 +617,7 @@
         "metrics": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Optional. Without it, Understudy falls back to the Admin API and client-side metrics.",
+          "description": "Optional. Without it, Understudy falls back to the Admin API and client-side metrics (not built yet: this build refuses a target cluster without `prometheus`). Only the target's metrics are read, so a source cluster needs none.",
           "properties": {
             "prometheus": {
               "type": "array",

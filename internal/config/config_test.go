@@ -853,3 +853,26 @@ func TestConditionsReadings(t *testing.T) {
 		t.Errorf("Readings of a burst past a duration's range =\n  %q\nwant\n  %q", got, want)
 	}
 }
+
+// A run scrapes only the target's broker metrics, so only the target needs them: a source
+// cluster that can't serve them (Confluent Cloud, MSK) can still be replayed from.
+func TestOnlyTheTargetNeedsBrokerMetrics(t *testing.T) {
+	const refused = ".metrics.prometheus: running without broker metrics is not built yet (capacity is judged from them)"
+	// In validMirror, bench has broker metrics and other has none.
+	fromOther := edit(t, validMirror, "  mode: mirror\n", "  mode: mirror\n  cluster: other\n")
+	if u := mustLoad(t, fromOther, benchEnv).Unsupported(); len(u) != 0 {
+		t.Errorf("a source without broker metrics, replayed into a target with them, should be runnable; got %q", u)
+	}
+	// The target still needs them, refused with the same message as before.
+	intoOther := edit(t, edit(t, validMirror, "  mode: mirror\n", "  mode: mirror\n  cluster: bench\n"),
+		"  cluster: bench\n  allowClusterIds", "  cluster: other\n  allowClusterIds")
+	if got := mustLoad(t, intoOther, benchEnv).Unsupported(); !slices.Equal(got, []string{"clusters.other" + refused}) {
+		t.Errorf("a target without broker metrics should be refused, and only it; got %q", got)
+	}
+	// A cluster that is both the source and the target is the target, so it still needs them.
+	same := edit(t, edit(t, validMirror, "  mode: mirror\n", "  mode: mirror\n  cluster: bench\n"),
+		"      prometheus: [\"${BENCH_HOST}:9404\"]\n", "")
+	if got := mustLoad(t, same, benchEnv).Unsupported(); !slices.Equal(got, []string{"clusters.bench" + refused}) {
+		t.Errorf("a source that is also the target, without broker metrics, should be refused; got %q", got)
+	}
+}
