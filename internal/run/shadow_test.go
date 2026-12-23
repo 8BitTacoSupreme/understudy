@@ -1,17 +1,22 @@
 package run
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kadm"
+	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/8BitTacoSupreme/understudy/internal/config"
 	"github.com/8BitTacoSupreme/understudy/internal/kadmin"
+	"github.com/8BitTacoSupreme/understudy/internal/replay"
 )
 
 // shadowConditionsConfig is a shadow config with that source.conditions body (as
@@ -185,4 +190,146 @@ func TestTailRackIsTheSourceClusters(t *testing.T) {
 	if got := tailRack(cfg); got != "rack-b" {
 		t.Errorf("tailRack = %q, want the source cluster prod's rack-b", got)
 	}
+}
+
+// Schema 11 (S3, S4): shadow's replay writes its mode, rack, cap and arrival sample and no
+// window; mirror's keeps its window and none of shadow's fields. A step's tail is written
+// under the spec's names, and only when the step has one.
+func TestShadowJSON(t *testing.T) {
+	keys := func(v any) map[string]json.RawMessage {
+		t.Helper()
+		out, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]json.RawMessage
+		if err := json.Unmarshal(out, &m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	q, rate := 20.0, 812.5
+	sh := keys(ReplayInfo{Mode: "shadow", Rack: "rack-12", QuotaPercent: &q, ArrivalPerSec: &rate})
+	for _, k := range []struct{ key, want string }{
+		{"mode", `"shadow"`}, {"rack", `"rack-12"`}, {"quota_percent", "20"}, {"arrival_per_sec", "812.5"},
+	} {
+		if got := string(sh[k.key]); got != k.want {
+			t.Errorf("shadow: replay.%s = %s, want %s", k.key, got, k.want)
+		}
+	}
+	for _, k := range []string{"window_offsets", "window_records"} {
+		if v, ok := sh[k]; ok {
+			t.Errorf("shadow: replay.%s = %s, want no %s key (mirror only)", k, v, k)
+		}
+	}
+
+	mi := keys(ReplayInfo{Mode: "mirror", WindowRecords: 2000, WindowOffsets: replay.Ranges{"payments": {0: {Start: 10, End: 2010}}}})
+	for _, k := range []struct{ key, want string }{
+		{"mode", `"mirror"`}, {"window_records", "2000"}, {"window_offsets", `{"payments":{"0":{"start":10,"end":2010}}}`},
+	} {
+		if got := string(mi[k.key]); got != k.want {
+			t.Errorf("mirror: replay.%s = %s, want %s", k.key, got, k.want)
+		}
+	}
+	for _, k := range []string{"rack", "quota_percent", "arrival_per_sec"} {
+		if v, ok := mi[k]; ok {
+			t.Errorf("mirror: replay.%s = %s, want no %s key (shadow only)", k, v, k)
+		}
+	}
+
+	st := keys(Step{Tail: &replay.TailWindow{LagStart: 0, LagEnd: 12, Arrived: 16000}})
+	want := `{"lag_start":0,"lag_end":12,"arrived":16000,"budget_paused_seconds":0,"cap_paused_seconds":0,"source_throttled_ms":0}`
+	if got := string(st["tail"]); got != want {
+		t.Errorf("a step's tail = %s, want %s", got, want)
+	}
+	if v, ok := keys(Step{})["tail"]; ok {
+		t.Errorf("a step without a tail writes tail %s, want no tail key", v)
+	}
+}
+
+// D10: catch-up's peak rate is the recorded window's in mirror. In shadow it is the live
+// topics' mean arrival rate over keep-up's measured windows; a step without a tail is left
+// out, and with no tails it is 0.
+func TestCatchUpRate(t *testing.T) {
+	at := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	step := func(start time.Time, tail *replay.TailWindow) Step {
+		return Step{WindowStart: start, WindowEnd: start.Add(20 * time.Second), Tail: tail}
+	}
+	result := func(mode string, steps ...Step) *Result {
+		// WindowRecords is set in shadow too, so a mirror reading there gives a wrong rate, not 0.
+		return &Result{Replay: &ReplayInfo{Mode: mode, WindowRecords: 1200}, KeepUp: &KeepUp{Steps: steps}}
+	}
+	tails := []Step{step(at, &replay.TailWindow{Arrived: 16000}), step(at.Add(time.Minute), &replay.TailWindow{Arrived: 16400})}
+	for _, c := range []struct {
+		name string
+		r    *Result
+		want float64
+	}{
+		{"mirror: the window's records over its length", result("mirror"), 20},
+		{"shadow: arrivals over the windows' seconds", result("shadow", tails...), 810},
+		{"shadow: a step without a tail is left out", result("shadow", append(slices.Clone(tails), step(at.Add(2*time.Minute), nil))...), 810},
+		{"shadow: no steps", result("shadow"), 0},
+	} {
+		if got := catchUpRate(c.r, time.Minute); got != c.want {
+			t.Errorf("%s: catchUpRate = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// Review Focus 1: the session's replay is mirror's Replayer over the plan's window, or in
+// shadow a Tail that dials the plan's source connection with the source cluster's rack, reads
+// only the plan's partitions under source.quotaPercent and the tail budget, and sends
+// through the session's producer.
+func TestNewReplayerByMode(t *testing.T) {
+	cfg := shadowConditionsConfig(t, "", "[1]") // source prod in rack-b; quotaPercent defaults to 20
+	cl := &kadmin.Cluster{ClusterID: "MkU3OEVBNTcwNTJENDM2Qk", Topics: []kadmin.Topic{
+		{Name: "payments", Partitions: []int32{0, 1}}, {Name: "bench.payments", Partitions: []int32{0, 1}}}}
+	a, err := replay.Guard(cfg, cl, cl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := &replayPlan{approved: a, srcConn: []kgo.Opt{kgo.SeedBrokers("localhost:9093")},
+		ranges:     replay.Ranges{"payments": {0: {Start: 10, End: 2010}}},
+		window:     replay.Schedule{From: time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC), Length: time.Hour, Loop: true},
+		partitions: map[string][]int32{"s": {0, 1}}}
+	prod := &replay.Producer{}
+	sameConn := func(got []kgo.Opt) bool { return len(got) == len(plan.srcConn) && &got[0] == &plan.srcConn[0] }
+
+	t.Run("shadow", func(t *testing.T) {
+		old := tailBudget
+		t.Cleanup(func() { tailBudget = old })
+		tailBudget = 4096
+		rp, tail := (&engine{cfg: cfg, replay: plan}).newReplayer(prod)
+		tl, ok := rp.(*replay.Tail)
+		if !ok {
+			t.Fatalf("shadow's replayer is %T, want *replay.Tail", rp)
+		}
+		if tail != tl {
+			t.Errorf("the session's tail is %p, want the replayer %p", tail, tl)
+		}
+		if !sameConn(tl.Source) || tl.Rack != "rack-b" || tl.QuotaPercent != 20 || tl.Budget != 4096 || tl.Producer != prod {
+			t.Errorf("tail: plan's source %t, rack %q, quotaPercent %v, budget %d, session's producer %t; want true, rack-b, 20, 4096, true",
+				sameConn(tl.Source), tl.Rack, tl.QuotaPercent, tl.Budget, tl.Producer == prod)
+		}
+		if !reflect.DeepEqual(tl.Partitions, plan.partitions) || !slices.Equal(tl.Routes, a.Routes()) {
+			t.Errorf("tail reads %v over routes %v, want the plan's %v over %v", tl.Partitions, tl.Routes, plan.partitions, a.Routes())
+		}
+	})
+	t.Run("mirror", func(t *testing.T) {
+		mirror := *cfg
+		mirror.Source.Mode = "mirror"
+		rp, tail := (&engine{cfg: &mirror, replay: plan}).newReplayer(prod)
+		r, ok := rp.(*replay.Replayer)
+		if !ok {
+			t.Fatalf("mirror's replayer is %T, want *replay.Replayer", rp)
+		}
+		if tail != nil {
+			t.Errorf("mirror's session has a tail %p, want nil", tail)
+		}
+		if !sameConn(r.Source) || r.Producer != prod || !slices.Equal(r.Routes, a.Routes()) ||
+			!reflect.DeepEqual(r.Ranges, plan.ranges) || !reflect.DeepEqual(r.Window, plan.window) {
+			t.Errorf("replayer: plan's source %t, session's producer %t, routes %v, ranges %v, window %+v; want the plan's %v, %v, %+v",
+				sameConn(r.Source), r.Producer == prod, r.Routes, r.Ranges, r.Window, a.Routes(), plan.ranges, plan.window)
+		}
+	})
 }

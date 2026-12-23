@@ -606,7 +606,7 @@ func TestUnsupported(t *testing.T) {
 		"clusters.laptop-docker.metrics.prometheus: running without broker metrics is not built yet") {
 		t.Errorf("a cluster without broker metrics should be unsupported; got %q", got)
 	}
-	// Mirror with only loop set is runnable; shadow isn't built.
+	// Mirror with only loop set is runnable.
 	loop := edit(t, edit(t, validMirror, "  window:\n", "  conditions:\n    loop: true\n  window:\n"), "target:\n",
 		"tests:\n  catchUp:\n    enabled: false\n  noLoss:\n    enabled: false\ntarget:\n")
 	if u := mustLoad(t, loop, benchEnv).Unsupported(); len(u) != 0 {
@@ -630,8 +630,9 @@ func TestUnsupported(t *testing.T) {
 	}
 	shadow := edit(t, edit(t, validMirror, "  mode: mirror\n", "  mode: shadow\n  cluster: other\n"),
 		"  window:\n    from: \"2026-10-31T21:00:00Z\"\n    to: \"2026-11-01T01:00:00Z\"\n", "")
-	if got := strings.Join(mustLoad(t, shadow, benchEnv).Unsupported(), "\n"); !strings.Contains(got, "source.mode: shadow is not built yet (observe and mirror are)") {
-		t.Errorf("shadow should be unsupported; got %q", got)
+	// Shadow is built (M5 5.2).
+	if u := mustLoad(t, shadow, benchEnv).Unsupported(); len(u) != 0 {
+		t.Errorf("shadow should be runnable, got %q", u)
 	}
 	off := edit(t, validObserve, "    stepMinutes: 5\n", "    stepMinutes: 5\n    enabled: false\n")
 	// No-loss is built too, but it counts what the keep-up ladder sends, so it can't run alone.

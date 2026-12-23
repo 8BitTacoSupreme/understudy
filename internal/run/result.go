@@ -31,8 +31,13 @@ import (
 // the step and not fetched by the group by the step's end; reported, never judged). 10:
 // keep_up.seed (the jitter seed, when source.conditions.jitterMs > 0) and steps[].events (each
 // source.conditions event as it ran in that keep-up step: kind, start, end, and the records it
-// held or sent).
-const ResultSchemaVersion = 10
+// held or sent). 11: replay.mode (mirror or shadow); in shadow, replay.rack, replay.quota_percent
+// and replay.arrival_per_sec (preflight's 10 s sample of the source topics' arrival rate), with
+// replay.window_offsets and replay.window_records left out (mirror only); and steps[].tail
+// (shadow: the tail's lag behind the source at the window's start and end, the records that
+// arrived in it, the seconds any partition was paused at its memory share or by its fetch cap,
+// and the throttle time the source's brokers returned to it).
+const ResultSchemaVersion = 11
 
 // Result is everything a run produced. It is written as run.json, and every other output
 // file is derived from it.

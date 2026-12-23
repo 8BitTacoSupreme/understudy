@@ -103,7 +103,7 @@ func Execute(ctx context.Context, o Options) (*Result, error) {
 		r.Status, r.Finished = "preflight-passed", time.Now().UTC()
 		return r, nil
 	}
-	if cfg.Source.Mode == "mirror" {
+	if cfg.Source.Mode != "observe" {
 		e.mirror(ctx)
 	} else {
 		e.measure(ctx)

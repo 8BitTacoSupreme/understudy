@@ -57,6 +57,8 @@ type Step struct {
 	GroupE2E GroupE2E `json:"group_e2e"`
 	// Events is each source.conditions event as it ran in this step, in config order (R15).
 	Events []replay.Realized `json:"events,omitempty"`
+	// Tail is shadow's: the tail over the window (goal 5, S4). Nil in mirror.
+	Tail *replay.TailWindow `json:"tail,omitempty"`
 }
 
 // StepConsumer is Understudy's own consumer group in a step's window. Growth is the

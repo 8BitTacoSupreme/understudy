@@ -225,8 +225,8 @@ func (m mirrorOrder) abortReason() string {
 	return ""
 }
 
-// mirror runs the enabled tests in order on one session: keep-up, catch-up, broker-loss, then
-// no-loss.
+// mirror runs the replay modes, mirror and shadow: the enabled tests in order on one session,
+// keep-up, catch-up, broker-loss, then no-loss.
 func (e *engine) mirror(ctx context.Context) {
 	r := e.r
 	r.E2E.Clock = r.Preflight.Clock
@@ -294,8 +294,12 @@ func stepSweep(j *replay.Joiner, noLoss bool) {
 func (e *engine) keepUp(ctx context.Context, s *session) (aborted bool) {
 	r, cfg, p := e.r, e.cfg, e.replay
 	tm := e.timing()
-	e.logf("keep-up: %d records in the window; %s; scrape every %v (Ctrl-C stops and writes a partial report)",
-		p.ranges.Offsets(), p.shape.steps(tm), e.interval())
+	if cfg.Source.Mode == "shadow" {
+		e.logf("keep-up: the source topics receive %.0f records/s (10 s sample); %s; scrape every %v (Ctrl-C stops and writes a partial report)", *r.Replay.ArrivalPerSec, p.shape.steps(tm), e.interval())
+	} else {
+		e.logf("keep-up: %d records in the window; %s; scrape every %v (Ctrl-C stops and writes a partial report)",
+			p.ranges.Offsets(), p.shape.steps(tm), e.interval())
+	}
 	r.KeepUp.Seed = p.shape.runSeed()
 	if line := conditionsLine(cfg.Source.Conditions, r.KeepUp.Seed); line != "" {
 		e.logf("%s", line)
@@ -330,6 +334,10 @@ func (e *engine) keepUp(ctx context.Context, s *session) (aborted bool) {
 		}
 		stepSweep(s.j, *cfg.Tests.NoLoss.Enabled)
 		e.analyzeStep(&st, s.sc.ticks(), s.obs.Seconds(), s.stats, s.group)
+		if s.tail != nil {
+			w := s.tail.Window(fullSeconds(st.WindowStart, st.WindowEnd))
+			st.Tail = &w
+		}
 		gsecs := s.groupSeconds()
 		st.GroupE2E = stepGroupE2E(*cfg.Target.Consumers.Members, gsecs, st.WindowStart, st.WindowEnd, gt)
 		st.Verdict = stepVerdict(serr, rerr, judge(st, *cfg.Thresholds.P99Ms, lagRule{On: s.group != nil, MaxGrowthPerMin: *cfg.Thresholds.MaxLagGrowthPerMin}))

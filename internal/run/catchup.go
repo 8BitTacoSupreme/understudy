@@ -273,7 +273,7 @@ func (e *engine) catchUp(ctx context.Context, s *session) (stopped bool) {
 	r, cfg := e.r, e.cfg
 	b := *cfg.Tests.CatchUp.BacklogMinutes
 	m := r.KeepUp.CapacityLow
-	rate := float64(r.Replay.WindowRecords) / e.replay.window.Length.Seconds()
+	rate := catchUpRate(r, e.replay.window.Length)
 	commit := time.Duration(*cfg.Target.Consumers.CommitIntervalMs) * time.Millisecond
 	f := catchUpFacts{Multiple: m, Rate: rate, Limit: 3 * time.Duration(b) * time.Minute, Resolution: e.interval() + commit}
 	cu := &CatchUp{BacklogMinutes: b, BuildMultiple: m, PeakRate: rate, BacklogTargetRecords: int64(float64(b) * 60 * rate),

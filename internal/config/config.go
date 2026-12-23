@@ -1021,9 +1021,6 @@ func (c *Config) WithCluster(name string) error {
 func (c *Config) Unsupported() []string {
 	var u []string
 	add := func(format string, a ...any) { u = append(u, fmt.Sprintf(format, a...)) }
-	if c.Source.Mode == "shadow" {
-		add("source.mode: shadow is not built yet (observe and mirror are)")
-	}
 	if c.Flink != nil {
 		add("flink: not built yet")
 	}

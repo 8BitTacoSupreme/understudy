@@ -124,3 +124,17 @@ internal/run/shadow.go	return cfg.Clusters[cfg.SourceCluster()].Rack	return cfg.
 internal/run/conditions.go	Live: e.cfg.Source.Mode == "shadow"}	Live: false}	./internal/run/	unit	-run ^TestPreflightConditions$
 internal/run/conditions.go	cd, ku, tm := e.cfg.KeepUpConditions(), e.cfg.Tests.KeepUp, e.timing()	cd, ku, tm := e.cfg.Source.Conditions, e.cfg.Tests.KeepUp, e.timing()	./internal/run/	unit	-run ^TestPreflightConditions$
 internal/run/conditions.go	if rate > 0 {	if true {	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/shadow.go	if e.cfg.Source.Mode == "shadow" {	if e.cfg.Source.Mode != "shadow" {	./internal/run/	unit	-run ^TestNewReplayerByMode$
+internal/run/shadow.go	QuotaPercent, prod, tailBudget)	QuotaPercent, prod, 0)	./internal/run/	unit	-run ^TestNewReplayerByMode$
+internal/run/shadow.go	if r.Replay.Mode != "shadow" {	if true {	./internal/run/	unit	-run ^TestCatchUpRate$
+internal/run/shadow.go	secs+z-a	z-a	./internal/run/	unit	-run ^TestCatchUpRate$
+internal/run/shadow.go	if secs == 0 {	if false {	./internal/run/	unit	-run ^TestCatchUpRate$
+internal/run/result.go	const ResultSchemaVersion = 11	const ResultSchemaVersion = 10	./internal/run/	unit	-run ^TestResultSchemaVersionIs11$
+internal/run/keepup.go	json:"tail,omitempty"	json:"tail_window,omitempty"	./internal/run/	unit	-run ^TestShadowJSON$
+internal/run/keepup.go	json:"tail,omitempty"	json:"tail"	./internal/run/	unit	-run ^TestShadowJSON$
+internal/run/replaymode.go	json:"window_records,omitempty"	json:"window_records"	./internal/run/	unit	-run ^TestShadowJSON$
+internal/run/replaymode.go	json:"arrival_per_sec,omitempty"	json:"arrival_per_sec"	./internal/run/	unit	-run ^TestShadowJSON$
+internal/run/replaymode.go	json:"mode"	json:"replay_mode"	./internal/run/	unit	-run ^TestShadowJSON$
+internal/run/lag.go	return cfg.Source.Mode == "mirror" || cfg.Source.Mode == "shadow"	return cfg.Source.Mode == "mirror"	./internal/run/	unit	-run ^TestOwnGroup$
+internal/config/config.go	add("flink: not built yet")	add("flink: not built yet")\n\t}\n\tif c.Source.Mode == "shadow" {\n\t\tadd("source.mode: shadow is not built yet")	./internal/config/	unit	-run ^TestUnsupported$
+internal/config/config.go	if c.Target.Timestamps == "source" {	if c.Source.Mode == "shadow" {\n\t\tadd("source.mode: shadow is not built yet")\n\t}\n\tif c.Target.Timestamps == "source" {	./internal/run/	unit	-run ^TestExecuteRefusesWhatThisBuildCantRun$

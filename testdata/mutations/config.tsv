@@ -71,7 +71,6 @@ internal/config/config.go	if name == c.Target.Cluster && len(cl.Metrics.Promethe
 internal/config/config.go	if name == c.Target.Cluster && len(cl.Metrics.Prometheus) == 0 {	if name != c.Target.Cluster && len(cl.Metrics.Prometheus) == 0 {	./internal/config/	unit	-run TestOnlyTheTargetNeedsBrokerMetrics
 internal/config/config.go	if name == c.Target.Cluster && len(cl.Metrics.Prometheus) == 0 {	if name != c.SourceCluster() && len(cl.Metrics.Prometheus) == 0 {	./internal/config/	unit	-run TestOnlyTheTargetNeedsBrokerMetrics
 internal/config/config.go	if slices.Contains(c.Output.Formats, "html") {	if false {	./internal/config/
-internal/config/config.go	add("source.mode: shadow is not built yet (observe and mirror are)")	_ = 0	./internal/config/
 internal/config/config.go	orDefault(&k.RefineSteps, 2)	orDefault(&k.RefineSteps, 3)	./internal/config/
 internal/config/config.go	if *k.RefineSteps < 0 {	if false {	./internal/config/
 internal/config/config.go	x, err := expand(*v, lookup)	x, err := *v, error(nil)	./internal/config/

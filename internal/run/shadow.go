@@ -204,3 +204,39 @@ func rackCheck(rack string, brokers []kadmin.Broker, selectors map[int32]string)
 func tailRack(cfg *config.Config) string {
 	return cfg.Clusters[cfg.SourceCluster()].Rack
 }
+
+// tailBudget, when set (tests only), is the shadow tail's memory budget; 0 is replay's 256 MiB.
+var tailBudget int64
+
+// newReplayer is the session's replay for e.replay: in shadow a Tail (srcConn, tailRack,
+// the plan's partitions and routes, source.quotaPercent, prod, tailBudget). Otherwise it is
+// mirror's Replayer. The Tail is also returned on its own, nil in mirror.
+func (e *engine) newReplayer(prod *replay.Producer) (replayer, *replay.Tail) {
+	p := e.replay
+	if e.cfg.Source.Mode == "shadow" {
+		t := replay.NewTail(p.srcConn, tailRack(e.cfg), p.partitions, p.approved.Routes(), *e.cfg.Source.QuotaPercent, prod, tailBudget)
+		return t, t
+	}
+	return &replay.Replayer{Source: p.srcConn, Ranges: p.ranges, Routes: p.approved.Routes(), Window: p.window, Producer: prod}, nil
+}
+
+// catchUpRate is catch-up's peak rate. In mirror it is the window's records over its length.
+// In shadow it is the live topics' mean arrival rate over keep-up's measured windows: Σ
+// steps' tail.arrived over Σ their window seconds (D10). It is 0 with no tails.
+func catchUpRate(r *Result, window time.Duration) float64 {
+	if r.Replay.Mode != "shadow" {
+		return float64(r.Replay.WindowRecords) / window.Seconds()
+	}
+	var arrived, secs int64
+	for _, st := range r.KeepUp.Steps {
+		if st.Tail == nil {
+			continue
+		}
+		a, z := fullSeconds(st.WindowStart, st.WindowEnd)
+		arrived, secs = arrived+st.Tail.Arrived, secs+z-a
+	}
+	if secs == 0 {
+		return 0
+	}
+	return float64(arrived) / float64(secs)
+}

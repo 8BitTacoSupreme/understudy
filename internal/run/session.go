@@ -16,15 +16,16 @@ import (
 	"github.com/8BitTacoSupreme/understudy/internal/replay"
 )
 
-// session is what the mirror-mode tests share, from the first test to the last: the
-// replayer and Understudy's producer, the observer that reads back what landed, the joiner
-// that matches sends to reads, and the scraper.
+// session is what the replay modes' tests share, from the first test to the last: the
+// replayer (mirror's Replayer or shadow's Tail) and Understudy's producer, the observer that
+// reads back what landed, the joiner that matches sends to reads, and the scraper.
 type session struct {
 	obs   *consume.Observer
 	j     *replay.Joiner
 	stats *replay.Stats
 	prod  *replay.Producer
-	rp    *replay.Replayer
+	rp    replayer
+	tail  *replay.Tail // shadow's: rp as a Tail, for its window and its close; nil in mirror
 	sc    *scraper
 	adm   *kadm.Client               // understudy-lag: the lag samples and each step's end offsets; nil when no group is sampled
 	group *replay.Group              // Understudy's own consumer group; nil when it is off
@@ -39,6 +40,14 @@ type session struct {
 	stopObserver context.CancelFunc
 	owg          sync.WaitGroup
 	oerr         error
+}
+
+// replayer is the session's replay: *replay.Replayer in mirror, *replay.Tail in shadow.
+type replayer interface {
+	stepper
+	Step(ctx context.Context, multiple float64, step time.Duration) error
+	StepUntil(ctx, until context.Context, multiple float64, step time.Duration) error
+	ReaderConnects() int64
 }
 
 // newProducer makes the session's producer: a test replaces it to make openSession fail
@@ -66,6 +75,9 @@ func (e *engine) openSession(ctx context.Context) (*session, error) {
 	// The joiner exists before the group, so a member's hook never sees a nil one.
 	s.obs = consume.NewKeyedObserver(func(t string, part int32, off int64, at time.Time) { s.j.Read(t, part, off, at) })
 	s.j = replay.NewJoiner(s.obs.RecordE2E)
+	if e.cfg.Source.Mode == "shadow" {
+		s.j.OrderPerCopy()
+	}
 	if name := ownGroup(e.cfg, e.r.RunID); name != "" {
 		c := e.cfg.Target.Consumers
 		s.group, err = replay.StartGroup(ctx, e.conn, name, *c.Members, time.Duration(*c.CommitIntervalMs)*time.Millisecond, start, groupStartWait, s.j.GroupRead)
@@ -97,7 +109,7 @@ func (e *engine) openSession(ctx context.Context) (*session, error) {
 	if err != nil {
 		return fail(err)
 	}
-	s.rp = &replay.Replayer{Source: p.srcConn, Ranges: p.ranges, Routes: p.approved.Routes(), Window: p.window, Producer: s.prod}
+	s.rp, s.tail = e.newReplayer(s.prod)
 	groups := e.lagGroups()
 	if s.adm, err = e.lagClient(groups); err != nil {
 		return fail(err)
@@ -153,9 +165,9 @@ func listOffsets(ctx context.Context, list func(context.Context, ...string) (kad
 	return out, nil
 }
 
-// close stops the scraper and the producer, gives the observer a moment to read what was
-// acked last, stops it, notes what the joiner couldn't match, and last closes Understudy's
-// group (members leave, then it is deleted).
+// close stops the scraper, the producer and shadow's tail, gives the observer a moment to
+// read what was acked last, stops it, notes what the joiner couldn't match, and last closes
+// Understudy's group (members leave, then it is deleted).
 func (s *session) close(r *Result) {
 	s.sc.stop()
 	if s.adm != nil {
@@ -163,6 +175,9 @@ func (s *session) close(r *Result) {
 	}
 	if err := s.prod.Close(10 * time.Second); err != nil {
 		r.Notes = append(r.Notes, "producer close: "+err.Error())
+	}
+	if s.tail != nil {
+		s.tail.Close()
 	}
 	for t := time.Now(); time.Since(t) < 5*time.Second; time.Sleep(100 * time.Millisecond) {
 		if n, _ := s.j.Pending(); n == 0 {
