@@ -68,7 +68,10 @@ internal/config/config.go	if c.Version != Version {	if false {	./internal/config
 internal/config/config.go	if !namePattern.MatchString(c.Name) {	if false {	./internal/config/
 internal/config/config.go	add("flink: not built yet")	_ = 0	./internal/config/
 internal/config/config.go	if sa := cl.Security.SASL; sa != nil && (sa.Mechanism == "OAUTHBEARER" || sa.Mechanism == "GSSAPI") {	if sa := cl.Security.SASL; false && sa != nil {	./internal/config/
-internal/config/config.go	if len(cl.Metrics.Prometheus) == 0 {	if false {	./internal/config/
+internal/config/config.go	if name == c.Target.Cluster && len(cl.Metrics.Prometheus) == 0 {	if false {	./internal/config/
+internal/config/config.go	if name == c.Target.Cluster && len(cl.Metrics.Prometheus) == 0 {	if len(cl.Metrics.Prometheus) == 0 {	./internal/config/	unit	-run TestOnlyTheTargetNeedsBrokerMetrics
+internal/config/config.go	if name == c.Target.Cluster && len(cl.Metrics.Prometheus) == 0 {	if name != c.Target.Cluster && len(cl.Metrics.Prometheus) == 0 {	./internal/config/	unit	-run TestOnlyTheTargetNeedsBrokerMetrics
+internal/config/config.go	if name == c.Target.Cluster && len(cl.Metrics.Prometheus) == 0 {	if name != c.SourceCluster() && len(cl.Metrics.Prometheus) == 0 {	./internal/config/	unit	-run TestOnlyTheTargetNeedsBrokerMetrics
 internal/config/config.go	if slices.Contains(c.Output.Formats, "html") {	if false {	./internal/config/
 internal/config/config.go	add("source.mode: shadow is not built yet (observe and mirror are)")	_ = 0	./internal/config/
 internal/config/config.go	cd != nil && (cd.JitterMs != 0 || len(cd.Events) > 0)	cd != nil	./internal/config/
