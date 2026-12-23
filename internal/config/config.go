@@ -679,8 +679,15 @@ func (cd *Conditions) CheckFit(f Fit) []string {
 		// billions of passes. Compress and the step are both schedule time at the step's
 		// multiple, so the bound holds at every multiple.
 		if cd.Events[i].Burst != nil && sp.Compress > f.Step-sp.At {
-			errs.add(fmt.Sprintf("source.conditions.events[%d].burst", i), "compress (%v) is longer than the %v left in the %v window after at (%v): a burst compresses traffic from the rest of its step",
-				sp.Compress, f.Step-sp.At, f.Step, sp.At)
+			if left := f.Step - sp.At; left > 0 {
+				errs.add(fmt.Sprintf("source.conditions.events[%d].burst", i), "compress (%v) is longer than the %v left in the %v window after at (%v): a burst compresses traffic from the rest of its step",
+					sp.Compress, left, f.Step, sp.At)
+			} else {
+				// Never a negative length (final review M1): at or past the step's end, there is
+				// no rest of the step to compress.
+				errs.add(fmt.Sprintf("source.conditions.events[%d].burst", i), "starts at %v, at or past the end of the %v window, so it has no traffic left to compress: start it before %v",
+					sp.At, f.Step, f.Step)
+			}
 		}
 	}
 	return errs

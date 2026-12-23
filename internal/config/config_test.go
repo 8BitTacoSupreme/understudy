@@ -707,6 +707,14 @@ func TestConditionsFit(t *testing.T) {
 		{"compress is the rest of its step, at 5x", false, multiples(5), []Event{burst("2m", "18m", "10s")}, nil},
 		{"compress past the rest of its step, at 5x", false, multiples(5), []Event{burst("2m", "1081s", "10s")},
 			[]string{"events[0].burst: compress (18m1s) is longer than the 18m0s left in the 20m0s window after at (2m0s)" + longer}},
+		// A burst at or past its step's end has nothing left to compress: refused, with no
+		// negative time (final review M1), beside the tail's refusal.
+		{"a burst at the step's end", false, nil, []Event{burst("20m", "60s", "2s")},
+			[]string{"events[0]: ends at 20m2s, in the last tenth of the 20m0s window (after 18m0s)" + late("18m0s"),
+				"events[0].burst: starts at 20m0s, at or past the end of the 20m0s window, so it has no traffic left to compress: start it before 20m0s"}},
+		{"a burst past the step", false, nil, []Event{burst("21m", "60s", "2s")},
+			[]string{"events[0]: ends at 21m2s, in the last tenth of the 20m0s window (after 18m0s)" + late("18m0s"),
+				"events[0].burst: starts at 21m0s, at or past the end of the 20m0s window, so it has no traffic left to compress: start it before 20m0s"}},
 		// A pause has no compress: one past the step gets only the tail's refusal.
 		{"a pause past the step", false, nil, []Event{pause("21m", "1m")},
 			[]string{"events[0]: ends at 22m0s, in the last tenth of the 20m0s window (after 18m0s)" + late("18m0s")}},

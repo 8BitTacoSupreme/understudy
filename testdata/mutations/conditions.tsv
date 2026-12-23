@@ -206,6 +206,9 @@ internal/config/config.go	if cd.Events[i].Burst != nil &&	if true &&	./internal/
 internal/config/config.go	sp.Compress > f.Step-sp.At {	float64(sp.Compress) > float64(f.Step-sp.At)*slices.Max(f.Multiples) {	./internal/config/	unit	-run ^TestConditionsFit$
 internal/config/config.go	sp.Compress > f.Step-sp.At {	float64(sp.Compress) > float64(f.Step-sp.At)/slices.Max(f.Multiples) {	./internal/config/	unit	-run ^TestConditionsFit$
 internal/config/config.go	sp.Compress > f.Step-sp.At {	sp.Compress < 0 {	./internal/config/	unit	-run ^TestLoadChecksConditionsFit$
+# M1: a burst at or past its step's end is refused without a negative time. At the end (left 0) needs the strict >; past it, the bare branch prints "-1m0s left".
+internal/config/config.go	left := f.Step - sp.At; left > 0 {	left := f.Step - sp.At; left >= 0 {	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	left := f.Step - sp.At; left > 0 {	left := f.Step - sp.At; true {	./internal/config/	unit	-run ^TestConditionsFit$
 # loop: false's pass fit is the measured window's, which is one pass long; the jitter allowance lengthens only the window's call (keepUpStep's n+jitter). Jitter added to the fit either way dies.
 internal/config/config.go	if pass < 2*f.Scrape {	if pass+time.Duration(cd.JitterMs)*time.Millisecond < 2*f.Scrape {	./internal/config/	unit	-run ^TestConditionsFit$
 internal/config/config.go	if pass < 2*f.Scrape {	if pass < 2*f.Scrape+time.Duration(cd.JitterMs)*time.Millisecond {	./internal/config/	unit	-run ^TestConditionsFit$
