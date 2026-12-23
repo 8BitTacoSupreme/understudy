@@ -1,0 +1,16 @@
+# Mutations for shadow replay (M5 5.2): the copies, the live timeline, the cap, the scheduled adjustment, the tail, preflight, the session and the outputs.
+# Columns (TAB-separated): file, old, new, package[, tags[, go test args]].
+# Rows tagged integration need the all-in-one lab and UNDERSTUDY_IT_BOOTSTRAP=localhost:9092; run them 3 times. Rows whose -run names TestLab3 run only on the 3-broker lab (make it-lab3's env).
+internal/config/config.go	if f.Live {	if false {	./internal/config/
+internal/config/config.go	return s.At + s.Pause + s.Compress	return s.At + s.Pause	./internal/config/
+internal/config/config.go	if !f.Live && cd.Loop != nil && !*cd.Loop {	if cd.Loop != nil && !*cd.Loop {	./internal/config/
+internal/config/config.go	if end := f.end(spans[i-1]); spans[i].At < end {	if end := spans[i-1].End(); spans[i].At < end {	./internal/config/
+internal/config/config.go	if end := f.end(sp); window >= 0 && end > window*9/10 {	if end := sp.End(); window >= 0 && end > window*9/10 {	./internal/config/
+internal/config/config.go	if c.Source.Mode == "shadow" && len(errs) == 0 {	if false {	./internal/config/
+internal/config/config.go	Scrape: ScrapeInterval, Live: true})	Scrape: ScrapeInterval, Live: false})	./internal/config/
+internal/config/config.go	cp.Loop = nil	// cp.Loop = nil	./internal/config/
+internal/config/config.go	if cd == nil || c.Source.Mode != "shadow" {	if cd == nil || c.Source.Mode == "shadow" {	./internal/config/
+internal/config/config.go	if c.Source.Mode == "observe" {	if c.Source.Mode == "observe" || c.Source.Mode == "shadow" {	./internal/config/
+internal/config/config.go	yaml:"rack" json:"rack,omitempty"	yaml:"racks" json:"rack,omitempty"	./internal/config/
+internal/config/config.go	yaml:"rack" json:"rack,omitempty"	yaml:"rack" json:"-"	./internal/config/
+internal/config/config.go	if c.replays() && *c.Tests.CatchUp.Enabled	if c.Source.Mode == "mirror" && *c.Tests.CatchUp.Enabled	./internal/config/

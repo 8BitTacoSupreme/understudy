@@ -111,7 +111,7 @@
           "minimum": 1,
           "maximum": 100,
           "default": 20,
-          "description": "Shadow mode: cap on fetch rate from the source, as a percent of the topic's measured rate."
+          "description": "Shadow mode: Understudy's own cap on the tail (not a broker quota). Each source partition may fetch at most this percent over its arrival rate, over a trailing 10 s, so a tail catching up adds little load."
         },
         "conditions": {
           "type": "object",
@@ -127,11 +127,11 @@
             "loop": {
               "type": "boolean",
               "default": true,
-              "description": "Mirror only. true: repeat the window until the test step ends, so every keep-up step replays the same traffic; make the window just the peak. false: each keep-up step's window replays the window once and ends with it. Shadow mode must set false."
+              "description": "Mirror only. true: repeat the window until the test step ends, so every keep-up step replays the same traffic; make the window just the peak. false: each keep-up step's window replays the window once and ends with it. Shadow mode must set false: a live tail has no window to repeat, so loop means nothing there."
             },
             "events": {
               "type": "array",
-              "description": "Keep-up steps only. Listed in order of at, not overlapping; each must end by nine tenths of the step's window (with loop: false, of one pass at the highest multiple).",
+              "description": "Keep-up steps only. Listed in order of at, not overlapping; each must end by nine tenths of the step's window (in mirror mode with loop: false, of one pass at the highest multiple). In shadow mode a pause ends at its flush and a burst when its hold ends, at + compress.",
               "items": {
                 "type": "object",
                 "additionalProperties": false,
@@ -161,7 +161,7 @@
                         "pattern": "^[0-9]+(ms|s|m|h)$"
                       }
                     },
-                    "description": "Send `compress` of the step's traffic within `into`; everything after comes `compress − into` earlier."
+                    "description": "Send `compress` of the step's traffic within `into`; everything after comes `compress − into` earlier. In shadow mode records arriving in [at, at+compress) are held and released within the hold's last `into`; nothing after moves."
                   },
                   "pause": {
                     "type": "string",
@@ -421,7 +421,7 @@
             },
             "multiples": {
               "type": "array",
-              "description": "Multiples of the source rate, one step each, in increasing order. In observe and shadow mode Understudy can't raise the rate, so the default there is [1].",
+              "description": "Multiples of the source rate, one step each, in increasing order. Observe mode can't raise the rate, so its default is [1]. In shadow mode a multiple is copies of each live record.",
               "items": {
                 "type": "number",
                 "exclusiveMinimum": 0
@@ -678,6 +678,10 @@
             }
           }
         },
+        "rack": {
+          "type": "string",
+          "description": "Shadow mode: the rack the tail sends as client.rack, so brokers running RackAwareReplicaSelector serve it from a replica there (follower fetching). Only the shadow tail uses it."
+        },
         "ntpServer": {
           "type": "string",
           "default": "time.cloudflare.com",
@@ -687,36 +691,6 @@
     }
   },
   "allOf": [
-    {
-      "if": {
-        "properties": {
-          "source": {
-            "properties": {
-              "mode": {
-                "const": "shadow"
-              }
-            }
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "tests": {
-            "properties": {
-              "keepUp": {
-                "properties": {
-                  "multiples": {
-                    "items": {
-                      "maximum": 1
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     {
       "if": {
         "properties": {

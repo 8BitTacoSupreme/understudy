@@ -74,7 +74,7 @@ internal/config/config.go	if pass < 2*f.Scrape {	if pass < 1*f.Scrape {	./intern
 # Without the parse error's early return, the overflow rows gain a second message (the shape check on the unparsed span).
 internal/config/config.go	errs = append(errs, fmt.Sprintf("source.conditions.events[%d].%v", i, err))\n\t\t\treturn errs	errs = append(errs, fmt.Sprintf("source.conditions.events[%d].%v", i, err))	./internal/config/	unit	-run ^TestConditionsFit$
 # C-F11 (a nil Loop is looped), a nil Conditions, and no Multiples as 1x.
-internal/config/config.go	if cd.Loop != nil && !*cd.Loop {	if cd.Loop == nil || !*cd.Loop {	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	if !f.Live && cd.Loop != nil && !*cd.Loop {	if !f.Live && (cd.Loop == nil || !*cd.Loop) {	./internal/config/	unit	-run ^TestConditionsFit$
 internal/config/config.go	if cd == nil {\n\t\treturn nil	if cd == nil {\n\t\treturn []string{"nil"}	./internal/config/	unit	-run ^TestConditionsFit$
 internal/config/config.go	top := 1.0	top := 0.5	./internal/config/	unit	-run ^TestConditionsFit$
 # Span and End: each event's end, and the field a duration that overflows is named by.

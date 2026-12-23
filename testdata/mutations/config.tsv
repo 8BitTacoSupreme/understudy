@@ -57,7 +57,6 @@ internal/config/config.go	errs.oneOf("target.timestamps", t.Timestamps, Enums["t
 internal/config/config.go	if !increasing {	if false && !increasing {	./internal/config/
 internal/config/config.go	if m <= 0 {	if m < 0 {	./internal/config/
 internal/config/config.go	if !slices.Equal(k.Multiples, []float64{1}) {	if false {	./internal/config/
-internal/config/config.go	slices.Max(k.Multiples) > 1	slices.Max(k.Multiples) > 2	./internal/config/
 internal/config/config.go	if *k.StepMinutes < 1 {	if *k.StepMinutes < 2 {	./internal/config/
 internal/config/config.go	if *k.StepMinutes < 1 {	if *k.StepMinutes < 0 {	./internal/config/
 internal/config/config.go	errs.add("flink.rest", "required")	_ = 0	./internal/config/
@@ -104,7 +103,7 @@ internal/config/config.go	id.Target.ObserveGroups = nil	id.Target.ObserveGroups 
 internal/config/config.go	orDefault(&c.Target.Consumers.Members, 1)	orDefault(&c.Target.Consumers.Members, 2)	./internal/config/	unit	-run TestSchemaDefaultsAreTheLoadDefaults
 internal/config/config.go	orDefault(&c.Target.Consumers.CommitIntervalMs, 5000)	orDefault(&c.Target.Consumers.CommitIntervalMs, 4999)	./internal/config/	unit	-run TestSchemaDefaultsAreTheLoadDefaults
 internal/config/config.go	orDefault(&c.Target.Consumers.Members, 1)	if m := c.Target.Consumers.Members; m == nil || *m == 0 { c.Target.Consumers.Members = ptr(1) }	./internal/config/	unit	-run TestOwnGroupCanBeTurnedOff
-internal/config/config.go	if c.Source.Mode == "mirror" && *c.Tests.CatchUp.Enabled	if *c.Tests.CatchUp.Enabled	./internal/config/
+internal/config/config.go	if c.replays() && *c.Tests.CatchUp.Enabled	if *c.Tests.CatchUp.Enabled	./internal/config/
 internal/config/config.go	*c.Tests.CatchUp.Enabled && *c.Target.Consumers.Members == 0	*c.Tests.CatchUp.Enabled && *c.Target.Consumers.Members == 99	./internal/config/
 internal/config/config.go	&& *c.Target.Consumers.Members == 0 {	&& true {	./internal/config/
 internal/config/config.go	add("tests.catchUp: observe mode has no consumer group of Understudy's to stop (set enabled: false)")	// add(observe)	./internal/config/
