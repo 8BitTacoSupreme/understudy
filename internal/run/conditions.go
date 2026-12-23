@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/8BitTacoSupreme/understudy/internal/config"
+	"github.com/8BitTacoSupreme/understudy/internal/hdr"
 	"github.com/8BitTacoSupreme/understudy/internal/replay"
 )
 
@@ -190,4 +191,82 @@ func ConditionParts(cd *config.Conditions, seed *uint64) []string {
 // loop: false. conditions: {} and loop: true alone don't (Review Focus 5).
 func ConditionsSet(cd *config.Conditions) bool {
 	return cd != nil && (cd.JitterMs > 0 || len(cd.Events) > 0 || (cd.Loop != nil && !*cd.Loop))
+}
+
+// flushReason appends to a step that didn't pass one reason per pause that held records (S3):
+// attribution, never a status change. A burst holds nothing back, so it gets none.
+func flushReason(v StepVerdict, events []replay.Realized, delay hdr.Latency) StepVerdict {
+	if v.Status == "pass" {
+		return v
+	}
+	p99 := "n/a"
+	if delay.OK {
+		p99 = fmt.Sprintf("%.0f ms", delay.P99)
+	}
+	for _, ev := range events {
+		if ev.Kind == "pause" && ev.Records > 0 {
+			v.Reasons = append(v.Reasons, fmt.Sprintf("the pause's flush of %d records queued in Understudy's producer: send delay p99 %s", ev.Records, p99))
+		}
+	}
+	return v
+}
+
+// conditionsSentence is R16's verdict suffix, its parts joined as "a, b and c"; "" without
+// conditions (Review Focus 5).
+func conditionsSentence(cd *config.Conditions) string {
+	if ConditionsSet(cd) {
+		parts := sentenceParts(cd)
+		list := strings.Join(parts, ", ")
+		if n := len(parts); n > 1 {
+			list = strings.Join(parts[:n-1], ", ") + " and " + parts[n-1]
+		}
+		return " Steps ran under source.conditions: " + list + "."
+	}
+	return ""
+}
+
+// sentenceParts are the verdict suffix's parts, in order: the jitter without its seed, the
+// bursts and the pauses counted, then loop: false.
+func sentenceParts(cd *config.Conditions) []string {
+	out := ConditionParts(&config.Conditions{JitterMs: cd.JitterMs}, nil) // the jitter alone
+	var bursts, pauses int
+	for _, e := range cd.Events {
+		if e.Burst != nil {
+			bursts++
+		} else {
+			pauses++
+		}
+	}
+	for _, k := range []struct {
+		n         int
+		one, many string
+	}{{bursts, "a burst", "bursts"}, {pauses, "a pause", "pauses"}} {
+		switch {
+		case k.n == 1:
+			out = append(out, k.one)
+		case k.n > 1:
+			out = append(out, fmt.Sprintf("%d %s", k.n, k.many))
+		}
+	}
+	if cd.Loop != nil && !*cd.Loop {
+		out = append(out, "the window replayed once per step")
+	}
+	return out
+}
+
+// keepUpVerdict is verdictLine(steps), plus the suffix when a step ran (R16). Without
+// conditions it is verdictLine's, byte for byte.
+func keepUpVerdict(steps []Step, cd *config.Conditions) string {
+	if len(steps) == 0 {
+		return verdictLine(steps)
+	}
+	return verdictLine(steps) + conditionsSentence(cd)
+}
+
+// conditionsLine is R16's terminal line, after keep-up's opening line: "" without conditions.
+func conditionsLine(cd *config.Conditions, seed *uint64) string {
+	if ConditionsSet(cd) {
+		return "keep-up: conditions on every step, timed from each window's start: " + strings.Join(ConditionParts(cd, seed), ", ") + "; catch-up and broker-loss replay without them"
+	}
+	return ""
 }

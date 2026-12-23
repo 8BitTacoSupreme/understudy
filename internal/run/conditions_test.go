@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/8BitTacoSupreme/understudy/internal/config"
+	"github.com/8BitTacoSupreme/understudy/internal/consume"
+	"github.com/8BitTacoSupreme/understudy/internal/hdr"
 	"github.com/8BitTacoSupreme/understudy/internal/replay"
 )
 
@@ -491,5 +493,130 @@ func TestPreflightConditions(t *testing.T) {
 	want := []Check{{"conditions", "pass", fmt.Sprintf("jitter up to 20 ms (seed %d); keep-up steps only", sh.jitter.Seed)}}
 	if !reflect.DeepEqual(checks, want) {
 		t.Errorf("checks = %q, want %q", checks, want)
+	}
+}
+
+// S3: a step that didn't pass names each pause's flush, after the judge's reasons. The judge
+// is unchanged: the status never moves, and a pass gets nothing.
+func TestFlushReason(t *testing.T) {
+	const flush = "the pause's flush of 60000 records queued in Understudy's producer: send delay p99 1840 ms"
+	delay := hdr.Latency{OK: true, P99: 1840}
+	pause := func(n int64) replay.Realized { return replay.Realized{Kind: "pause", Records: n} }
+	burst := replay.Realized{Kind: "burst", Records: 80000} // a burst holds nothing back, whatever it sent
+	judged := []string{"E2E p99 900.0 ms is over the 100 ms threshold", "request handlers 10% idle on broker 1 (below 20%)"}
+	for _, c := range []struct {
+		name    string
+		v       StepVerdict
+		events  []replay.Realized
+		delay   hdr.Latency
+		reasons []string
+	}{
+		{"fail: the flush last, the judge's reasons kept", StepVerdict{Status: "fail", Reasons: judged},
+			[]replay.Realized{pause(60000), burst}, delay, append(slices.Clone(judged), flush)},
+		{"inconclusive", StepVerdict{Status: "inconclusive", Reasons: []string{"no E2E was measured"}},
+			[]replay.Realized{pause(60000)}, delay, []string{"no E2E was measured", flush}},
+		{"pass: unchanged", StepVerdict{Status: "pass"}, []replay.Realized{pause(60000)}, delay, nil},
+		{"a pause that held nothing", StepVerdict{Status: "fail", Reasons: judged}, []replay.Realized{pause(0)}, delay, judged},
+		{"only a burst", StepVerdict{Status: "fail", Reasons: judged}, []replay.Realized{burst}, delay, judged},
+		{"no send delay measured", StepVerdict{Status: "fail"}, []replay.Realized{pause(60000)}, hdr.Latency{P99: 1840},
+			[]string{"the pause's flush of 60000 records queued in Understudy's producer: send delay p99 n/a"}},
+		// One reason per pause that held records, in config order; the delay to whole ms.
+		{"two pauses", StepVerdict{Status: "inconclusive"}, []replay.Realized{pause(300), burst, pause(1200)}, hdr.Latency{OK: true, P99: 12.6}, []string{
+			"the pause's flush of 300 records queued in Understudy's producer: send delay p99 13 ms",
+			"the pause's flush of 1200 records queued in Understudy's producer: send delay p99 13 ms"}},
+	} {
+		got := flushReason(c.v, c.events, c.delay)
+		if got.Status != c.v.Status {
+			t.Errorf("%s: status = %q, want %q: attribution never changes it", c.name, got.Status, c.v.Status)
+		}
+		if !reflect.DeepEqual(got.Reasons, c.reasons) {
+			t.Errorf("%s: reasons =\n  %q\nwant\n  %q", c.name, got.Reasons, c.reasons)
+		}
+	}
+}
+
+// U15, R16 and Review Focus 5: the verdict line names the conditions last. Without them it is
+// verdictLine's own, byte for byte; with no step, it is "No keep-up step ran." alone.
+func TestKeepUpVerdictSuffix(t *testing.T) {
+	p99 := func(s Step, ms float64) Step { s.E2E.E2E = consume.Latency{OK: true, P99: ms}; return s }
+	ladders := [][]Step{ // TestCapacityAndVerdict's: every branch of verdictLine but the throttle
+		{p99(stepWith(1, "pass", false), 8), p99(stepWith(5, "pass", false), 31.5)},
+		{p99(stepWith(3, "pass", false), 12), p99(stepWith(5, "fail", false), 400), p99(stepWith(4, "pass", true), 19.25), p99(stepWith(4.5, "fail", true), 300)},
+		{{Multiple: 1, Verdict: StepVerdict{Status: "fail", Reasons: []string{"E2E p99 150.0 ms is over the 100 ms threshold"}}}},
+		{{Multiple: 1, Verdict: StepVerdict{Status: "inconclusive", Reasons: []string{"no E2E was measured"}}}},
+		{p99(stepWith(1, "pass", false), 8), {Multiple: 2, Verdict: StepVerdict{Status: "inconclusive", Reasons: []string{"host steal 8.0% on n: the host was contended"}}}},
+	}
+	looped := true
+	unset := []struct {
+		name string
+		cd   *config.Conditions
+	}{
+		{"conditions: {}, loop defaulted by Load", conditionsConfig(t, " {}", "[1, 2]").Source.Conditions},
+		{"loop: true", &config.Conditions{Loop: &looped}},
+		{"no conditions block", nil},
+	}
+	set := []struct{ name, conditions, suffix string }{
+		{"jitter, a burst and a pause", shapeConditions, " Steps ran under source.conditions: jitter up to 20 ms, a burst and a pause."},
+		{"loop: false alone", "\n    loop: false", " Steps ran under source.conditions: the window replayed once per step."},
+		{"two pauses", pauseAt("8s", "3s") + "\n      - at: 12s\n        pause: 1s", " Steps ran under source.conditions: 2 pauses."},
+		{"two parts", "\n    jitterMs: 5\n    loop: false", " Steps ran under source.conditions: jitter up to 5 ms and the window replayed once per step."},
+		{"every kind, counted", `
+    jitterMs: 20
+    loop: false
+    events:
+      - at: 10s
+        burst:
+          compress: 4s
+          into: 1s
+      - at: 20s
+        burst:
+          compress: 4s
+          into: 1s
+      - at: 30s
+        pause: 2s
+      - at: 40s
+        pause: 2s
+      - at: 50s
+        pause: 2s`, " Steps ran under source.conditions: jitter up to 20 ms, 2 bursts, 3 pauses and the window replayed once per step."},
+	}
+	for i, steps := range ladders {
+		want := verdictLine(steps)
+		for _, c := range unset {
+			if got := keepUpVerdict(steps, c.cd); got != want {
+				t.Errorf("ladder %d, %s:\n got %q\nwant %q", i, c.name, got, want)
+			}
+		}
+		for _, c := range set {
+			if got := keepUpVerdict(steps, conditionsConfig(t, c.conditions, "[1, 2]").Source.Conditions); got != want+c.suffix {
+				t.Errorf("ladder %d, %s:\n got %q\nwant %q", i, c.name, got, want+c.suffix)
+			}
+		}
+	}
+	for _, c := range set {
+		if got := keepUpVerdict(nil, conditionsConfig(t, c.conditions, "[1, 2]").Source.Conditions); got != "⚠️ No keep-up step ran." {
+			t.Errorf("no step, %s: %q, want no suffix", c.name, got)
+		}
+	}
+}
+
+// R16: the terminal line after keep-up's opening line, or none without conditions.
+func TestConditionsLine(t *testing.T) {
+	seed := uint64(99)
+	const want = "keep-up: conditions on every step, timed from each window's start: jitter up to 20 ms (seed 99), pause at 8s (3s), burst at 14s (4s into 1s); catch-up and broker-loss replay without them"
+	if got := conditionsLine(conditionsConfig(t, shapeConditions, "[1, 2]").Source.Conditions, &seed); got != want {
+		t.Errorf("conditionsLine =\n  %q\nwant\n  %q", got, want)
+	}
+	looped := true
+	for _, c := range []struct {
+		name string
+		cd   *config.Conditions
+	}{
+		{"conditions: {}", conditionsConfig(t, " {}", "[1, 2]").Source.Conditions},
+		{"loop: true", &config.Conditions{Loop: &looped}},
+		{"no conditions block", nil},
+	} {
+		if got := conditionsLine(c.cd, &seed); got != "" {
+			t.Errorf("%s: conditionsLine = %q, want none", c.name, got)
+		}
 	}
 }

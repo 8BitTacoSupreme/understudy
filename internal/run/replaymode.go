@@ -287,6 +287,9 @@ func (e *engine) keepUp(ctx context.Context, s *session) (aborted bool) {
 	e.logf("keep-up: %d records in the window; steps of %v warmup + %v window; scrape every %v (Ctrl-C stops and writes a partial report)",
 		p.ranges.Offsets(), tm.Warmup, tm.Step, e.interval())
 	r.KeepUp.Seed = p.shape.runSeed()
+	if line := conditionsLine(cfg.Source.Conditions, r.KeepUp.Seed); line != "" {
+		e.logf("%s", line)
+	}
 	ku := cfg.Tests.KeepUp
 	for i := 0; ; i++ {
 		m, refine, ok := nextMultiple(ku.Multiples, *ku.RefineSteps, r.KeepUp.Steps)
@@ -320,13 +323,14 @@ func (e *engine) keepUp(ctx context.Context, s *session) (aborted bool) {
 		gsecs := s.groupSeconds()
 		st.GroupE2E = stepGroupE2E(*cfg.Target.Consumers.Members, gsecs, st.WindowStart, st.WindowEnd, gt)
 		st.Verdict = stepVerdict(serr, rerr, judge(st, *cfg.Thresholds.P99Ms, lagRule{On: s.group != nil, MaxGrowthPerMin: *cfg.Thresholds.MaxLagGrowthPerMin}))
+		st.Verdict = flushReason(st.Verdict, st.Events, st.Send.Delay)
 		r.KeepUp.Steps = append(r.KeepUp.Steps, st)
 		e.logf("  step %d: %gx %s, landed %d / sent %d / scheduled %d, ack p99 %.1f ms, E2E p99 %s%s%s", i, m, st.Verdict.Status,
 			st.Send.Acked, st.Send.Sent, st.Send.Scheduled, st.Send.Ack.P99, p99String(st.E2E.E2E), groupProgress(st.GroupE2E), reasonsString(st.Verdict.Reasons))
 	}
 	steps := r.KeepUp.Steps
 	r.KeepUp.CapacityLow, r.KeepUp.CapacityHigh = capacity(steps)
-	r.KeepUp.Verdict = verdictLine(steps)
+	r.KeepUp.Verdict = keepUpVerdict(steps, cfg.Source.Conditions)
 	if len(steps) > 0 {
 		r.WindowStart, r.WindowEnd = steps[0].WindowStart, steps[len(steps)-1].WindowEnd
 	}

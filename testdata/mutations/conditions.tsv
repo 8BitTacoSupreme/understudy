@@ -197,3 +197,52 @@ internal/config/config.go	sp.Compress > f.Step-sp.At {	sp.Compress < 0 {	./inter
 # loop: false's pass fit is the measured window's, which is one pass long; the jitter allowance lengthens only the window's call (keepUpStep's n+jitter). Jitter added to the fit either way dies.
 internal/config/config.go	if pass < 2*f.Scrape {	if pass+time.Duration(cd.JitterMs)*time.Millisecond < 2*f.Scrape {	./internal/config/	unit	-run ^TestConditionsFit$
 internal/config/config.go	if pass < 2*f.Scrape {	if pass < 2*f.Scrape+time.Duration(cd.JitterMs)*time.Millisecond {	./internal/config/	unit	-run ^TestConditionsFit$
+# Task 6: the outputs say when steps ran under conditions (R16, S3, U15; Review Focus 5). flushReason: one reason per pause that held records, on a step that didn't pass, never a status change.
+internal/run/conditions.go	if v.Status == "pass" {\n\t\treturn v	if false {\n\t\treturn v	./internal/run/	unit	-run ^TestFlushReason$
+internal/run/conditions.go	ev.Kind == "pause" && ev.Records > 0	ev.Records > 0	./internal/run/	unit	-run ^TestFlushReason$
+internal/run/conditions.go	ev.Kind == "pause" && ev.Records > 0	ev.Kind == "pause" && ev.Records >= 0	./internal/run/	unit	-run ^TestFlushReason$
+internal/run/conditions.go	if delay.OK {	if true {	./internal/run/	unit	-run ^TestFlushReason$
+internal/run/conditions.go	"%.0f ms", delay.P99	"%.1f ms", delay.P99	./internal/run/	unit	-run ^TestFlushReason$
+internal/run/conditions.go	queued in Understudy's producer: send delay p99 %s"	queued: send delay p99 %s"	./internal/run/	unit	-run ^TestFlushReason$
+internal/run/conditions.go	v.Reasons = append(v.Reasons, fmt.Sprintf("the pause's	v.Status = "fail"\n\t\t\tv.Reasons = append(v.Reasons, fmt.Sprintf("the pause's	./internal/run/	unit	-run ^TestFlushReason$
+# conditionsSentence and keepUpVerdict: each part, in order, the "a, b and c" join, and the suffix only with conditions and only when a step ran.
+internal/run/conditions.go	if ConditionsSet(cd) {\n\t\tparts := sentenceParts(cd)	if cd != nil {\n\t\tparts := sentenceParts(cd)	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	+ " and " +	+ ", " +	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	if n := len(parts); n > 1 {	if n := len(parts); n > 2 {	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	" Steps ran under source.conditions: "	" Ran under source.conditions: "	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	out := ConditionParts(&config.Conditions{JitterMs: cd.JitterMs}, nil)	out := []string(nil)	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	if e.Burst != nil {\n\t\t\tbursts++	if e.Burst == nil {\n\t\t\tbursts++	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	case k.n == 1:	case false:	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	case k.n > 1:	case false:	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	fmt.Sprintf("%d %s", k.n, k.many)	k.many	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	{{bursts, "a burst", "bursts"}, {pauses, "a pause", "pauses"}}	{{pauses, "a pause", "pauses"}, {bursts, "a burst", "bursts"}}	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	"a burst", "bursts"}	"one burst", "bursts"}	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	"a burst", "bursts"}	"a burst", "burst"}	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	"a pause", "pauses"}	"one pause", "pauses"}	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	"a pause", "pauses"}	"a pause", "pause"}	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	if cd.Loop != nil && !*cd.Loop {\n\t\tout	if false {\n\t\tout	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	"the window replayed once per step"	"loop: false"	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	if len(steps) == 0 {\n\t\treturn verdictLine(steps)	if false {\n\t\treturn verdictLine(steps)	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	return verdictLine(steps) + conditionsSentence(cd)	return verdictLine(steps) + conditionsSentence(&config.Conditions{JitterMs: 1})	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+internal/run/conditions.go	return verdictLine(steps) + conditionsSentence(cd)	return verdictLine(steps)	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
+# conditionsLine: the terminal line only with conditions, with the run's seed. Its call in keepUp is live-only (see Task 6's report).
+internal/run/conditions.go	if ConditionsSet(cd) {\n\t\treturn "keep-up:	if cd != nil {\n\t\treturn "keep-up:	./internal/run/	unit	-run ^TestConditionsLine$
+internal/run/conditions.go	ConditionParts(cd, seed), ", ") + "; catch-up	ConditionParts(cd, nil), ", ") + "; catch-up	./internal/run/	unit	-run ^TestConditionsLine$
+internal/run/conditions.go	"keep-up: conditions on every step, timed from each window's start: "	"keep-up: conditions: "	./internal/run/	unit	-run ^TestConditionsLine$
+# report.md (R16): the sentence after the Replayed line, the per-step table in UTC, and the note (its last sentence is C-F14's). TestKeepUpWithoutConditionsIsUnchanged is a pin (C-F5): its kills are the two cd != nil rows.
+internal/report/markdown.go	if run.ConditionsSet(cd) {\n\t\t\tdiffer := ""	if cd != nil {\n\t\t\tdiffer := ""	./internal/report/	unit	-run ^TestKeepUpWithoutConditionsIsUnchanged$
+internal/report/markdown.go	if run.ConditionsSet(cd) {\n\t\t\tdiffer := ""	if false {\n\t\t\tdiffer := ""	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
+internal/report/markdown.go	if cd.Loop != nil && !*cd.Loop {\n\t\t\t\tdiffer	if false {\n\t\t\t\tdiffer	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
+internal/report/markdown.go	if cd.Loop != nil && !*cd.Loop {\n\t\t\t\tdiffer	if true {\n\t\t\t\tdiffer	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
+internal/report/markdown.go	run.ConditionParts(cd, ku.Seed)	run.ConditionParts(cd, nil)	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
+internal/report/markdown.go	return len(s.Events) > 0 }) {	return len(s.Events) >= 0 }) {	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
+internal/report/markdown.go	return len(s.Events) > 0 }) {	return len(s.Events) > 99 }) {	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
+internal/report/markdown.go	ev.Start.UTC().Format	ev.Start.Format	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
+internal/report/markdown.go	ev.End.UTC().Format	ev.End.Format	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
+internal/report/markdown.go	s.Index, s.Multiple, eventText(cd.Events[i]),	0, 1.0, eventText(cd.Events[i]),	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
+internal/report/markdown.go	eventText(cd.Events[i])	eventText(cd.Events[len(s.Events)-1-i])	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
+internal/report/markdown.go	if e.Burst == nil {\n\t\treturn fmt.Sprintf("pause	if e.Burst != nil {\n\t\treturn fmt.Sprintf("pause	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
+internal/report/markdown.go	"pause %v, then flush"	"pause %v"	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
+internal/report/markdown.go	"burst %v into %v"	"burst %v in %v"	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
+internal/report/markdown.go	if run.ConditionsSet(cd) {\n\t\t// Its last sentence	if cd != nil {\n\t\t// Its last sentence	./internal/report/	unit	-run ^TestKeepUpWithoutConditionsIsUnchanged$
+internal/report/markdown.go	if run.ConditionsSet(cd) {\n\t\t// Its last sentence	if false {\n\t\t// Its last sentence	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
