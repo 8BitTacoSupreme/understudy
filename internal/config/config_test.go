@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // write puts content at dir/name and returns the path.
@@ -642,5 +643,115 @@ func TestUnsupported(t *testing.T) {
 	jolokia := edit(t, validObserve, "      node:", "      jolokia: [\"http://broker:8778/jolokia\"]\n      node:")
 	if got := strings.Join(mustLoad(t, jolokia, nil).Unsupported(), "\n"); !strings.Contains(got, "clusters.laptop-docker.metrics.jolokia: not built yet") {
 		t.Errorf("jolokia should be unsupported; got %q", got)
+	}
+}
+
+// Events must fit the keep-up step they shape (U10, Rulings R13, R14, S1, S2, S7). The base is a
+// looped 20-minute step replaying a 10-minute window at 1x and 5x. A nil Loop is looped, as Load
+// defaults it in mirror mode.
+func TestConditionsFit(t *testing.T) {
+	pause := func(at, d string) Event { return Event{At: at, Pause: d} }
+	burst := func(at, compress, into string) Event {
+		return Event{At: at, Burst: &Burst{Compress: compress, Into: into}}
+	}
+	window := func(d time.Duration) func(*Fit) { return func(f *Fit) { f.Window = d } }
+	const late = ": its flush or burst would land as the window closes"
+	for _, c := range []struct {
+		name   string
+		once   bool // loop: false
+		fit    func(*Fit)
+		events []Event
+		want   []string // each after "source.conditions."
+	}{
+		{"into equals compress", false, nil, []Event{burst("1m", "60s", "60s")},
+			[]string{"events[0].burst: into (1m0s) must be shorter than compress (1m0s)"}},
+		{"into 0", false, nil, []Event{burst("1m", "60s", "0s")}, []string{"events[0].burst.into: must be longer than 0"}},
+		{"pause 0", false, nil, []Event{pause("1m", "0s")}, []string{"events[0].pause: must be longer than 0"}},
+		{"overlap", false, nil, []Event{pause("5m", "2m"), burst("6m", "60s", "5s")},
+			[]string{"events[1]: starts at 6m0s, before events[0] ends at 7m0s: events are listed in order of at and may not overlap"}},
+		{"touching", false, nil, []Event{pause("5m", "2m"), burst("7m", "60s", "5s")}, nil},
+		{"out of order", false, nil, []Event{pause("10m", "1m"), pause("5m", "1m")},
+			[]string{"events[1]: starts at 5m0s, before events[0] ends at 11m0s: events are listed in order of at and may not overlap"}},
+		{"at the window's start (S1)", false, nil, []Event{pause("0s", "10s")}, nil},
+		{"a pause past the tail guard", false, nil, []Event{pause("17m", "90s")},
+			[]string{"events[0]: ends at 18m30s, in the last tenth of the 20m0s window (after 18m0s)" + late}},
+		{"a pause ending at the boundary", false, nil, []Event{pause("17m", "60s")}, nil},
+		{"a burst past the tail guard", false, nil, []Event{burst("17m59s", "60s", "2s")},
+			[]string{"events[0]: ends at 18m1s, in the last tenth of the 20m0s window (after 18m0s)" + late}},
+		{"once: past one pass's tail at 5x", true, nil, []Event{pause("1m45s", "10s")},
+			[]string{"events[0]: ends at 1m55s, in the last tenth of the shortest window (one pass at 5x: 2m0s)" + late}},
+		{"once: ending at the boundary", true, nil, []Event{pause("1m38s", "10s")}, nil},
+		{"once: a burst shortens the pass", true, nil, []Event{burst("30s", "30s", "10s"), pause("1m25s", "10s")},
+			[]string{"events[1]: ends at 1m35s, in the last tenth of the shortest window (one pass at 5x: 1m40s)" + late}},
+		{"once: a pass under two scrapes", true, window(30 * time.Second), nil,
+			[]string{"loop: at 5x one pass of the 30s window lasts 6s, under the two scrape intervals (10s) a window needs"}},
+		{"once: no multiples is 1x", true, func(f *Fit) { f.Window, f.Multiples = 8*time.Second, nil }, nil,
+			[]string{"loop: at 1x one pass of the 8s window lasts 8s, under the two scrape intervals (10s) a window needs"}},
+		// Review Focus 4: the schema's pattern allows it, time.Duration can't hold it.
+		{"at overflows", false, nil, []Event{pause("9999999999h", "1s")}, []string{`events[0].at: time: invalid duration "9999999999h"`}},
+		{"pause overflows", false, nil, []Event{pause("1m", "9999999999h")}, []string{`events[0].pause: time: invalid duration "9999999999h"`}},
+		{"into overflows", false, nil, []Event{burst("1m", "60s", "9999999999h")}, []string{`events[0].burst: time: invalid duration "9999999999h"`}},
+	} {
+		f := Fit{Step: 20 * time.Minute, Window: 10 * time.Minute, Multiples: []float64{1, 5}, Scrape: 5 * time.Second}
+		if c.fit != nil {
+			c.fit(&f)
+		}
+		cd := &Conditions{Events: c.events}
+		if c.once {
+			cd.Loop = ptr(false)
+		}
+		var want []string
+		for _, w := range c.want {
+			want = append(want, "source.conditions."+w)
+		}
+		if got := cd.CheckFit(f); !slices.Equal(got, want) {
+			t.Errorf("%s: CheckFit =\n  %q\nwant\n  %q", c.name, got, want)
+		}
+	}
+	if got := (*Conditions)(nil).CheckFit(Fit{Step: time.Minute}); got != nil {
+		t.Errorf("no conditions: CheckFit = %q, want nil", got)
+	}
+}
+
+// Load runs the fit checks against the file's own timing, so validate catches an event that
+// can't fit before a run (S5).
+func TestLoadChecksConditionsFit(t *testing.T) {
+	late := edit(t, validMirror, "  window:\n", "  conditions:\n    events:\n      - at: 25m\n        pause: 3m\n  window:\n")
+	_, err := load(t, late, benchEnv)
+	if want := "source.conditions.events[0]: ends at 28m0s, in the last tenth of the 20m0s window (after 18m0s)"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("a pause ending after the 20-minute step's last tenth: Load error = %v\nwant it to contain %q", err, want)
+	}
+	mustLoad(t, edit(t, late, "at: 25m", "at: 15m"), benchEnv)
+	_, err = load(t, edit(t, late, "at: 25m", "at: 9999999999h"), benchEnv)
+	if want := `source.conditions.events[0].at: time: invalid duration "9999999999h"`; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("an at that overflows a duration: Load error = %v\nwant it to contain %q", err, want)
+	}
+}
+
+// Each event's reading (S8): in recorded time offline (validate), in records with a rate
+// (preflight). The multiple scales what an event covers, never its times.
+func TestConditionsReadings(t *testing.T) {
+	cd := &Conditions{Events: []Event{{At: "30s", Pause: "10s"}, {At: "1m", Burst: &Burst{Compress: "60s", Into: "5s"}}}}
+	for _, c := range []struct {
+		multiples []float64
+		rate      float64
+		want      []string
+	}{
+		{[]float64{1, 5}, 0, []string{
+			"events[0]: pause at 30s for 10s of step time: holds 10s of the recorded window at 1x, 50s at 5x",
+			"events[1]: burst at 1m0s, 1m0s of step time's traffic into 5s: 1m0s of the recorded window at 1x, 5m0s at 5x",
+		}},
+		{[]float64{1, 5}, 100, []string{
+			"events[0]: pause at 30s for 10s of step time: holds about 1000 records at 1x, 5000 at 5x",
+			"events[1]: burst at 1m0s, 1m0s of step time's traffic into 5s: about 6000 records at 1x, 30000 at 5x",
+		}},
+		{[]float64{1.5}, 0, []string{
+			"events[0]: pause at 30s for 10s of step time: holds 15s of the recorded window at 1.5x",
+			"events[1]: burst at 1m0s, 1m0s of step time's traffic into 5s: 1m30s of the recorded window at 1.5x",
+		}},
+	} {
+		if got := cd.Readings(c.multiples, c.rate); !slices.Equal(got, c.want) {
+			t.Errorf("Readings(%v, %v) =\n  %q\nwant\n  %q", c.multiples, c.rate, got, c.want)
+		}
 	}
 }

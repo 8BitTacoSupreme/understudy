@@ -18,7 +18,7 @@ source:
     events:
       - at: 10m
         burst: { compress: 60s, into: 5s }   # one minute of traffic in five seconds
-      - at: 25m
+      - at: 15m
         pause: 3m                            # upstream outage, then flush
 
 clusters:

@@ -60,3 +60,35 @@ internal/replay/step.go	ran.Passes = s.Passes(step)	// passes not recorded	./int
 internal/replay/step.go	ran.Events = realized(ran.Started, c.Events, t.n)	// events not recorded	./internal/replay/	unit	-run ^TestStepWithSetsUpTheCall$
 internal/replay/step.go	multiple, step, c, &ran, t)	multiple, step, Conditions{}, &ran, t)	./internal/replay/	unit	-run ^TestStepWithSetsUpTheCall$
 internal/replay/step.go	step, Conditions{}, nil, nil)	step, Conditions{Once: true}, nil, nil)	./internal/replay/	unit	-run ^TestStepUntilTakesNoConditions$
+# The fit checks (U10, R13, R14, S1, S2, S7, Review Focus 4). The looped and once tail guards share one line, so its two rows cover both.
+internal/config/config.go	errs.add(p+".burst.into", "must be longer than 0")	// no into check	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	sp.Into >= sp.Compress:	sp.Into > sp.Compress:	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	errs.add(p+".pause", "must be longer than 0")	// no pause check	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	spans[i].At < end {	spans[i].At <= end {	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	spans[i].At < end {	false {	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	end > window*9/10 {	end >= window*9/10 {	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	end > window*9/10 {	end > window*9/10 && false {	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	top = slices.Max(f.Multiples)	top = slices.Min(f.Multiples)	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	pass -= sp.Compress - sp.Into	_ = sp	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	if pass < 2*f.Scrape {	if pass < 1*f.Scrape {	./internal/config/	unit	-run ^TestConditionsFit$
+# Without the parse error's early return, the overflow rows gain a second message (the shape check on the unparsed span).
+internal/config/config.go	errs = append(errs, fmt.Sprintf("source.conditions.events[%d].%v", i, err))\n\t\t\treturn errs	errs = append(errs, fmt.Sprintf("source.conditions.events[%d].%v", i, err))	./internal/config/	unit	-run ^TestConditionsFit$
+# C-F11 (a nil Loop is looped), a nil Conditions, and no Multiples as 1x.
+internal/config/config.go	if cd.Loop != nil && !*cd.Loop {	if cd.Loop == nil || !*cd.Loop {	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	if cd == nil {\n\t\treturn nil	if cd == nil {\n\t\treturn []string{"nil"}	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	top := 1.0	top := 0.5	./internal/config/	unit	-run ^TestConditionsFit$
+# Span and End: each event's end, and the field a duration that overflows is named by.
+internal/config/config.go	return s.At + s.Pause + s.Into	return s.At + s.Pause	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	return s.At + s.Pause + s.Into	return s.At + s.Into	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	fmt.Errorf("at: %w", err)	fmt.Errorf("pause: %w", err)	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	fmt.Errorf("pause: %w", err)	fmt.Errorf("at: %w", err)	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	fmt.Errorf("burst: %w", err)	fmt.Errorf("burst.into: %w", err)	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	s.Into, err = time.ParseDuration(e.Burst.Into)	s.Into, err = time.ParseDuration(e.Burst.Compress)	./internal/config/	unit	-run ^TestConditionsFit$
+# Load runs the fit checks against the file's own timing (S5).
+internal/config/config.go	errs = append(errs, c.Source.Conditions.CheckFit(Fit{Step: time.Duration(*k.StepMinutes) * time.Minute, Window: to.Sub(from), Multiples: k.Multiples, Scrape: ScrapeInterval})...)	_, _, _ = k, from, to // Load's fit check removed	./internal/config/	unit	-run ^TestLoadChecksConditionsFit$
+# The readings (S8): in records with a rate, in recorded time without one; the multiple scales both.
+internal/config/config.go	case recsPerSec > 0 && j == 0:	case false:	./internal/config/	unit	-run ^TestConditionsReadings$
+internal/config/config.go	case recsPerSec > 0:	case false:	./internal/config/	unit	-run ^TestConditionsReadings$
+internal/config/config.go	recorded, records := time.Duration(float64(d)*m),	recorded, records := d,	./internal/config/	unit	-run ^TestConditionsReadings$
+internal/config/config.go	recsPerSec*d.Seconds()*m	recsPerSec*d.Seconds()	./internal/config/	unit	-run ^TestConditionsReadings$
+cmd/understudy/main.go	fmt.Fprintf(stdout, "event    %s\\n", line)	_ = line	./cmd/understudy/	unit	-run ^TestValidatePrintsEachEventInStepTime$
