@@ -103,6 +103,11 @@ func TestLiveObserveSamplesObservedGroups(t *testing.T) {
 	if n == 0 {
 		t.Errorf("no group:%s lag_records points in the %d-point time series", group, len(r.Series))
 	}
+	// Observe's scrape grid starts on a whole second too (RS-T8a): its window runs from its
+	// first window tick to its last.
+	if r.WindowStart.Nanosecond() != 0 || r.WindowEnd.Nanosecond() != 0 {
+		t.Errorf("window %s to %s; want both on a whole second, as the scrape ticks are", r.WindowStart.Format(time.RFC3339Nano), r.WindowEnd.Format(time.RFC3339Nano))
+	}
 	kc, err := kgo.NewClient(kgo.SeedBrokers(os.Getenv("UNDERSTUDY_IT_BOOTSTRAP")))
 	if err != nil {
 		t.Fatal(err)

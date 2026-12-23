@@ -477,6 +477,12 @@ type scraper struct {
 	done   chan struct{}
 }
 
+// gridStart is a scrape grid's first tick: the next whole second after now. Every tick then
+// falls on a whole second (ScrapeInterval is whole), as the observer's seconds do, so
+// reconcile's observer span, whole seconds from the first window tick to the last, is the
+// brokers' span (RS-T8a). Observe's window starts up to a second later for it.
+func gridStart(now time.Time) time.Time { return now.Truncate(time.Second).Add(time.Second) }
+
 func (e *engine) startScraper(parent context.Context, start time.Time, lag func(context.Context) map[string]lagSample) *scraper {
 	ctx, cancel := context.WithCancel(parent)
 	s := &scraper{cancel: cancel, done: make(chan struct{})}

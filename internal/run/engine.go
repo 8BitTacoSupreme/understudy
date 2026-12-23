@@ -411,7 +411,7 @@ func (e *engine) measure(ctx context.Context) {
 	interval := e.interval()
 	tm := e.timing()
 	warmup, step := tm.Warmup, tm.Step
-	start := time.Now()
+	start := gridStart(time.Now())
 	warmupEnd := start.Add(warmup)
 	windowEnd := warmupEnd.Add(step)
 	r.WindowStart = warmupEnd.UTC()

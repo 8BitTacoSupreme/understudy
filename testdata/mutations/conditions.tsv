@@ -305,5 +305,11 @@ internal/run/replaymode.go	sched := sessionWindow(from, to)	sched := replay.Sche
 internal/config/config.go	if pass < 2*f.Scrape {	if pass <= 2*f.Scrape {	./internal/run/	integration	-run ^TestLiveLoopFalseStepIsOnePass$
 # Fix wave (final review I2): keep-up's opening line takes the run's shape, so loop: false says one pass.
 internal/run/replaymode.go	p.ranges.Offsets(), p.shape.steps(tm), e.interval())	p.ranges.Offsets(), shape{}.steps(tm), e.interval())	./internal/run/	integration	-run ^TestLiveLoopFalseStepIsOnePass$
+# Fix wave (RS-T8a): both scrape grids start on a whole second, so the observer's whole seconds and the brokers' scrapes span the same time. gridStart and the tick's scheduled time are unit-tested; each grid's call is live: mirror's session (C-F8's lag points are tick times) and observe's (its window is from tick to tick).
+internal/run/replaymode.go	return now.Truncate(time.Second).Add(time.Second)	return now	./internal/run/	unit	-run ^TestScrapeTicksFallOnWholeSeconds$
+internal/run/replaymode.go	return now.Truncate(time.Second).Add(time.Second)	return now.Truncate(time.Second)	./internal/run/	unit	-run ^TestScrapeTicksFallOnWholeSeconds$
+internal/run/replaymode.go	s.got = append(s.got, tick{At: at,	s.got = append(s.got, tick{At: time.Now(),	./internal/run/	unit	-run ^TestScrapeTicksFallOnWholeSeconds$
+internal/run/session.go	e.startScraper(ctx, gridStart(time.Now()), lag)	e.startScraper(ctx, time.Now(), lag)	./internal/run/	integration	-run ^TestLiveLoopFalseStepIsOnePass$
+internal/run/engine.go	start := gridStart(time.Now())	start := time.Now()	./internal/run/	integration	-run ^TestLiveObserveSamplesObservedGroups$
 # The held count's due.Before(end) half (Task 7's carry): a pause still holding at the call's end counts nothing. Config refuses such a pause, so the test calls StepWith directly.
 internal/replay/step.go	if ev >= 0 && due.Before(end) {	if ev >= 0 {	./internal/replay/	integration	-run ^TestLivePausePastTheCallsEndCountsNothing$

@@ -10,6 +10,7 @@ package run
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -109,6 +110,11 @@ func TestLiveConditionsShapeEveryStep(t *testing.T) {
 		}
 		if !busy {
 			t.Errorf("%gx: no whole second of the window sent anything: the pause's zeros prove nothing", st.Multiple)
+		}
+		// The scrape grid starts on a whole second, so the observer's whole seconds and the
+		// brokers' scrapes span the same time, uneven traffic and all (RS-T8a).
+		if !st.Reconcile.OK {
+			t.Errorf("%gx: reconciliation %q; want within ±2%%", st.Multiple, st.Reconcile.Detail)
 		}
 	}
 	if len(steps[0].Events) == 2 && len(steps[1].Events) == 2 {
@@ -236,5 +242,23 @@ func TestLiveLoopFalseStepIsOnePass(t *testing.T) {
 	}
 	if st.Reconcile.Detail == "fewer than two scrapes in the window" {
 		t.Errorf("reconciliation %q: a pass of two scrape intervals should hold two scrapes", st.Reconcile.Detail)
+	}
+	// The scrape grid starts on a whole second (RS-T8a): every tick is on one, and so is every
+	// group lag point, which is a tick's time. The observer's whole seconds then span what the
+	// brokers' scrapes do, so the pause's flush can't skew the cross-check.
+	var lagPoints, offGrid int
+	for _, pt := range r.Series {
+		if strings.HasPrefix(pt.Source, "group:") && pt.Metric == "lag_records" {
+			lagPoints++
+			if pt.Unix != math.Trunc(pt.Unix) {
+				offGrid++
+			}
+		}
+	}
+	if lagPoints == 0 || offGrid > 0 {
+		t.Errorf("%d of %d group lag points fall off a whole second; want some, and none off: each is a scrape tick's time", offGrid, lagPoints)
+	}
+	if !st.Reconcile.OK {
+		t.Errorf("reconciliation %q; want within ±2%%", st.Reconcile.Detail)
 	}
 }

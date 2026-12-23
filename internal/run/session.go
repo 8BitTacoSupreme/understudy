@@ -106,7 +106,7 @@ func (e *engine) openSession(ctx context.Context) (*session, error) {
 	if s.adm != nil {
 		lag = lagSampleFunc(s.adm.Lag, groups)
 	}
-	s.sc = e.startScraper(ctx, time.Now(), lag)
+	s.sc = e.startScraper(ctx, gridStart(time.Now()), lag)
 	return s, nil
 }
 
