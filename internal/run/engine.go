@@ -158,7 +158,7 @@ func (e *engine) check(name, status, format string, a ...any) {
 func (e *engine) preflight(ctx context.Context) error {
 	pf := &e.r.Preflight
 	cl := e.cluster
-	mirror := e.cfg.Source.Mode == "mirror"
+	mirror := e.cfg.Source.Mode != "observe" // mirror and shadow: Understudy replays
 	// The observer reads, and the broker metrics are for, the topics records land on: the
 	// source topics in observe mode, the replayAs topics in mirror mode.
 	for _, t := range e.cfg.Source.Topics {

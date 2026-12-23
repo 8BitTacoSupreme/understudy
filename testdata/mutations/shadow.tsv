@@ -95,3 +95,32 @@ internal/replay/tail.go	"%g%% over each partition's arrival rate	"%g over each p
 internal/replay/tail.go	t.copies += int64(math.Ceil(m))	t.copies += int64(math.Floor(m))	./internal/replay/	unit	-run ^TestTailCopyNumbersContinueAcrossCalls$
 internal/replay/tail.go	func (t *Tail) PassLength(multiple float64, c Conditions) time.Duration { return 0 }	func (t *Tail) PassLength(multiple float64, c Conditions) time.Duration { return time.Second }	./internal/replay/	unit	-run ^TestTailPassLengthIsZero$
 internal/replay/tail.go	if err != nil {\n\t\treturn Ran{}, fmt.Errorf("replay tail: reading the source's start offsets	if false {\n\t\treturn Ran{}, fmt.Errorf("replay tail: reading the source's start offsets	./internal/replay/	unit	-run ^TestTailCallFailsWithoutASource$
+# Task 5: preflight in shadow: the arrival sample, the rack check, the conditions against the step window.
+internal/run/shadow.go	grown += max(0, a.Offset-b.Offset)	grown += max(0, b.Offset-a.Offset)	./internal/run/	unit	-run ^TestArrivalRate$
+internal/run/shadow.go	grown += max(0, a.Offset-b.Offset)	grown += a.Offset - b.Offset	./internal/run/	unit	-run ^TestArrivalRate$
+internal/run/shadow.go	float64(grown) / over.Seconds()	float64(grown) / 10	./internal/run/	unit	-run ^TestArrivalRate$
+internal/run/shadow.go	if b.Err != nil {	if false {	./internal/run/	unit	-run ^TestArrivalRate$
+internal/run/shadow.go	case a.Err != nil:	case false:	./internal/run/	unit	-run ^TestArrivalRate$
+internal/run/shadow.go	case !ok:	case ok && false:	./internal/run/	unit	-run ^TestArrivalRate$
+internal/run/shadow.go	if rack == "" {	if false {	./internal/run/	unit	-run ^TestRackCheck$
+internal/run/shadow.go	if b.Rack == rack {	if b.Rack != rack {	./internal/run/	unit	-run ^TestRackCheck$
+internal/run/shadow.go	if b.Rack != "" {	if true {	./internal/run/	unit	-run ^TestRackCheck$
+internal/run/shadow.go	return "warn", fmt.Sprintf("no source broker	return "pass", fmt.Sprintf("no source broker	./internal/run/	unit	-run ^TestRackCheck$
+internal/run/shadow.go	return "pass", detail	return "warn", detail	./internal/run/	unit	-run ^TestRackCheck$
+internal/run/shadow.go	(racks %v): each partition's leader serves the tail	(racks: %v): each partition's leader serves the tail	./internal/run/	unit	-run ^TestRackCheck$
+internal/run/shadow.go	"brokers %v are in rack %q"	"brokers %v in rack %q"	./internal/run/	unit	-run ^TestRackCheck$
+internal/run/shadow.go	"; replica.selector.class %s on brokers %v"	"; selector %s on brokers %v"	./internal/run/	unit	-run ^TestRackCheck$
+internal/run/shadow.go	if class, ok := selectors[b.ID]; ok {	if class, ok := selectors[b.ID]; ok || true {	./internal/run/	unit	-run ^TestRackCheck$
+internal/run/shadow.go	if class == "" || class == "(null)" {	if class == "" {	./internal/run/	unit	-run ^TestRackCheck$
+internal/run/shadow.go	class = "unset"	class = "none"	./internal/run/	unit	-run ^TestRackCheck$
+internal/run/shadow.go	slices.Sort(in)	_ = in // not sorted	./internal/run/	unit	-run ^TestRackCheck$
+internal/run/shadow.go	slices.Sort(groups[c])	slices.Reverse(groups[c])	./internal/run/	unit	-run ^TestRackCheck$
+internal/run/shadow.go	sort.Strings(classes)	sort.Sort(sort.Reverse(sort.StringSlice(classes)))	./internal/run/	unit	-run ^TestRackCheck$
+internal/run/shadow.go	sort.Strings(known)	sort.Sort(sort.Reverse(sort.StringSlice(known)))	./internal/run/	unit	-run ^TestRackCheck$
+internal/run/shadow.go	if err != nil || rc.Err != nil {	if err != nil {	./internal/run/	unit	-run ^TestSelectorClasses$
+internal/run/shadow.go	if c.Key == "replica.selector.class" {	if c.Key != "replica.selector.class" {	./internal/run/	unit	-run ^TestSelectorClasses$
+internal/run/shadow.go	out[int32(id)] = c.MaybeValue()	out[int32(id)] = "x"	./internal/run/	unit	-run ^TestSelectorClasses$
+internal/run/shadow.go	return cfg.Clusters[cfg.SourceCluster()].Rack	return cfg.Clusters[cfg.Target.Cluster].Rack	./internal/run/	unit	-run ^TestTailRackIsTheSourceClusters$
+internal/run/conditions.go	Live: e.cfg.Source.Mode == "shadow"}	Live: false}	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	cd, ku, tm := e.cfg.KeepUpConditions(), e.cfg.Tests.KeepUp, e.timing()	cd, ku, tm := e.cfg.Source.Conditions, e.cfg.Tests.KeepUp, e.timing()	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	if rate > 0 {	if true {	./internal/run/	unit	-run ^TestPreflightConditions$

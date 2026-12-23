@@ -125,11 +125,12 @@ func sessionWindow(from, to time.Time) replay.Schedule {
 // wins over Load's (S5), and builds keep-up's shape: the seed, the readings in records, and
 // S3's warnings. Without conditions it records and logs nothing.
 func (e *engine) preflightConditions(windowRecords int64, windowLength time.Duration) (shape, error) {
-	cd, ku, tm := e.cfg.Source.Conditions, e.cfg.Tests.KeepUp, e.timing()
+	cd, ku, tm := e.cfg.KeepUpConditions(), e.cfg.Tests.KeepUp, e.timing()
 	if !ConditionsSet(cd) {
 		return shape{}, nil
 	}
-	fit := config.Fit{Step: tm.Step, Window: windowLength, Multiples: ku.Multiples, Scrape: e.interval()}
+	fit := config.Fit{Step: tm.Step, Window: windowLength, Multiples: ku.Multiples, Scrape: e.interval(),
+		Live: e.cfg.Source.Mode == "shadow"}
 	errs := cd.CheckFit(fit)
 	if len(errs) > 0 {
 		e.check("conditions", "fail", "%s", strings.Join(errs, "; "))
@@ -146,8 +147,12 @@ func (e *engine) preflightConditions(windowRecords int64, windowLength time.Dura
 	sh := newShape(cd, seed)
 	e.check("conditions", "pass", "%s; keep-up steps only", strings.Join(ConditionParts(cd, sh.runSeed()), ", "))
 	rate := float64(windowRecords) / windowLength.Seconds()
-	for _, line := range cd.Readings(ku.Multiples, rate) {
-		e.logf("  %-4s %-22s %s", "", "", line)
+	// An idle shadow source has no rate to read events in; the arrival warning says why. Mirror's
+	// rate is never 0: its preflight refuses an empty window.
+	if rate > 0 {
+		for _, line := range cd.Readings(ku.Multiples, rate) {
+			e.logf("  %-4s %-22s %s", "", "", line)
+		}
 	}
 	for _, w := range flushWarnings(cd, ku.Multiples, rate) {
 		e.check("conditions", "warn", "%s", w)

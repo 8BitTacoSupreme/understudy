@@ -1,6 +1,7 @@
 package run
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -398,9 +399,15 @@ func TestFlushWarnings(t *testing.T) {
 // each config on its own 20-minute step: preflight's timing wins (S5).
 func runPreflightConditions(t *testing.T, conditions string, seed uint64, records int64, length time.Duration) (shape, []Check, string, error) {
 	t.Helper()
+	return runPreflightConditionsOn(t, conditionsConfig(t, conditions, "[1, 2]"), seed, records, length)
+}
+
+// runPreflightConditionsOn is runPreflightConditions on a config, mirror's or shadow's.
+func runPreflightConditionsOn(t *testing.T, cfg *config.Config, seed uint64, records int64, length time.Duration) (shape, []Check, string, error) {
+	t.Helper()
 	var out strings.Builder
 	e := &engine{o: Options{Timing: Timing{Warmup: 5 * time.Second, Step: 20 * time.Second}, Out: &out, Seed: seed},
-		r: &Result{}, cfg: conditionsConfig(t, conditions, "[1, 2]")}
+		r: &Result{}, cfg: cfg}
 	sh, err := e.preflightConditions(records, length)
 	return sh, e.r.Preflight.Checks, out.String(), err
 }
@@ -418,6 +425,9 @@ func TestPreflightConditions(t *testing.T) {
 		failed           bool  // the error is the fail check's detail, and the shape is none
 		shape            shape // when not failed
 		reading          string
+		shadow           bool   // a shadow config (Live, no loop), with these multiples ("" is [1, 2])
+		multiples        string // shadow only
+		noReading        bool   // the output holds no events[0] reading
 	}{
 		// 1000 records in 10 s is 100/s: S8's reading is in records at each multiple. No
 		// jitter, so no seed is drawn.
@@ -463,8 +473,30 @@ func TestPreflightConditions(t *testing.T) {
 		{name: "conditions: {}", conditions: " {}", records: 1000, length: 10 * time.Second},
 		{name: "loop: true only", conditions: "\n    loop: true", records: 1000, length: 10 * time.Second},
 		{name: "no conditions block", records: 1000, length: 10 * time.Second},
+		// Shadow (S3, D8): the step window is the one window, a burst ends when its hold does,
+		// and loop means nothing. Records are the sample's over the 20 s step: 800/s. The same
+		// burst passes in mirror, where it ends when its sending does.
+		{name: "mirror: a burst at 12s, 7s into 1s", conditions: burstAt("12s", "7s", "1s"), records: 16000, length: 20 * time.Second,
+			checks: []Check{{"conditions", "pass", "burst at 12s (7s into 1s); keep-up steps only"}},
+			shape:  shape{events: []config.Span{{At: 12 * time.Second, Compress: 7 * time.Second, Into: time.Second}}}},
+		{name: "shadow: a burst at 12s, 7s into 1s, holds until 19s", shadow: true, conditions: burstAt("12s", "7s", "1s"), records: 16000, length: 20 * time.Second,
+			checks: []Check{{"conditions", "fail", fmt.Sprintf(tail, "19s")}}, failed: true},
+		{name: "shadow: a pause at 8s for 3s", shadow: true, conditions: pauseAt("8s", "3s"), records: 16000, length: 20 * time.Second,
+			checks: []Check{{"conditions", "pass", "pause at 8s (3s); keep-up steps only"}}, shape: pause8s,
+			reading: "events[0]: pause at 8s for 3s of step time: holds about 2400 records at 1x, 4800 at 2x"},
+		// An idle source reads no events: its rate is 0, and the arrival warning says why.
+		{name: "shadow: the same pause, nothing arrived", shadow: true, conditions: pauseAt("8s", "3s"), records: 0, length: 20 * time.Second,
+			checks: []Check{{"conditions", "pass", "pause at 8s (3s); keep-up steps only"}}, shape: pause8s, noReading: true},
+		{name: "shadow: the pause's flush is D8's warning, in copies", shadow: true, multiples: "[1, 5]", conditions: pauseAt("1s", "15s"), records: 16000, length: 20 * time.Second,
+			checks: []Check{{"conditions", "pass", "pause at 1s (15s); keep-up steps only"},
+				{"conditions", "warn", "events[0]: the pause holds about 60000 records at 5x, more than Understudy's producer buffers (50000 records, or 32 MB): its flush will queue in Understudy's own producer and show up as send delay"}},
+			shape: shape{events: []config.Span{{At: time.Second, Pause: 15 * time.Second}}}},
 	} {
-		sh, checks, out, err := runPreflightConditions(t, c.conditions, c.seed, c.records, c.length)
+		cfg := conditionsConfig(t, c.conditions, "[1, 2]")
+		if c.shadow {
+			cfg = shadowConditionsConfig(t, c.conditions, cmp.Or(c.multiples, "[1, 2]"))
+		}
+		sh, checks, out, err := runPreflightConditionsOn(t, cfg, c.seed, c.records, c.length)
 		if !reflect.DeepEqual(checks, c.checks) {
 			t.Errorf("%s: checks = %q, want %q", c.name, checks, c.checks)
 		}
@@ -479,6 +511,9 @@ func TestPreflightConditions(t *testing.T) {
 		}
 		if c.reading != "" && !strings.Contains(out, c.reading) {
 			t.Errorf("%s: output lacks %q:\n%s", c.name, c.reading, out)
+		}
+		if c.noReading && strings.Contains(out, "events[0]") {
+			t.Errorf("%s: output has an events[0] reading, want none:\n%s", c.name, out)
 		}
 		if len(c.checks) == 0 && out != "" {
 			t.Errorf("%s: output = %q, want none", c.name, out)

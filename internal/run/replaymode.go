@@ -37,6 +37,7 @@ type KeepUp struct {
 
 // ReplayInfo is what the replay read and where it wrote.
 type ReplayInfo struct {
+	Mode            string `json:"mode"` // mirror or shadow
 	SourceCluster   string `json:"source_cluster"`
 	SourceClusterID string `json:"source_cluster_id"`
 	TargetClusterID string `json:"target_cluster_id"`
@@ -45,11 +46,15 @@ type ReplayInfo struct {
 	SameCluster bool `json:"same_cluster"`
 	// Production is the target's clusters.<key>.production. ConfirmedBy is how the run was
 	// let send to it: prompt, flag (--confirm-target) or not needed; empty for a preflight.
-	Production    bool              `json:"production"`
-	ConfirmedBy   string            `json:"confirmed_by,omitempty"`
-	Routes        []replay.Route    `json:"routes"`
-	WindowOffsets replay.Ranges     `json:"window_offsets"`
-	WindowRecords int64             `json:"window_records"`
+	Production    bool           `json:"production"`
+	ConfirmedBy   string         `json:"confirmed_by,omitempty"`
+	Routes        []replay.Route `json:"routes"`
+	WindowOffsets replay.Ranges  `json:"window_offsets,omitempty"` // mirror only (S3)
+	WindowRecords int64          `json:"window_records,omitempty"` // mirror only (S3)
+	// Shadow's: the tail's client.rack, source.quotaPercent and preflight's 10 s arrival sample.
+	Rack          string            `json:"rack,omitempty"`
+	QuotaPercent  *float64          `json:"quota_percent,omitempty"`
+	ArrivalPerSec *float64          `json:"arrival_per_sec,omitempty"`
 	Producer      map[string]string `json:"producer"`
 	Reader        map[string]string `json:"reader"`
 	// Records the matcher couldn't pair: reads with no send (someone else writes to a
@@ -66,6 +71,8 @@ type replayPlan struct {
 	srcConn  []kgo.Opt // reaches the source cluster (kconn.Opts)
 	window   replay.Schedule
 	shape    shape // source.conditions, for keep-up's steps only (R1)
+	// partitions is shadow's: the source partitions preflight described, per topic. Nil in mirror.
+	partitions map[string][]int32
 }
 
 // missingTopics lists topics the cluster doesn't have. A failed listing returns none:
@@ -132,6 +139,9 @@ func (e *engine) preflightReplay(ctx context.Context, adm *kadm.Client, dst *kad
 	for _, n := range a.Notes() {
 		e.check("route", "warn", "%s", n)
 	}
+	if cfg.Source.Mode == "shadow" {
+		return e.preflightTail(ctx, srcAdm, srcConn, srcKey, src, dst, a)
+	}
 	from, _ := time.Parse(time.RFC3339Nano, cfg.Source.Window.From) // Load checked both
 	to, _ := time.Parse(time.RFC3339Nano, cfg.Source.Window.To)
 	ranges, notes, err := replay.WindowOffsets(ctx, srcAdm, names, from, to)
@@ -167,7 +177,7 @@ func (e *engine) preflightReplay(ctx context.Context, adm *kadm.Client, dst *kad
 		e.check("replay read load", "warn", "the source topics are on the target cluster: reading them adds outbound load equal to the replay rate (ADR-0004)")
 	}
 	e.replay = &replayPlan{approved: a, ranges: ranges, srcConn: srcConn, window: sched, shape: sh}
-	e.r.Replay = &ReplayInfo{SourceCluster: srcKey, SourceClusterID: src.ClusterID, TargetClusterID: dst.ClusterID,
+	e.r.Replay = &ReplayInfo{Mode: "mirror", SourceCluster: srcKey, SourceClusterID: src.ClusterID, TargetClusterID: dst.ClusterID,
 		SameCluster: same, Routes: a.Routes(), WindowOffsets: ranges, WindowRecords: ranges.Offsets(),
 		Producer: replay.ProducerSettings(cfg.Target.Producer, cfg.Target.Timestamps), Reader: replay.ReaderSettings()}
 	return nil
