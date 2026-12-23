@@ -143,3 +143,30 @@ internal/run/shadow.go	if tail == nil || serr != nil {	if tail == nil {	./intern
 internal/run/catchup.go	if rate <= 0 {	if false {	./internal/run/	unit	-run ^TestCatchUpGate$
 internal/run/catchup.go	if rate <= 0 {	if rate < 0 {	./internal/run/	unit	-run ^TestCatchUpGate$
 internal/run/catchup.go	catchUpGate(m, rate,	catchUpGate(m, 1,	./internal/run/	unit	-run ^TestCatchUpNotRunWhenNothingArrived$
+# Task 7: the verdict speaks of the live topics, S4's reason, the run's note, report.md, the CSVs and validate.
+internal/run/shadow.go	"the live topics' rate")	"the window's rate")	./internal/run/	unit	-run ^TestVerdictSaysLiveTopics$
+internal/run/shadow.go	tw == nil || v.Status == "pass" ||	tw == nil ||	./internal/run/	unit	-run ^TestTailReason$
+internal/run/shadow.go	|| !slices.ContainsFunc(v.Reasons, behind) {	|| (false && !slices.ContainsFunc(v.Reasons, behind)) {	./internal/run/	unit	-run ^TestTailReason$
+internal/run/shadow.go	strings.HasPrefix(r, "fell behind schedule")	strings.Contains(r, "fell behind schedule")	./internal/run/	unit	-run ^TestTailReason$
+internal/run/shadow.go	if tw.BudgetPausedSeconds > 0 {	if tw.BudgetPausedSeconds >= 0 {	./internal/run/	unit	-run ^TestTailReason$
+internal/run/shadow.go	"%d s at its memory share"	"%d s at its share"	./internal/run/	unit	-run ^TestTailReason$
+internal/run/shadow.go	if tw.CapPausedSeconds > 0 {	if tw.CapPausedSeconds >= 0 {	./internal/run/	unit	-run ^TestTailReason$
+internal/run/shadow.go	"%d s by its fetch cap (source.quotaPercent)"	"%d s by its fetch cap"	./internal/run/	unit	-run ^TestTailReason$
+internal/run/shadow.go	"paused "+strings.Join(paused, " and ")	"paused "+strings.Join(paused, ", ")	./internal/run/	unit	-run ^TestTailReason$
+internal/run/shadow.go	"paused "+strings.Join	"held "+strings.Join	./internal/run/	unit	-run ^TestTailReason$
+internal/run/shadow.go	if tw.SourceThrottledMs > 0 {	if tw.SourceThrottledMs >= 0 {	./internal/run/	unit	-run ^TestTailReason$
+internal/run/shadow.go	" by the source's brokers")	" by the source")	./internal/run/	unit	-run ^TestTailReason$
+internal/run/shadow.go	strings.Join(parts, ", and ")	strings.Join(parts, " and ")	./internal/run/	unit	-run ^TestTailReason$
+internal/run/shadow.go	if len(parts) > 0 {	if len(parts) >= 0 {	./internal/run/	unit	-run ^TestTailReason$
+internal/run/shadow.go	", tail lag %d at the window's end"	", tail lag %d"	./internal/run/	unit	-run ^TestTailProgress$
+internal/run/shadow.go	if tw == nil {\n\t\treturn ""	if tw == nil {\n\t\treturn ", no tail"	./internal/run/	unit	-run ^TestTailProgress$
+internal/run/shadow.go	if mode == "shadow" {	if mode != "shadow" {	./internal/run/	unit	-run ^TestModeNote$
+internal/run/shadow.go	"Mirror mode: each step	"Mirror mode: a step	./internal/run/	unit	-run ^TestModeNote$
+internal/config/config.go	cp.Loop = nil	// cp.Loop = nil	./internal/run/	unit	-run ^TestShadowConditionsWording$
+internal/run/analyze.go	ok(float64(s.Scheduled)))	ok(float64(max(0, s.Scheduled))))	./internal/run/	unit	-run ^TestShadowSeriesKeepsANegativeScheduled$
+internal/report/markdown.go	if shadow {\n\t\t\tp("Tailed	if !shadow {\n\t\t\tp("Tailed	./internal/report/	unit	-run ^TestKeepUpShadowReplayLine$
+internal/report/markdown.go	if shadow {\n\t\t\t\toutbound =	if !shadow {\n\t\t\t\toutbound =	./internal/report/	unit	-run ^TestShadowSameClusterLine$
+internal/report/markdown.go	if shadow {\n\t\t\tnote =	if !shadow {\n\t\t\tnote =	./internal/report/	unit	-run ^TestKeepUpShadowConditionsNote$
+internal/report/markdown.go	cd := r.Config.KeepUpConditions()	cd := r.Config.Source.Conditions	./internal/report/	unit	-run ^TestKeepUpShadowConditionsNote$
+internal/report/report.go	{"mode", r.Config.Source.Mode},	{"mode", "mirror"},	./internal/report/	unit	-run ^TestShadowCSVsKeepTheirColumns$
+cmd/understudy/main.go	cd != nil && cfg.Source.Mode == "mirror" {	cd != nil {	./cmd/understudy/	unit	-run ^TestValidateShadowPrintsNoRecordedTimeReading$

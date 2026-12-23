@@ -313,7 +313,7 @@ internal/replay/step.go	c, &ran, t)	c, &ran, nil)	./internal/replay/	integration
 internal/run/conditions.go	sh.looped(tm.Warmup)	sh.looped(0)	./internal/run/	integration	-run ^TestLiveConditionsShapeEveryStep$
 internal/run/replaymode.go	r.KeepUp.Seed = p.shape.runSeed()	// keep_up.seed not set	./internal/run/	integration	-run ^TestLiveConditionsShapeEveryStep$
 internal/run/replaymode.go	serr := keepUpStep(ctx, s.rp, p.shape, &st, m, tm)	serr := keepUpStep(ctx, s.rp, shape{}, &st, m, tm)	./internal/run/	integration	-run ^TestLiveConditionsShapeEveryStep$
-internal/run/replaymode.go	r.KeepUp.Verdict = keepUpVerdict(steps, cfg.Source.Conditions)	r.KeepUp.Verdict = verdictLine(steps)	./internal/run/	integration	-run ^TestLiveConditionsShapeEveryStep$
+internal/run/replaymode.go	r.KeepUp.Verdict = keepUpVerdict(steps, cfg.KeepUpConditions())	r.KeepUp.Verdict = verdictLine(steps)	./internal/run/	integration	-run ^TestLiveConditionsShapeEveryStep$
 internal/run/replaymode.go	e.logf("%s", line)	_ = line // the terminal line not logged	./internal/run/	integration	-run ^TestLiveConditionsShapeEveryStep$
 # S4, a flush past the producer's buffer: preflight never checks the conditions (no warning, and the step runs plain), the warning dropped, and the step's flush reason dropped.
 internal/run/replaymode.go	sh, err := e.preflightConditions(ranges.Offsets(), to.Sub(from))	sh, err := shape{}, error(nil)	./internal/run/	integration	-run ^TestLiveFlushPastTheBufferIsNamed$

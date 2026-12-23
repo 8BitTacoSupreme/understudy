@@ -72,6 +72,119 @@ tests:
 	return cfg
 }
 
+// Goal 13: every verdict verdictLine can give speaks of the live topics in shadow, and the
+// one with no rate in it is unchanged.
+func TestVerdictSaysLiveTopics(t *testing.T) {
+	failed := func(m float64) Step {
+		return Step{Multiple: m, Verdict: StepVerdict{Status: "fail", Reasons: []string{"E2E p99 150.0 ms is over the 100 ms threshold"}}}
+	}
+	inconclusive := func(m float64) Step {
+		return Step{Multiple: m, Verdict: StepVerdict{Status: "inconclusive", Reasons: []string{"no E2E was measured"}}}
+	}
+	pass := func(m float64) Step { return stepWith(m, "pass", false) }
+	for _, c := range []struct {
+		name  string
+		steps []Step
+		want  string
+	}{
+		{"all passed", []Step{pass(1), pass(5)}, "✅ Sustains at least 5x the live topics' rate: every step passed."},
+		{"bracketed", []Step{pass(3), failed(5)}, "✅ Sustains 3x the live topics' rate and fails at 5x."},
+		{"first fails", []Step{failed(1)}, "❌ Doesn't sustain 1x the live topics' rate: E2E p99 150.0 ms is over the 100 ms threshold."},
+		{"first inconclusive", []Step{inconclusive(1)}, "⚠️ Inconclusive at 1x: no E2E was measured."},
+		{"inconclusive after a pass", []Step{pass(1), inconclusive(2)}, "✅ Sustains 1x the live topics' rate; 2x was inconclusive (no E2E was measured)."},
+		{"no step", nil, "⚠️ No keep-up step ran."},
+	} {
+		if got := liveRate(verdictLine(c.steps)); got != c.want {
+			t.Errorf("%s: liveRate = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// S4: a step that fell behind schedule names the tail's own pauses and throttle as its last
+// reason. It is attribution only, so the status never changes.
+func TestTailReason(t *testing.T) {
+	const behind = "fell behind schedule: sent 7700 of 16000 scheduled records, p99 send delay 900 ms"
+	const other = "E2E p99 150.0 ms is over the 100 ms threshold"
+	verdict := func(status string, reasons ...string) StepVerdict {
+		return StepVerdict{Status: status, Reasons: reasons}
+	}
+	both := &replay.TailWindow{BudgetPausedSeconds: 41, CapPausedSeconds: 12}
+	const pausedBoth = "Understudy's tail was paused 41 s at its memory share and 12 s by its fetch cap (source.quotaPercent)"
+	for _, c := range []struct {
+		name   string
+		status string
+		reason string
+		tw     *replay.TailWindow
+		want   string // the line added; "" for none
+	}{
+		{"both pauses", "fail", behind, both, pausedBoth},
+		{"inconclusive, fell behind", "inconclusive", behind, both, pausedBoth},
+		{"the share only", "fail", behind, &replay.TailWindow{BudgetPausedSeconds: 41}, "Understudy's tail was paused 41 s at its memory share"},
+		{"the cap only", "fail", behind, &replay.TailWindow{CapPausedSeconds: 12}, "Understudy's tail was paused 12 s by its fetch cap (source.quotaPercent)"},
+		{"throttle only", "fail", behind, &replay.TailWindow{SourceThrottledMs: 3200}, "Understudy's tail was throttled 3.2 s by the source's brokers"},
+		{"the share and throttle", "fail", behind, &replay.TailWindow{BudgetPausedSeconds: 41, SourceThrottledMs: 450},
+			"Understudy's tail was paused 41 s at its memory share, and throttled 450 ms by the source's brokers"},
+		{"a pass", "pass", behind, both, ""},
+		{"not behind schedule", "inconclusive", other, both, ""},
+		{"behind schedule named mid-reason", "fail", "replay error: fell behind schedule", both, ""},
+		{"no tail", "fail", behind, nil, ""},
+		{"all zeros", "fail", behind, &replay.TailWindow{LagEnd: 12, Arrived: 16000}, ""},
+	} {
+		got := tailReason(verdict(c.status, c.reason), c.tw)
+		want := verdict(c.status, c.reason)
+		if c.want != "" {
+			want.Reasons = append(want.Reasons, c.want)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: tailReason = %s %q, want %s %q", c.name, got.Status, got.Reasons, want.Status, want.Reasons)
+		}
+	}
+	// The reason that says so need not be the first, and the tail's line goes last.
+	got := tailReason(verdict("fail", other, behind), both)
+	if want := []string{other, behind, pausedBoth}; !slices.Equal(got.Reasons, want) {
+		t.Errorf("fell behind named second: reasons %q, want %q", got.Reasons, want)
+	}
+}
+
+func TestTailProgress(t *testing.T) {
+	if got := tailProgress(nil); got != "" {
+		t.Errorf("tailProgress(nil) = %q, want none", got)
+	}
+	if got, want := tailProgress(&replay.TailWindow{LagStart: 3, LagEnd: 12}), ", tail lag 12 at the window's end"; got != want {
+		t.Errorf("tailProgress = %q, want %q", got, want)
+	}
+}
+
+// The run's first note says what the mode did. Mirror's is today's, word for word.
+func TestModeNote(t *testing.T) {
+	for _, c := range []struct{ mode, want string }{
+		{"mirror", "Mirror mode: each step replays the window at a multiple of its recorded rate. E2E is send to read, matched by partition and offset on Understudy's own clock (ADR-0004), so it includes the producer's linger and batching."},
+		{"shadow", "Shadow mode: each step tails the source topics from their end, read-only, and sends every record that arrives a multiple of times: copies, all counted by no-loss, with a fractional multiple adding one more copy to a fixed share of records. A step's scheduled count is the copies it fetched plus the multiple times the growth of the tail's lag behind the source, so a tail that fell behind can't pass. E2E is send to read, matched by partition and offset on Understudy's own clock (ADR-0004), so it includes the producer's linger and batching. The tail reads the partitions preflight described: a partition added during the run isn't read."},
+	} {
+		if got := modeNote(c.mode); got != c.want {
+			t.Errorf("modeNote(%q) = %q, want %q", c.mode, got, c.want)
+		}
+	}
+}
+
+// Shadow's conditions are timed on a live tail, where loop means nothing (D8), so neither the
+// terminal line nor the verdict's sentence says the window replays once.
+func TestShadowConditionsWording(t *testing.T) {
+	cfg := shadowConditionsConfig(t, " {events: [{at: 8s, pause: 3s}]}", "[1]")
+	if cd := cfg.Source.Conditions; cd == nil || cd.Loop == nil || *cd.Loop {
+		t.Fatalf("fixture: shadow's source.conditions = %+v, want loop defaulted to false", cd)
+	}
+	const line = "keep-up: conditions on every step, timed from each window's start: pause at 8s (3s); catch-up and broker-loss replay without them"
+	if got := conditionsLine(cfg.KeepUpConditions(), nil); got != line {
+		t.Errorf("conditionsLine = %q, want %q", got, line)
+	}
+	steps := []Step{stepWith(1, "pass", false)}
+	const end = " Steps ran under source.conditions: a pause."
+	if got := keepUpVerdict(steps, cfg.KeepUpConditions()); !strings.HasSuffix(got, end) {
+		t.Errorf("keepUpVerdict = %q, want it to end %q", got, end)
+	}
+}
+
 func listed(topic string, offsets ...int64) kadm.ListedOffsets {
 	out := kadm.ListedOffsets{topic: {}}
 	for p, o := range offsets {

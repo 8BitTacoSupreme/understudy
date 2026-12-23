@@ -270,7 +270,7 @@ func (e *engine) mirror(ctx context.Context) {
 		lagNote = "Understudy's consumer group was off (target.consumers.members: 0): consumer lag was not judged."
 	}
 	r.Notes = append(r.Notes,
-		"Mirror mode: each step replays the window at a multiple of its recorded rate. E2E is send to read, matched by partition and offset on Understudy's own clock (ADR-0004), so it includes the producer's linger and batching.",
+		modeNote(e.cfg.Source.Mode),
 		"A step passes when Understudy kept the schedule, E2E p99 stayed under the threshold, no produce failed, every broker's request handlers were at least 20% idle, and no partition was under-replicated or shrank its ISR. Host steal over 5%, a missing measurement, or Understudy itself falling behind make a step inconclusive. A step that fell behind while a broker returned throttle time for at least 5% of the window fails instead: a client quota or a cluster limit held it back.",
 		lagNote,
 		"Broker TotalTimeMs is rounded to whole ms per request by Kafka (RequestChannel.scala), so sub-ms requests count as 0.",
@@ -301,7 +301,7 @@ func (e *engine) keepUp(ctx context.Context, s *session) (aborted bool) {
 			p.ranges.Offsets(), p.shape.steps(tm), e.interval())
 	}
 	r.KeepUp.Seed = p.shape.runSeed()
-	if line := conditionsLine(cfg.Source.Conditions, r.KeepUp.Seed); line != "" {
+	if line := conditionsLine(cfg.KeepUpConditions(), r.KeepUp.Seed); line != "" {
 		e.logf("%s", line)
 	}
 	ku := cfg.Tests.KeepUp
@@ -339,13 +339,17 @@ func (e *engine) keepUp(ctx context.Context, s *session) (aborted bool) {
 		st.GroupE2E = stepGroupE2E(*cfg.Target.Consumers.Members, gsecs, st.WindowStart, st.WindowEnd, gt)
 		st.Verdict = stepVerdict(serr, rerr, judge(st, *cfg.Thresholds.P99Ms, lagRule{On: s.group != nil, MaxGrowthPerMin: *cfg.Thresholds.MaxLagGrowthPerMin}))
 		st.Verdict = flushReason(st.Verdict, p.shape.events, st.Events, st.Send.Delay)
+		st.Verdict = tailReason(st.Verdict, st.Tail)
 		r.KeepUp.Steps = append(r.KeepUp.Steps, st)
-		e.logf("  step %d: %gx %s, landed %d / sent %d / scheduled %d, ack p99 %.1f ms, E2E p99 %s%s%s", i, m, st.Verdict.Status,
-			st.Send.Acked, st.Send.Sent, st.Send.Scheduled, st.Send.Ack.P99, p99String(st.E2E.E2E), groupProgress(st.GroupE2E), reasonsString(st.Verdict.Reasons))
+		e.logf("  step %d: %gx %s, landed %d / sent %d / scheduled %d, ack p99 %.1f ms, E2E p99 %s%s%s%s", i, m, st.Verdict.Status,
+			st.Send.Acked, st.Send.Sent, st.Send.Scheduled, st.Send.Ack.P99, p99String(st.E2E.E2E), groupProgress(st.GroupE2E), tailProgress(st.Tail), reasonsString(st.Verdict.Reasons))
 	}
 	steps := r.KeepUp.Steps
 	r.KeepUp.CapacityLow, r.KeepUp.CapacityHigh = capacity(steps)
-	r.KeepUp.Verdict = keepUpVerdict(steps, cfg.Source.Conditions)
+	r.KeepUp.Verdict = keepUpVerdict(steps, cfg.KeepUpConditions())
+	if s.tail != nil {
+		r.KeepUp.Verdict = liveRate(r.KeepUp.Verdict)
+	}
 	if len(steps) > 0 {
 		r.WindowStart, r.WindowEnd = steps[0].WindowStart, steps[len(steps)-1].WindowEnd
 	}

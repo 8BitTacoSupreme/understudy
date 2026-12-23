@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kadm"
@@ -228,6 +229,55 @@ func stepTail(tail *replay.Tail, st *Step, serr error) *replay.TailWindow {
 	}
 	w := tail.Window(fullSeconds(st.WindowStart, st.WindowEnd))
 	return &w
+}
+
+// liveRate is a keep-up verdict as shadow says it: "the recorded window's rate" becomes
+// "the live topics' rate" (goal 13). Mirror's verdictLine doesn't change.
+func liveRate(verdict string) string {
+	return strings.ReplaceAll(verdict, "the recorded window's rate", "the live topics' rate")
+}
+
+// tailReason appends, to a step that fell behind schedule (a reason starting "fell behind
+// schedule"), one last reason naming the tail's own pauses and throttle (S4): attribution,
+// never a status change. A step whose shortfall is unacked records gets none: the tail kept up.
+func tailReason(v StepVerdict, tw *replay.TailWindow) StepVerdict {
+	behind := func(r string) bool { return strings.HasPrefix(r, "fell behind schedule") }
+	if tw == nil || v.Status == "pass" || !slices.ContainsFunc(v.Reasons, behind) {
+		return v
+	}
+	var paused, parts []string
+	if tw.BudgetPausedSeconds > 0 {
+		paused = append(paused, fmt.Sprintf("%d s at its memory share", tw.BudgetPausedSeconds))
+	}
+	if tw.CapPausedSeconds > 0 {
+		paused = append(paused, fmt.Sprintf("%d s by its fetch cap (source.quotaPercent)", tw.CapPausedSeconds))
+	}
+	if len(paused) > 0 {
+		parts = append(parts, "paused "+strings.Join(paused, " and "))
+	}
+	if tw.SourceThrottledMs > 0 {
+		parts = append(parts, "throttled "+throttleAmount(float64(tw.SourceThrottledMs))+" by the source's brokers")
+	}
+	if len(parts) > 0 {
+		v.Reasons = append(v.Reasons, "Understudy's tail was "+strings.Join(parts, ", and "))
+	}
+	return v
+}
+
+// tailProgress is a step's progress line's part about the tail, nil in mirror.
+func tailProgress(tw *replay.TailWindow) string {
+	if tw == nil {
+		return ""
+	}
+	return fmt.Sprintf(", tail lag %d at the window's end", tw.LagEnd)
+}
+
+// modeNote is the run's first note: mirror's, or shadow's.
+func modeNote(mode string) string {
+	if mode == "shadow" {
+		return "Shadow mode: each step tails the source topics from their end, read-only, and sends every record that arrives a multiple of times: copies, all counted by no-loss, with a fractional multiple adding one more copy to a fixed share of records. A step's scheduled count is the copies it fetched plus the multiple times the growth of the tail's lag behind the source, so a tail that fell behind can't pass. E2E is send to read, matched by partition and offset on Understudy's own clock (ADR-0004), so it includes the producer's linger and batching. The tail reads the partitions preflight described: a partition added during the run isn't read."
+	}
+	return "Mirror mode: each step replays the window at a multiple of its recorded rate. E2E is send to read, matched by partition and offset on Understudy's own clock (ADR-0004), so it includes the producer's linger and batching."
 }
 
 // catchUpRate is catch-up's peak rate. In mirror it is the window's records over its length.

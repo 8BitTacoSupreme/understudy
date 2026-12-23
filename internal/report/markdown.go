@@ -245,7 +245,10 @@ type labelled[T any] struct {
 
 // keepUpMarkdown is the keep-up section: the verdict, what was replayed, and one row per step.
 func keepUpMarkdown(p func(string, ...any), r *run.Result) {
-	ku, rp, cd := r.KeepUp, r.Replay, r.Config.Source.Conditions
+	// Shadow has no window, and loop means nothing on a live tail (D8).
+	cd := r.Config.KeepUpConditions()
+	ku, rp := r.KeepUp, r.Replay
+	shadow := rp != nil && rp.Mode == "shadow"
 	p("## Keep-up")
 	p("")
 	p("**%s**", ku.Verdict)
@@ -265,8 +268,13 @@ func keepUpMarkdown(p func(string, ...any), r *run.Result) {
 		if once && ku.WarmupSeconds > 0 {
 			clients = "two clients per step, the warmup's and the window's pass"
 		}
-		p("Replayed %d records from %s (cluster %s) into %s, in steps of %.0f s warmup + %s.",
-			rp.WindowRecords, strings.Join(src, ", "), rp.SourceCluster, strings.Join(dst, ", "), ku.WarmupSeconds, window)
+		if shadow {
+			p("Tailed %s (cluster %s) into %s, in steps of %.0f s warmup + %.0f s window; the source topics received %.0f records/s when preflight sampled them.",
+				strings.Join(src, ", "), rp.SourceCluster, strings.Join(dst, ", "), ku.WarmupSeconds, ku.StepSeconds, *rp.ArrivalPerSec)
+		} else {
+			p("Replayed %d records from %s (cluster %s) into %s, in steps of %.0f s warmup + %s.",
+				rp.WindowRecords, strings.Join(src, ", "), rp.SourceCluster, strings.Join(dst, ", "), ku.WarmupSeconds, window)
+		}
 		if run.ConditionsSet(cd) {
 			differ := ""
 			if cd.Loop != nil && !*cd.Loop {
@@ -282,7 +290,11 @@ func keepUpMarkdown(p func(string, ...any), r *run.Result) {
 		p("The replay reader opened %d broker connections on cluster %s (%s; steps.csv has each step's count).", connects, rp.SourceCluster, clients)
 		if rp.SameCluster {
 			p("")
-			p("The source topics are on the target cluster, so reading them added outbound load equal to the replay rate (ADR-0004).")
+			outbound := "reading them added outbound load equal to the replay rate"
+			if shadow {
+				outbound = "tailing them added outbound load equal to their arrival rate"
+			}
+			p("The source topics are on the target cluster, so %s (ADR-0004).", outbound)
 		}
 		p("")
 	}
@@ -339,7 +351,11 @@ func keepUpMarkdown(p func(string, ...any), r *run.Result) {
 	}
 	if run.ConditionsSet(cd) {
 		// Its last sentence is C-F14's: R9's same draw holds for looped steps only.
-		p("Conditions shape keep-up's steps only, timed from the start of each step's window: catch-up, broker-loss and no-loss's drain replay without them. A pause holds the records due during it and sends them at its end, in each partition's order; a burst sends compress of the step's traffic within into and brings the rest forward. Jitter delays each record by up to jitterMs before either, and since a partition never sends a record before the one ahead of it, jitter wider than a partition's gap between records clumps them. Send delay is measured against the shaped schedule. Time to ack and E2E start when a record is handed to Understudy's producer, so a pause's hold is in neither; a flush that fills the producer's buffer (50,000 records or 32 MB) shows as send delay and in the kept schedule, and what waits in the buffer is in time to ack and E2E too. Steps are judged as usual. A record gets the same jitter in every looped step; with loop: false, each window's draws continue from its warmup's passes, so a record's jitter can differ between steps.")
+		note := "Conditions shape keep-up's steps only, timed from the start of each step's window: catch-up, broker-loss and no-loss's drain replay without them. A pause holds the records due during it and sends them at its end, in each partition's order; a burst sends compress of the step's traffic within into and brings the rest forward. Jitter delays each record by up to jitterMs before either, and since a partition never sends a record before the one ahead of it, jitter wider than a partition's gap between records clumps them. Send delay is measured against the shaped schedule. Time to ack and E2E start when a record is handed to Understudy's producer, so a pause's hold is in neither; a flush that fills the producer's buffer (50,000 records or 32 MB) shows as send delay and in the kept schedule, and what waits in the buffer is in time to ack and E2E too. Steps are judged as usual. A record gets the same jitter in every looped step; with loop: false, each window's draws continue from its warmup's passes, so a record's jitter can differ between steps."
+		if shadow {
+			note = "On a live tail every condition is a delay, timed from the start of each keep-up step's window: catch-up, broker-loss and no-loss's drain tail without them. A pause holds what arrives during it and sends it at its end; a burst holds what arrives during its compress and sends it within that compress's last into, so nothing after it moves. Jitter delays each record by up to jitterMs before either, and each partition still sends in log order. A held record is held once, whatever the multiple: its copies are made as it is sent. A hold that fills the tail's memory share pauses that partition's fetching, so the rest waits on the source and is caught up under source.quotaPercent."
+		}
+		p("%s", note)
 		p("")
 	}
 }
