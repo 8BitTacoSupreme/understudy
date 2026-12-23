@@ -92,7 +92,10 @@ func TestLiveConditionsShapeEveryStep(t *testing.T) {
 			}
 		}
 		pause := st.Events[0]
+		// The first whole second inside can start within a send latency of the pause's start,
+		// so a record due just before the pause can land in it: it is skipped.
 		a, z := fullSeconds(pause.Start, pause.End)
+		a++
 		var inside []string
 		for u := a; u < z; u++ {
 			inside = append(inside, fmt.Sprintf("%d %.0f/%.0f", u, sent[u], scheduled[u]))
@@ -100,9 +103,9 @@ func TestLiveConditionsShapeEveryStep(t *testing.T) {
 				t.Errorf("%gx: second %d, inside the pause, sent %.0f; want 0", st.Multiple, u, sent[u])
 			}
 		}
-		t.Logf("%gx: whole seconds inside the pause, sent/scheduled: %s; reconciliation %q", st.Multiple, strings.Join(inside, ", "), st.Reconcile.Detail)
-		if z-a < 2 {
-			t.Errorf("%gx: %d whole seconds inside the 3 s pause; want at least 2", st.Multiple, z-a)
+		t.Logf("%gx: whole seconds inside the pause after the first, sent/scheduled: %s; reconciliation %q", st.Multiple, strings.Join(inside, ", "), st.Reconcile.Detail)
+		if z-a < 1 {
+			t.Errorf("%gx: %d whole seconds inside the 3 s pause after the first; want at least 1", st.Multiple, z-a)
 		}
 		busy := false
 		for u, wz := fullSeconds(st.WindowStart, st.WindowEnd); u < wz; u++ {

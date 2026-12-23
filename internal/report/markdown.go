@@ -327,7 +327,11 @@ func keepUpMarkdown(p func(string, ...any), r *run.Result) {
 		p("|---|---|---|---|---|---|")
 		for _, s := range ku.Steps {
 			for i, ev := range s.Events {
-				p("| %d | %gx | %s | %s | %s | %d |", s.Index, s.Multiple, eventText(cd.Events[i]),
+				what := ev.Kind // a config that doesn't list the event: its kind alone
+				if cd != nil && i < len(cd.Events) {
+					what = eventText(cd.Events[i])
+				}
+				p("| %d | %gx | %s | %s | %s | %d |", s.Index, s.Multiple, what,
 					ev.Start.UTC().Format("15:04:05.000Z"), ev.End.UTC().Format("15:04:05.000Z"), ev.Records)
 			}
 		}

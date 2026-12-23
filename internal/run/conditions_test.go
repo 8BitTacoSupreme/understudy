@@ -254,6 +254,10 @@ func TestKeepUpStepCalls(t *testing.T) {
 		if !reflect.DeepEqual(st.Events, c.events) {
 			t.Errorf("%s: events = %+v, want %+v", c.name, st.Events, c.events)
 		}
+		// S2: steps[].started keeps call 1's start, whichever call the window follows.
+		if st.Started != T0 {
+			t.Errorf("%s: started = %v, want %v, the step's own start", c.name, st.Started, T0)
+		}
 		if err != c.err {
 			t.Errorf("%s: error = %v, want %v", c.name, err, c.err)
 		}

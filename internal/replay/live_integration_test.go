@@ -1462,7 +1462,12 @@ func TestLivePauseHoldsThenFlushes(t *testing.T) {
 	}
 	secs := bySecond(r.stats)
 	held := ran.Events[0].Records
+	// The first whole second inside can start within a send latency of the pause's start, so
+	// a record due just before the pause can land in it: it is skipped.
 	inside := wholeSeconds(ran.Started.Add(4*time.Second), ran.Started.Add(8*time.Second))
+	if len(inside) > 0 {
+		inside = inside[1:]
+	}
 	var in []string
 	for _, u := range inside {
 		in = append(in, fmt.Sprintf("%d/%d", secs[u].Sent, secs[u].Scheduled))
@@ -1474,8 +1479,8 @@ func TestLivePauseHoldsThenFlushes(t *testing.T) {
 	t.Logf("passes %d; held %d; inside seconds sent/scheduled %s; the second before sent %d; the flush second and the next sent %d+%d; scheduled %d, sent %d; send delay max %.2f ms",
 		ran.Passes, held, strings.Join(in, " "), before.Sent, secs[flush].Sent, secs[flush+1].Sent, all.Scheduled, all.Sent, all.Delay.Max)
 
-	if len(inside) < 3 {
-		t.Errorf("%d whole seconds inside the 4 s pause; want at least 3", len(inside))
+	if len(inside) < 2 {
+		t.Errorf("%d whole seconds inside the 4 s pause after the first; want at least 2", len(inside))
 	}
 	for _, u := range inside {
 		if s := secs[u]; s.Sent != 0 || s.Scheduled != 0 {

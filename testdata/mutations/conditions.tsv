@@ -181,6 +181,8 @@ internal/run/conditions.go	if !ran.Started.IsZero() {	if true {	./internal/run/	
 internal/run/conditions.go	st.WindowStart = ran.Started.UTC()	// window start not taken	./internal/run/	unit	-run ^TestKeepUpStepCalls$
 internal/run/conditions.go	ran.Started.UTC()	ran.Started	./internal/run/	unit	-run ^TestKeepUpStepCalls$
 internal/run/conditions.go	st.WindowStart.Add(n)	st.WindowStart.Add(tm.Step)	./internal/run/	unit	-run ^TestKeepUpStepCalls$
+# Fix wave (S2): with loop: false steps[].started keeps call 1's start; the window alone follows call 2.
+internal/run/conditions.go	st.WindowStart = ran.Started.UTC()	st.WindowStart = ran.Started.UTC()\n\t\tst.Started = ran.Started.UTC()	./internal/run/	unit	-run ^TestKeepUpStepCalls$
 internal/run/conditions.go	st.WindowEnd = st.WindowStart.Add(n)\n\t}\n\tst.Events = ran.Events	st.WindowEnd = st.WindowStart.Add(n)\n\t}\n\t// no events	./internal/run/	unit	-run ^TestKeepUpStepCalls$
 # U14: StepWith is called only in keepUpStep, and keepUpStep only from keepUp. The live row (keepUp's call shaping a real step) is Task 8's.
 internal/run/catchup.go	go func() { stepDone <- s.rp.StepUntil(ctx, until, 1, f.Limit+groupStartWait) }()	go func() { stepDone <- s.rp.StepUntil(ctx, until, 1, f.Limit+groupStartWait) }()\n\t_, _ = s.rp.StepWith(ctx, 1, 0, replay.Conditions{})	./internal/run/	unit	-run ^TestConditionsReachOnlyKeepUpSteps$
@@ -254,11 +256,15 @@ internal/report/markdown.go	return len(s.Events) > 0 }) {	return len(s.Events) >
 internal/report/markdown.go	return len(s.Events) > 0 }) {	return len(s.Events) > 99 }) {	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
 internal/report/markdown.go	ev.Start.UTC().Format	ev.Start.Format	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
 internal/report/markdown.go	ev.End.UTC().Format	ev.End.Format	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
-internal/report/markdown.go	s.Index, s.Multiple, eventText(cd.Events[i]),	0, 1.0, eventText(cd.Events[i]),	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
+internal/report/markdown.go	s.Index, s.Multiple, what,	0, 1.0, what,	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
 internal/report/markdown.go	eventText(cd.Events[i])	eventText(cd.Events[len(s.Events)-1-i])	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
 internal/report/markdown.go	if e.Burst == nil {\n\t\treturn fmt.Sprintf("pause	if e.Burst != nil {\n\t\treturn fmt.Sprintf("pause	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
 internal/report/markdown.go	"pause %v, then flush"	"pause %v"	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
 internal/report/markdown.go	"burst %v into %v"	"burst %v in %v"	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
+# Fix wave (final review M4): a config that doesn't list a step's event (no conditions, or fewer events) names it by its kind; without the nil check the table panics.
+internal/report/markdown.go	if cd != nil && i < len(cd.Events) {	if i < len(cd.Events) {	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
+internal/report/markdown.go	if cd != nil && i < len(cd.Events) {	if cd != nil && i < len(cd.Events)-1 {	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
+internal/report/markdown.go	what := ev.Kind	what := "event"	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
 internal/report/markdown.go	if run.ConditionsSet(cd) {\n\t\t// Its last sentence	if cd != nil {\n\t\t// Its last sentence	./internal/report/	unit	-run ^TestKeepUpWithoutConditionsIsUnchanged$
 internal/report/markdown.go	if run.ConditionsSet(cd) {\n\t\t// Its last sentence	if false {\n\t\t// Its last sentence	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
 # Fix wave (final review I2): with loop: false the terminal's opening line and report.md's Replayed line say a step's window is one pass of the source window, and a warmup's own call opens a second reader client. The terminal line's call is live-only (C-F8).

@@ -1191,6 +1191,25 @@ func TestKeepUpConditionsTable(t *testing.T) {
 		t.Errorf("positions: group note %d, table %d, note %d, Preflight %d; want them in that order", group, tbl, note, preflight)
 	}
 
+	// A Result whose config doesn't list a step's event, with no conditions or fewer events than
+	// the step ran, names that event by its kind alone rather than panicking.
+	for _, c := range []struct {
+		name string
+		cd   *config.Conditions
+		want string
+	}{
+		{"no conditions", nil, "| 0 | 1x | pause | 12:00:13.000Z | 12:00:16.000Z | 600 |\n| 0 | 1x | burst | 12:00:19.000Z | 12:00:20.000Z | 200 |\n"},
+		{"fewer events than the step ran", &config.Conditions{Events: r.Config.Source.Conditions.Events[:1]},
+			"| 0 | 1x | pause 3s, then flush | 12:00:13.000Z | 12:00:16.000Z | 600 |\n| 0 | 1x | burst | 12:00:19.000Z | 12:00:20.000Z | 200 |\n"},
+	} {
+		unlisted := conditionsSample(true)
+		unlisted.KeepUp.Steps[0].Events = r.KeepUp.Steps[0].Events
+		unlisted.Config.Source.Conditions = c.cd
+		if md := Markdown(unlisted); !strings.Contains(md, c.want) {
+			t.Errorf("%s: report.md lacks the rows:\n%s", c.name, c.want)
+		}
+	}
+
 	md = Markdown(conditionsSample(true)) // jitter, but no step carries events
 	if strings.Contains(md, "Conditions per step") {
 		t.Error("a table with no events")
