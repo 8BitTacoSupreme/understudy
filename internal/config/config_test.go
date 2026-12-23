@@ -691,6 +691,12 @@ func TestConditionsFit(t *testing.T) {
 		{"at overflows", false, nil, []Event{pause("9999999999h", "1s")}, []string{`events[0].at: time: invalid duration "9999999999h"`}},
 		{"pause overflows", false, nil, []Event{pause("1m", "9999999999h")}, []string{`events[0].pause: time: invalid duration "9999999999h"`}},
 		{"into overflows", false, nil, []Event{burst("1m", "60s", "9999999999h")}, []string{`events[0].burst: time: invalid duration "9999999999h"`}},
+		// Each field parses, but the end doesn't fit: it would wrap negative, pass the tail
+		// guard and hide an overlap.
+		{"a pause's end overflows", false, nil, []Event{pause("2562047h", "2562047h")},
+			[]string{"events[0].pause: at plus pause ends after the longest time Understudy can hold (2562047h47m16.854775807s): an event must end within its keep-up step"}},
+		{"a burst's end overflows", false, nil, []Event{burst("2562047h", "2562047h30m", "2562047h")},
+			[]string{"events[0].burst: at plus into ends after the longest time Understudy can hold (2562047h47m16.854775807s): an event must end within its keep-up step"}},
 	} {
 		f := Fit{Step: 20 * time.Minute, Window: 10 * time.Minute, Multiples: []float64{1, 5}, Scrape: 5 * time.Second}
 		if c.fit != nil {
@@ -711,6 +717,13 @@ func TestConditionsFit(t *testing.T) {
 	if got := (*Conditions)(nil).CheckFit(Fit{Step: time.Minute}); got != nil {
 		t.Errorf("no conditions: CheckFit = %q, want nil", got)
 	}
+	// Bursts that bring forward more than one pass holds use it up, so loop: false refuses
+	// them; a second huge burst mustn't wrap the pass round to a length that fits (+1h36m).
+	used := &Conditions{Loop: ptr(false), Events: []Event{burst("30s", "2562047h", "1s"), burst("1m", "2562047h", "1s")}}
+	f := Fit{Step: 20 * time.Minute, Window: 10 * time.Minute, Multiples: []float64{1, 5}, Scrape: 5 * time.Second}
+	if got := used.CheckFit(f); len(got) == 0 || !strings.HasPrefix(got[0], "source.conditions.loop: at 5x one pass of the 10m0s window lasts -") {
+		t.Errorf("two bursts past the pass: CheckFit = %q, want the loop refusal first", got)
+	}
 }
 
 // Load runs the fit checks against the file's own timing, so validate catches an event that
@@ -725,6 +738,12 @@ func TestLoadChecksConditionsFit(t *testing.T) {
 	_, err = load(t, edit(t, late, "at: 25m", "at: 9999999999h"), benchEnv)
 	if want := `source.conditions.events[0].at: time: invalid duration "9999999999h"`; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("an at that overflows a duration: Load error = %v\nwant it to contain %q", err, want)
+	}
+	// Review Focus 4: each field parses, but at + pause wraps negative (about -1h34m), which
+	// would pass the tail guard.
+	_, err = load(t, edit(t, late, "      - at: 25m\n        pause: 3m\n", "      - at: 2562047h\n        pause: 2562047h\n"), benchEnv)
+	if want := "source.conditions.events[0].pause: at plus pause ends after the longest time Understudy can hold (2562047h47m16.854775807s): an event must end within its keep-up step"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("an event whose end overflows a duration: Load error = %v\nwant it to contain %q", err, want)
 	}
 }
 
@@ -753,5 +772,12 @@ func TestConditionsReadings(t *testing.T) {
 		if got := cd.Readings(c.multiples, c.rate); !slices.Equal(got, c.want) {
 			t.Errorf("Readings(%v, %v) =\n  %q\nwant\n  %q", c.multiples, c.rate, got, c.want)
 		}
+	}
+	// A looped burst's compress has no bound, and at 5x it covers more of the window than a
+	// duration holds: the reading says so instead of a saturated or wrapped time.
+	huge := &Conditions{Events: []Event{{At: "1m", Burst: &Burst{Compress: "2562047h", Into: "5s"}}}}
+	want := "events[0]: burst at 1m0s, 2562047h0m0s of step time's traffic into 5s: 2562047h0m0s of the recorded window at 1x, over 2562047h47m16.854775807s at 5x"
+	if got := huge.Readings([]float64{1, 5}, 0); !slices.Equal(got, []string{want}) {
+		t.Errorf("Readings of a burst past a duration's range =\n  %q\nwant\n  %q", got, want)
 	}
 }

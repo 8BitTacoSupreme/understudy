@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -561,24 +562,32 @@ func checkDuration(errs *fieldErrors, field, v string) {
 type Span struct{ At, Pause, Compress, Into time.Duration }
 
 // Span parses the event's durations. The schema's pattern still lets a duration overflow
-// (9999999999h), so the error names the field: at, pause or burst.
+// (9999999999h), or each field parse and the event's end overflow (at and pause both
+// 2562047h), so the error names the field: at, pause or burst.
 func (e Event) Span() (Span, error) {
 	var s Span
 	var err error
 	if s.At, err = time.ParseDuration(e.At); err != nil {
 		return s, fmt.Errorf("at: %w", err)
 	}
+	field, length := "pause", "pause"
 	if e.Burst == nil {
 		if s.Pause, err = time.ParseDuration(e.Pause); err != nil {
 			return s, fmt.Errorf("pause: %w", err)
 		}
-		return s, nil
+	} else {
+		field, length = "burst", "into"
+		if s.Compress, err = time.ParseDuration(e.Burst.Compress); err == nil {
+			s.Into, err = time.ParseDuration(e.Burst.Into)
+		}
+		if err != nil {
+			return s, fmt.Errorf("burst: %w", err)
+		}
 	}
-	if s.Compress, err = time.ParseDuration(e.Burst.Compress); err == nil {
-		s.Into, err = time.ParseDuration(e.Burst.Into)
-	}
-	if err != nil {
-		return s, fmt.Errorf("burst: %w", err)
+	// A wrapped end is negative: it would pass the tail guard and hide an overlap.
+	if s.End() < s.At {
+		return s, fmt.Errorf("%s: at plus %s ends after the longest time Understudy can hold (%v): an event must end within its keep-up step",
+			field, length, time.Duration(math.MaxInt64))
 	}
 	return s, nil
 }
@@ -641,6 +650,9 @@ func (cd *Conditions) CheckFit(f Fit) []string {
 		pass := time.Duration(float64(f.Window) / top)
 		for _, sp := range spans {
 			pass -= sp.Compress - sp.Into
+			if pass < 0 {
+				break // used up, so refused below; another huge burst could wrap it positive
+			}
 		}
 		if pass < 2*f.Scrape {
 			errs.add("source.conditions.loop", "at %vx one pass of the %v window lasts %v, under the two scrape intervals (%v) a window needs",
@@ -663,7 +675,13 @@ func (cd *Conditions) Readings(multiples []float64, recsPerSec float64) []string
 	covers := func(d time.Duration) string {
 		parts := make([]string, len(multiples))
 		for j, m := range multiples {
-			recorded, records := time.Duration(float64(d)*m), recsPerSec*d.Seconds()*m
+			records := recsPerSec * d.Seconds() * m
+			// A looped burst's compress has no bound: past a duration's range, say so rather
+			// than print a saturated or wrapped time.
+			recorded := fmt.Sprintf("over %v", time.Duration(math.MaxInt64))
+			if x := float64(d) * m; x < math.MaxInt64 {
+				recorded = time.Duration(x).String()
+			}
 			switch {
 			case recsPerSec > 0 && j == 0:
 				parts[j] = fmt.Sprintf("about %.0f records at %vx", records, m)

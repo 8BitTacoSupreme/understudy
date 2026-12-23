@@ -89,6 +89,12 @@ internal/config/config.go	errs = append(errs, c.Source.Conditions.CheckFit(Fit{S
 # The readings (S8): in records with a rate, in recorded time without one; the multiple scales both.
 internal/config/config.go	case recsPerSec > 0 && j == 0:	case false:	./internal/config/	unit	-run ^TestConditionsReadings$
 internal/config/config.go	case recsPerSec > 0:	case false:	./internal/config/	unit	-run ^TestConditionsReadings$
-internal/config/config.go	recorded, records := time.Duration(float64(d)*m),	recorded, records := d,	./internal/config/	unit	-run ^TestConditionsReadings$
-internal/config/config.go	recsPerSec*d.Seconds()*m	recsPerSec*d.Seconds()	./internal/config/	unit	-run ^TestConditionsReadings$
+internal/config/config.go	if x := float64(d) * m;	if x := float64(d);	./internal/config/	unit	-run ^TestConditionsReadings$
+internal/config/config.go	records := recsPerSec * d.Seconds() * m	records := recsPerSec * d.Seconds()	./internal/config/	unit	-run ^TestConditionsReadings$
 cmd/understudy/main.go	fmt.Fprintf(stdout, "event    %s\\n", line)	_ = line	./cmd/understudy/	unit	-run ^TestValidatePrintsEachEventInStepTime$
+# Fix round 1: no duration wraps. An event's end that overflows is refused (Review Focus 4), a used-up pass stops subtracting, and a reading past a duration's range says so.
+internal/config/config.go	if s.End() < s.At {	if false {	./internal/config/	unit	-run ^TestLoadChecksConditionsFit$
+internal/config/config.go	if s.End() < s.At {	if false {	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	field, length = "burst", "into"	field, length = "pause", "pause"	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	if pass < 0 {	if false {	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	x < math.MaxInt64 {	true {	./internal/config/	unit	-run ^TestConditionsReadings$
