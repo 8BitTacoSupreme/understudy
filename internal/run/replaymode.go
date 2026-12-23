@@ -334,10 +334,7 @@ func (e *engine) keepUp(ctx context.Context, s *session) (aborted bool) {
 		}
 		stepSweep(s.j, *cfg.Tests.NoLoss.Enabled)
 		e.analyzeStep(&st, s.sc.ticks(), s.obs.Seconds(), s.stats, s.group)
-		if s.tail != nil {
-			w := s.tail.Window(fullSeconds(st.WindowStart, st.WindowEnd))
-			st.Tail = &w
-		}
+		st.Tail = stepTail(s.tail, &st, serr)
 		gsecs := s.groupSeconds()
 		st.GroupE2E = stepGroupE2E(*cfg.Target.Consumers.Members, gsecs, st.WindowStart, st.WindowEnd, gt)
 		st.Verdict = stepVerdict(serr, rerr, judge(st, *cfg.Thresholds.P99Ms, lagRule{On: s.group != nil, MaxGrowthPerMin: *cfg.Thresholds.MaxLagGrowthPerMin}))

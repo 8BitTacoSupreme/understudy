@@ -782,3 +782,22 @@ func TestTailCallFailsWithoutASource(t *testing.T) {
 		t.Fatal("Close still waits after 5 s")
 	}
 }
+
+// Task 6 review: a call that fails before its first sample leaves no window. Window never
+// answers from an earlier call's samples, which keep-up would record as this step's tail.
+func TestTailCallThatFailsLeavesNoWindow(t *testing.T) {
+	tl := NewTail([]kgo.Opt{kgo.SeedBrokers("127.0.0.1:1")}, "", map[string][]int32{"t": {0}},
+		[]Route{{Source: "t", Target: "t-copy"}}, 20, &Producer{stats: NewStats()}, 0)
+	defer tl.Close()
+	// The last call's samples: its last tick, at 1005, had a lag of 5.
+	tl.last = &tailSamples{start: time.Unix(999, 0), startEnds: offsetsOf(100),
+		ticks: []tailTick{{at: 1005, ends: offsetsOf(160), lag: 5}}}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if _, err := tl.StepWith(ctx, 1, time.Minute, Conditions{}); err == nil {
+		t.Fatal("no source: StepWith returned no error")
+	}
+	if got := tl.Window(1010, 1070); got != (TailWindow{}) {
+		t.Errorf("after a call that failed at its start, Window(1010, 1070) = %+v; want the zero window, not the last call's", got)
+	}
+}

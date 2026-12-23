@@ -55,22 +55,28 @@ func TestCatchUpGate(t *testing.T) {
 	tests := []struct {
 		name string
 		low  float64
+		rate float64
 		need float64
 		rs   []topicRetention
 		want string
 	}{
-		{"below 1x", 0.99, 1, nil, "no keep-up step at 1× or above passed"},
-		{"exactly 1x runs", 1, 1, []topicRetention{three}, ""},
-		{"too small", 1, 3_100_000, []topicRetention{three},
+		{"below 1x", 0.99, 200, 1, nil, "no keep-up step at 1× or above passed"},
+		{"exactly 1x runs", 1, 200, 1, []topicRetention{three}, ""},
+		{"too small", 1, 200, 3_100_000, []topicRetention{three},
 			"the backlog's 3.1 MB won't fit in the replayAs topics' retention.bytes (3.0 MB in all), so retention would delete it unread"},
-		{"exactly fits", 1, 3_000_000, []topicRetention{three}, ""},
-		{"no topics runs", 1, 3_000_000, nil, ""},
-		{"one unlimited", 1, 9e12, []topicRetention{three, {Topic: "b", Bytes: -1, Known: true, Partitions: 1}}, ""},
-		{"one unknown", 1, 9e12, []topicRetention{three, {Topic: "b"}}, ""},
+		{"exactly fits", 1, 200, 3_000_000, []topicRetention{three}, ""},
+		{"no topics runs", 1, 200, 3_000_000, nil, ""},
+		{"one unlimited", 1, 200, 9e12, []topicRetention{three, {Topic: "b", Bytes: -1, Known: true, Partitions: 1}}, ""},
+		{"one unknown", 1, 200, 9e12, []topicRetention{three, {Topic: "b"}}, ""},
+		// RS-T6b: a shadow step can pass on a straggler while nothing arrived in any keep-up
+		// window. A peak rate of 0 leaves no backlog to build or clear.
+		{"nothing arrived", 1, 0, 1, []topicRetention{three}, "the live topics received nothing in keep-up's windows"},
+		{"a small rate runs", 1, 0.05, 1, []topicRetention{three}, ""},
+		{"below 1x first", 0.99, 0, 1, nil, "no keep-up step at 1× or above passed"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := catchUpGate(tc.low, tc.need, tc.rs); got != tc.want {
+			if got := catchUpGate(tc.low, tc.rate, tc.need, tc.rs); got != tc.want {
 				t.Errorf("catchUpGate = %q, want %q", got, tc.want)
 			}
 		})
@@ -331,6 +337,37 @@ func TestCatchUpNotRunWhenGated(t *testing.T) {
 				t.Errorf("output %q doesn't log the verdict", out.String())
 			}
 		})
+	}
+}
+
+// RS-T6b, through engine.catchUp: a shadow run whose keep-up windows received nothing (a step
+// passed on a straggler) has a peak rate of 0, so catch-up is not run, and says so before the
+// retention check, which would fail here too (12 MB against 3 MB).
+func TestCatchUpNotRunWhenNothingArrived(t *testing.T) {
+	backlog, commit := 1, 1000
+	cfg := &config.Config{}
+	cfg.Tests.CatchUp.BacklogMinutes = &backlog
+	cfg.Target.Consumers.CommitIntervalMs = &commit
+	at := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	var out strings.Builder
+	r := &Result{
+		KeepUp: &KeepUp{CapacityLow: 2, Steps: []Step{{Multiple: 2, WindowStart: at, WindowEnd: at.Add(20 * time.Second),
+			Send: SendSummary{BytesPerSec: 400_000}, Tail: &replay.TailWindow{}}}},
+		Replay:    &ReplayInfo{Mode: "shadow"},
+		Tunings:   []kadmin.Tuning{tune("dst", "retention.bytes", "1000000")},
+		Preflight: Preflight{Cluster: &kadmin.Cluster{Topics: []kadmin.Topic{{Name: "dst", Partitions: []int32{0, 1, 2}}}}},
+	}
+	e := &engine{o: Options{Out: &out}, r: r, cfg: cfg, topics: []string{"dst"}, replay: &replayPlan{}}
+	if stopped := e.catchUp(context.Background(), nil); stopped {
+		t.Error("a gated catch-up says a signal stopped it")
+	}
+	verdict := "⚠️ Catch-up: not run: the live topics received nothing in keep-up's windows."
+	want := &CatchUp{Status: "not run", Verdict: verdict, BacklogMinutes: 1, BuildMultiple: 2, LimitSeconds: 180, ResolutionSeconds: 6}
+	if !reflect.DeepEqual(r.CatchUp, want) {
+		t.Errorf("catch_up = %+v\nwant %+v", r.CatchUp, want)
+	}
+	if !strings.Contains(out.String(), "catch-up: "+verdict+"\n") {
+		t.Errorf("output %q doesn't log the verdict", out.String())
 	}
 }
 

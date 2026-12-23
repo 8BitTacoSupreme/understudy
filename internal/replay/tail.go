@@ -290,6 +290,9 @@ func (t *Tail) StepUntil(ctx, until context.Context, multiple float64, step time
 // end offsets on the whole-second grid for the lag and the cap, and returns once the step
 // has ended and every sender has stopped. A fetch error or 10 failed samples in a row end it.
 func (t *Tail) stepUntil(ctx, until context.Context, m float64, step time.Duration, c Conditions) (Ran, error) {
+	t.mu.Lock()
+	t.last = nil // a call that fails before its samples leaves no window, never the last call's
+	t.mu.Unlock()
 	base := t.nextCopies(m)
 	if t.adm == nil {
 		cl, err := kgo.NewClient(slices.Concat(t.Source, []kgo.Opt{kgo.ClientID("understudy-replay-reader"),

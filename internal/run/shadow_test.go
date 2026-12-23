@@ -276,6 +276,24 @@ func TestCatchUpRate(t *testing.T) {
 	}
 }
 
+// Task 6 review: a keep-up step records the tail over its window only when its call ran. A
+// call that failed measured no window of its own (Window would answer from nothing, or from an
+// earlier call), so the step has no tail and D10's rate leaves it out. Mirror has no tail.
+func TestStepTailOnlyWhenTheCallRan(t *testing.T) {
+	at := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	st := &Step{WindowStart: at, WindowEnd: at.Add(20 * time.Second)}
+	tail := replay.NewTail(nil, "", nil, nil, 20, nil, 0)
+	if got := stepTail(tail, st, nil); got == nil {
+		t.Error("a call that ran: no tail, want the tail over the window")
+	}
+	if got := stepTail(tail, st, errors.New("replay tail: reading the source's start offsets: unable to dial")); got != nil {
+		t.Errorf("a call that failed: tail %+v, want none", *got)
+	}
+	if got := stepTail(nil, st, nil); got != nil {
+		t.Errorf("mirror: tail %+v, want none", *got)
+	}
+}
+
 // Review Focus 1: the session's replay is mirror's Replayer over the plan's window, or in
 // shadow a Tail that dials the plan's source connection with the source cluster's rack, reads
 // only the plan's partitions under source.quotaPercent and the tail budget, and sends

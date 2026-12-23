@@ -138,3 +138,8 @@ internal/run/replaymode.go	json:"mode"	json:"replay_mode"	./internal/run/	unit	-
 internal/run/lag.go	return cfg.Source.Mode == "mirror" || cfg.Source.Mode == "shadow"	return cfg.Source.Mode == "mirror"	./internal/run/	unit	-run ^TestOwnGroup$
 internal/config/config.go	add("flink: not built yet")	add("flink: not built yet")\n\t}\n\tif c.Source.Mode == "shadow" {\n\t\tadd("source.mode: shadow is not built yet")	./internal/config/	unit	-run ^TestUnsupported$
 internal/config/config.go	if c.Target.Timestamps == "source" {	if c.Source.Mode == "shadow" {\n\t\tadd("source.mode: shadow is not built yet")\n\t}\n\tif c.Target.Timestamps == "source" {	./internal/run/	unit	-run ^TestExecuteRefusesWhatThisBuildCantRun$
+internal/replay/tail.go	t.last = nil //	_ = t.last //	./internal/replay/	unit	-run ^TestTailCallThatFailsLeavesNoWindow$
+internal/run/shadow.go	if tail == nil || serr != nil {	if tail == nil {	./internal/run/	unit	-run ^TestStepTailOnlyWhenTheCallRan$
+internal/run/catchup.go	if rate <= 0 {	if false {	./internal/run/	unit	-run ^TestCatchUpGate$
+internal/run/catchup.go	if rate <= 0 {	if rate < 0 {	./internal/run/	unit	-run ^TestCatchUpGate$
+internal/run/catchup.go	catchUpGate(m, rate,	catchUpGate(m, 1,	./internal/run/	unit	-run ^TestCatchUpNotRunWhenNothingArrived$

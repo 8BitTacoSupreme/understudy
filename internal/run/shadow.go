@@ -220,6 +220,16 @@ func (e *engine) newReplayer(prod *replay.Producer) (replayer, *replay.Tail) {
 	return &replay.Replayer{Source: p.srcConn, Ranges: p.ranges, Routes: p.approved.Routes(), Window: p.window, Producer: prod}, nil
 }
 
+// stepTail is a keep-up step's tail: the tail over st's window. It is nil in mirror (no tail)
+// and when the step's call failed (serr): that call measured no window of its own.
+func stepTail(tail *replay.Tail, st *Step, serr error) *replay.TailWindow {
+	if tail == nil || serr != nil {
+		return nil
+	}
+	w := tail.Window(fullSeconds(st.WindowStart, st.WindowEnd))
+	return &w
+}
+
 // catchUpRate is catch-up's peak rate. In mirror it is the window's records over its length.
 // In shadow it is the live topics' mean arrival rate over keep-up's measured windows: Σ
 // steps' tail.arrived over Σ their window seconds (D10). It is 0 with no tails.
