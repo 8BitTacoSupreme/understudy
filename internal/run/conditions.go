@@ -60,6 +60,15 @@ func (sh shape) pass(passBase int) replay.Conditions {
 	return replay.Conditions{Once: true, Events: sh.eventsFrom(0), Jitter: sh.jitter, PassBase: passBase}
 }
 
+// steps is keep-up's opening line's account of a step. With loop: false a step's window is
+// one pass of the source window at its multiple, not tm.Step (final review I2).
+func (sh shape) steps(tm Timing) string {
+	if sh.once {
+		return fmt.Sprintf("steps of %v warmup + one pass of the window at the step's multiple", tm.Warmup)
+	}
+	return fmt.Sprintf("steps of %v warmup + %v window", tm.Warmup, tm.Step)
+}
+
 // runSeed is keep_up.seed: nil without jitter (R8).
 func (sh shape) runSeed() *uint64 {
 	if sh.jitter.Max <= 0 {
@@ -194,8 +203,12 @@ func ConditionsSet(cd *config.Conditions) bool {
 }
 
 // flushReason appends to a step that didn't pass one reason per pause that held records (S3):
-// attribution, never a status change. A burst holds nothing back, so it gets none.
-func flushReason(v StepVerdict, events []replay.Realized, delay hdr.Latency) StepVerdict {
+// attribution, never a status change. A burst holds nothing back, so it gets none. spans are
+// the step's events in config order, as events are, so each reason names its pause by at and
+// says what it did. Only a hold past the producer's buffer adds that the flush queued in
+// Understudy's own producer: a small flush, a replay error or a cluster's failure must not
+// read as Understudy's queueing (final review I1).
+func flushReason(v StepVerdict, spans []config.Span, events []replay.Realized, delay hdr.Latency) StepVerdict {
 	if v.Status == "pass" {
 		return v
 	}
@@ -203,9 +216,13 @@ func flushReason(v StepVerdict, events []replay.Realized, delay hdr.Latency) Ste
 	if delay.OK {
 		p99 = fmt.Sprintf("%.0f ms", delay.P99)
 	}
-	for _, ev := range events {
+	for i, ev := range events {
 		if ev.Kind == "pause" && ev.Records > 0 {
-			v.Reasons = append(v.Reasons, fmt.Sprintf("the pause's flush of %d records queued in Understudy's producer: send delay p99 %s", ev.Records, p99))
+			why := fmt.Sprintf("the pause at %v held about %d records and flushed them at its end", spans[i].At, ev.Records)
+			if ev.Records > replay.MaxBufferedRecords {
+				why += fmt.Sprintf(", more than Understudy's producer buffers (%d records), so the flush queued in Understudy's own producer", replay.MaxBufferedRecords)
+			}
+			v.Reasons = append(v.Reasons, why+": send delay p99 "+p99)
 		}
 	}
 	return v

@@ -284,8 +284,8 @@ func stepSweep(j *replay.Joiner, noLoss bool) {
 func (e *engine) keepUp(ctx context.Context, s *session) (aborted bool) {
 	r, cfg, p := e.r, e.cfg, e.replay
 	tm := e.timing()
-	e.logf("keep-up: %d records in the window; steps of %v warmup + %v window; scrape every %v (Ctrl-C stops and writes a partial report)",
-		p.ranges.Offsets(), tm.Warmup, tm.Step, e.interval())
+	e.logf("keep-up: %d records in the window; %s; scrape every %v (Ctrl-C stops and writes a partial report)",
+		p.ranges.Offsets(), p.shape.steps(tm), e.interval())
 	r.KeepUp.Seed = p.shape.runSeed()
 	if line := conditionsLine(cfg.Source.Conditions, r.KeepUp.Seed); line != "" {
 		e.logf("%s", line)
@@ -323,7 +323,7 @@ func (e *engine) keepUp(ctx context.Context, s *session) (aborted bool) {
 		gsecs := s.groupSeconds()
 		st.GroupE2E = stepGroupE2E(*cfg.Target.Consumers.Members, gsecs, st.WindowStart, st.WindowEnd, gt)
 		st.Verdict = stepVerdict(serr, rerr, judge(st, *cfg.Thresholds.P99Ms, lagRule{On: s.group != nil, MaxGrowthPerMin: *cfg.Thresholds.MaxLagGrowthPerMin}))
-		st.Verdict = flushReason(st.Verdict, st.Events, st.Send.Delay)
+		st.Verdict = flushReason(st.Verdict, p.shape.events, st.Events, st.Send.Delay)
 		r.KeepUp.Steps = append(r.KeepUp.Steps, st)
 		e.logf("  step %d: %gx %s, landed %d / sent %d / scheduled %d, ack p99 %.1f ms, E2E p99 %s%s%s", i, m, st.Verdict.Status,
 			st.Send.Acked, st.Send.Sent, st.Send.Scheduled, st.Send.Ack.P99, p99String(st.E2E.E2E), groupProgress(st.GroupE2E), reasonsString(st.Verdict.Reasons))

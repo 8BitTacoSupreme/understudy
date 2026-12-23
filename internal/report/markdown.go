@@ -255,8 +255,18 @@ func keepUpMarkdown(p func(string, ...any), r *run.Result) {
 		for _, rt := range rp.Routes {
 			src, dst = append(src, rt.Source), append(dst, rt.Target)
 		}
-		p("Replayed %d records from %s (cluster %s) into %s, in steps of %.0f s warmup + %.0f s window.",
-			rp.WindowRecords, strings.Join(src, ", "), rp.SourceCluster, strings.Join(dst, ", "), ku.WarmupSeconds, ku.StepSeconds)
+		// With loop: false a step's window is one pass of the source window, not step_seconds, and
+		// a warmup is a call of its own, with its own reader client (final review I2).
+		once := cd != nil && cd.Loop != nil && !*cd.Loop
+		window, clients := fmt.Sprintf("%.0f s window", ku.StepSeconds), "one client per step"
+		if once {
+			window = "one pass of the window at the step's multiple"
+		}
+		if once && ku.WarmupSeconds > 0 {
+			clients = "two clients per step, the warmup's and the window's pass"
+		}
+		p("Replayed %d records from %s (cluster %s) into %s, in steps of %.0f s warmup + %s.",
+			rp.WindowRecords, strings.Join(src, ", "), rp.SourceCluster, strings.Join(dst, ", "), ku.WarmupSeconds, window)
 		if run.ConditionsSet(cd) {
 			differ := ""
 			if cd.Loop != nil && !*cd.Loop {
@@ -269,7 +279,7 @@ func keepUpMarkdown(p func(string, ...any), r *run.Result) {
 		for _, s := range ku.Steps {
 			connects += s.ReaderConnections
 		}
-		p("The replay reader opened %d broker connections on cluster %s (one client per step; steps.csv has each step's count).", connects, rp.SourceCluster)
+		p("The replay reader opened %d broker connections on cluster %s (%s; steps.csv has each step's count).", connects, rp.SourceCluster, clients)
 		if rp.SameCluster {
 			p("")
 			p("The source topics are on the target cluster, so reading them added outbound load equal to the replay rate (ADR-0004).")

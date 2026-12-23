@@ -163,8 +163,10 @@ func TestLiveFlushPastTheBufferIsNamed(t *testing.T) {
 	if st.Verdict.Status == "pass" {
 		t.Errorf("the step passed; want it not to (p99Ms is 1)")
 	}
-	if !slices.ContainsFunc(st.Verdict.Reasons, func(why string) bool { return strings.HasPrefix(why, "the pause's flush of ") }) {
-		t.Errorf("reasons %q: want one starting %q", st.Verdict.Reasons, "the pause's flush of ")
+	// Past the buffer, the reason says the flush queued in Understudy's own producer (I1).
+	const named, queued = "the pause at 4s held about ", ", so the flush queued in Understudy's own producer: send delay p99 "
+	if !slices.ContainsFunc(st.Verdict.Reasons, func(why string) bool { return strings.HasPrefix(why, named) && strings.Contains(why, queued) }) {
+		t.Errorf("reasons %q: want one starting %q and saying %q", st.Verdict.Reasons, named, queued)
 	}
 }
 
@@ -189,6 +191,10 @@ func TestLiveLoopFalseStepIsOnePass(t *testing.T) {
 	deleteGroupAfter(t, adm, config.OwnGroupPrefix+r.RunID)
 	if r.Status != "complete" {
 		t.Fatalf("status %q (%s), want complete", r.Status, r.Reason)
+	}
+	// The opening line says what a step replays: one pass, not the 20 s step (final review I2).
+	if line := "; steps of 12s warmup + one pass of the window at the step's multiple; scrape every "; !strings.Contains(out.String(), line) {
+		t.Errorf("the run's output has no keep-up line with %q", line)
 	}
 	if len(r.KeepUp.Steps) != 1 {
 		t.Fatalf("%d steps, want 1", len(r.KeepUp.Steps))

@@ -1127,20 +1127,30 @@ const conditionsNote = "Conditions shape keep-up's steps only, timed from the st
 	" A record gets the same jitter in every looped step; with loop: false, each window's draws continue from its warmup's passes, so a record's jitter can differ between steps."
 
 // R16: right after the "Replayed …" line, one sentence names the conditions, the seed with the
-// jitter; with loop: false it says the windows differ in length.
+// jitter; with loop: false it says the windows differ in length. The Replayed line and the
+// reader's sentence agree with it (final review I2): with loop: false a step's window is one
+// pass of the source window, not stepMinutes, and a warmup opens a second reader client.
 func TestKeepUpConditionsSentence(t *testing.T) {
 	const differ = " Windows differ in length by multiple (steps.csv's window_seconds)."
+	const looped, once = "in steps of 5 s warmup + 20 s window.", "in steps of 5 s warmup + one pass of the window at the step's multiple."
+	const oneClient, twoClients = "(one client per step; steps.csv has each step's count).", "(two clients per step, the warmup's and the window's pass; steps.csv has each step's count)."
 	for _, c := range []struct {
-		name string
-		loop bool
-		want string
+		name             string
+		loop             bool
+		warmup           float64
+		replayed, reader string
+		want             string
 	}{
-		{"looped", true, "Each keep-up step ran under source.conditions, timed from its window's start: jitter up to 20 ms (seed 99), pause at 8s (3s), burst at 14s (4s into 1s). Catch-up and broker-loss replay without them."},
-		{"loop: false", false, "Each keep-up step ran under source.conditions, timed from its window's start: jitter up to 20 ms (seed 99), pause at 8s (3s), burst at 14s (4s into 1s), each step's window replays the window once. Catch-up and broker-loss replay without them." + differ},
+		{"looped", true, 5, looped, oneClient, "Each keep-up step ran under source.conditions, timed from its window's start: jitter up to 20 ms (seed 99), pause at 8s (3s), burst at 14s (4s into 1s). Catch-up and broker-loss replay without them."},
+		{"loop: false", false, 5, once, twoClients, "Each keep-up step ran under source.conditions, timed from its window's start: jitter up to 20 ms (seed 99), pause at 8s (3s), burst at 14s (4s into 1s), each step's window replays the window once. Catch-up and broker-loss replay without them." + differ},
+		{"loop: false, no warmup: one call, so one client", false, 0, strings.Replace(once, "5 s warmup", "0 s warmup", 1), oneClient,
+			"Each keep-up step ran under source.conditions, timed from its window's start: jitter up to 20 ms (seed 99), pause at 8s (3s), burst at 14s (4s into 1s), each step's window replays the window once. Catch-up and broker-loss replay without them." + differ},
 	} {
-		md := Markdown(conditionsSample(c.loop))
-		if want := "in steps of 5 s warmup + 20 s window.\n" + c.want + "\nThe replay reader opened"; !strings.Contains(md, want) {
-			t.Errorf("%s: report.md lacks, right after the Replayed line:\n  %q", c.name, c.want)
+		r := conditionsSample(c.loop)
+		r.KeepUp.WarmupSeconds = c.warmup
+		md := Markdown(r)
+		if want := c.replayed + "\n" + c.want + "\nThe replay reader opened 5 broker connections on cluster g " + c.reader + "\n"; !strings.Contains(md, want) {
+			t.Errorf("%s: report.md lacks the Replayed line's end, the sentence and the reader's:\n  %q", c.name, want)
 		}
 		if got := strings.Count(md, differ); got != map[bool]int{true: 0, false: 1}[c.loop] {
 			t.Errorf("%s: %q appears %d times", c.name, differ, got)

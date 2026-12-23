@@ -203,8 +203,13 @@ internal/run/conditions.go	ev.Kind == "pause" && ev.Records > 0	ev.Records > 0	.
 internal/run/conditions.go	ev.Kind == "pause" && ev.Records > 0	ev.Kind == "pause" && ev.Records >= 0	./internal/run/	unit	-run ^TestFlushReason$
 internal/run/conditions.go	if delay.OK {	if true {	./internal/run/	unit	-run ^TestFlushReason$
 internal/run/conditions.go	"%.0f ms", delay.P99	"%.1f ms", delay.P99	./internal/run/	unit	-run ^TestFlushReason$
-internal/run/conditions.go	queued in Understudy's producer: send delay p99 %s"	queued: send delay p99 %s"	./internal/run/	unit	-run ^TestFlushReason$
-internal/run/conditions.go	v.Reasons = append(v.Reasons, fmt.Sprintf("the pause's	v.Status = "fail"\n\t\t\tv.Reasons = append(v.Reasons, fmt.Sprintf("the pause's	./internal/run/	unit	-run ^TestFlushReason$
+internal/run/conditions.go	v.Reasons = append(v.Reasons, why+": send delay p99 "+p99)	v.Status = "fail"\n\t\t\tv.Reasons = append(v.Reasons, why+": send delay p99 "+p99)	./internal/run/	unit	-run ^TestFlushReason$
+# Fix wave (final review I1): the reason names the pause by its at and says what it did; only a hold past the producer's buffer (over 50,000 records) says the flush queued in Understudy's own producer.
+internal/run/conditions.go	, so the flush queued in Understudy's own producer", replay.MaxBufferedRecords)	", replay.MaxBufferedRecords)	./internal/run/	unit	-run ^TestFlushReason$
+internal/run/conditions.go	if ev.Records > replay.MaxBufferedRecords {	if ev.Records >= replay.MaxBufferedRecords {	./internal/run/	unit	-run ^TestFlushReason$
+internal/run/conditions.go	if ev.Records > replay.MaxBufferedRecords {	if ev.Records > replay.MaxBufferedRecords+1 {	./internal/run/	unit	-run ^TestFlushReason$
+internal/run/conditions.go	spans[i].At, ev.Records)	spans[i-i].At, ev.Records)	./internal/run/	unit	-run ^TestFlushReason$
+internal/run/conditions.go	held about %d records and flushed them at its end"	held %d records"	./internal/run/	unit	-run ^TestFlushReason$
 # conditionsSentence and keepUpVerdict: each part, in order, the "a, b and c" join, and the suffix only with conditions and only when a step ran.
 internal/run/conditions.go	if ConditionsSet(cd) {\n\t\tparts := sentenceParts(cd)	if cd != nil {\n\t\tparts := sentenceParts(cd)	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
 internal/run/conditions.go	+ " and " +	+ ", " +	./internal/run/	unit	-run ^TestKeepUpVerdictSuffix$
@@ -246,6 +251,19 @@ internal/report/markdown.go	"pause %v, then flush"	"pause %v"	./internal/report/
 internal/report/markdown.go	"burst %v into %v"	"burst %v in %v"	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
 internal/report/markdown.go	if run.ConditionsSet(cd) {\n\t\t// Its last sentence	if cd != nil {\n\t\t// Its last sentence	./internal/report/	unit	-run ^TestKeepUpWithoutConditionsIsUnchanged$
 internal/report/markdown.go	if run.ConditionsSet(cd) {\n\t\t// Its last sentence	if false {\n\t\t// Its last sentence	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
+# Fix wave (final review I2): with loop: false the terminal's opening line and report.md's Replayed line say a step's window is one pass of the source window, and a warmup's own call opens a second reader client. The terminal line's call is live-only (C-F8).
+internal/run/conditions.go	if sh.once {\n\t\treturn fmt.Sprintf("steps of	if false {\n\t\treturn fmt.Sprintf("steps of	./internal/run/	unit	-run ^TestKeepUpStepsText$
+internal/run/conditions.go	if sh.once {\n\t\treturn fmt.Sprintf("steps of	if true {\n\t\treturn fmt.Sprintf("steps of	./internal/run/	unit	-run ^TestKeepUpStepsText$
+internal/run/conditions.go	"steps of %v warmup + one pass of the window at the step's multiple"	"steps of %v warmup + one pass"	./internal/run/	unit	-run ^TestKeepUpStepsText$
+internal/report/markdown.go	once := cd != nil && cd.Loop != nil && !*cd.Loop	once := false	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
+internal/report/markdown.go	once := cd != nil && cd.Loop != nil && !*cd.Loop	once := cd != nil	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
+internal/report/markdown.go	if once {\n\t\t\twindow =	if !once {\n\t\t\twindow =	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
+internal/report/markdown.go	window = "one pass of the window at the step's multiple"	window = "one pass"	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
+internal/report/markdown.go	if once && ku.WarmupSeconds > 0 {	if once {	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
+internal/report/markdown.go	if once && ku.WarmupSeconds > 0 {	if ku.WarmupSeconds > 0 {	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
+internal/report/markdown.go	"two clients per step, the warmup's and the window's pass"	"two clients per step"	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
+internal/report/markdown.go	ku.WarmupSeconds, window)	ku.WarmupSeconds, window[:0]+fmt.Sprintf("%.0f s window", ku.StepSeconds))	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
+internal/report/markdown.go	connects, rp.SourceCluster, clients)	connects, rp.SourceCluster, clients[:0]+"one client per step")	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
 # Task 7: live known answers at the replay level (L1-L4). Each row runs the one live test that must kill it, on the all-in-one lab, 3 times.
 # L1, a pause: the pause mapped to identity (about 100 sends in each inside second), and the flush spread over the pause (no second holds 400).
 internal/replay/conditions.go	if y < s+e.Pause {	if false {	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
@@ -281,9 +299,11 @@ internal/run/replaymode.go	e.logf("%s", line)	_ = line // the terminal line not 
 # S4, a flush past the producer's buffer: preflight never checks the conditions (no warning, and the step runs plain), the warning dropped, and the step's flush reason dropped.
 internal/run/replaymode.go	sh, err := e.preflightConditions(ranges.Offsets(), to.Sub(from))	sh, err := shape{}, error(nil)	./internal/run/	integration	-run ^TestLiveFlushPastTheBufferIsNamed$
 internal/run/conditions.go	e.check("conditions", "warn", "%s", w)	_ = w // the warning dropped	./internal/run/	integration	-run ^TestLiveFlushPastTheBufferIsNamed$
-internal/run/replaymode.go	st.Verdict = flushReason(st.Verdict, st.Events, st.Send.Delay)	// no flush reason	./internal/run/	integration	-run ^TestLiveFlushPastTheBufferIsNamed$
+internal/run/replaymode.go	st.Verdict = flushReason(st.Verdict, p.shape.events, st.Events, st.Send.Delay)	// no flush reason	./internal/run/	integration	-run ^TestLiveFlushPastTheBufferIsNamed$
 # C-F8, loop: false at the engine: the session's window takes loop from the config (R1 broken: the 12 s warmup can't loop the 10 s window, so the step's replay fails), and CheckFit refusing a pass of exactly two scrape intervals (the test's 10 s pass no longer loads).
 internal/run/replaymode.go	sched := sessionWindow(from, to)	sched := replay.Schedule{From: from, Length: to.Sub(from), Loop: cfg.Source.Conditions == nil || cfg.Source.Conditions.Loop == nil || *cfg.Source.Conditions.Loop}	./internal/run/	integration	-run ^TestLiveLoopFalseStepIsOnePass$
 internal/config/config.go	if pass < 2*f.Scrape {	if pass <= 2*f.Scrape {	./internal/run/	integration	-run ^TestLiveLoopFalseStepIsOnePass$
+# Fix wave (final review I2): keep-up's opening line takes the run's shape, so loop: false says one pass.
+internal/run/replaymode.go	p.ranges.Offsets(), p.shape.steps(tm), e.interval())	p.ranges.Offsets(), shape{}.steps(tm), e.interval())	./internal/run/	integration	-run ^TestLiveLoopFalseStepIsOnePass$
 # The held count's due.Before(end) half (Task 7's carry): a pause still holding at the call's end counts nothing. Config refuses such a pause, so the test calls StepWith directly.
 internal/replay/step.go	if ev >= 0 && due.Before(end) {	if ev >= 0 {	./internal/replay/	integration	-run ^TestLivePausePastTheCallsEndCountsNothing$

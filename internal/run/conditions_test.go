@@ -497,35 +497,57 @@ func TestPreflightConditions(t *testing.T) {
 }
 
 // S3: a step that didn't pass names each pause's flush, after the judge's reasons. The judge
-// is unchanged: the status never moves, and a pass gets nothing.
+// is unchanged: the status never moves, and a pass gets nothing. The reason says what the
+// pause did, named by its at; only a hold past the producer's 50,000-record buffer says the
+// flush queued in Understudy's own producer, so a small flush, a replay error or a cluster's
+// failure never reads as Understudy's queueing (final review I1).
 func TestFlushReason(t *testing.T) {
-	const flush = "the pause's flush of 60000 records queued in Understudy's producer: send delay p99 1840 ms"
-	delay := hdr.Latency{OK: true, P99: 1840}
+	const big = "the pause at 4s held about 60000 records and flushed them at its end, more than Understudy's producer buffers (50000 records), so the flush queued in Understudy's own producer: send delay p99 1840 ms"
+	delay, small := hdr.Latency{OK: true, P99: 1840}, hdr.Latency{OK: true, P99: 12.6}
 	pause := func(n int64) replay.Realized { return replay.Realized{Kind: "pause", Records: n} }
 	burst := replay.Realized{Kind: "burst", Records: 80000} // a burst holds nothing back, whatever it sent
+	at := func(d time.Duration) config.Span { return config.Span{At: d, Pause: 10 * time.Second} }
+	burstAt := config.Span{At: 30 * time.Second, Compress: 4 * time.Second, Into: time.Second}
 	judged := []string{"E2E p99 900.0 ms is over the 100 ms threshold", "request handlers 10% idle on broker 1 (below 20%)"}
 	for _, c := range []struct {
 		name    string
 		v       StepVerdict
+		spans   []config.Span
 		events  []replay.Realized
 		delay   hdr.Latency
 		reasons []string
 	}{
 		{"fail: the flush last, the judge's reasons kept", StepVerdict{Status: "fail", Reasons: judged},
-			[]replay.Realized{pause(60000), burst}, delay, append(slices.Clone(judged), flush)},
-		{"inconclusive", StepVerdict{Status: "inconclusive", Reasons: []string{"no E2E was measured"}},
-			[]replay.Realized{pause(60000)}, delay, []string{"no E2E was measured", flush}},
-		{"pass: unchanged", StepVerdict{Status: "pass"}, []replay.Realized{pause(60000)}, delay, nil},
-		{"a pause that held nothing", StepVerdict{Status: "fail", Reasons: judged}, []replay.Realized{pause(0)}, delay, judged},
-		{"only a burst", StepVerdict{Status: "fail", Reasons: judged}, []replay.Realized{burst}, delay, judged},
-		{"no send delay measured", StepVerdict{Status: "fail"}, []replay.Realized{pause(60000)}, hdr.Latency{P99: 1840},
-			[]string{"the pause's flush of 60000 records queued in Understudy's producer: send delay p99 n/a"}},
-		// One reason per pause that held records, in config order; the delay to whole ms.
-		{"two pauses", StepVerdict{Status: "inconclusive"}, []replay.Realized{pause(300), burst, pause(1200)}, hdr.Latency{OK: true, P99: 12.6}, []string{
-			"the pause's flush of 300 records queued in Understudy's producer: send delay p99 13 ms",
-			"the pause's flush of 1200 records queued in Understudy's producer: send delay p99 13 ms"}},
+			[]config.Span{at(4 * time.Second), burstAt}, []replay.Realized{pause(60000), burst}, delay, append(slices.Clone(judged), big)},
+		{"a small flush on a failed step: what the pause did, not the producer", StepVerdict{Status: "fail", Reasons: judged},
+			[]config.Span{at(15 * time.Minute)}, []replay.Realized{pause(300)}, small,
+			append(slices.Clone(judged), "the pause at 15m0s held about 300 records and flushed them at its end: send delay p99 13 ms")},
+		{"inconclusive from a replay error: factual only", StepVerdict{Status: "inconclusive", Reasons: []string{"replay error: read: EOF"}},
+			[]config.Span{at(8 * time.Second)}, []replay.Realized{pause(1200)}, small,
+			[]string{"replay error: read: EOF", "the pause at 8s held about 1200 records and flushed them at its end: send delay p99 13 ms"}},
+		{"failed on under-replicated partitions: factual only", StepVerdict{Status: "fail", Reasons: []string{"2 under-replicated partitions on broker 1"}},
+			[]config.Span{at(8 * time.Second)}, []replay.Realized{pause(1200)}, small,
+			[]string{"2 under-replicated partitions on broker 1", "the pause at 8s held about 1200 records and flushed them at its end: send delay p99 13 ms"}},
+		{"inconclusive past the buffer", StepVerdict{Status: "inconclusive", Reasons: []string{"no E2E was measured"}},
+			[]config.Span{at(4 * time.Second)}, []replay.Realized{pause(60000)}, delay, []string{"no E2E was measured", big}},
+		// The buffer's edge: 50,000 fit in it, 50,001 don't.
+		{"50000 held: the buffer holds them", StepVerdict{Status: "fail"}, []config.Span{at(4 * time.Second)}, []replay.Realized{pause(50000)}, delay,
+			[]string{"the pause at 4s held about 50000 records and flushed them at its end: send delay p99 1840 ms"}},
+		{"50001 held: one past the buffer", StepVerdict{Status: "fail"}, []config.Span{at(4 * time.Second)}, []replay.Realized{pause(50001)}, delay,
+			[]string{"the pause at 4s held about 50001 records and flushed them at its end, more than Understudy's producer buffers (50000 records), so the flush queued in Understudy's own producer: send delay p99 1840 ms"}},
+		{"pass: unchanged", StepVerdict{Status: "pass"}, []config.Span{at(4 * time.Second)}, []replay.Realized{pause(60000)}, delay, nil},
+		{"a pause that held nothing", StepVerdict{Status: "fail", Reasons: judged}, []config.Span{at(4 * time.Second)}, []replay.Realized{pause(0)}, delay, judged},
+		{"only a burst", StepVerdict{Status: "fail", Reasons: judged}, []config.Span{burstAt}, []replay.Realized{burst}, delay, judged},
+		{"no send delay measured", StepVerdict{Status: "fail"}, []config.Span{at(4 * time.Second)}, []replay.Realized{pause(60000)}, hdr.Latency{P99: 1840},
+			[]string{"the pause at 4s held about 60000 records and flushed them at its end, more than Understudy's producer buffers (50000 records), so the flush queued in Understudy's own producer: send delay p99 n/a"}},
+		// One reason per pause that held records, in config order, each named by its at: two
+		// pauses that held the same count still read apart. The delay to whole ms.
+		{"two pauses, the same count", StepVerdict{Status: "inconclusive"}, []config.Span{at(8 * time.Second), burstAt, at(40 * time.Second)},
+			[]replay.Realized{pause(300), burst, pause(300)}, small, []string{
+				"the pause at 8s held about 300 records and flushed them at its end: send delay p99 13 ms",
+				"the pause at 40s held about 300 records and flushed them at its end: send delay p99 13 ms"}},
 	} {
-		got := flushReason(c.v, c.events, c.delay)
+		got := flushReason(c.v, c.spans, c.events, c.delay)
 		if got.Status != c.v.Status {
 			t.Errorf("%s: status = %q, want %q: attribution never changes it", c.name, got.Status, c.v.Status)
 		}
@@ -600,6 +622,27 @@ func TestKeepUpVerdictSuffix(t *testing.T) {
 }
 
 // R16: the terminal line after keep-up's opening line, or none without conditions.
+// Final review I2: keep-up's opening terminal line says what a step replays. Looped, a step's
+// window is stepMinutes; with loop: false it is one pass of the source window at the step's
+// multiple, so the line never names a window length loop: false doesn't run.
+func TestKeepUpStepsText(t *testing.T) {
+	tm := Timing{Warmup: 12 * time.Second, Step: 20 * time.Second}
+	once := false
+	for _, c := range []struct {
+		name string
+		sh   shape
+		want string
+	}{
+		{"no conditions", shape{}, "steps of 12s warmup + 20s window"},
+		{"looped, with events", newShape(conditionsConfig(t, shapeConditions, "[1, 2]").Source.Conditions, 1), "steps of 12s warmup + 20s window"},
+		{"loop: false", newShape(&config.Conditions{Loop: &once}, 0), "steps of 12s warmup + one pass of the window at the step's multiple"},
+	} {
+		if got := c.sh.steps(tm); got != c.want {
+			t.Errorf("%s: steps = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
 func TestConditionsLine(t *testing.T) {
 	seed := uint64(99)
 	const want = "keep-up: conditions on every step, timed from each window's start: jitter up to 20 ms (seed 99), pause at 8s (3s), burst at 14s (4s into 1s); catch-up and broker-loss replay without them"
