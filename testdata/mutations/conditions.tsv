@@ -263,7 +263,7 @@ internal/replay/step.go	newShaper(s, c, rt.Source, p, pass)	newShaper(s, Conditi
 internal/replay/step.go	newShaper(s, c, rt.Source, p, pass)	newShaper(s, c, rt.Source, p, 0)	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
 # The counts (R15, R19): each sender's own (the mutant counts straight into the call's tally, which each sender's add then doubles), the event index from 0, the add, and the tally StepWith hands the senders.
 # A count's size can't die on an assertion: a sender's held sized either way panics, and a tally sized larger is unused. So the tally's row starts it where a tally carried over from an earlier call would.
-# The `due.Before(end)` half of the held count has no row: no event's records fall past the call's end in L1-L4, so dropping it is equivalent on their inputs.
+# The `due.Before(end)` half of the held count: no event's records fall past the call's end in L1-L4, so dropping it is equivalent on their inputs. Its row is Task 8's, below.
 internal/replay/step.go	held := make([]int64, len(c.Events))	held := counts.n	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
 internal/replay/step.go	if ev >= 0 && due.Before(end) {	if ev > 0 && due.Before(end) {	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
 internal/replay/step.go	held[ev]++	// not counted	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
@@ -271,3 +271,19 @@ internal/replay/step.go	if counts != nil {	if counts == nil {	./internal/replay/
 internal/replay/step.go	counts.add(held)	// not added	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
 internal/replay/step.go	t := &tally{n: make([]int64, len(c.Events))}	t := &tally{n: make([]int64, len(c.Events))}\n\tfor i := range t.n {\n\t\tt.n[i] = 400 // an earlier call's count\n\t}	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
 internal/replay/step.go	c, &ran, t)	c, &ran, nil)	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
+# Task 8: live known answers at the engine level (L5, S4, C-F8). Each row runs the one live test that must kill it, on the all-in-one lab, 3 times.
+# L5, every step under the same conditions: the events timed from the call's start (they land in the warmup), keep_up.seed unset, the conditions never handed to the step, the verdict without its suffix, and the terminal line not logged.
+internal/run/conditions.go	sh.looped(tm.Warmup)	sh.looped(0)	./internal/run/	integration	-run ^TestLiveConditionsShapeEveryStep$
+internal/run/replaymode.go	r.KeepUp.Seed = p.shape.runSeed()	// keep_up.seed not set	./internal/run/	integration	-run ^TestLiveConditionsShapeEveryStep$
+internal/run/replaymode.go	serr := keepUpStep(ctx, s.rp, p.shape, &st, m, tm)	serr := keepUpStep(ctx, s.rp, shape{}, &st, m, tm)	./internal/run/	integration	-run ^TestLiveConditionsShapeEveryStep$
+internal/run/replaymode.go	r.KeepUp.Verdict = keepUpVerdict(steps, cfg.Source.Conditions)	r.KeepUp.Verdict = verdictLine(steps)	./internal/run/	integration	-run ^TestLiveConditionsShapeEveryStep$
+internal/run/replaymode.go	e.logf("%s", line)	_ = line // the terminal line not logged	./internal/run/	integration	-run ^TestLiveConditionsShapeEveryStep$
+# S4, a flush past the producer's buffer: preflight never checks the conditions (no warning, and the step runs plain), the warning dropped, and the step's flush reason dropped.
+internal/run/replaymode.go	sh, err := e.preflightConditions(ranges.Offsets(), to.Sub(from))	sh, err := shape{}, error(nil)	./internal/run/	integration	-run ^TestLiveFlushPastTheBufferIsNamed$
+internal/run/conditions.go	e.check("conditions", "warn", "%s", w)	_ = w // the warning dropped	./internal/run/	integration	-run ^TestLiveFlushPastTheBufferIsNamed$
+internal/run/replaymode.go	st.Verdict = flushReason(st.Verdict, st.Events, st.Send.Delay)	// no flush reason	./internal/run/	integration	-run ^TestLiveFlushPastTheBufferIsNamed$
+# C-F8, loop: false at the engine: the session's window takes loop from the config (R1 broken: the 12 s warmup can't loop the 10 s window, so the step's replay fails), and CheckFit refusing a pass of exactly two scrape intervals (the test's 10 s pass no longer loads).
+internal/run/replaymode.go	sched := sessionWindow(from, to)	sched := replay.Schedule{From: from, Length: to.Sub(from), Loop: cfg.Source.Conditions == nil || cfg.Source.Conditions.Loop == nil || *cfg.Source.Conditions.Loop}	./internal/run/	integration	-run ^TestLiveLoopFalseStepIsOnePass$
+internal/config/config.go	if pass < 2*f.Scrape {	if pass <= 2*f.Scrape {	./internal/run/	integration	-run ^TestLiveLoopFalseStepIsOnePass$
+# The held count's due.Before(end) half (Task 7's carry): a pause still holding at the call's end counts nothing. Config refuses such a pause, so the test calls StepWith directly.
+internal/replay/step.go	if ev >= 0 && due.Before(end) {	if ev >= 0 {	./internal/replay/	integration	-run ^TestLivePausePastTheCallsEndCountsNothing$

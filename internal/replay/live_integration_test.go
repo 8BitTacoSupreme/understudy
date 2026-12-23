@@ -1657,3 +1657,37 @@ func TestLiveJitterKeepsPartitionOrder(t *testing.T) {
 		t.Errorf("send delay max %.2f ms; want under 100: each partition's clock holds a record until the one ahead of it is due", delay.Max)
 	}
 }
+
+// A pause still holding when its call ends counts none of its records: they are due at its
+// flush, after the end, so they are never sent. At 1x, an 8 s call with a pause at 4 s for
+// 10 s reads two passes: the 400 records before 4 s are sent, and the 200 in [4 s, 6 s) are
+// held for a flush at 14 s and count past the end. Config refuses such a pause (R14's tail
+// guard), so only a direct call reaches it: this is the held count's due.Before(end) half
+// (Task 8). ±3 as in L1.
+func TestLivePausePastTheCallsEndCountsNothing(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	r := liveShaped(t, ctx)
+	ran, err := r.rp.StepWith(ctx, 1, 8*time.Second, Conditions{Events: []Event{{At: 4 * time.Second, Pause: 10 * time.Second}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.prod.Close(10 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if len(ran.Events) != 1 {
+		t.Fatalf("realized events %+v; want the one pause", ran.Events)
+	}
+	all := r.stats.Window(0, 1<<62)
+	past := r.prod.PastStepEnd()
+	t.Logf("passes %d; the pause counted %d; scheduled %d, sent %d; past the end %d", ran.Passes, ran.Events[0].Records, all.Scheduled, all.Sent, past)
+	if n := ran.Events[0].Records; n != 0 {
+		t.Errorf("the pause counted %d records; want 0: what it held is due at its flush, after the call's end", n)
+	}
+	if all.Scheduled < 397 || all.Scheduled > 403 {
+		t.Errorf("the 8 s call scheduled %d; want 397 to 403 (400: the 4 s before the pause)", all.Scheduled)
+	}
+	if past < 197 || past > 203 {
+		t.Errorf("%d records counted as due past the call's end; want 197 to 203 (200: the pause's 2 s of the second pass)", past)
+	}
+}

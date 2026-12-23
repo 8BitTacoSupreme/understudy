@@ -147,6 +147,10 @@ type mirrorSetup struct {
 	// allowClusterIds holds ("": the all-in-one lab's).
 	exporters []string
 	clusterID string
+	// conditions is the YAML under source.conditions ("": "    loop: true\n"); p99Ms is
+	// thresholds.p99Ms (0: 200).
+	conditions string
+	p99Ms      float64
 }
 
 // lagMirrorWith is lagMirror for setup.
@@ -226,8 +230,7 @@ source:
     from: "%s"
     to: "%s"
   conditions:
-    loop: true
-clusters:
+%sclusters:
   lab:
     bootstrap: %s
     production: false
@@ -253,10 +256,10 @@ target:
 %s%s  noLoss:
     enabled: %v
 thresholds:
-  p99Ms: 200
-`, setup.name, src, dst, from.Format(time.RFC3339), from.Add(setup.seed).Format(time.RFC3339), boot,
+  p99Ms: %g
+`, setup.name, src, dst, from.Format(time.RFC3339), from.Add(setup.seed).Format(time.RFC3339), cmp.Or(setup.conditions, "    loop: true\n"), boot,
 		strings.Join(exporters, `", "`), cmp.Or(setup.clusterID, "MkU3OEVBNTcwNTJENDM2Qk"), setup.members, commit, groups,
-		setup.multiples, setup.refine, catchUp, brokerLoss, setup.noLoss)
+		setup.multiples, setup.refine, catchUp, brokerLoss, setup.noLoss, cmp.Or(setup.p99Ms, 200))
 	p := filepath.Join(t.TempDir(), "understudy.yaml")
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
