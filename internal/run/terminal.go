@@ -26,14 +26,17 @@ const foregroundPoll = time.Second
 // A run that starts in the foreground can still be moved to the background later (Ctrl-Z,
 // then bg). So with a terminal the process ignores SIGTTIN from then on: a read in the
 // background, including one already waiting when the run was moved there, then fails with EIO
-// instead of stopping the whole run, and the terminal's Read waits that out (tty.Read). The
-// broker-loss prompt also checks the foreground before it writes (confirmBrokerLoss).
+// instead of stopping the whole run, and the terminal's Read waits that out (tty.Read). It
+// ignores SIGTTOU too: with stty tostop set, a write in the background (the run's progress
+// lines, its verdicts) would otherwise stop the whole run; ignored, the write goes through.
+// The broker-loss prompt also asks only in the foreground (confirmBrokerLoss).
 func Terminal(f *os.File) io.Reader {
 	fd := int(f.Fd())
 	if !foreground(fd) {
 		return nil
 	}
 	signal.Ignore(syscall.SIGTTIN)
+	signal.Ignore(syscall.SIGTTOU)
 	return &tty{in: f, foreground: func() bool { return foreground(fd) }, tostop: func() bool { return tostop(fd) }}
 }
 

@@ -61,11 +61,11 @@ func confirm(ctx context.Context, out io.Writer, in io.Reader, key, id string, p
 // same wait (PF35): the terminal keeps an Enter typed during hours of keep-up and catch-up.
 //
 // On a terminal (Terminal), the run may have been moved to the background since it started
-// (Ctrl-Z, then bg), where writing to the terminal can stop it too (SIGTTOU, with stty tostop).
-// So it asks only in the foreground, which it checks every foregroundPoll. In the background it
-// writes nothing but one line saying so, and only when the terminal doesn't stop background
-// writes; it asks as soon as the run is back (fg), within the same wait, and asks again if it is
-// moved there while it waits. A wait that ends in the background is no answer, and says so.
+// (Ctrl-Z, then bg), where nobody can answer: a read there fails with EIO (Terminal ignores
+// SIGTTIN). So it asks only in the foreground, which it checks every foregroundPoll. In the
+// background it writes nothing but one line saying so, and only without stty tostop; it asks
+// as soon as the run is back (fg), within the same wait, and asks again if it is moved there
+// while it waits. A wait that ends in the background is no answer, and says so.
 func confirmBrokerLoss(ctx context.Context, out io.Writer, in io.Reader, key string, broker *int32, flag bool, wait time.Duration) (by, notRun string, err error) {
 	if flag {
 		return "flag", "", nil

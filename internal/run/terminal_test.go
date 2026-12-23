@@ -67,8 +67,9 @@ func TestInForeground(t *testing.T) {
 }
 
 // terminalHelper, set in the environment, makes the test binary a helper process for
-// TestTerminalOnlyInTheForeground or TestBrokerLossPromptInTheBackground instead of running
-// the tests (TestMain). promptScenario names the job a prompt-child helper is.
+// TestTerminalOnlyInTheForeground, TestBrokerLossPromptInTheBackground or
+// TestProgressLineInTheBackground instead of running the tests (TestMain). promptScenario
+// names the job a prompt-child helper is.
 const (
 	terminalHelper = "UNDERSTUDY_TERMINAL_HELPER"
 	promptScenario = "UNDERSTUDY_PROMPT_SCENARIO"
@@ -79,7 +80,9 @@ func TestMain(m *testing.M) {
 	case "":
 		os.Exit(m.Run())
 	case "prompt-shell":
-		promptShell()
+		promptShell("before", "during")
+	case "progress-shell":
+		promptShell("progress")
 	case "prompt-child":
 		promptChild()
 	case "leader":
@@ -122,12 +125,44 @@ func TestTerminalOnlyInTheForeground(t *testing.T) {
 
 // On a real pseudo-terminal, with the real Terminal: a run moved to the background as Ctrl-Z
 // then bg do, before its broker-loss prompt ("before") or while the prompt waits for an answer
-// ("during"), isn't stopped by the terminal. The terminal has stty tostop set and the prompt
-// writes on it, so a read in the background would stop the run (SIGTTIN), and so would a write
-// (SIGTTOU); broker-loss would then end "not run" hours later. Instead the prompt waits out its
-// 2 s in the background, writes nothing there, and says why it got no answer. Each run is a job
-// of its own group, run by a shell-like session leader (promptShell) that says how it ended.
+// ("during"), isn't stopped by the terminal. The prompt reads the terminal, so a read in the
+// background would stop the run (SIGTTIN); broker-loss would then end "not run" hours later.
+// Instead the prompt waits out its 2 s in the background, says why it got no answer, and, as
+// the terminal has stty tostop set, writes nothing there: each job counts the bytes it wrote in
+// the background. Each run is a job of its own group, run by a shell-like session leader
+// (promptShell) that says how it ended.
 func TestBrokerLossPromptInTheBackground(t *testing.T) {
+	got, name := tostopShell(t, "prompt-shell")
+	want := ""
+	for _, job := range []string{"before", "during"} {
+		want += job + `: by "", not run "no answer at the prompt, with the run in the background", err <nil>` + "\n" +
+			job + ": 0 bytes written in the background, err <nil>\n" + job + ": exited 0\n"
+	}
+	if got != want {
+		t.Errorf("each job on %s, and how it ended:\n%s\nwant:\n%s", name, got, want)
+	}
+}
+
+// On a real pseudo-terminal with stty tostop set, with the real Terminal: a run moved to the
+// background as Ctrl-Z then bg do keeps writing its progress lines (engine.logf), as keep-up's
+// steps and the broker-loss verdict write them, and goes on. With tostop, a background write
+// stops the whole run (SIGTTOU) unless the run ignores it; it would then stay stopped until
+// someone ran fg, and every test still ahead would end "not run".
+func TestProgressLineInTheBackground(t *testing.T) {
+	got, name := tostopShell(t, "progress-shell")
+	want := fmt.Sprintf("progress: %d bytes written in the background, err <nil>\nprogress: exited 0\n", len(progressLine)+1)
+	if got != want {
+		t.Errorf("the job on %s, and how it ended:\n%s\nwant:\n%s", name, got, want)
+	}
+}
+
+// progressLine is the progress line TestProgressLineInTheBackground's run writes.
+const progressLine = "broker-loss: waiting up to 5 min for a broker to leave"
+
+// tostopShell sets stty tostop on a real pseudo-terminal, runs the shell helper (promptShell)
+// as its session leader, and returns what the shell printed, and the terminal's name.
+func tostopShell(t *testing.T, helper string) (string, string) {
+	t.Helper()
 	pty := ptyTerminal(t)
 	fd := int(pty.Fd())
 	tio, err := unix.IoctlGetTermios(fd, ioctlReadTermios)
@@ -140,28 +175,24 @@ func TestBrokerLossPromptInTheBackground(t *testing.T) {
 	}
 	var out bytes.Buffer
 	shell := exec.Command(os.Args[0])
-	shell.Env = append(os.Environ(), terminalHelper+"=prompt-shell")
+	shell.Env = append(os.Environ(), terminalHelper+"="+helper)
 	shell.Stdin, shell.Stdout, shell.Stderr = pty, &out, &out
 	shell.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
 	if err := shell.Run(); err != nil {
 		t.Fatalf("helper on %s: %v; output %q", pty.Name(), err, out.String())
 	}
-	const ended = `by "", not run "no answer at the prompt, with the run in the background", err <nil>`
-	want := "before: " + ended + "\nbefore: exited 0\nduring: " + ended + "\nduring: exited 0\n"
-	if got := out.String(); got != want {
-		t.Errorf("each job on %s, and how it ended:\n%s\nwant:\n%s", pty.Name(), got, want)
-	}
+	return out.String(), pty.Name()
 }
 
-// promptShell is TestBrokerLossPromptInTheBackground's shell: the session leader of the pty,
-// which runs each job in the foreground, moves it to the background as Ctrl-Z then bg do, and
-// says how it ended: "exited 0", or the signal that stopped it, which a run must never be.
-func promptShell() {
+// promptShell is the real-pty tests' shell: the session leader of the pty, which runs each job
+// in the foreground, moves it to the background as Ctrl-Z then bg do, and says how it ended:
+// "exited 0", or the signal that stopped it, which a run must never be.
+func promptShell(jobs ...string) {
 	// Its jobs start with SIGTTIN and SIGTTOU at their default action, stopping them, as a
 	// shell's jobs do whatever this process inherited: exec resets a caught signal to it, but
 	// keeps an ignored one ignored.
 	signal.Notify(make(chan os.Signal, 1), syscall.SIGTTIN, syscall.SIGTTOU)
-	for _, job := range []string{"before", "during"} {
+	for _, job := range jobs {
 		fmt.Printf("%s: %s\n", job, promptJob(job))
 	}
 }
@@ -262,8 +293,9 @@ func jobEnd(ws syscall.WaitStatus) string {
 
 // promptChild is a run at its broker-loss prompt: it takes its Terminal in the foreground, as a
 // run does at its start, then asks, with a 2 s wait. "before" asks only once the shell has moved
-// it to the background; "during" asks at once, and is moved there while it waits. It prints the
-// prompt's outcome where the shell's output goes.
+// it to the background; "during" asks at once, and is moved there while it waits. "progress"
+// doesn't ask: once in the background, it writes progressLine on the terminal, as the run's
+// progress lines are written. It prints the outcome where the shell's output goes.
 func promptChild() {
 	job := os.Getenv(promptScenario)
 	term := Terminal(os.Stdin)
@@ -274,9 +306,32 @@ func promptChild() {
 	if _, err := os.NewFile(3, "ready").Write([]byte{1}); err != nil {
 		os.Exit(1)
 	}
-	if job == "before" {
+	if job != "during" {
 		_, _ = os.NewFile(4, "go on").Read(make([]byte, 1)) // EOF once it is in the background
 	}
-	by, notRun, err := confirmBrokerLoss(context.Background(), os.Stdout, term, "lab", nil, false, 2*time.Second)
-	fmt.Fprintf(os.Stderr, "%s: by %q, not run %q, err %v\n", job, by, notRun, err)
+	w := &backgroundWrites{f: os.Stdout}
+	if job == "progress" {
+		(&engine{o: Options{Out: w}}).logf("%s", progressLine)
+	} else {
+		by, notRun, err := confirmBrokerLoss(context.Background(), w, term, "lab", nil, false, 2*time.Second)
+		fmt.Fprintf(os.Stderr, "%s: by %q, not run %q, err %v\n", job, by, notRun, err)
+	}
+	fmt.Fprintf(os.Stderr, "%s: %d bytes written in the background, err %v\n", job, w.n, w.err)
+}
+
+// backgroundWrites writes on f, the terminal, and keeps how many bytes it wrote while this
+// process was in the background of it, and what its last write returned.
+type backgroundWrites struct {
+	f   *os.File
+	n   int
+	err error
+}
+
+func (w *backgroundWrites) Write(p []byte) (int, error) {
+	n, err := w.f.Write(p)
+	if !foreground(int(w.f.Fd())) {
+		w.n += n
+	}
+	w.err = err
+	return n, err
 }
