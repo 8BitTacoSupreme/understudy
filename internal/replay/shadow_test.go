@@ -143,6 +143,10 @@ func TestAllowance(t *testing.T) {
 		{"traffic stopped: the backlog still drains", 0, 6000, time.Minute, 20, 200},
 		{"an idle partition", 0, 0, time.Minute, 20, 1},
 		{"at the call's start", 0, 0, 0, 20, 1},
+		// elapsed <= 0 has no rate: without the guard, a negative elapsed gives a surplus,
+		// and 0/0 is NaN, whose int64 depends on GOARCH (0 on arm64, MinInt64 on amd64).
+		{"a tick before the start", 5, 5, -time.Second, 20, 5},
+		{"arrived at the start", 5, 5, 0, 20, 5},
 		{"5 s in: 5 s of surplus", 500, 500, 5 * time.Second, 20, 600},
 		{"q 100", 1000, 1000, 10 * time.Second, 100, 2000},
 		{"the surplus is floored", 10, 7, 10 * time.Second, 20, 11},
