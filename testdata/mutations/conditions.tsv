@@ -98,3 +98,56 @@ internal/config/config.go	if s.End() < s.At {	if false {	./internal/config/	unit
 internal/config/config.go	field, length = "burst", "into"	field, length = "pause", "pause"	./internal/config/	unit	-run ^TestConditionsFit$
 internal/config/config.go	if pass < 0 {	if false {	./internal/config/	unit	-run ^TestConditionsFit$
 internal/config/config.go	x < math.MaxInt64 {	true {	./internal/config/	unit	-run ^TestConditionsReadings$
+# Task 4: preflight approves the conditions (U11, U14, S3, S5, S8, R8, RS-T3c, Review Focus 5). The session's window always loops; keep-up's shape places the events per call.
+internal/run/conditions.go	Length: to.Sub(from), Loop: true}	Length: to.Sub(from), Loop: false}	./internal/run/	unit	-run ^TestSessionWindowAlwaysLoops$
+internal/run/conditions.go	At: off + sp.At,	At: sp.At,	./internal/run/	unit	-run ^TestShapeCalls$
+internal/run/conditions.go	sh.eventsFrom(warmup)	sh.eventsFrom(0)	./internal/run/	unit	-run ^TestShapeCalls$
+internal/run/conditions.go	Events: sh.eventsFrom(0),	Events: sh.eventsFrom(time.Second),	./internal/run/	unit	-run ^TestShapeCalls$
+internal/run/conditions.go	Once: true,	Once: false,	./internal/run/	unit	-run ^TestShapeCalls$
+internal/run/conditions.go	PassBase: passBase}	PassBase: 0}	./internal/run/	unit	-run ^TestShapeCalls$
+internal/run/conditions.go	{ return replay.Conditions{Jitter: sh.jitter} }	{ return replay.Conditions{} }	./internal/run/	unit	-run ^TestShapeCalls$
+internal/run/conditions.go	Events: sh.eventsFrom(warmup), Jitter: sh.jitter}	Events: sh.eventsFrom(warmup)}	./internal/run/	unit	-run ^TestShapeCalls$
+internal/run/conditions.go	once: cd.Loop != nil && !*cd.Loop,	once: false,	./internal/run/	unit	-run ^TestShapeCalls$
+internal/run/conditions.go	Max: time.Duration(cd.JitterMs) * time.Millisecond	Max: time.Duration(cd.JitterMs) * time.Microsecond	./internal/run/	unit	-run ^TestShapeCalls$
+internal/run/conditions.go	sh.events = append(sh.events, sp)	_ = sp	./internal/run/	unit	-run ^TestShapeCalls$
+internal/run/conditions.go	if sh.jitter.Max <= 0 {	if false {	./internal/run/	unit	-run ^TestShapeCalls$
+internal/run/conditions.go	var out []replay.Event	out := []replay.Event{}	./internal/run/	unit	-run ^TestShapeCalls$
+internal/run/conditions.go	replay.Jitter{Seed: seed,	replay.Jitter{Seed: 0,	./internal/run/	unit	-run ^TestShapeCalls$
+# preflightConditions: no check without conditions, CheckFit on the run's timing (S5), RS-T3c's compress bound, one refusal without a doubled prefix (C-F10), the seed (R8), readings (S8) and S3's warnings.
+internal/run/conditions.go	if !ConditionsSet(cd) {	if ConditionsSet(cd) {	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	if !ConditionsSet(cd) {	if cd == nil {	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	errs := cd.CheckFit(fit)	errs, _ := []string(nil), fit	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	Step: tm.Step,	Step: time.Duration(*ku.StepMinutes) * time.Minute,	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	sp.Compress > tm.Step-sp.At {	sp.Compress < 0 {	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	sp.Compress > tm.Step-sp.At {	sp.Compress >= tm.Step-sp.At {	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	if ev.Burst != nil &&	if true &&	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	e.check("conditions", "fail", "%s", strings.Join(errs, "; "))	// no fail check	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	errors.New(strings.Join(errs, "; "))	fmt.Errorf("source.conditions: %w", errors.New(strings.Join(errs, "; ")))	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	errors.New(strings.Join(errs, "; "))	errors.Unwrap(errors.New(strings.Join(errs, "; ")))	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	seed := e.o.Seed	seed := uint64(0)	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	if seed == 0 && cd.JitterMs > 0 {	if seed == 0 {	./internal/run/	unit	-run ^TestPreflightConditions$
+# C-F13: without the 53-bit mask, a drawn seed is 2^53 or more in 1 - 2^-11 (about 99.95%) of draws, so this row dies on the bound almost every run. Run it 3 times.
+internal/run/conditions.go	rand.Uint64() & (1<<53 - 1)	rand.Uint64()	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	e.check("conditions", "pass", "%s; keep-up steps only", strings.Join(ConditionParts(cd, sh.runSeed()), ", "))	// no pass check	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	ConditionParts(cd, sh.runSeed())	ConditionParts(cd, nil)	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	e.logf("  %-4s %-22s %s", "", "", line)	_ = line	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	float64(windowRecords) / windowLength.Seconds()	float64(windowRecords)	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	e.check("conditions", "warn", "%s", w)	_ = w	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	|| (cd.Loop != nil && !*cd.Loop))	|| false)	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	(cd.JitterMs > 0 || len	(len	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	len(cd.Events) > 0 || (cd.Loop	(cd.Loop	./internal/run/	unit	-run ^TestPreflightConditions$
+# flushWarnings (S3 as the planner amended it): records only, more than the buffer, at the highest multiple, pauses only.
+internal/run/conditions.go	held > replay.MaxBufferedRecords {	held >= replay.MaxBufferedRecords {	./internal/run/	unit	-run ^TestFlushWarnings$
+internal/run/conditions.go	top := slices.Max(multiples)	top := slices.Min(multiples)	./internal/run/	unit	-run ^TestFlushWarnings$
+internal/run/conditions.go	sp.Pause.Seconds()	(sp.Pause + sp.Compress).Seconds()	./internal/run/	unit	-run ^TestFlushWarnings$
+internal/replay/producer.go	const MaxBufferedRecords = maxBufferedRecords	const MaxBufferedRecords = maxBufferedRecords + 1	./internal/run/	unit	-run ^TestFlushWarnings$
+# ConditionParts: each format, the seed only when given, durations as Span parsed them.
+internal/run/conditions.go	"jitter up to %d ms"	"jitter up to %d s"	./internal/run/	unit	-run ^TestConditionParts$
+internal/run/conditions.go	if seed != nil {	if false {	./internal/run/	unit	-run ^TestConditionParts$
+internal/run/conditions.go	" (seed %d)"	" (seed %x)"	./internal/run/	unit	-run ^TestConditionParts$
+internal/run/conditions.go	"pause at %v (%v)"	"pause at %v for %v"	./internal/run/	unit	-run ^TestConditionParts$
+internal/run/conditions.go	"burst at %v (%v into %v)"	"burst at %v (%v in %v)"	./internal/run/	unit	-run ^TestConditionParts$
+internal/run/conditions.go	"each step's window replays the window once"	"loop: false"	./internal/run/	unit	-run ^TestConditionParts$
+internal/run/conditions.go	if cd.Loop != nil && !*cd.Loop {\n\t\tparts	if false {\n\t\tparts	./internal/run/	unit	-run ^TestConditionParts$
+internal/run/conditions.go	sp.At, sp.Pause))	e.At, e.Pause))	./internal/run/	unit	-run ^TestConditionParts$
+internal/run/conditions.go	sp.At, sp.Compress, sp.Into))	e.At, e.Burst.Compress, e.Burst.Into))	./internal/run/	unit	-run ^TestConditionParts$

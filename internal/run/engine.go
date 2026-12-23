@@ -43,6 +43,8 @@ type Options struct {
 	// Timing replaces the config's warmup and step lengths when set. Tests use seconds,
 	// where the schema's minimum is 5 minutes; the result records what was used.
 	Timing Timing
+	// Seed replaces the jitter seed preflight draws (Ruling R8): tests now, rerun (6.2) later. 0 draws one.
+	Seed uint64
 	// PreflightOnly stops after the checks: nothing is consumed or measured.
 	PreflightOnly bool
 	// ConfirmTarget is --confirm-target: the target cluster's key, given ahead for a run

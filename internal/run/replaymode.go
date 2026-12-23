@@ -64,6 +64,7 @@ type replayPlan struct {
 	ranges   replay.Ranges
 	srcConn  []kgo.Opt // reaches the source cluster (kconn.Opts)
 	window   replay.Schedule
+	shape    shape // source.conditions, for keep-up's steps only (R1)
 }
 
 // missingTopics lists topics the cluster doesn't have. A failed listing returns none:
@@ -83,7 +84,8 @@ func missingTopics(ctx context.Context, adm *kadm.Client, topics []string) []str
 }
 
 // preflightReplay runs the replay's own checks: the source topics, the guards
-// (ADR-0004), the window's offsets, and whether every step fits in the window.
+// (ADR-0004), the window's offsets, whether every step fits in the window, and
+// source.conditions against the run's timing.
 func (e *engine) preflightReplay(ctx context.Context, adm *kadm.Client, dst *kadmin.Cluster) error {
 	cfg := e.cfg
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -145,9 +147,9 @@ func (e *engine) preflightReplay(ctx context.Context, adm *kadm.Client, dst *kad
 	}
 	e.check("window", "pass", "%d records between %s and %s", ranges.Offsets(), cfg.Source.Window.From, cfg.Source.Window.To)
 
-	// Without a conditions block, loop takes its mirror-mode default: true.
-	loop := cfg.Source.Conditions == nil || *cfg.Source.Conditions.Loop
-	sched := replay.Schedule{From: from, Length: to.Sub(from), Loop: loop}
+	// Catch-up, broker-loss and no-loss's drain replay this plain looped window; keep-up's
+	// steps add source.conditions per call (Ruling R1).
+	sched := sessionWindow(from, to)
 	tm := e.timing()
 	// Every step must replay the whole window at least once, so each multiple sees the same
 	// traffic.
@@ -155,20 +157,15 @@ func (e *engine) preflightReplay(ctx context.Context, adm *kadm.Client, dst *kad
 		e.check("window length", "fail", "%v", err)
 		return err
 	}
-	// The highest multiple has the shortest pass; refined multiples lie below it.
-	check := sched
-	for _, m := range cfg.Tests.KeepUp.Multiples {
-		check.Multiple = max(check.Multiple, m)
-	}
-	if err := check.Check(tm.Warmup + tm.Step); err != nil {
-		e.check("window length", "fail", "%v", err)
+	sh, err := e.preflightConditions(ranges.Offsets(), to.Sub(from))
+	if err != nil {
 		return err
 	}
 	same := src.ClusterID == dst.ClusterID
 	if same {
 		e.check("replay read load", "warn", "the source topics are on the target cluster: reading them adds outbound load equal to the replay rate (ADR-0004)")
 	}
-	e.replay = &replayPlan{approved: a, ranges: ranges, srcConn: srcConn, window: sched}
+	e.replay = &replayPlan{approved: a, ranges: ranges, srcConn: srcConn, window: sched, shape: sh}
 	e.r.Replay = &ReplayInfo{SourceCluster: srcKey, SourceClusterID: src.ClusterID, TargetClusterID: dst.ClusterID,
 		SameCluster: same, Routes: a.Routes(), WindowOffsets: ranges, WindowRecords: ranges.Offsets(),
 		Producer: replay.ProducerSettings(cfg.Target.Producer, cfg.Target.Timestamps), Reader: replay.ReaderSettings()}

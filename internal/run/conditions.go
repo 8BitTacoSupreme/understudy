@@ -1,0 +1,161 @@
+package run
+
+import (
+	"errors"
+	"fmt"
+	"math/rand/v2"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/8BitTacoSupreme/understudy/internal/config"
+	"github.com/8BitTacoSupreme/understudy/internal/replay"
+)
+
+// shape is source.conditions as preflight approved them for keep-up's steps (R1). The zero
+// shape is none: every call is plain.
+type shape struct {
+	once   bool          // loop: false (R10)
+	jitter replay.Jitter // Seed and Max (jitterMs)
+	events []config.Span // config order; At from the window's start (S1)
+}
+
+// newShape is cd's shape, jittered with seed. A nil cd is none.
+func newShape(cd *config.Conditions, seed uint64) shape {
+	if cd == nil {
+		return shape{}
+	}
+	sh := shape{once: cd.Loop != nil && !*cd.Loop, jitter: replay.Jitter{Seed: seed, Max: time.Duration(cd.JitterMs) * time.Millisecond}}
+	for _, e := range cd.Events {
+		sp, _ := e.Span() // Load and CheckFit refuse an event whose durations don't parse
+		sh.events = append(sh.events, sp)
+	}
+	return sh
+}
+
+// eventsFrom is the events in a call that starts off before the window: nil without events,
+// so a shape with none hands the replayer the zero Conditions.
+func (sh shape) eventsFrom(off time.Duration) []replay.Event {
+	var out []replay.Event
+	for _, sp := range sh.events {
+		out = append(out, replay.Event{At: off + sp.At, Pause: sp.Pause, Compress: sp.Compress, Into: sp.Into})
+	}
+	return out
+}
+
+// looped is a looped step's one call, which starts with the warmup: its events are at warmup
+// + At.
+func (sh shape) looped(warmup time.Duration) replay.Conditions {
+	return replay.Conditions{Events: sh.eventsFrom(warmup), Jitter: sh.jitter}
+}
+
+// warmup is a loop: false step's first call: jitter only.
+func (sh shape) warmup() replay.Conditions { return replay.Conditions{Jitter: sh.jitter} }
+
+// pass is a loop: false step's second call, the window: one pass with the events at At, its
+// draws continuing from passBase, the passes the warmup call planned (S2).
+func (sh shape) pass(passBase int) replay.Conditions {
+	return replay.Conditions{Once: true, Events: sh.eventsFrom(0), Jitter: sh.jitter, PassBase: passBase}
+}
+
+// runSeed is keep_up.seed: nil without jitter (R8).
+func (sh shape) runSeed() *uint64 {
+	if sh.jitter.Max <= 0 {
+		return nil
+	}
+	return &sh.jitter.Seed
+}
+
+// sessionWindow is the window the session's replayer holds: catch-up, broker-loss and
+// no-loss's drain replay it plain and looped, whatever source.conditions.loop says (R1).
+func sessionWindow(from, to time.Time) replay.Schedule {
+	return replay.Schedule{From: from, Length: to.Sub(from), Loop: true}
+}
+
+// preflightConditions checks source.conditions against the run's own timing, whose answer
+// wins over Load's (S5), and builds keep-up's shape: the seed, the readings in records, and
+// S3's warnings. Without conditions it records and logs nothing.
+func (e *engine) preflightConditions(windowRecords int64, windowLength time.Duration) (shape, error) {
+	cd, ku, tm := e.cfg.Source.Conditions, e.cfg.Tests.KeepUp, e.timing()
+	if !ConditionsSet(cd) {
+		return shape{}, nil
+	}
+	fit := config.Fit{Step: tm.Step, Window: windowLength, Multiples: ku.Multiples, Scrape: e.interval()}
+	errs := cd.CheckFit(fit)
+	// Ruling RS-T3c: Load bounds a burst's end, not its compress, and a looped window always has
+	// more traffic. A burst brings forward the traffic of the rest of its step, so a compress
+	// past that is refused: a huge one would have the step plan billions of passes.
+	for i, ev := range cd.Events {
+		sp, _ := ev.Span()
+		if ev.Burst != nil && sp.Compress > tm.Step-sp.At {
+			errs = append(errs, fmt.Sprintf("source.conditions.events[%d].burst: compress (%v) is longer than the %v left in the %v window after at (%v): a burst compresses traffic from the rest of its step",
+				i, sp.Compress, tm.Step-sp.At, tm.Step, sp.At))
+		}
+	}
+	if len(errs) > 0 {
+		e.check("conditions", "fail", "%s", strings.Join(errs, "; "))
+		return shape{}, errors.New(strings.Join(errs, "; ")) // each already names its field (C-F10)
+	}
+	// R8: a seed per run, only with jitter. 53 bits, so jq and JavaScript read run.json's exactly.
+	seed := e.o.Seed
+	if seed == 0 && cd.JitterMs > 0 {
+		seed = rand.Uint64() & (1<<53 - 1)
+	}
+	sh := newShape(cd, seed)
+	e.check("conditions", "pass", "%s; keep-up steps only", strings.Join(ConditionParts(cd, sh.runSeed()), ", "))
+	rate := float64(windowRecords) / windowLength.Seconds()
+	for _, line := range cd.Readings(ku.Multiples, rate) {
+		e.logf("  %-4s %-22s %s", "", "", line)
+	}
+	for _, w := range flushWarnings(cd, ku.Multiples, rate) {
+		e.check("conditions", "warn", "%s", w)
+	}
+	return sh, nil
+}
+
+// flushWarnings is S3's warning before the run, for each pause whose held records at the
+// highest multiple are more than the producer buffers. Preflight reads no records, so it has
+// no size for them: the warning names the 32 MB limit without a bytes estimate (planner ruling).
+func flushWarnings(cd *config.Conditions, multiples []float64, recsPerSec float64) []string {
+	top := slices.Max(multiples)
+	var out []string
+	for i, e := range cd.Events {
+		sp, _ := e.Span()
+		if held := recsPerSec * top * sp.Pause.Seconds(); held > replay.MaxBufferedRecords {
+			out = append(out, fmt.Sprintf("events[%d]: the pause holds about %.0f records at %vx, more than Understudy's producer buffers (%d records, or 32 MB): its flush will queue in Understudy's own producer and show up as send delay",
+				i, held, top, replay.MaxBufferedRecords))
+		}
+	}
+	return out
+}
+
+// ConditionParts names each condition once, for the preflight check, the terminal line and
+// report.md: the jitter (with seed, when not nil), each event in config order, then loop: false.
+func ConditionParts(cd *config.Conditions, seed *uint64) []string {
+	var parts []string
+	if cd.JitterMs > 0 {
+		p := fmt.Sprintf("jitter up to %d ms", cd.JitterMs)
+		if seed != nil {
+			p += fmt.Sprintf(" (seed %d)", *seed)
+		}
+		parts = append(parts, p)
+	}
+	for _, e := range cd.Events {
+		sp, _ := e.Span()
+		if e.Burst == nil {
+			parts = append(parts, fmt.Sprintf("pause at %v (%v)", sp.At, sp.Pause))
+		} else {
+			parts = append(parts, fmt.Sprintf("burst at %v (%v into %v)", sp.At, sp.Compress, sp.Into))
+		}
+	}
+	if cd.Loop != nil && !*cd.Loop {
+		parts = append(parts, "each step's window replays the window once")
+	}
+	return parts
+}
+
+// ConditionsSet is whether source.conditions changes keep-up: jitterMs > 0, any event, or
+// loop: false. conditions: {} and loop: true alone don't (Review Focus 5).
+func ConditionsSet(cd *config.Conditions) bool {
+	return cd != nil && (cd.JitterMs > 0 || len(cd.Events) > 0 || (cd.Loop != nil && !*cd.Loop))
+}
