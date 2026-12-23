@@ -16,8 +16,10 @@ type Joiner struct {
 	readTo map[partitionKey]int64  // the next offset the observer will read
 	// ackedTo is one past the highest offset acked
 	ackedTo map[partitionKey]int64
-	// last is the latest-sent Source acked per target and source partition.
+	// last is the latest-sent Source acked per target and source partition, and per copy
+	// when perCopy is set.
 	last       map[orderKey]Source
+	perCopy    bool // shadow (D3): see OrderPerCopy
 	ledger     Ledger
 	impossible int // matches timed backwards
 	// g is the own consumer group's half of the join (groupjoin.go); it never writes the fields above; StartGroupTiming only reads (clones) ackedTo under j.mu.
@@ -35,7 +37,10 @@ type partitionKey struct {
 	partition int32
 }
 
-type orderKey struct{ target, source partitionKey }
+type orderKey struct {
+	target, source partitionKey
+	copy           int64 // Source.Copy with OrderPerCopy (shadow); 0 in mirror
+}
 
 // NewJoiner calls record for every matched record.
 func NewJoiner(record func(readAt time.Time, e2e time.Duration)) *Joiner {
@@ -81,6 +86,15 @@ type Ledger struct {
 	Expired int64
 }
 
+// OrderPerCopy makes the order check per (target partition, source partition, copy) (D3):
+// shadow sends a record's copies together, so a later copy of a record lands before an
+// earlier copy of the next one. Call it before anything is sent.
+func (j *Joiner) OrderPerCopy() {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.perCopy = true
+}
+
 // Ledger returns the counts so far.
 func (j *Joiner) Ledger() Ledger {
 	j.mu.Lock()
@@ -110,7 +124,10 @@ func (j *Joiner) Acked(topic string, partition int32, offset int64, sentAt time.
 	defer j.mu.Unlock()
 	// franz-go calls promises one at a time, in offset order per partition, so acks arrive
 	// in the target log's order: a source due before one acked earlier landed out of order.
-	o := orderKey{partitionKey{topic, partition}, partitionKey{src.Topic, src.Partition}}
+	o := orderKey{target: partitionKey{topic, partition}, source: partitionKey{src.Topic, src.Partition}}
+	if j.perCopy {
+		o.copy = src.Copy
+	}
 	if last, ok := j.last[o]; ok && src.before(last) {
 		j.ledger.OutOfOrder++
 	} else {

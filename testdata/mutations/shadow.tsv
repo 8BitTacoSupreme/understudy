@@ -14,3 +14,23 @@ internal/config/config.go	if c.Source.Mode == "observe" {	if c.Source.Mode == "o
 internal/config/config.go	yaml:"rack" json:"rack,omitempty"	yaml:"racks" json:"rack,omitempty"	./internal/config/
 internal/config/config.go	yaml:"rack" json:"rack,omitempty"	yaml:"rack" json:"-"	./internal/config/
 internal/config/config.go	if c.replays() && *c.Tests.CatchUp.Enabled	if c.Source.Mode == "mirror" && *c.Tests.CatchUp.Enabled	./internal/config/
+# Task 2: copies by a frozen draw (D2), the live timeline (D8), the cap's allowance (S2), the scheduled adjustment (S1), sendCopiesAt and the order per copy (D3).
+internal/replay/shadow.go	whole := math.Floor(m)	whole := math.Ceil(m)	./internal/replay/	unit	-run ^TestCopies$
+internal/replay/shadow.go	< frac {	> frac {	./internal/replay/	unit	-run ^TestCopies$
+internal/replay/shadow.go	n++	// no extra copy	./internal/replay/	unit	-run ^TestCopies$
+internal/replay/shadow.go	{copyKey, uint64(partition), uint64(offset)}	{uint64(partition), uint64(offset)}	./internal/replay/	unit	-run ^TestCopyDrawIsFrozen$
+internal/replay/shadow.go	if x < e.At+e.Pause {	if x <= e.At+e.Pause {	./internal/replay/	unit	-run ^TestTimelineLiveBoundaries$
+internal/replay/shadow.go	return e.At + e.Compress - e.Into + time.Duration(	return e.At + e.Compress + time.Duration(	./internal/replay/	unit	-run ^(TestTimelineLiveBoundaries|TestTimelineNeverSendsEarly)$
+internal/replay/shadow.go	out[i].Start.Add(e.Compress)	out[i].Start.Add(e.Into)	./internal/replay/	unit	-run ^TestTimelineRealized$
+internal/replay/shadow.go	return max(1, arrived+int64(math.Floor(surplus)))	return arrived + int64(math.Floor(surplus))	./internal/replay/	unit	-run ^TestAllowance$
+internal/replay/shadow.go	return max(1, arrived)	return arrived	./internal/replay/	unit	-run ^TestAllowance$
+internal/replay/shadow.go	min(elapsed, 10*time.Second)	(10*time.Second)	./internal/replay/	unit	-run ^TestAllowance$
+internal/replay/shadow.go	q / 100 * rate	q * rate	./internal/replay/	unit	-run ^TestAllowance$
+internal/replay/shadow.go	return int64(math.Round(m*float64(now))) - int64(math.Round(m*float64(prev)))	return int64(math.Round(m*float64(now-prev)))	./internal/replay/	unit	-run ^TestAdjustmentTelescopes$
+internal/replay/producer.go	s.bucket(sec).Scheduled += n	s.bucket(sec).Scheduled += 1	./internal/replay/	unit	-run ^TestStatsAddScheduled
+internal/replay/shadow.go	step.Err() != nil {\n\t\tp.pastEnd.Add(int64(n))	step.Err() != nil {\n\t\tp.pastEnd.Add(1)	./internal/replay/	unit	-run ^TestSendCopiesAtCountsEveryCopyPastTheEnd$
+internal/replay/shadow.go	t.Stop()\n\t\t\tp.pastEnd.Add(int64(n))	t.Stop()\n\t\t\tp.pastEnd.Add(1)	./internal/replay/	unit	-run ^TestSendCopiesAtCountsEveryCopyPastTheEnd$
+internal/replay/shadow.go	for i := range int64(n) {	for i := range int64(min(n, 1)) {	./internal/replay/	unit	-run ^TestSendCopiesAtSendsEveryCopyWhenDue$
+internal/replay/joiner.go	if j.perCopy {	if false {	./internal/replay/	unit	-run ^TestJoinerOrdersEachCopyOnItsOwn$
+internal/replay/joiner.go	if j.perCopy {	if true {	./internal/replay/	unit	-run ^TestJoinerOrdersEachCopyOnItsOwn$
+internal/replay/joiner.go	o.copy = src.Copy	o.copy = src.Offset	./internal/replay/	unit	-run ^TestJoinerOrdersEachCopyOnItsOwn$

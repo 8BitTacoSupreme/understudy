@@ -244,6 +244,14 @@ func (s *Stats) scheduled(due time.Time) {
 	s.bucket(due.Unix()).Scheduled++
 }
 
+// addScheduled adds n to second sec's Scheduled, as n calls of scheduled with a due time
+// in sec would. n may be negative: S1's adjustment for a lag that fell.
+func (s *Stats) addScheduled(sec, n int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.bucket(sec).Scheduled += n
+}
+
 func (s *Stats) sent(at time.Time, delay time.Duration, bytes int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
