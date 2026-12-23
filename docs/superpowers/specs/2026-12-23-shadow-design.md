@@ -1,0 +1,260 @@
+# Shadow replay (M5 slice 5.2): design
+
+Status: design for the autonomous roadmap (plan decision 1 pre-approves it). Jeremy's answers
+(2026-12-21) are marked **(Jeremy)**; my calls are marked **Ruling Dn** with what each costs if
+wrong. The builder check's answers are at the end and win over earlier text.
+
+## Intent
+
+The README promises a second replay mode: "`shadow` — tail a live production topic read-only
+and replay it to your test cluster as it happens." In shadow mode, as in mirror mode, Understudy
+is the producer, so E2E latency comes from one clock and counts toward the verdict. Keep-up's
+steps can be shaped by traffic conditions. Shadow tails use follower fetching and cap their
+own fetch rate, so they put minimal load on production. Understudy never writes to the source
+cluster.
+
+Mirror answers "can the test cluster take last month-end's peak?" Shadow answers "can it take
+today's live traffic, and M times it?" It needs no Cluster Link or MirrorMaker 2 mirror topic,
+only read access to the live topic.
+
+**Done means:** the `source.mode: shadow` entry in `Config.Unsupported()` is deleted,
+`TestUnsupported` shows that, STATUS.md drops "`shadow` replay" from Not built, and the README,
+`examples/understudy.yaml`, the schema and `docs/comparison.md` stop calling shadow planned.
+
+## Goals
+
+1. `source.mode: shadow` runs every built test (keep-up, catch-up, broker-loss and no-loss) on
+   the same session machinery as mirror: the producer, the observer, the joiner, Understudy's
+   own consumer group, the scraper, the judge, the guards and the production prompt.
+2. **The tail.** Each call (a keep-up step, catch-up's phases, broker-loss's steady 1×) starts
+   at the source partitions' current end offsets, with no group, no commits and no seek back.
+   It reads until the call ends. A record is due when the tail receives it (plan row). The
+   tail's client is `understudy-replay-reader`, reading uncommitted as mirror's reader does.
+   **Ruling D1:** read uncommitted, as mirror does, because the source log holds those records
+   too and a Cluster Link would mirror them. Cost if wrong: a transactional source's aborted
+   records are replayed as plain records.
+3. **Multiples are copies (Jeremy).** At M× each live record is sent M times. The copies use
+   the copy numbers mirror's loop passes use: counted across the run, so a call's copy k is
+   `base + k`. No-loss counts every copy.
+   - **Ruling D2, fractional and sub-1× multiples:** a record gets ⌊M⌋ copies plus one more
+     when a stateless draw over (topic, partition, offset) falls below M − ⌊M⌋. The draw is 5.1's
+     frozen mix (FNV-1a topic hash + splitmix64) with a fixed key, not the jitter seed, so a rerun
+     selects the same records. 0.5× sends about half the records; 1.5× sends every record once and
+     half of them twice. Keep-up's refine steps produce such multiples. Cost if wrong: a binomial
+     ±1/√n wobble in a fractional step's load, which Scheduled counts exactly (goal 5).
+   - The config's refusal of shadow multiples above 1 (`config.go:919-921`) is deleted. Shadow's
+     default multiples become mirror's `[1, 2, 3, 5]`. The schema text that says shadow "can't
+     raise the rate" is corrected.
+4. **No-loss order with copies.** A live record's copies are sent together, so the target log
+   holds o/c0, o/c1, o+1/c0… The joiner's order check, (Copy, Offset) per (target partition,
+   source partition), would call every interleave out of order. **Ruling D3:** in shadow, each
+   copy is its own ordered stream: order is checked per (target partition, source partition,
+   copy). Mirror's check doesn't change. Cost if wrong: a reordering across two copies of one
+   record goes uncounted; within a copy, order is still checked.
+5. **Scheduled is what arrived, times M.** Counting only what the tail fetched would let a tail
+   that fell behind the live topic pass. That's a hollow pass, an anti-goal. So, in shadow, a
+   step's `Scheduled` is the copies of the records the tail fetched that were due in the window,
+   plus M × (tail lag at the window's end − tail lag at its start). Tail lag is the source's end
+   offsets minus the tail's next offsets, summed over partitions, from a `ListEndOffsets` on the
+   source at those two instants (read-only). A tail that kept up has lag near 0 at both ends, and
+   then Scheduled is exact. A lagging tail adds what it never read, and the existing rule
+   "fell behind schedule: sent X of Y" fires unchanged. The judge doesn't change (as 5.1's R11).
+   - Each step records `tail: {lag_start, lag_end, arrived}` in `run.json`, where `arrived` is
+     the records that reached the source in the window, and the step's progress line shows the
+     lag at the window's end.
+   - **Ruling D4:** lag counts offsets, so a transactional source's commit markers count as
+     records in a lagging tail's shortfall. Cost if wrong: a lagging tail over a transactional
+     topic reads a little further behind than it was. A caught-up tail is exact.
+6. **The fetch cap (`source.quotaPercent`, Jeremy: headroom).** The tail fetches at most
+   (1 + q/100) × the source topics' arrival rate, in records, over a trailing 10 s. The arrival
+   rate comes from the growth of the source's end offsets, sampled every second. The default 20
+   caps the fetch at 120% of it. A caught-up tail never meets the cap. A tail catching up (after
+   the target pushed back, or after a pause overflowed the tail's memory) catches up at no more
+   than 20% over the live rate. The cap pauses partitions; it doesn't drop records.
+   - **Ruling D5:** the cap is Understudy's own, client-side. A broker-side client quota would
+     be a write to the source cluster's configs, which the README forbids. The README's
+     "a client quota" becomes "a fetch cap of its own (`source.quotaPercent`)", and it notes that
+     an operator can add a broker quota for the `understudy-replay-reader` client ID. Cost if
+     wrong: Jeremy meant a broker quota the operator sets, and the cap is redundant but harmless.
+   - **Ruling D6:** records, not bytes. End offsets count records. At the topic's average record
+     size the two are the same cap. Cost if wrong: a stream whose catch-up records are much
+     larger than its average fetches more bytes than q% over its byte rate.
+7. **Follower fetching.** A new optional `clusters.<key>.rack` field is passed to the tail's
+   client as `kgo.Rack`, so brokers running `RackAwareReplicaSelector` serve the tail from a
+   replica in that rack. Only the tail uses it (Ruling D7: the mirror reader and the observer
+   are unchanged; cost: none, it's additive later). Preflight warns when no source broker
+   reports that rack, and reports the source brokers' `replica.selector.class` when it's
+   readable.
+8. **Traffic conditions on a live tail (README: "in shadow mode, once it's built").** 5.1's spec
+   left what an event means on a live tail to this slice. A live tail can't send a record before
+   it arrives, so in shadow every condition is a delay. **Ruling D8:**
+   - `at` counts from the start of each keep-up step's measured window, in wall-clock time.
+     Shadow's multiples are copies and never speed up time.
+   - `jitterMs`: a delay over [0, jitterMs], as in mirror.
+   - `pause: p`: records arriving in [at, at+p) are held and sent at at+p, as in mirror.
+   - `burst: {compress: C, into: I}`: records arriving in [at, at+C) are held and released over
+     [at+C−I, at+C), so C of traffic lands within I. Nothing after moves. Mirror instead sends
+     later traffic C−I earlier; a live tail can't. The window holds the same traffic either way.
+   - `PartitionClock` is applied last, so each partition still sends in log order.
+   - `loop` must be false in shadow (the schema already says so) and means nothing there. A
+     shadow step is warmup + step of live tail. 5.1's `loop: false` one-pass mode is mirror's
+     only.
+   - Fit checks (validate and preflight) are 5.1's step-window rules: in order, no overlap,
+     ending by 9/10 of the step's window. Mirror's pass-length rules don't apply.
+   - Held records live in the tail's memory. Copies are made at send, so a record is held once.
+     If held bytes reach the tail's budget (goal 9), the tail stops fetching and the rest waits on
+     the source, then catches up under the cap. Preflight warns as 5.1 does (S3), in copies:
+     sampled arrival rate × p × M > 50,000 records.
+   - Cost if wrong: Jeremy wanted mirror's burst shift on a live tail, which can't be built.
+9. **Memory.** The tail holds at most `readAheadBytes` (256 MiB), split evenly over its
+   partitions (one share each, not mirror's two). A partition holding its share is paused until
+   half of it has been sent, as in mirror. Payloads never touch disk.
+10. **An idle topic is normal.** The tail has no `stuckAfter`: a partition with no new records
+    isn't an error. A step with nothing scheduled is inconclusive ("nothing was scheduled in the
+    window", as today). Only fetch errors end a call.
+11. **Preflight in shadow mode:**
+    - connect to the source cluster; describe the source topics; the replay guard (unchanged,
+      `replay.Guard`); the `replayAs` topics exist on the target;
+    - **the arrival sample:** the source end offsets 10 s apart give the arrival rate, which is
+      logged. If it's zero: warn "the source topics received nothing in 10 s: steps may have
+      nothing to send". **Ruling D9:** warn, not fail, because an idle topic may wake up. Cost if
+      wrong: a run on a dead topic runs its whole ladder and reports every step inconclusive;
+    - the rack check (goal 7) and the conditions fit (goal 8);
+    - source broker metrics stay optional (PR #18). The production prompt and `allowClusterIds`
+      apply to the target unchanged.
+12. **Catch-up and broker-loss in shadow.** Catch-up builds its backlog with B copies of live
+    traffic while the group is stopped, then drains with 1× flowing. Its rate (mirror: the
+    window's) is the arrival rate over keep-up's measured windows. **Ruling D10:** the mean over
+    keep-up's windows, not preflight's 10 s sample, since it's the most recent and longest. Cost
+    if wrong: a source whose rate shifted after keep-up builds a larger or smaller backlog than
+    planned; the backlog is measured and reported either way. Broker-loss replays a steady 1×
+    tail through its event.
+13. **Outputs.**
+    - `run.json` goes to schema 11: `replay.mode`, `replay.rack`, `replay.quota_percent`,
+      `replay.arrival_per_sec` (preflight's sample); per step, `tail`.
+    - `report.md` and the verdicts say "the live topics' rate" where mirror says "the recorded
+      window's rate". A shadow-mode note goes with mirror's mode note.
+    - `steps.csv`, `summary.csv` and `timeseries.csv` keep their columns (as 5.1's R17).
+    - `tunings.csv` gains the tail's settings (`client.rack`, `fetch.cap`).
+
+## Non-goals
+
+- Starting a shadow tail at a chosen offset or time. It always starts at the end.
+- `target.timestamps: source` (still Unsupported), Jolokia (7.1), OAUTHBEARER and GSSAPI (7.3,
+  7.4).
+- A source topic gaining partitions mid-run. The tail reads the partitions preflight described,
+  and a note says so.
+- Follower fetching for mirror's reader or the observer.
+
+## Anti-goals (a failure even if it technically works)
+
+- Any write to the source cluster: no records, groups, offsets, configs or quotas.
+- A step that passes while Understudy delivered less than M× what arrived on the source.
+- Memory that grows with the source's rate or a pause's length past the tail's budget.
+
+## Approaches
+
+- **A, chosen: a live-tail type beside the Replayer.** A new `Tail` in `internal/replay`
+  implements the calls the session makes (`Step`, `StepUntil`, `StepWith`, `ReaderConnects`).
+  The session holds an interface both satisfy. `engine.mirror` becomes the replay-mode run for
+  both modes. Keep-up, catch-up, broker-loss, no-loss, the judge and the reports are reused.
+  Shadow-only code: the tail, the copy selection, D3's order key, D5's cap, D8's live timeline
+  and goal 5's scheduled adjustment.
+- **B: generalize mirror's reader with an open end.** Rejected: the reader is built on passes,
+  seeks back to the window's start, a finished window and two-pass read-ahead. An open end breaks
+  each, and the mirror A/B would have to prove none of it moved.
+- **C: shadow as its own engine path, like observe's `measure`.** Rejected: it duplicates
+  keep-up, catch-up, broker-loss and no-loss, and their verdicts would drift apart.
+
+## Constraints
+
+- Pure Go, `CGO_ENABLED=0`, no new module (`kgo.Rack` is franz-go's). `make test-s390x` passes.
+- Mirror's send path stays byte-identical (5.1's S6 golden test). Run the keep-up A/B against
+  main.
+- The tail reaches the source with `kconn.Opts(source cluster)`. The source may be the target
+  cluster (the lab), and then preflight warns, as mirror does, that reading adds load.
+
+## Known answers (each a live test on the all-in-one lab, ×3 when timed)
+
+Source: the lab's running Datagen connector (`understudy-m1-datagen`) at its own rate.
+
+- **K1, rate:** at 1× the acked rate over the window is within ±2% of the arrival rate, and at
+  2× within ±2% of twice it. No-loss: matched = acked, out of order 0, with copies.
+- **K2, read-only:** after a run, the source cluster lists no `understudy-` group. No record in
+  the source topics' run range carries Understudy's producer ID (`kgo.Client.ProducerID`), and
+  the tail made no OffsetCommit or JoinGroup requests (a kgo hook counts requests by key).
+- **K3, falling behind is caught:** a `producer_byte_rate` quota on `understudy-replay` (as
+  `TestLiveKeepUpBracketsABrokerQuota` sets one) pushes back on the tail. The step fails
+  "fell behind schedule", with `tail.lag_end` > 0 and `Scheduled` > what was fetched.
+  Known-bad: with goal 5's adjustment removed, the same step must not read as fell-behind.
+- **K4, the cap:** the target quota from K3 is removed mid-step. While the tail catches up, its
+  fetched records per second stay ≤ 1.2 × the arrival rate (+ one poll's records). Known-bad: the
+  cap removed, and it catches up faster.
+- **K5, follower fetching (3-broker lab):** with `broker.rack` set per broker and
+  `replica.selector.class=RackAwareReplicaSelector` added to `lab/compose.yaml`, a tail with
+  `rack: <a follower's rack>` reads its records from that follower (per-broker fetch bytes, from
+  a kgo hook), not the leader. Known-bad: no rack, and it reads from the leader.
+- **K6, conditions:** a pause shows zero sends in its span, then a flush; a burst sends
+  [at, at+C)'s arrivals within [at+C−I, at+C); jitter keeps partition order.
+- **K7, idle:** a tail on a topic that gets nothing for 40 s (more than mirror's 30 s
+  `stuckAfter`) returns no error, and its step is inconclusive with "nothing was scheduled".
+- **Unit tables** (`schedule_test.go` style): copy selection at 1, 2, 0.5 and 1.5× with
+  hand-counted records; the live timeline's delays at the boundaries of each event; the cap's
+  token arithmetic; the scheduled adjustment; the order key per copy.
+
+## What's left to the builder
+
+- Names, file layout, and how the interface is spelled.
+- How the tail samples end offsets (one source admin client per session, shared by the cap's
+  sampler and the lag reads).
+- The exact report wording, inside goal 13's rules.
+
+## Settled after the builder check
+
+The builder check (4 questions, `/Volumes/Sidecar/understudy-sdd/s52/builder-check.md`) is
+answered here. Where this section and the text above disagree, this section wins.
+
+- **S1 (goal 5: where the adjustment enters).** It enters the per-second buckets, so every reader
+  of `SendWindow` gets it: keep-up, catch-up's build and drain, broker-loss and
+  `timeseries.csv`'s `scheduled` column. A shadow tail calls `stats.scheduled` per copy at fetch
+  time, with the record's due second, as mirror's sender does. Its end-offset sampler (S2) runs on
+  the whole-second grid (`gridStart`). Each tick it adds M × (lag now − lag at the last tick) to
+  the second just ended. The per-second sums telescope, so a window's `Scheduled` is the fetched
+  copies plus M × (lag at the window's end − lag at its start). A second whose lag fell can read
+  below what was fetched in it; it is never below what arrived in it. `tail` in `run.json` is per
+  keep-up step only. Catch-up and broker-loss get the adjustment through `SendWindow`, with no
+  record of their own. Cost if wrong: a per-second `scheduled` value is approximate, by one tick's
+  fetch timing; window sums are exact.
+- **S2 (goal 6: the cap is per partition).** Each source partition has its own cap, from its own
+  end offsets, sampled every second on the grid. It limits only the surplus over the live rate.
+  Over any trailing 10 s, a partition may fetch what arrived on it in those 10 s, plus
+  q/100 × its mean arrival rate since the call started × 10 s, and always at least one record.
+  The mean since the call started means a partition whose traffic stopped still drains its
+  backlog. A pure arrival-rate cap would hold such a partition forever. The partition is paused
+  once its allowance is used and resumed when it frees, so it overshoots by at most one fetch.
+  K4 asserts per partition and summed. Cost if wrong: a skewed topic drains its hot partitions at
+  their own 20%, not a pooled budget's.
+- **S3 (no window in shadow).** Shadow's `replayPlan` holds no ranges or `sessionWindow`.
+  - The tail is called plain by catch-up, broker-loss and no-loss's drain.
+  - `replay.window_offsets` and `replay.window_records` are left out in shadow (omitempty), and
+    schema 11 marks them mirror-only. `replay.arrival_per_sec` takes their place.
+  - The keep-up start line says "the source topics receive N records/s (10 s sample)" instead of
+    "N records in the window".
+  - `preflightConditions` takes the step window for shadow: records = the arrival rate × the
+    step, length = the step. `CheckFit` applies the step-window rules only, through a live flag in
+    `config.Fit`. Mirror's `loop: false` pass rules never apply to shadow.
+  - Every reader of these fields (`analyze.go`, `markdown.go`, the CSV writers) gets a
+    shadow-mode golden test.
+  - Cost if wrong: one output field renamed later.
+- **S4 (a shortfall the tail causes itself).** The judge doesn't change: a step that fell behind
+  with no cluster signal stays inconclusive, "Understudy itself may be the limit", as today.
+  - `tail` gains `budget_paused_seconds` (any partition paused at its memory share),
+    `cap_paused_seconds` (any partition paused by the cap) and `source_throttled_ms` (throttle
+    time the source's brokers returned to the tail, from a kgo throttle hook).
+  - When a step fell behind and any of them is above 0, its reasons gain a last line naming
+    them, as 5.1's flush reason does. For example: "Understudy's tail was paused 41 s at its memory
+    share and 12 s by its fetch cap (source.quotaPercent)".
+  - A pause-overflow backlog reads as Understudy's limit, never as the cluster's, unless the
+    cluster also showed a failure sign.
+  - Cost if wrong: an operator reads "fell behind" first and has to read on to see it was
+    Understudy's own tail.
