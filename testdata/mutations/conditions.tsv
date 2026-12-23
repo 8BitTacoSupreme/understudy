@@ -98,6 +98,16 @@ internal/config/config.go	if s.End() < s.At {	if false {	./internal/config/	unit
 internal/config/config.go	field, length = "burst", "into"	field, length = "pause", "pause"	./internal/config/	unit	-run ^TestConditionsFit$
 internal/config/config.go	if pass < 0 {	if false {	./internal/config/	unit	-run ^TestConditionsFit$
 internal/config/config.go	x < math.MaxInt64 {	true {	./internal/config/	unit	-run ^TestConditionsReadings$
+# Fix wave (final review M1): each fit refusal says what to change, and none prints a negative time. Bursts that use up loop: false's pass get their own refusal, naming the pass before them, and no tail guard runs against the used-up pass.
+internal/config/config.go	if pass >= 0 {\n\t\t\t\terrs.add("source.conditions.loop"	if true {\n\t\t\t\terrs.add("source.conditions.loop"	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	if pass >= 0 {\n\t\t\t\terrs.add("source.conditions.loop"	if false {\n\t\t\t\terrs.add("source.conditions.loop"	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	which lasts %v: shorten their compress, %s",\n\t\t\t\t\ttop, f.Window, full, fix)	which lasts %v: shorten their compress, %s",\n\t\t\t\t\ttop, f.Window, pass, fix)	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	window >= 0 && end > window*9/10 {	true && end > window*9/10 {	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	const fix = "lengthen source.window, lower the highest multiple, or set loop: true"	const fix = "x"	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	" or lengthen tests.keepUp.stepMinutes"	" "	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	", lengthen source.window or lower the highest multiple"	" or lengthen tests.keepUp.stepMinutes"	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	end, which, window*9/10, change)	end, which, window, change)	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	" or lengthen tests.keepUp.stepMinutes"	" "	./internal/run/	unit	-run ^TestPreflightConditions$
 # Task 4: preflight approves the conditions (U11, U14, S3, S5, S8, R8, RS-T3c, Review Focus 5). The session's window always loops; keep-up's shape places the events per call.
 internal/run/conditions.go	Length: to.Sub(from), Loop: true}	Length: to.Sub(from), Loop: false}	./internal/run/	unit	-run ^TestSessionWindowAlwaysLoops$
 internal/run/conditions.go	At: off + sp.At,	At: sp.At,	./internal/run/	unit	-run ^TestShapeCalls$

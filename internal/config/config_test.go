@@ -664,7 +664,15 @@ func TestConditionsFit(t *testing.T) {
 	}
 	window := func(d time.Duration) func(*Fit) { return func(f *Fit) { f.Window = d } }
 	multiples := func(m ...float64) func(*Fit) { return func(f *Fit) { f.Multiples = m } }
-	const late = ": its flush or burst would land as the window closes"
+	// Each refusal says what to change (final review M1): a looped step's tail is stepMinutes',
+	// loop: false's is one pass's.
+	late := func(by string) string {
+		return ": its flush or burst would land as the window closes: end it by " + by + " or lengthen tests.keepUp.stepMinutes"
+	}
+	lateOnce := func(by string) string {
+		return ": its flush or burst would land as the window closes: end it by " + by + ", lengthen source.window or lower the highest multiple"
+	}
+	const scrapes = ", under the two scrape intervals (10s) a window needs: lengthen source.window, lower the highest multiple, or set loop: true"
 	const longer = ": a burst compresses traffic from the rest of its step"
 	for _, c := range []struct {
 		name   string
@@ -684,10 +692,10 @@ func TestConditionsFit(t *testing.T) {
 			[]string{"events[1]: starts at 5m0s, before events[0] ends at 11m0s: events are listed in order of at and may not overlap"}},
 		{"at the window's start (S1)", false, nil, []Event{pause("0s", "10s")}, nil},
 		{"a pause past the tail guard", false, nil, []Event{pause("17m", "90s")},
-			[]string{"events[0]: ends at 18m30s, in the last tenth of the 20m0s window (after 18m0s)" + late}},
+			[]string{"events[0]: ends at 18m30s, in the last tenth of the 20m0s window (after 18m0s)" + late("18m0s")}},
 		{"a pause ending at the boundary", false, nil, []Event{pause("17m", "60s")}, nil},
 		{"a burst past the tail guard", false, nil, []Event{burst("17m59s", "60s", "2s")},
-			[]string{"events[0]: ends at 18m1s, in the last tenth of the 20m0s window (after 18m0s)" + late}},
+			[]string{"events[0]: ends at 18m1s, in the last tenth of the 20m0s window (after 18m0s)" + late("18m0s")}},
 		// RS-T3c, RS-T4a: a burst brings forward the traffic of the rest of its step, so its
 		// compress may be no longer than that. Compress is schedule time, a record's recorded
 		// offset over the multiple (Schedule.At; U2), and so is the rest of the step: 18m of
@@ -701,16 +709,20 @@ func TestConditionsFit(t *testing.T) {
 			[]string{"events[0].burst: compress (18m1s) is longer than the 18m0s left in the 20m0s window after at (2m0s)" + longer}},
 		// A pause has no compress: one past the step gets only the tail's refusal.
 		{"a pause past the step", false, nil, []Event{pause("21m", "1m")},
-			[]string{"events[0]: ends at 22m0s, in the last tenth of the 20m0s window (after 18m0s)" + late}},
+			[]string{"events[0]: ends at 22m0s, in the last tenth of the 20m0s window (after 18m0s)" + late("18m0s")}},
 		{"once: past one pass's tail at 5x", true, nil, []Event{pause("1m45s", "10s")},
-			[]string{"events[0]: ends at 1m55s, in the last tenth of the shortest window (one pass at 5x: 2m0s)" + late}},
+			[]string{"events[0]: ends at 1m55s, in the last tenth of the shortest window (one pass at 5x: 2m0s)" + lateOnce("1m48s")}},
 		{"once: ending at the boundary", true, nil, []Event{pause("1m38s", "10s")}, nil},
 		{"once: a burst shortens the pass", true, nil, []Event{burst("30s", "30s", "10s"), pause("1m25s", "10s")},
-			[]string{"events[1]: ends at 1m35s, in the last tenth of the shortest window (one pass at 5x: 1m40s)" + late}},
+			[]string{"events[1]: ends at 1m35s, in the last tenth of the shortest window (one pass at 5x: 1m40s)" + lateOnce("1m30s")}},
 		{"once: a pass under two scrapes", true, window(30 * time.Second), nil,
-			[]string{"loop: at 5x one pass of the 30s window lasts 6s, under the two scrape intervals (10s) a window needs"}},
+			[]string{"loop: at 5x one pass of the 30s window lasts 6s" + scrapes}},
 		{"once: no multiples is 1x", true, func(f *Fit) { f.Window, f.Multiples = 8*time.Second, nil }, nil,
-			[]string{"loop: at 1x one pass of the 8s window lasts 8s, under the two scrape intervals (10s) a window needs"}},
+			[]string{"loop: at 1x one pass of the 8s window lasts 8s" + scrapes}},
+		// A burst that brings forward more than the 6 s pass uses it up: one refusal, which names
+		// the pass before the burst, never a negative length, and no tail guard against nothing.
+		{"once: a burst uses up the pass", true, window(30 * time.Second), []Event{burst("1s", "10s", "1s")},
+			[]string{"loop: at 5x its bursts bring forward more than one pass of the 30s window, which lasts 6s: shorten their compress, lengthen source.window, lower the highest multiple, or set loop: true"}},
 		// Review Focus 4: the schema's pattern allows it, time.Duration can't hold it.
 		{"at overflows", false, nil, []Event{pause("9999999999h", "1s")}, []string{`events[0].at: time: invalid duration "9999999999h"`}},
 		{"pause overflows", false, nil, []Event{pause("1m", "9999999999h")}, []string{`events[0].pause: time: invalid duration "9999999999h"`}},
@@ -745,8 +757,14 @@ func TestConditionsFit(t *testing.T) {
 	// them; a second huge burst mustn't wrap the pass round to a length that fits (+1h36m).
 	used := &Conditions{Loop: ptr(false), Events: []Event{burst("30s", "2562047h", "1s"), burst("1m", "2562047h", "1s")}}
 	f := Fit{Step: 20 * time.Minute, Window: 10 * time.Minute, Multiples: []float64{1, 5}, Scrape: 5 * time.Second}
-	if got := used.CheckFit(f); len(got) == 0 || !strings.HasPrefix(got[0], "source.conditions.loop: at 5x one pass of the 10m0s window lasts -") {
-		t.Errorf("two bursts past the pass: CheckFit = %q, want the loop refusal first", got)
+	got := used.CheckFit(f)
+	if want := "source.conditions.loop: at 5x its bursts bring forward more than one pass of the 10m0s window, which lasts 2m0s: shorten their compress, lengthen source.window, lower the highest multiple, or set loop: true"; len(got) == 0 || got[0] != want {
+		t.Errorf("two bursts past the pass: CheckFit = %q, want the loop refusal first:\n  %q", got, want)
+	}
+	for _, why := range got { // M1: what a refusal prints is never a negative time
+		if i := strings.Index(why, "-"); i >= 0 && i+1 < len(why) && why[i+1] >= '0' && why[i+1] <= '9' {
+			t.Errorf("two bursts past the pass: %q prints a negative time", why)
+		}
 	}
 	// loop: false's pass fit is about the measured window, which is one pass long (R10's
 	// window_end). The jitter allowance lengthens the window's call (one pass plus jitterMs, so
@@ -756,7 +774,7 @@ func TestConditionsFit(t *testing.T) {
 		window time.Duration
 		want   []string
 	}{
-		{45 * time.Second, []string{"source.conditions.loop: at 5x one pass of the 45s window lasts 9s, under the two scrape intervals (10s) a window needs"}},
+		{45 * time.Second, []string{"source.conditions.loop: at 5x one pass of the 45s window lasts 9s" + scrapes}},
 		{50 * time.Second, nil},
 	} {
 		jittered := &Conditions{Loop: ptr(false), JitterMs: 5000}

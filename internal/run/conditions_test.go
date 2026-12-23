@@ -403,7 +403,7 @@ func runPreflightConditions(t *testing.T, conditions string, seed uint64, record
 
 // U11, S3, S8, RS-T3c and Review Focus 5.
 func TestPreflightConditions(t *testing.T) {
-	const tail = "source.conditions.events[0]: ends at %v, in the last tenth of the 20s window (after 18s): its flush or burst would land as the window closes"
+	const tail = "source.conditions.events[0]: ends at %v, in the last tenth of the 20s window (after 18s): its flush or burst would land as the window closes: end it by 18s or lengthen tests.keepUp.stepMinutes"
 	pause8s := shape{events: []config.Span{{At: 8 * time.Second, Pause: 3 * time.Second}}}
 	for _, c := range []struct {
 		name, conditions string

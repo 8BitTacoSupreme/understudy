@@ -640,29 +640,39 @@ func (cd *Conditions) CheckFit(f Fit) []string {
 	}
 	// R14's tail guard: an event ends by nine tenths of its window. Looped, the window is the
 	// step. Once (S2), it is one pass at the highest multiple, whose pass is the shortest: refine
-	// multiples lie below it.
-	window, which := f.Step, fmt.Sprintf("the %v window (after %v)", f.Step, f.Step*9/10)
+	// multiples lie below it. Each refusal says what to change (final review M1).
+	window, which, change := f.Step, fmt.Sprintf("the %v window (after %v)", f.Step, f.Step*9/10), " or lengthen tests.keepUp.stepMinutes"
 	if cd.Loop != nil && !*cd.Loop {
 		top := 1.0
 		if len(f.Multiples) > 0 {
 			top = slices.Max(f.Multiples)
 		}
-		pass := time.Duration(float64(f.Window) / top)
+		full := time.Duration(float64(f.Window) / top)
+		pass := full
 		for _, sp := range spans {
 			pass -= sp.Compress - sp.Into
 			if pass < 0 {
 				break // used up, so refused below; another huge burst could wrap it positive
 			}
 		}
+		const fix = "lengthen source.window, lower the highest multiple, or set loop: true"
 		if pass < 2*f.Scrape {
-			errs.add("source.conditions.loop", "at %vx one pass of the %v window lasts %v, under the two scrape intervals (%v) a window needs",
-				top, f.Window, pass, 2*f.Scrape)
+			if pass >= 0 {
+				errs.add("source.conditions.loop", "at %vx one pass of the %v window lasts %v, under the two scrape intervals (%v) a window needs: %s",
+					top, f.Window, pass, 2*f.Scrape, fix)
+			} else {
+				// Never a negative length: bursts that bring forward more than the pass leave no
+				// window, so no tail guard runs against one either.
+				errs.add("source.conditions.loop", "at %vx its bursts bring forward more than one pass of the %v window, which lasts %v: shorten their compress, %s",
+					top, f.Window, full, fix)
+			}
 		}
-		window, which = pass, fmt.Sprintf("the shortest window (one pass at %vx: %v)", top, pass)
+		window, which, change = pass, fmt.Sprintf("the shortest window (one pass at %vx: %v)", top, pass), ", lengthen source.window or lower the highest multiple"
 	}
 	for i, sp := range spans {
-		if end := sp.End(); end > window*9/10 {
-			errs.add(fmt.Sprintf("source.conditions.events[%d]", i), "ends at %v, in the last tenth of %s: its flush or burst would land as the window closes", end, which)
+		if end := sp.End(); window >= 0 && end > window*9/10 {
+			errs.add(fmt.Sprintf("source.conditions.events[%d]", i), "ends at %v, in the last tenth of %s: its flush or burst would land as the window closes: end it by %v%s",
+				end, which, window*9/10, change)
 		}
 		// Rulings RS-T3c, RS-T4a: a burst brings forward the traffic of the rest of its step, so
 		// a compress longer than that is refused: a huge one would have a looped step plan
