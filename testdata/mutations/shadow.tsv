@@ -209,6 +209,7 @@ internal/run/shadow.go	e.check("arrival", "warn", "the source topics received no
 internal/run/shadow.go	if rack != "" {	if false {	./internal/run/	integration	-run ^TestLiveShadowIdleTopicIsInconclusive$
 internal/run/catchup.go	if rate <= 0 {	if false {	./internal/run/	integration	-run ^TestLiveShadowStragglersAloneLeaveCatchUpNotRun$
 internal/run/replaymode.go	if s.tail != nil {	if true {	./internal/run/	integration	-run ^TestLiveKeepUpBracketsABrokerQuota$
+internal/run/keepup.go	if heldBack {	if false && heldBack {	./internal/run/	integration	-run ^TestLiveShadowFallingBehindIsCaught$
 # The two rows below are killed by a nil-pointer panic inside Execute, never by an assertion: with the branch gone Execute doesn't return, so no assertion can see it.
 # Shadow takes the window path, which reads the nil source.window.
 internal/run/replaymode.go	if cfg.Source.Mode == "shadow" {\n\t\treturn e.preflightTail(	if false {\n\t\treturn e.preflightTail(	./internal/run/	integration	-run ^TestLiveShadowIdleTopicIsInconclusive$

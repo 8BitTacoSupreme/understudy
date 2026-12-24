@@ -426,6 +426,9 @@ func TestLiveShadowFallingBehindIsCaught(t *testing.T) {
 	t.Logf("50x: %s %q; tail %+v; scheduled %d (%+.2f%% of 50 × arrived), sent %d, acked %d, 50 × fetched %d; send delay p99 %.0f ms, ack p99 %.0f ms, throttled %+v",
 		st.Verdict.Status, why, tw, snd.Scheduled, (float64(snd.Scheduled)/(50*float64(tw.Arrived))-1)*100, snd.Sent, snd.Acked, 50*fetched,
 		snd.Delay.P99, snd.Ack.P99, snd.ThrottledMs)
+	if st.Verdict.Status != "fail" {
+		t.Errorf("50x: %s %q, want a fail: the quota's throttle held the step back", st.Verdict.Status, why)
+	}
 	if !slices.ContainsFunc(why, func(s string) bool { return strings.HasPrefix(s, "fell behind schedule") }) {
 		t.Errorf("reasons %q, want one starting \"fell behind schedule\"", why)
 	}
