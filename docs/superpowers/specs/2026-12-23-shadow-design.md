@@ -4,6 +4,8 @@ Status: design for the autonomous roadmap (plan decision 1 pre-approves it). Jer
 (2026-12-21) are marked **(Jeremy)**; my calls are marked **Ruling Dn** with what each costs if
 wrong. The builder check's answers are at the end and win over earlier text.
 
+Amended 2026-12-24 after the build: S2, K4, K3b, K5, K7b.
+
 ## Intent
 
 The README promises a second replay mode: "`shadow` — tail a live production topic read-only
@@ -187,17 +189,38 @@ Source: the lab's running Datagen connector (`understudy-m1-datagen`) at its own
   `TestLiveKeepUpBracketsABrokerQuota` sets one) pushes back on the tail. The step fails
   "fell behind schedule", with `tail.lag_end` > 0 and `Scheduled` > what was fetched.
   Known-bad: with goal 5's adjustment removed, the same step must not read as fell-behind.
-- **K4, the cap:** the target quota from K3 is removed mid-step. While the tail catches up, its
-  fetched records per second stay ≤ 1.2 × the arrival rate (+ one poll's records). Known-bad: the
-  cap removed, and it catches up faster.
+- **K3b, a pause overflow is Understudy's own limit** (S4's hollow pass): 1×, a 30 s window, a
+  24 s pause from 2 s in, and a tail memory budget of 96 KiB, so each partition's share fills and
+  pauses it. The step is inconclusive. A reason starts "fell behind schedule" and says
+  "Understudy itself may be the limit", and the last reason starts "Understudy's tail was
+  paused" and names its memory share. The tail shows at least 15 s paused at its share, at
+  least 1 s by the cap and `lag_end` above 5,000, and `Scheduled` is within 3% of what arrived.
+  The conditions line and the keep-up verdict name the pause and no `loop`. Known-bad: with goal
+  5's adjustment removed, the step passes.
+- **K4, the cap:** catch-up comes from a pause that overflows the tail's memory budget (1×, a
+  96 KiB budget, a 20 s pause from 5 s into a 60 s call), not from removing K3's target quota
+  mid-step: a quota on `understudy-replay` would throttle the run package's live tests. Over every
+  trailing 10 s that ends while a partition has backlog, it fetched at most the window's largest
+  allowance (computed by the test from the recorded ticks) plus its largest fetch, per partition
+  and summed. The tail is at least 5,000 records behind before the flush, the cap pauses it for at
+  least 10 s after, and its lag at the call's end is below the lag before the flush. A caught-up
+  partition isn't checked there, because none catches up within the call: RS-T3a is pinned by the
+  unit tests `TestTailPartCaughtUpNeverMeetsTheCap` and `TestTailPartWithBacklogMeetsTheCap`
+  (ruling RS-T8c). Known-bad: the cap removed, and the tail catches up faster.
 - **K5, follower fetching (3-broker lab):** with `broker.rack` set per broker and
   `replica.selector.class=RackAwareReplicaSelector` added to `lab/compose.yaml`, a tail with
   `rack: <a follower's rack>` reads its records from that follower (per-broker fetch bytes, from
-  a kgo hook), not the leader. Known-bad: no rack, and it reads from the leader.
+  a kgo hook), not the leader. Known-bad: no rack, and it reads from the leader. A preflight test
+  on the same lab (`internal/run/shadow_lab3_integration_test.go`) passes the "rack" check with
+  `rack-12`: it names broker 12 as in that rack, and `RackAwareReplicaSelector` on every broker.
 - **K6, conditions:** a pause shows zero sends in its span, then a flush; a burst sends
   [at, at+C)'s arrivals within [at+C−I, at+C); jitter keeps partition order.
 - **K7, idle:** a tail on a topic that gets nothing for 40 s (more than mirror's 30 s
   `stuckAfter`) returns no error, and its step is inconclusive with "nothing was scheduled".
+- **K7b, stragglers alone leave catch-up not run** (RS-T6b): an idle topic gets 60 records, once,
+  a second after keep-up's first step starts, under up to 8 s of jitter. The 1× step passes with
+  records scheduled and `tail.arrived` 0. Catch-up is "not run: the live topics received nothing
+  in keep-up's windows", at a peak rate of 0.
 - **Unit tables** (`schedule_test.go` style): copy selection at 1, 2, 0.5 and 1.5× with
   hand-counted records; the live timeline's delays at the boundaries of each event; the cap's
   token arithmetic; the scheduled adjustment; the order key per copy.
@@ -227,8 +250,9 @@ answered here. Where this section and the text above disagree, this section wins
   fetch timing; window sums are exact.
 - **S2 (goal 6: the cap is per partition).** Each source partition has its own cap, from its own
   end offsets, sampled every second on the grid. It limits only the surplus over the live rate.
-  Over any trailing 10 s, a partition may fetch what arrived on it in those 10 s, plus
-  q/100 × its mean arrival rate since the call started × 10 s, and always at least one record.
+  Over any trailing 10 s that ends while the partition has backlog, a partition may fetch what
+  arrived on it in those 10 s, plus q/100 × its mean arrival rate since the call started × 10 s,
+  and always at least one record. A caught-up partition isn't capped (rulings RS-T3a, RS-T3b).
   The mean since the call started means a partition whose traffic stopped still drains its
   backlog. A pure arrival-rate cap would hold such a partition forever. The partition is paused
   once its allowance is used and resumed when it frees, so it overshoots by at most one fetch.

@@ -8,7 +8,7 @@
 - **No loss:** checks every acknowledged record by topic, partition and offset: each is read back once and in its source partition's order.
 - **One binary:** a self-contained Go build for Linux (amd64, arm64, s390x; statically linked) and macOS (Apple silicon, Intel; linked only to macOS's own system libraries); connects over PLAINTEXT, TLS or SASL (PLAIN, SCRAM-SHA-256/512).
 
-What is built and what isn't is in [STATUS.md](STATUS.md). The rest of this README also describes parts that aren't built yet: `understudy init`, `rerun` and `report`, and naming tests on `understudy run`; the TUI and `run --headless`; the HTML report (a run writes `report.md`, `run.json` and CSVs to `results/<run_id>/`, with no `report.html`, `summary.md`, `run.yaml` or `results.json`, and there is no `results/latest`); `shadow` mode and its follower fetching; Flink (its REST metrics, and any `flink:` in the config); and testing Confluent Cloud, or any target cluster whose brokers don't serve Understudy's exporter metric names to Prometheus (details below).
+What is built and what isn't is in [STATUS.md](STATUS.md). The rest of this README also describes parts that aren't built yet: `understudy init`, `rerun` and `report`, and naming tests on `understudy run`; the TUI and `run --headless`; the HTML report (a run writes `report.md`, `run.json` and CSVs to `results/<run_id>/`, with no `report.html`, `summary.md`, `run.yaml` or `results.json`, and there is no `results/latest`); Flink (its REST metrics, and any `flink:` in the config); and testing Confluent Cloud, or any target cluster whose brokers don't serve Understudy's exporter metric names to Prometheus (details below).
 
 Understudy is a single binary that replays or observes your real production traffic against a Confluent Platform cluster, runs four plain-English tests, and gives you a verdict you can take to a change board.
 
@@ -52,9 +52,25 @@ In observe mode, Understudy produces nothing and gives no verdict: it measures a
 
 Records pass through as opaque bytes. **Payloads are never written to disk, logs or reports.**
 
+## Shadow mode
+
+`source.mode: shadow` needs `source.cluster` (the live cluster) and each topic's `replayAs`, and takes no `source.window`. It runs the same four tests as mirror mode, on records as they arrive.
+
+- **Read-only, from the end.** Each keep-up step, and each replay that catch-up and broker-loss make, starts at the source partitions' current end offsets, with no consumer group, no commits and no seek back. It reads uncommitted, as mirror mode does, so a transactional source's aborted records are replayed too.
+- **Multiples are copies.** At M× each record is sent M times. At a fractional multiple each record gets the whole part, and a share of the records one more (0.5× sends about half of them). The share is picked by a fixed draw over topic, partition and offset, not by the jitter seed. No-loss checks every copy, and checks order within each copy (per target partition, source partition and copy).
+- **A tail that falls behind is caught.** A step's scheduled count is the copies it fetched that were due in the window, plus M × the growth of its lag behind the source over the window. So the step is judged against what arrived, not what the tail managed to fetch. When a step that fell behind had its tail paused, or throttled by the source's brokers, its last reason says so. Lag counts offsets, so a transactional source's commit markers count as records in a lagging tail's shortfall.
+- **A fetch cap (`source.quotaPercent`, default 20).** It applies to each partition while it has backlog: over a trailing 10 s it may fetch what arrived on it in those 10 s, plus `quotaPercent` of its mean arrival rate since the call started, and always at least one record. It overshoots by at most one fetch. A caught-up partition isn't capped. The cap counts records, pauses fetching and drops nothing.
+- **Memory.** The tail has a budget of 256 MiB of records, split evenly over the source partitions. A partition holding its share is paused until half of it has been sent, and the rest waits on the source.
+- **Follower fetching.** `clusters.<key>.rack` on the source cluster is sent as the tail's `client.rack`. Brokers running `RackAwareReplicaSelector` then serve the tail from a replica in that rack. With a rack set, preflight warns when no source broker reports it, and otherwise names the brokers in it and, where it can read it, each broker's `replica.selector.class`.
+- **Arrival sample.** Preflight reads the source topics' end offsets 10 s apart and reports the records per second. If nothing arrived it warns and the run goes on: an idle topic isn't an error, and a step with nothing scheduled is inconclusive.
+- **Conditions are delays.** A live tail can't send a record before it arrives. `at` counts wall-clock time from the start of each keep-up step's window. A pause holds what arrives during it and sends it at its end. A burst holds what arrives during its `compress` and sends it within the last `into` of that span; nothing after it moves. Jitter delays each record, and each partition still sends in log order. A live tail can't be looped, so leave `loop` out.
+- **Catch-up's rate** is the mean arrival rate over keep-up's measured windows, and catch-up doesn't run when nothing arrived in them. Broker-loss replays a steady 1× of the live traffic.
+- **In `run.json`,** each keep-up step has `tail`: `lag_start`, `lag_end`, `arrived`, `budget_paused_seconds`, `cap_paused_seconds` and `source_throttled_ms`.
+- **Partitions added during the run aren't read.** The tail reads the partitions preflight described.
+
 ## Traffic conditions
 
-In `mirror` mode (and in `shadow` mode, once it's built), Understudy is the producer, so it can shape the traffic of keep-up's steps: bursts, pause-then-flush (a CDC agent restarting after a batch window), jitter, rate multiples, and looping the peak window or replaying it once. It shapes **timing, never content**: keys, values and headers stay exactly as they were.
+In `mirror` and `shadow` mode, Understudy is the producer, so it can shape the traffic of keep-up's steps: bursts, pause-then-flush (a CDC agent restarting after a batch window), jitter, rate multiples and, in mirror mode, looping the peak window or replaying it once. What each does on a live tail is under [Shadow mode](#shadow-mode). It shapes **timing, never content**: keys, values and headers stay exactly as they were.
 
 ```yaml
 source:
@@ -68,17 +84,17 @@ source:
         pause: 3m                            # upstream outage, then flush
 ```
 
-- Every keep-up step gets the same shape. `at` counts from the start of the step's measured window, after its warmup, in step time at the step's multiple. Catch-up's backlog and broker-loss's steady 1× are not shaped.
-- Each event must end by nine tenths of its window, so a flush or burst never lands as the window closes. Events are listed in order of `at` and may not overlap. `understudy validate` refuses an event that doesn't fit, says what to change, and prints what each event covers of the recorded window at each multiple.
-- `loop: false` replays the window once per step instead of looping it, so a step's window is one pass and its length differs between multiples.
-- `preflight` warns when a pause would hold more than 50,000 records (more than Understudy's producer buffers). When a step with a pause doesn't pass, its reasons name the pause and about how many records it held and flushed.
+- Every keep-up step gets the same shape. `at` counts from the start of the step's measured window, after its warmup, in step time at the step's multiple (wall-clock time in shadow mode). Catch-up's backlog and broker-loss's steady 1× are not shaped.
+- Each event must end by nine tenths of its window, so a flush or burst never lands as the window closes. Events are listed in order of `at` and may not overlap. `understudy validate` refuses an event that doesn't fit, says what to change, and in mirror mode prints what each event covers of the recorded window at each multiple.
+- In mirror mode, `loop: false` replays the window once per step instead of looping it, so a step's window is one pass and its length differs between multiples.
+- `preflight` warns when a pause would hold more than 50,000 records (more than Understudy's producer buffers); in shadow mode it estimates that from the arrival sample × the pause × the highest multiple. When a step with a pause doesn't pass, its reasons name the pause and about how many records it held and flushed.
 - The jitter seed is drawn per run and stored in `run.json` (`keep_up.seed`), and each step's `events` holds the events as they ran. The report adds a conditions table.
 
 In `observe` mode, whoever produces controls these conditions, so set them in your generator.
 
 ## Same data, same conditions, different platform
 
-Every results bundle records the exact source offsets and the conditions as they actually ran (in `run.json`: the jitter seed and each step's events; never the payloads). `understudy rerun results/<run>/` replays the same records with the same timing, against the same cluster or a different one. Use it to compare x86 and LinuxONE, two Confluent Platform versions, or a cluster before and after a config change.
+In mirror mode, every results bundle records the exact source offsets and the conditions as they actually ran (in `run.json`: the jitter seed and each step's events; never the payloads). `understudy rerun results/<run>/` replays the same records with the same timing, against the same cluster or a different one. Use it to compare x86 and LinuxONE, two Confluent Platform versions, or a cluster before and after a config change.
 
 ## Quick start
 
@@ -111,7 +127,7 @@ Prefer no TUI? `understudy run --headless` will do the same for scripts and CI. 
 
 - Understudy **never writes to the source cluster**.
 - If the target is marked production, the run stops and asks you to type the cluster's key to confirm. Clusters are production unless their config says `production: false`. Scripts and CI pass `--confirm-target <key>` instead.
-- Shadow tails use follower fetching and a client quota, so they place minimal load on production.
+- A shadow tail has a fetch cap of its own (`source.quotaPercent`), which limits how fast it catches up after falling behind, and with `clusters.<key>.rack` set it can fetch from followers (see [Shadow mode](#shadow-mode)). Multiples don't raise what it reads: the copies are made as they're sent. The cap is Understudy's, not a broker quota; to have the brokers enforce a limit too, an operator can add a client quota for the `understudy-replay-reader` client ID.
 - `broker-loss` asks you once per run, before its one event, and Understudy restarts nothing: you restart the broker. `run --confirm broker-loss` gives that answer ahead, with no prompt, for runs without a terminal.
 
 ## What you get

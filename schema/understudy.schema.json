@@ -111,7 +111,7 @@
           "minimum": 1,
           "maximum": 100,
           "default": 20,
-          "description": "Shadow mode: Understudy's own cap on the tail (not a broker quota). Each source partition may fetch at most this percent over its arrival rate, over a trailing 10 s, so a tail catching up adds little load."
+          "description": "Shadow mode: Understudy's own cap on the tail (not a broker quota). While a source partition has backlog, over a trailing 10 s it may fetch what arrived on it in those 10 s plus this percent of its mean arrival rate since the call started (at least one record), so a tail catching up adds little load. A caught-up partition isn't capped."
         },
         "conditions": {
           "type": "object",
@@ -127,7 +127,7 @@
             "loop": {
               "type": "boolean",
               "default": true,
-              "description": "Mirror only. true: repeat the window until the test step ends, so every keep-up step replays the same traffic; make the window just the peak. false: each keep-up step's window replays the window once and ends with it. Shadow mode must set false: a live tail has no window to repeat, so loop means nothing there."
+              "description": "Mirror only. true: repeat the window until the test step ends, so every keep-up step replays the same traffic; make the window just the peak. false: each keep-up step's window replays the window once and ends with it. Shadow mode: leave it out, or set false; true is refused. A live tail has no window to repeat, so loop means nothing there."
             },
             "events": {
               "type": "array",
