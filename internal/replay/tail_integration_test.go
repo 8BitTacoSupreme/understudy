@@ -413,8 +413,9 @@ func TestLiveTailIsReadOnly(t *testing.T) {
 // Each partition's allowance A is computed here from the recorded ticks. Over every trailing
 // 10 s that ends while the partition has backlog, it fetched at most the window's largest A
 // plus its largest fetch: the last second with a fetch was capped at its A, and the fetch that
-// crossed it added at most that. Once a partition has caught up the cap doesn't apply
-// (RS-T3a), and each second it fetches at most what arrived in it plus its largest fetch.
+// crossed it added at most that. K4 doesn't check a caught-up partition: none catches up within
+// the call, and RS-T3a is pinned by the unit tests TestTailPartCaughtUpNeverMeetsTheCap and
+// TestTailPartWithBacklogMeetsTheCap.
 //
 // Planner ruling: catch-up comes from a pause that overflows the tail's budget, not from
 // removing K3's target quota: a quota on understudy-replay set here would throttle the run
@@ -560,35 +561,6 @@ func TestLiveTailCatchUpIsCapped(t *testing.T) {
 	}
 	if windows == 0 {
 		t.Error("no trailing 10 s ended with backlog: the cap's bound was never tested")
-	}
-
-	// After catch-up: each second fetches at most what arrived in it, plus the largest fetch.
-	for _, p := range slices.Sorted(maps.Keys(fs)) {
-		f, caught := fs[p], int64(-1)
-		for u := flush.Unix(); u <= last.at; u++ {
-			if !backlog(p, u) {
-				caught = u
-				break
-			}
-		}
-		if caught < 0 {
-			t.Logf("partition %d: still behind at the call's end", p)
-			continue
-		}
-		worst := "no whole second after it"
-		var over int64 = math.MinInt64 // the most a second fetched over what arrived in it
-		for u := caught + 1; u < last.at; u++ {
-			arrived := endsAt(u + 1)[p] - endsAt(u)[p]
-			if f.fetched[u]-arrived > over {
-				over = f.fetched[u] - arrived
-				worst = fmt.Sprintf("the most over arrivals: second %d fetched %d, %d arrived", u, f.fetched[u], arrived)
-			}
-			if f.fetched[u] > arrived+f.maxTake {
-				t.Errorf("partition %d, caught up at second %d: second %d fetched %d; want at most the %d that arrived + the largest fetch %d",
-					p, caught, u, f.fetched[u], arrived, f.maxTake)
-			}
-		}
-		t.Logf("partition %d: caught up at second %d; %s", p, caught, worst)
 	}
 }
 
