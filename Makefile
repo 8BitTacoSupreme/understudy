@@ -117,9 +117,11 @@ it-aio:
 # The 3-broker lab (docker compose -f lab/compose.yaml up -d first; this brings nothing up):
 # broker-loss's live tests, which restart broker-2, and shadow's rack tests (the rack check and
 # K5, the tail reading from its rack's follower). Only TestLab3* run, with the count printed.
+# -p 1 runs one package at a time: K5 in ./internal/replay/ must not run beside run's
+# broker-loss tests, which restart and stop broker-2.
 it-lab3:
 	UNDERSTUDY_IT_LAB3=1 UNDERSTUDY_IT_BOOTSTRAP=$(IT_HOST) \
-	  bash scripts/gotest-count.sh -tags integration -run TestLab3 -timeout 30m ./internal/run/ ./internal/replay/
+	  bash scripts/gotest-count.sh -p 1 -tags integration -run TestLab3 -timeout 30m ./internal/run/ ./internal/replay/
 
 s390x-kit:
 	mkdir -p $(KIT)
