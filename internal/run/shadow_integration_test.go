@@ -24,6 +24,7 @@ import (
 
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
+	"github.com/twmb/franz-go/pkg/kmsg"
 
 	"github.com/8BitTacoSupreme/understudy/internal/config"
 )
@@ -47,12 +48,19 @@ type shadowSetup struct {
 	// stragglers, on an idle source: a second after keep-up's first step starts, this many
 	// records are written round-robin, and then nothing more.
 	stragglers int
+	// exporters are the JMX exporters (nil: localhost:9404); clusterID is the one id
+	// allowClusterIds holds ("": the all-in-one lab's), as in mirrorSetup.
+	exporters []string
+	clusterID string
+	// preflightOnly stops the run after preflight (Options.PreflightOnly): nothing is sent.
+	preflightOnly bool
 }
 
-// liveShadow runs a shadow test on the lab and returns its result and progress output. It
-// tails s.src into a fresh understudy-it-shadow-dst-<suffix> (deleted in t.Cleanup) with
+// liveShadow runs a shadow test on the lab UNDERSTUDY_IT_BOOTSTRAP names (comma-separated on
+// the 3-broker lab) and returns its result and progress output. It tails s.src into a fresh
+// understudy-it-shadow-dst-<suffix> (deleted in t.Cleanup) with
 // refineSteps 0, so a failing step isn't bisected and each test knows its step count. It
-// deletes the run's own group in t.Cleanup (deleteGroupAfter), logs how long preflight's
+// deletes the run's own group in t.Cleanup (deleteGroupAfter; a preflight alone makes none), logs how long preflight's
 // replay half held its 30 s context, and checks that every client Execute made is closed when
 // it returns.
 func liveShadow(t *testing.T, s shadowSetup) (*Result, string) {
@@ -64,7 +72,7 @@ func liveShadow(t *testing.T, s shadowSetup) (*Result, string) {
 	parts := cmp.Or(s.partitions, 6)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	cl, err := kgo.NewClient(kgo.SeedBrokers(boot), kgo.RecordPartitioner(kgo.ManualPartitioner()))
+	cl, err := kgo.NewClient(kgo.SeedBrokers(strings.Split(boot, ",")...), kgo.RecordPartitioner(kgo.ManualPartitioner()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,6 +96,7 @@ func liveShadow(t *testing.T, s shadowSetup) (*Result, string) {
 			t.Errorf("cleanup: deleting topics %v: %v %v", topics, err, res.Error())
 		}
 	})
+	onEveryBroker(t, ctx, cl, topics...)
 	conditions := ""
 	if s.conditions != "" {
 		conditions = "  conditions:\n" + s.conditions
@@ -99,6 +108,10 @@ func liveShadow(t *testing.T, s shadowSetup) (*Result, string) {
 	catchUp := "    enabled: false\n"
 	if s.catchUp {
 		catchUp = "    enabled: true\n    backlogMinutes: 1\n"
+	}
+	exporters := []string{"localhost:9404"}
+	if s.exporters != nil {
+		exporters = s.exporters
 	}
 	body := fmt.Sprintf(`version: 1
 name: %s
@@ -115,13 +128,13 @@ source:
 %s    security:
       protocol: PLAINTEXT
     metrics:
-      prometheus: ["localhost:9404"]
+      prometheus: ["%s"]
       node: ["localhost:9100"]
     placement:
       observer: same-host
 target:
   cluster: lab
-  allowClusterIds: ["MkU3OEVBNTcwNTJENDM2Qk"]
+  allowClusterIds: ["%s"]
   producer:
     compression: none
 tests:
@@ -133,7 +146,8 @@ tests:
     enabled: %v
 thresholds:
   p99Ms: %g
-`, s.name, src, dst, conditions, boot, rack, s.multiples, catchUp, s.noLoss, cmp.Or(s.p99Ms, 1000))
+`, s.name, src, dst, conditions, boot, rack, strings.Join(exporters, `", "`), cmp.Or(s.clusterID, "MkU3OEVBNTcwNTJENDM2Qk"),
+		s.multiples, catchUp, s.noLoss, cmp.Or(s.p99Ms, 1000))
 	p := filepath.Join(t.TempDir(), "understudy.yaml")
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
@@ -158,14 +172,16 @@ thresholds:
 	}
 	start := time.Now()
 	r, err := Execute(ctx, Options{Config: cfg, ConfigPath: p, Version: "test", Out: out, NTPQuery: noNTP,
-		Timing: cmp.Or(s.timing, Timing{Warmup: 5 * time.Second, Step: 20 * time.Second}), Seed: s.seed})
+		Timing: cmp.Or(s.timing, Timing{Warmup: 5 * time.Second, Step: 20 * time.Second}), Seed: s.seed, PreflightOnly: s.preflightOnly})
 	stopFeed()
 	<-fed
 	t.Logf("run output:\n%s", out.String())
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
-	deleteGroupAfter(t, adm, config.OwnGroupPrefix+r.RunID)
+	if !s.preflightOnly { // a preflight alone makes no group
+		deleteGroupAfter(t, adm, config.OwnGroupPrefix+r.RunID)
+	}
 	out.logPreflight(t, start)
 	if s.catchUp {
 		stepped, ok1 := out.lineAt(func(l string) bool { return strings.HasPrefix(l, "  step ") && strings.Contains(l, ", landed ") }, true)
@@ -185,6 +201,59 @@ thresholds:
 		t.Errorf("%d franz-go clients were open before Execute and %d after it returned: the run left a client open", before, after)
 	}
 	return r, out.String()
+}
+
+// onEveryBroker waits up to 10 s for each broker's own metadata to list topics, with no topic
+// or partition error. On the 3-broker lab a broker can answer for a moment without a topic
+// CreateTopics just made, and preflight's metadata request may go to any broker.
+func onEveryBroker(t *testing.T, ctx context.Context, cl *kgo.Client, topics ...string) {
+	t.Helper()
+	md, err := kadm.NewClient(cl).BrokerMetadata(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := kmsg.NewPtrMetadataRequest()
+	req.AllowAutoTopicCreation = false
+	for _, tp := range topics {
+		rt := kmsg.NewMetadataRequestTopic()
+		rt.Topic = kmsg.StringPtr(tp)
+		req.Topics = append(req.Topics, rt)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for _, b := range md.Brokers {
+		for {
+			resp, err := req.RequestWith(ctx, cl.Broker(int(b.NodeID)))
+			missing := metadataMissing(resp, err, len(topics))
+			if missing == "" {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("setup: broker %d doesn't list %v 10 s after they were made: %s", b.NodeID, topics, missing)
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+}
+
+// metadataMissing is what keeps a metadata response from listing its n topics whole, or "".
+func metadataMissing(resp *kmsg.MetadataResponse, err error, n int) string {
+	if err != nil {
+		return err.Error()
+	}
+	if len(resp.Topics) != n {
+		return fmt.Sprintf("%d of %d topics", len(resp.Topics), n)
+	}
+	for _, rt := range resp.Topics {
+		if rt.ErrorCode != 0 {
+			return fmt.Sprintf("a topic has error code %d", rt.ErrorCode)
+		}
+		for _, p := range rt.Partitions {
+			if p.ErrorCode != 0 {
+				return fmt.Sprintf("partition %d has error code %d", p.Partition, p.ErrorCode)
+			}
+		}
+	}
+	return ""
 }
 
 // feedStragglers waits for keep-up's first step to start, then a second more, so the tail's

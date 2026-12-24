@@ -24,6 +24,7 @@ import (
 
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
+	"github.com/twmb/franz-go/pkg/kmsg"
 
 	"github.com/8BitTacoSupreme/understudy/internal/config"
 	"github.com/8BitTacoSupreme/understudy/internal/kadmin"
@@ -45,11 +46,13 @@ type tailRig struct {
 	closed   sync.Once
 }
 
-// liveTopic creates topic with partitions partitions and deletes it when the test ends.
-// Register adm's client Close with t.Cleanup before this call (see liveTopics).
-func liveTopic(t *testing.T, ctx context.Context, adm *kadm.Client, topic string, partitions int32) {
+// liveTopic creates topic with partitions partitions and rf replicas, waits until every broker
+// lists it (onEveryBroker), and deletes it when the test ends. Register cl's Close with
+// t.Cleanup before this call (see liveTopics).
+func liveTopic(t *testing.T, ctx context.Context, cl *kgo.Client, topic string, partitions int32, rf int16) {
 	t.Helper()
-	res, err := adm.CreateTopics(ctx, partitions, 1, nil, topic)
+	adm := kadm.NewClient(cl)
+	res, err := adm.CreateTopics(ctx, partitions, rf, nil, topic)
 	if err == nil {
 		err = res.Error()
 	}
@@ -67,6 +70,60 @@ func liveTopic(t *testing.T, ctx context.Context, adm *kadm.Client, topic string
 			t.Errorf("cleanup: deleting topic %s: %v", topic, err)
 		}
 	})
+	onEveryBroker(t, ctx, cl, topic)
+}
+
+// onEveryBroker waits up to 10 s for each broker's own metadata to list topics, with no topic
+// or partition error. On the 3-broker lab a broker can answer for a moment without a topic
+// CreateTopics just made, and a client's metadata request may go to any broker.
+func onEveryBroker(t *testing.T, ctx context.Context, cl *kgo.Client, topics ...string) {
+	t.Helper()
+	md, err := kadm.NewClient(cl).BrokerMetadata(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := kmsg.NewPtrMetadataRequest()
+	req.AllowAutoTopicCreation = false
+	for _, tp := range topics {
+		rt := kmsg.NewMetadataRequestTopic()
+		rt.Topic = kmsg.StringPtr(tp)
+		req.Topics = append(req.Topics, rt)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for _, b := range md.Brokers {
+		for {
+			resp, err := req.RequestWith(ctx, cl.Broker(int(b.NodeID)))
+			missing := metadataMissing(resp, err, len(topics))
+			if missing == "" {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("setup: broker %d doesn't list %v 10 s after they were made: %s", b.NodeID, topics, missing)
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+}
+
+// metadataMissing is what keeps a metadata response from listing its n topics whole, or "".
+func metadataMissing(resp *kmsg.MetadataResponse, err error, n int) string {
+	if err != nil {
+		return err.Error()
+	}
+	if len(resp.Topics) != n {
+		return fmt.Sprintf("%d of %d topics", len(resp.Topics), n)
+	}
+	for _, rt := range resp.Topics {
+		if rt.ErrorCode != 0 {
+			return fmt.Sprintf("a topic has error code %d", rt.ErrorCode)
+		}
+		for _, p := range rt.Partitions {
+			if p.ErrorCode != 0 {
+				return fmt.Sprintf("partition %d has error code %d", p.Partition, p.ErrorCode)
+			}
+		}
+	}
+	return ""
 }
 
 // liveShadowConfig tails src on the lab into dst, with the lab's live cluster ID allowed.
@@ -102,21 +159,24 @@ target:
 
 // liveTailRig makes understudy-it-tail-dst-<suffix> with partitions partitions, and a tail of
 // src into it through Guard, a producer and a joiner that orders per copy. Guard allows the
-// cluster ID the lab reports (P-F15), not a constant.
+// cluster ID the lab reports (P-F15), not a constant. boot may list brokers comma-separated
+// (the 3-broker lab's). dst has a replica on each broker, up to 3: the 3-broker lab's
+// min.insync.replicas is 2, so an RF 1 dst there would take none of the producer's writes.
 func liveTailRig(t *testing.T, ctx context.Context, boot, src string, partitions int32) *tailRig {
 	t.Helper()
-	cl, err := kgo.NewClient(kgo.SeedBrokers(boot))
+	seeds := kgo.SeedBrokers(strings.Split(boot, ",")...)
+	cl, err := kgo.NewClient(seeds)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(cl.Close) // registered before the topic's delete, so it runs after it
 	adm := kadm.NewClient(cl)
-	dst := "understudy-it-tail-dst-" + strconv.FormatInt(time.Now().UnixNano(), 36)
-	liveTopic(t, ctx, adm, dst, partitions)
 	md, err := adm.BrokerMetadata(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
+	dst := "understudy-it-tail-dst-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	liveTopic(t, ctx, cl, dst, partitions, int16(min(len(md.Brokers), 3)))
 	cfg := liveShadowConfig(t, boot, src, dst, md.Cluster)
 	desc, err := kadmin.Describe(ctx, adm, []string{src, dst})
 	if err != nil {
@@ -132,7 +192,7 @@ func liveTailRig(t *testing.T, ctx context.Context, boot, src string, partitions
 	stats := NewStats()
 	j := NewJoiner(func(time.Time, time.Duration) {})
 	j.OrderPerCopy()
-	prod, err := NewProducer(ctx, []kgo.Opt{kgo.SeedBrokers(boot)}, a, cfg.Target, j, stats)
+	prod, err := NewProducer(ctx, []kgo.Opt{seeds}, a, cfg.Target, j, stats)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +202,7 @@ func liveTailRig(t *testing.T, ctx context.Context, boot, src string, partitions
 			parts[src] = tp.Partitions
 		}
 	}
-	r := &tailRig{tail: NewTail([]kgo.Opt{kgo.SeedBrokers(boot)}, "", parts, a.Routes(), *cfg.Source.QuotaPercent, prod, 0),
+	r := &tailRig{tail: NewTail([]kgo.Opt{seeds}, "", parts, a.Routes(), *cfg.Source.QuotaPercent, prod, 0),
 		prod: prod, stats: stats, j: j, adm: adm, src: src, dst: dst}
 	t.Cleanup(func() { r.finish(t) })
 	return r
@@ -291,14 +351,14 @@ func (k *requestKeys) OnBrokerWrite(_ kgo.BrokerMetadata, key int16, _ int, _, _
 	k.n[key]++
 }
 
-// feed produces to topic's partitions in turn, a record every 5 ms (200 a second), with no
-// producer ID, until the returned stop. stop waits for every record to be acked.
-func feed(t *testing.T, ctx context.Context, cl *kgo.Client, topic string, partitions int32) (stop func()) {
+// feed produces to topic's partitions in turn through cl, a record every every (5 ms is 200
+// a second), until the returned stop. stop waits for every record to be acked.
+func feed(t *testing.T, ctx context.Context, cl *kgo.Client, topic string, partitions int32, every time.Duration) (stop func()) {
 	t.Helper()
 	quit, done := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(done)
-		tick := time.NewTicker(5 * time.Millisecond)
+		tick := time.NewTicker(every)
 		defer tick.Stop()
 		for i := int32(0); ; i++ {
 			select {
@@ -336,8 +396,8 @@ func TestLiveTailIsReadOnly(t *testing.T) {
 	}
 	t.Cleanup(fcl.Close)
 	src := "understudy-it-tail-src-" + strconv.FormatInt(time.Now().UnixNano(), 36)
-	liveTopic(t, ctx, kadm.NewClient(fcl), src, 6)
-	stopFeed := feed(t, ctx, fcl, src, 6)
+	liveTopic(t, ctx, fcl, src, 6, 1)
+	stopFeed := feed(t, ctx, fcl, src, 6, 5*time.Millisecond)
 	r := liveTailRig(t, ctx, boot, src, 6)
 	keys := &requestKeys{n: map[int16]int64{}}
 	r.tail.hooks = []kgo.Hook{keys}
