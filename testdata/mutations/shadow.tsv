@@ -184,3 +184,33 @@ internal/replay/tail.go	if serr != nil {\n\t\t\tcancel()\n\t\t}	// the sampler's
 internal/replay/tail.go	return ran, serr	return ran, nil	./internal/replay/	integration	-run ^TestLiveTailSamplerFailureEndsTheCall$
 internal/replay/tail.go	if perr != nil {\n\t\treturn ran, perr\n\t}\n\treturn ran, serr	_ = perr\n\treturn ran, serr	./internal/replay/	integration	-run ^TestLiveTailFetchErrorEndsTheCall$
 internal/replay/tail.go	t.last = s	_ = s // t.last not stored	./internal/replay/	integration	-run ^TestLiveTailPauseHoldsThenFlushes$
+# Task 9: live known answers at the engine level: K1 (the live rate), K3 (falling behind), K3b (a pause overflow), K7 (an idle topic), RS-T6b (stragglers alone), and the shadow lines no unit test reaches.
+internal/run/engine.go	if cfg.Source.Mode != "observe" {	if cfg.Source.Mode == "mirror" {	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
+internal/run/session.go	s.j.OrderPerCopy()	// s.j.OrderPerCopy()	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
+internal/run/replaymode.go	st.Tail = stepTail(s.tail, &st, serr)	// st.Tail = stepTail(s.tail, &st, serr)	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
+internal/run/replaymode.go	r.KeepUp.Verdict = liveRate(r.KeepUp.Verdict)	// r.KeepUp.Verdict = liveRate(r.KeepUp.Verdict)	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
+internal/run/replaymode.go	tailProgress(st.Tail)	""	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
+internal/run/replaymode.go	modeNote(e.cfg.Source.Mode),	modeNote("mirror"),	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
+internal/run/replaymode.go	if cfg.Source.Mode == "shadow" {\n\t\te.logf("keep-up: the source topics receive	if false {\n\t\te.logf("keep-up: the source topics receive	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
+internal/run/session.go	s.tail.Close()	_ = s.tail // the tail's admin client not closed	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
+internal/run/lag.go	return cfg.Source.Mode == "mirror" || cfg.Source.Mode == "shadow"	return cfg.Source.Mode == "mirror"	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
+internal/run/shadow.go	after, err := srcAdm.ListEndOffsets(ctx, names...)	after, err := before, error(nil)	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
+internal/run/shadow.go	case <-time.After(arrivalSample):	case <-time.After(arrivalSample / 10):	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
+internal/run/shadow.go	e.check("arrival", "pass",	e.check("arrival", "warn",	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
+internal/replay/tail.go	c.stats.addScheduled(sec-1, adj)	// c.stats.addScheduled(sec-1, adj)	./internal/run/	integration	-run ^TestLiveShadowFallingBehindIsCaught$
+internal/run/replaymode.go	st.Verdict = tailReason(st.Verdict, st.Tail)	// st.Verdict = tailReason(st.Verdict, st.Tail)	./internal/run/	integration	-run ^TestLiveShadowFallingBehindIsCaught$
+internal/run/shadow.go	if r.Replay.Mode != "shadow" {	if true {	./internal/run/	integration	-run ^TestLiveShadowFallingBehindIsCaught$
+internal/replay/tail.go	adjustment(c.m, prev, tk.lag)	0 * adjustment(c.m, prev, tk.lag)	./internal/run/	integration	-run ^TestLiveShadowPauseOverflowIsUnderstudysLimit$
+internal/run/replaymode.go	conditionsLine(cfg.KeepUpConditions(), r.KeepUp.Seed)	conditionsLine(cfg.Source.Conditions, r.KeepUp.Seed)	./internal/run/	integration	-run ^TestLiveShadowPauseOverflowIsUnderstudysLimit$
+internal/run/replaymode.go	keepUpVerdict(steps, cfg.KeepUpConditions())	keepUpVerdict(steps, cfg.Source.Conditions)	./internal/run/	integration	-run ^TestLiveShadowPauseOverflowIsUnderstudysLimit$
+internal/run/shadow.go	srcConn: srcConn, shape: sh, partitions: partitions}	srcConn: srcConn, partitions: partitions}\n\t_ = sh // the conditions not handed to the tail	./internal/run/	integration	-run ^TestLiveShadowPauseOverflowIsUnderstudysLimit$
+internal/replay/tail.go	if !errors.Is(fe.Err, context.DeadlineExceeded) && !errors.Is(fe.Err, context.Canceled) {	if !errors.Is(fe.Err, context.Canceled) {	./internal/run/	integration	-run ^TestLiveShadowIdleTopicIsInconclusive$
+internal/run/shadow.go	e.check("arrival", "warn", "the source topics received nothing	e.check("arrival", "pass", "the source topics received nothing	./internal/run/	integration	-run ^TestLiveShadowIdleTopicIsInconclusive$
+internal/run/shadow.go	if rack != "" {	if false {	./internal/run/	integration	-run ^TestLiveShadowIdleTopicIsInconclusive$
+internal/run/catchup.go	if rate <= 0 {	if false {	./internal/run/	integration	-run ^TestLiveShadowStragglersAloneLeaveCatchUpNotRun$
+internal/run/replaymode.go	if s.tail != nil {	if true {	./internal/run/	integration	-run ^TestLiveKeepUpBracketsABrokerQuota$
+# The two rows below are killed by a nil-pointer panic inside Execute, never by an assertion: with the branch gone Execute doesn't return, so no assertion can see it.
+# Shadow takes the window path, which reads the nil source.window.
+internal/run/replaymode.go	if cfg.Source.Mode == "shadow" {\n\t\treturn e.preflightTail(	if false {\n\t\treturn e.preflightTail(	./internal/run/	integration	-run ^TestLiveShadowIdleTopicIsInconclusive$
+# Preflight skips the replay half, so openSession reads a nil e.replay. Its run leaves Understudy's group on understudy.m1.datagen, so run it last and delete the group after.
+internal/run/engine.go	mirror := e.cfg.Source.Mode != "observe"	mirror := e.cfg.Source.Mode == "mirror"	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$

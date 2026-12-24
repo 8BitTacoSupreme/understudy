@@ -42,11 +42,16 @@ var catchUpTiming = Timing{Warmup: 5 * time.Second, Step: 20 * time.Second, Base
 // set so a set that fails halfway is removed too.
 func setConsumerQuota(t *testing.T, adm *kadm.Client, q float64) {
 	t.Helper()
-	client := replay.GroupClientID
+	setClientQuota(t, adm, replay.GroupClientID, "consumer_byte_rate", q)
+}
+
+// setClientQuota is setConsumerQuota for any client-id and quota key.
+func setClientQuota(t *testing.T, adm *kadm.Client, client, key string, q float64) {
+	t.Helper()
 	quota := func(ctx context.Context, remove bool) error {
 		res, err := adm.AlterClientQuotas(ctx, []kadm.AlterClientQuotaEntry{{
 			Entity: kadm.ClientQuotaEntity{{Type: "client-id", Name: &client}},
-			Ops:    []kadm.AlterClientQuotaOp{{Key: "consumer_byte_rate", Value: q, Remove: remove}},
+			Ops:    []kadm.AlterClientQuotaOp{{Key: key, Value: q, Remove: remove}},
 		}})
 		if err != nil {
 			return err

@@ -1,0 +1,556 @@
+//go:build integration
+
+package run
+
+// Shadow's live known answers at the engine level, against the M1 lab (make it-aio): a run on
+// Datagen's live topic keeps its rate (K1), a tail that falls behind is caught (K3), a pause
+// that overflows the tail's memory share is Understudy's own limit (K3b), an idle topic is
+// inconclusive (K7), and stragglers with nothing arriving leave catch-up not run (RS-T6b).
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/twmb/franz-go/pkg/kadm"
+	"github.com/twmb/franz-go/pkg/kgo"
+
+	"github.com/8BitTacoSupreme/understudy/internal/config"
+)
+
+// shadowSetup is what a liveShadow run varies. The zero values are the defaults named.
+type shadowSetup struct {
+	name string
+	// src is the source topic ("": understudy.m1.datagen). idle makes a fresh, empty
+	// understudy-it-shadow-idle-<suffix> of partitions partitions instead.
+	src        string
+	idle       bool
+	partitions int    // the replayAs topic's partitions, and an idle source's (0: 6)
+	multiples  string // tests.keepUp.multiples, in YAML
+	noLoss     bool
+	catchUp    bool    // catch-up on, with a 1-minute backlog: it runs only after a step at 1x or above passed
+	conditions string  // the YAML under source.conditions ("": none)
+	rack       string  // clusters.lab.rack ("": none)
+	p99Ms      float64 // thresholds.p99Ms (0: 1000)
+	timing     Timing  // zero: a 5 s warmup and a 20 s step
+	seed       uint64  // Options.Seed, the jitter seed (0: drawn)
+	// stragglers, on an idle source: a second after keep-up's first step starts, this many
+	// records are written round-robin, and then nothing more.
+	stragglers int
+}
+
+// liveShadow runs a shadow test on the lab and returns its result and progress output. It
+// tails s.src into a fresh understudy-it-shadow-dst-<suffix> (deleted in t.Cleanup) with
+// refineSteps 0, so a failing step isn't bisected and each test knows its step count. It
+// deletes the run's own group in t.Cleanup (deleteGroupAfter), logs how long preflight's
+// replay half held its 30 s context, and checks that every client Execute made is closed when
+// it returns.
+func liveShadow(t *testing.T, s shadowSetup) (*Result, string) {
+	t.Helper()
+	boot := os.Getenv("UNDERSTUDY_IT_BOOTSTRAP")
+	if boot == "" {
+		t.Fatal("UNDERSTUDY_IT_BOOTSTRAP is not set (integration tests never skip)")
+	}
+	parts := cmp.Or(s.partitions, 6)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	cl, err := kgo.NewClient(kgo.SeedBrokers(boot), kgo.RecordPartitioner(kgo.ManualPartitioner()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cl.Close) // registered first, so it runs after the cleanups below
+	adm := kadm.NewClient(cl)
+	suffix := strconv.FormatInt(time.Now().UnixNano(), 36)
+	dst := "understudy-it-shadow-dst-" + suffix
+	src := cmp.Or(s.src, "understudy.m1.datagen")
+	topics := []string{dst}
+	if s.idle {
+		src = "understudy-it-shadow-idle-" + suffix
+		topics = append(topics, src)
+	}
+	if res, err := adm.CreateTopics(ctx, int32(parts), 1, nil, topics...); err != nil || res.Error() != nil {
+		t.Fatalf("create topics %v: %v %v", topics, err, res.Error())
+	}
+	t.Cleanup(func() {
+		cctx, ccancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer ccancel()
+		if res, err := adm.DeleteTopics(cctx, topics...); err != nil || res.Error() != nil {
+			t.Errorf("cleanup: deleting topics %v: %v %v", topics, err, res.Error())
+		}
+	})
+	conditions := ""
+	if s.conditions != "" {
+		conditions = "  conditions:\n" + s.conditions
+	}
+	rack := ""
+	if s.rack != "" {
+		rack = "    rack: " + s.rack + "\n"
+	}
+	catchUp := "    enabled: false\n"
+	if s.catchUp {
+		catchUp = "    enabled: true\n    backlogMinutes: 1\n"
+	}
+	body := fmt.Sprintf(`version: 1
+name: %s
+source:
+  mode: shadow
+  cluster: lab
+  topics:
+    - name: %s
+      replayAs: %s
+%sclusters:
+  lab:
+    bootstrap: %s
+    production: false
+%s    security:
+      protocol: PLAINTEXT
+    metrics:
+      prometheus: ["localhost:9404"]
+      node: ["localhost:9100"]
+    placement:
+      observer: same-host
+target:
+  cluster: lab
+  allowClusterIds: ["MkU3OEVBNTcwNTJENDM2Qk"]
+  producer:
+    compression: none
+tests:
+  keepUp:
+    multiples: %s
+    refineSteps: 0
+  catchUp:
+%s  noLoss:
+    enabled: %v
+thresholds:
+  p99Ms: %g
+`, s.name, src, dst, conditions, boot, rack, s.multiples, catchUp, s.noLoss, cmp.Or(s.p99Ms, 1000))
+	p := filepath.Join(t.TempDir(), "understudy.yaml")
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(p, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	out := &runLog{step0: make(chan struct{})}
+	fctx, stopFeed := context.WithCancel(ctx)
+	fed := make(chan struct{})
+	go func() {
+		defer close(fed)
+		if s.stragglers > 0 {
+			feedStragglers(fctx, t, cl, src, parts, s.stragglers, out.step0)
+		}
+	}()
+	before := openKgoClients()
+	if before == 0 {
+		t.Fatal("no franz-go client found in this process's goroutines, though the test's own is open: the count can't see clients")
+	}
+	start := time.Now()
+	r, err := Execute(ctx, Options{Config: cfg, ConfigPath: p, Version: "test", Out: out, NTPQuery: noNTP,
+		Timing: cmp.Or(s.timing, Timing{Warmup: 5 * time.Second, Step: 20 * time.Second}), Seed: s.seed})
+	stopFeed()
+	<-fed
+	t.Logf("run output:\n%s", out.String())
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	deleteGroupAfter(t, adm, config.OwnGroupPrefix+r.RunID)
+	out.logPreflight(t, start)
+	if s.catchUp {
+		stepped, ok1 := out.lineAt(func(l string) bool { return strings.HasPrefix(l, "  step ") && strings.Contains(l, ", landed ") }, true)
+		gated, ok2 := out.lineAt(func(l string) bool { return strings.HasPrefix(l, "catch-up: ") }, false)
+		if ok1 && ok2 {
+			t.Logf("catch-up: its first line came %v after keep-up's last step line", gated.Sub(stepped).Round(time.Millisecond))
+		}
+	}
+	// Every client the run made, the tail's admin client too (session.close's s.tail.Close), is
+	// closed once Execute returns: a client's Close waits for its metadata loop to end.
+	after := openKgoClients()
+	for wait := time.Now().Add(5 * time.Second); after > before && time.Now().Before(wait); after = openKgoClients() {
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Logf("franz-go clients open: %d before Execute, %d after it returned", before, after)
+	if after != before {
+		t.Errorf("%d franz-go clients were open before Execute and %d after it returned: the run left a client open", before, after)
+	}
+	return r, out.String()
+}
+
+// feedStragglers waits for keep-up's first step to start, then a second more, so the tail's
+// call has listed its start offsets, and writes n records round-robin to src's parts
+// partitions. Nothing is written after them.
+func feedStragglers(ctx context.Context, t *testing.T, cl *kgo.Client, src string, parts, n int, step0 <-chan struct{}) {
+	select {
+	case <-step0:
+	case <-ctx.Done():
+		return
+	}
+	began := time.Now()
+	select {
+	case <-time.After(time.Second):
+	case <-ctx.Done():
+		return
+	}
+	for i := range n {
+		cl.Produce(ctx, &kgo.Record{Topic: src, Partition: int32(i % parts), Value: []byte(strconv.Itoa(i))}, func(_ *kgo.Record, err error) {
+			if err != nil {
+				t.Errorf("straggler: %v", err)
+			}
+		})
+	}
+	if err := cl.Flush(ctx); err != nil {
+		t.Errorf("stragglers: %v", err)
+	}
+	t.Logf("%d stragglers written and acked %v after keep-up's first step started", n, time.Since(began).Round(time.Millisecond))
+}
+
+// openKgoClients counts the franz-go clients open in this process: each runs updateMetadataLoop
+// from NewClient until its Close returns.
+func openKgoClients() int {
+	buf := make([]byte, 1<<20)
+	for {
+		if n := runtime.Stack(buf, true); n < len(buf) {
+			return strings.Count(string(buf[:n]), "kgo.(*Client).updateMetadataLoop(")
+		}
+		buf = make([]byte, 2*len(buf))
+	}
+}
+
+// runLog is a run's progress output with the time each line was written: Execute writes one
+// line a write. step0 is closed when keep-up's first step starts.
+type runLog struct {
+	mu    sync.Mutex
+	b     strings.Builder
+	lines []string
+	at    []time.Time
+	step0 chan struct{}
+	began bool
+}
+
+func (l *runLog) Write(p []byte) (int, error) {
+	now := time.Now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.b.Write(p)
+	line := strings.TrimSuffix(string(p), "\n")
+	l.lines, l.at = append(l.lines, line), append(l.at, now)
+	// "  step 0: 1x" starts the step; its result line says what landed.
+	if !l.began && strings.HasPrefix(line, "  step 0: ") && !strings.Contains(line, "landed") {
+		l.began = true
+		close(l.step0)
+	}
+	return len(p), nil
+}
+
+func (l *runLog) String() string { l.mu.Lock(); defer l.mu.Unlock(); return l.b.String() }
+
+// lineAt is when the first line that matches was written, or the last with last.
+func (l *runLog) lineAt(match func(string) bool, last bool) (time.Time, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var at time.Time
+	found := false
+	for i, line := range l.lines {
+		if match(line) && (last || !found) {
+			at, found = l.at[i], true
+		}
+	}
+	return at, found
+}
+
+// checked is when preflight printed check name ("  PASS name   detail").
+func (l *runLog) checked(name string) (time.Time, bool) {
+	return l.lineAt(func(line string) bool { return len(line) > 7 && strings.HasPrefix(line[7:], name+" ") }, false)
+}
+
+// logPreflight logs how long preflightReplay's 30 s context was in use, and checks that the
+// arrival sample waited its 10 s. The context is made just after the isolation check prints;
+// its last use is before the replay read load check, preflightTail's last, prints (the
+// source is the target here). Within it: the source topics, no-loss's 3 s watch when on, the
+// 10 s arrival sample, and the rack's broker configs when a rack is set.
+func (l *runLog) logPreflight(t *testing.T, start time.Time) {
+	t.Helper()
+	iso, ok1 := l.checked("isolation")
+	arr, ok2 := l.checked("arrival")
+	last, ok3 := l.checked("replay read load")
+	if !ok1 || !ok2 || !ok3 {
+		t.Errorf("preflight printed isolation %v, arrival %v, replay read load %v; want all three", ok1, ok2, ok3)
+		return
+	}
+	used := last.Sub(iso)
+	t.Logf("preflight: %v from Execute's start to its last check; preflightReplay's 30 s context in use %v, the arrival sample done %v into it: margin %v",
+		last.Sub(start).Round(time.Millisecond), used.Round(time.Millisecond), arr.Sub(iso).Round(time.Millisecond), (30*time.Second - used).Round(time.Millisecond))
+	if used > 20*time.Second {
+		t.Logf("CONCERN: preflightReplay's 30 s context has under 10 s left after the arrival sample (%v used)", used.Round(time.Millisecond))
+	}
+	if arr.Sub(iso) < arrivalSample {
+		t.Errorf("the arrival check printed %v after the replay checks began: under the %v sample, so preflight didn't wait it out", arr.Sub(iso), arrivalSample)
+	}
+}
+
+// checkNamed is r's preflight check name, or a zero Check.
+func checkNamed(r *Result, name string) Check {
+	for _, c := range r.Preflight.Checks {
+		if c.Name == name {
+			return c
+		}
+	}
+	return Check{}
+}
+
+// near is whether got is within frac of want. Written so a NaN is never near.
+func near(got, want, frac float64) bool { return math.Abs(got-want) <= frac*want }
+
+// K1, and K2's group half: on Datagen's live topic, 1x and 2x keep the live rate. Each step
+// schedules and lands M times what arrived, no-loss matches every copy in order (copies at
+// 2x), and the run speaks of the live topics. Understudy's own group reads the copies (P-F1),
+// and no other understudy- group is left (RS-T9a): the tail joins none.
+func TestLiveShadowKeepsTheLiveRate(t *testing.T) {
+	r, out := liveShadow(t, shadowSetup{name: "it-shadow-rate", multiples: "[1, 2]", noLoss: true})
+	if r.Status != "complete" {
+		t.Fatalf("status %q (%s), want complete", r.Status, r.Reason)
+	}
+	if r.SchemaVersion != 11 || r.Replay == nil || r.Replay.Mode != "shadow" || r.KeepUp == nil {
+		t.Fatalf("schema %d, replay %+v, keep-up %v; want schema 11, a shadow replay and keep-up's steps", r.SchemaVersion, r.Replay, r.KeepUp != nil)
+	}
+	rate := r.Replay.ArrivalPerSec
+	if rate == nil || !(*rate > 0) || r.Replay.WindowRecords != 0 || r.Replay.WindowOffsets != nil {
+		t.Errorf("replay arrival %v, window records %d, window offsets %v; want a rate above 0 and no window (S3)", rate, r.Replay.WindowRecords, r.Replay.WindowOffsets)
+	}
+	if c := checkNamed(r, "arrival"); c.Status != "pass" || !strings.HasPrefix(c.Detail, "the source topics received ") || !strings.HasSuffix(c.Detail, " records/s over a 10 s sample") {
+		t.Errorf("arrival check %+v, want a pass with the sampled rate", c)
+	}
+	if rate != nil {
+		if line := fmt.Sprintf("keep-up: the source topics receive %.0f records/s (10 s sample); ", *rate); !strings.Contains(out, "\n"+line) {
+			t.Errorf("output has no keep-up opening line starting %q", line)
+		}
+	}
+	own := config.OwnGroupPrefix + r.RunID
+	if r.Consumer == nil || r.Consumer.Group != own {
+		t.Errorf("consumer = %+v, want Understudy's own group %s", r.Consumer, own)
+	}
+	if len(r.KeepUp.Steps) != 2 {
+		t.Fatalf("%d steps, want 1x and 2x", len(r.KeepUp.Steps))
+	}
+	for _, st := range r.KeepUp.Steps {
+		tw, snd := st.Tail, st.Send
+		if tw == nil {
+			t.Errorf("%gx: no tail recorded for the step", st.Multiple)
+			continue
+		}
+		want := st.Multiple * float64(tw.Arrived)
+		t.Logf("%gx: %s %q; tail %+v; scheduled %d (%+.2f%%), acked %d (%+.2f%%) of %.0f (M × arrived); group E2E %+v",
+			st.Multiple, st.Verdict.Status, st.Verdict.Reasons, *tw, snd.Scheduled, (float64(snd.Scheduled)/want-1)*100,
+			snd.Acked, (float64(snd.Acked)/want-1)*100, want, st.GroupE2E.E2E)
+		if !(tw.Arrived > 0) || !near(float64(snd.Scheduled), want, 0.02) || !near(float64(snd.Acked), want, 0.02) {
+			t.Errorf("%gx: scheduled %d and acked %d, want both within 2%% of %gx the %d arrived", st.Multiple, snd.Scheduled, snd.Acked, st.Multiple, tw.Arrived)
+		}
+		if st.Verdict.Status != "pass" {
+			t.Errorf("%gx: %s %q, want a pass", st.Multiple, st.Verdict.Status, st.Verdict.Reasons)
+		}
+		// P-F1: Understudy's own group reads the copies, in shadow as in mirror.
+		if g := st.GroupE2E.E2E; !g.OK || g.N == 0 {
+			t.Errorf("%gx: group E2E %+v (%s), want the own group's reads of the copies", st.Multiple, g, st.GroupE2E.Why)
+		}
+	}
+	if nl := r.NoLoss; nl == nil || nl.Status != "pass" || nl.Acked == 0 || nl.Read != nl.Acked || nl.Lost != 0 || nl.OutOfOrder != 0 {
+		t.Errorf("no-loss = %+v, want a pass: every acked copy read, none lost, none out of order", nl)
+	}
+	if !strings.Contains(r.KeepUp.Verdict, "the live topics' rate") {
+		t.Errorf("keep-up verdict %q, want it to speak of the live topics' rate", r.KeepUp.Verdict)
+	}
+	if len(r.Notes) == 0 || !strings.HasPrefix(r.Notes[0], "Shadow mode:") {
+		t.Errorf("notes %q, want shadow's mode note first", r.Notes)
+	}
+	if !strings.Contains(out, ", tail lag ") {
+		t.Error("no step progress line names the tail's lag")
+	}
+	// RS-T9a: the run's own group is excluded by name, so a tail that joined a group fails here.
+	cl, err := kgo.NewClient(kgo.SeedBrokers(os.Getenv("UNDERSTUDY_IT_BOOTSTRAP")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	ls, err := kadm.NewClient(cl).ListGroups(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var left []string
+	for _, g := range ls.Groups() {
+		if strings.HasPrefix(g, "understudy-") && g != own {
+			left = append(left, g)
+		}
+	}
+	t.Logf("after the run: %d groups on the lab, %d understudy- groups other than %s", len(ls.Groups()), len(left), own)
+	if len(left) > 0 {
+		t.Errorf("understudy- groups after the run, besides the run's own: %v", left)
+	}
+}
+
+// K3: the tail falls behind. Its memory share is 16 KiB a partition (a 96 KiB budget), and the
+// bracket test's 500,000 B/s producer quota holds 50x of Datagen (about 1.6 MB/s), so the
+// producer's buffer fills and the tail pauses at its share. Scheduled still counts 50 × what
+// arrived, more than the tail fetched, so the step falls behind schedule and the tail's pauses
+// are named last. p99Ms is 60 s so a full buffer's slow acks don't make it "the cluster
+// acknowledged…" (keepup.go's judge checks that first). Catch-up is on: keep-up's only step
+// failed, so it isn't run, but it records D10's rate, the mean arrival rate over the window.
+func TestLiveShadowFallingBehindIsCaught(t *testing.T) {
+	tailBudget = 96 << 10
+	t.Cleanup(func() { tailBudget = 0 })
+	cl, err := kgo.NewClient(kgo.SeedBrokers(os.Getenv("UNDERSTUDY_IT_BOOTSTRAP")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cl.Close) // registered before the quota's removal, so it runs after it
+	setClientQuota(t, kadm.NewClient(cl), "understudy-replay", "producer_byte_rate", quotaBytesPerSec)
+	r, out := liveShadow(t, shadowSetup{name: "it-shadow-behind", multiples: "[50]", catchUp: true, p99Ms: 60000})
+	if r.Status != "complete" || r.KeepUp == nil || len(r.KeepUp.Steps) != 1 || r.KeepUp.Steps[0].Tail == nil {
+		t.Fatalf("status %q (%s), keep-up %+v; want complete, one step with a tail", r.Status, r.Reason, r.KeepUp)
+	}
+	st := r.KeepUp.Steps[0]
+	tw, snd, why := *st.Tail, st.Send, st.Verdict.Reasons
+	fetched := tw.Arrived - (tw.LagEnd - tw.LagStart)
+	t.Logf("50x: %s %q; tail %+v; scheduled %d (%+.2f%% of 50 × arrived), sent %d, acked %d, 50 × fetched %d; send delay p99 %.0f ms, ack p99 %.0f ms, throttled %+v",
+		st.Verdict.Status, why, tw, snd.Scheduled, (float64(snd.Scheduled)/(50*float64(tw.Arrived))-1)*100, snd.Sent, snd.Acked, 50*fetched,
+		snd.Delay.P99, snd.Ack.P99, snd.ThrottledMs)
+	if !slices.ContainsFunc(why, func(s string) bool { return strings.HasPrefix(s, "fell behind schedule") }) {
+		t.Errorf("reasons %q, want one starting \"fell behind schedule\"", why)
+	}
+	if tw.LagEnd <= 1000 {
+		t.Errorf("tail lag at the window's end %d, want above 1000: the tail didn't fall behind", tw.LagEnd)
+	}
+	if !near(float64(snd.Scheduled), 50*float64(tw.Arrived), 0.03) || snd.Scheduled <= 50*fetched+1000 {
+		t.Errorf("scheduled %d, want within 3%% of 50 × the %d arrived, and above 50 × the %d fetched + 1000", snd.Scheduled, tw.Arrived, fetched)
+	}
+	if tw.BudgetPausedSeconds <= 0 || len(why) == 0 || !strings.HasPrefix(why[len(why)-1], "Understudy's tail was paused ") {
+		t.Errorf("budget-paused seconds %d, reasons %q; want above 0, and the last reason naming the tail's pauses", tw.BudgetPausedSeconds, why)
+	}
+	// D10, live: catch-up's rate is the mean arrival rate over keep-up's windows.
+	a, z := fullSeconds(st.WindowStart, st.WindowEnd)
+	rate := float64(tw.Arrived) / float64(z-a)
+	cu := r.CatchUp
+	if cu == nil || cu.Status != "not run" || !strings.Contains(cu.Verdict, "no keep-up step at 1× or above passed") || !(cu.PeakRate > 0) || cu.PeakRate != rate {
+		t.Errorf("catch-up = %+v; want not run after the failed step, at a peak rate of %.3f records/s (%d arrived over %d s)", cu, rate, tw.Arrived, z-a)
+	}
+	if !strings.Contains(out, "\ncatch-up: ⚠️ Catch-up: not run: ") {
+		t.Error("output has no catch-up line")
+	}
+}
+
+// K3b (S4: the hollow pass the anti-goal names): a 24 s pause from 2 s into a 30 s window holds
+// every arrival, and the tail's 16 KiB share a partition fills and pauses it, so its lag grows.
+// At the flush, 26 s in, the cap lets the trailing 10 s window's arrivals plus 20% through: the
+// tail is still about 12 s behind and the cap holds it to the end. What it fetched is sent on
+// time, so without goal 5's adjustment this step would pass. With it, Scheduled counts what
+// arrived: the step falls behind schedule, on no sign of the cluster's saturation, so it is
+// inconclusive (Understudy itself may be the limit), and the tail's pauses are named last.
+func TestLiveShadowPauseOverflowIsUnderstudysLimit(t *testing.T) {
+	tailBudget = 96 << 10
+	t.Cleanup(func() { tailBudget = 0 })
+	r, out := liveShadow(t, shadowSetup{name: "it-shadow-pause", multiples: "[1]", p99Ms: 60000,
+		timing: Timing{Warmup: 5 * time.Second, Step: 30 * time.Second}, conditions: "    events:\n      - at: 2s\n        pause: 24s\n"})
+	if r.Status != "complete" || r.KeepUp == nil || len(r.KeepUp.Steps) != 1 || r.KeepUp.Steps[0].Tail == nil {
+		t.Fatalf("status %q (%s), keep-up %+v; want complete, one step with a tail", r.Status, r.Reason, r.KeepUp)
+	}
+	st := r.KeepUp.Steps[0]
+	tw, snd, why := *st.Tail, st.Send, st.Verdict.Reasons
+	t.Logf("1x: %s %q; tail %+v; scheduled %d (%+.2f%% of arrived), sent %d, acked %d; send delay p99 %.0f ms, ack p99 %.0f ms; events %+v",
+		st.Verdict.Status, why, tw, snd.Scheduled, (float64(snd.Scheduled)/float64(tw.Arrived)-1)*100, snd.Sent, snd.Acked,
+		snd.Delay.P99, snd.Ack.P99, st.Events)
+	if st.Verdict.Status != "inconclusive" {
+		t.Errorf("status %s, want inconclusive", st.Verdict.Status)
+	}
+	if !slices.ContainsFunc(why, func(s string) bool {
+		return strings.HasPrefix(s, "fell behind schedule") && strings.Contains(s, "Understudy itself may be the limit")
+	}) {
+		t.Errorf("reasons %q, want one that fell behind schedule with Understudy itself the limit", why)
+	}
+	if len(why) == 0 || !strings.HasPrefix(why[len(why)-1], "Understudy's tail was paused ") || !strings.Contains(why[len(why)-1], "at its memory share") {
+		t.Errorf("reasons %q, want the last to name the tail's pauses at its memory share", why)
+	}
+	if tw.BudgetPausedSeconds < 15 || tw.CapPausedSeconds < 1 || tw.LagEnd <= 5000 {
+		t.Errorf("tail %+v, want at least 15 s paused at its share, 1 s by the cap, and a lag above 5000 at the end", tw)
+	}
+	if !near(float64(snd.Scheduled), float64(tw.Arrived), 0.03) {
+		t.Errorf("scheduled %d, want within 3%% of the %d arrived", snd.Scheduled, tw.Arrived)
+	}
+	// D8: shadow's conditions have no loop (Config.KeepUpConditions), so neither the terminal
+	// line nor the verdict says the window replays once.
+	if line := "keep-up: conditions on every step, timed from each window's start: pause at 2s (24s); catch-up and broker-loss replay without them"; !strings.Contains(out, "\n"+line+"\n") {
+		t.Errorf("output has no line %q", line)
+	}
+	if suffix := " Steps ran under source.conditions: a pause."; !strings.HasSuffix(r.KeepUp.Verdict, suffix) {
+		t.Errorf("keep-up verdict %q, want it to end with %q", r.KeepUp.Verdict, suffix)
+	}
+}
+
+// K7: an idle source, a fresh empty topic, for 45 s. Preflight warns with D9's text, and the
+// step is inconclusive, not failed: nothing was scheduled. An idle poll is no error, so the
+// tail's call ends at the step's end, not in a replay error that would abort the run. The
+// cluster's rack is set, and the lab's broker reports none: the rack check warns. Catch-up is
+// on and records D10's rate, 0; it isn't run, and for the first of its gate's reasons, since
+// no step passed (RS-T6b's own reason needs a passing step: the stragglers test below).
+func TestLiveShadowIdleTopicIsInconclusive(t *testing.T) {
+	r, _ := liveShadow(t, shadowSetup{name: "it-shadow-idle", idle: true, partitions: 3, multiples: "[1]", catchUp: true, rack: "it-rack",
+		timing: Timing{Warmup: 5 * time.Second, Step: 40 * time.Second}})
+	want := Check{Name: "arrival", Status: "warn", Detail: "the source topics received nothing in 10 s: steps may have nothing to send"}
+	if c := checkNamed(r, "arrival"); c != want {
+		t.Errorf("arrival check %+v, want %+v", c, want)
+	}
+	rack := Check{Name: "rack", Status: "warn", Detail: `no source broker reports rack "it-rack" (racks []): each partition's leader serves the tail`}
+	if c := checkNamed(r, "rack"); c != rack || r.Replay == nil || r.Replay.Rack != "it-rack" {
+		t.Errorf("rack check %+v, replay %+v; want %+v and the replay's rack it-rack", c, r.Replay, rack)
+	}
+	if r.Status != "complete" || r.Reason != "" || r.KeepUp == nil || len(r.KeepUp.Steps) != 1 {
+		t.Fatalf("status %q (%q), keep-up %+v; want complete with no reason, one step", r.Status, r.Reason, r.KeepUp)
+	}
+	st := r.KeepUp.Steps[0]
+	t.Logf("1x: %s %q; tail %+v; scheduled %d, sent %d", st.Verdict.Status, st.Verdict.Reasons, st.Tail, st.Send.Scheduled, st.Send.Sent)
+	if st.Verdict.Status != "inconclusive" || !slices.Contains(st.Verdict.Reasons, "nothing was scheduled in the window") {
+		t.Errorf("step %s %q, want inconclusive: nothing was scheduled in the window", st.Verdict.Status, st.Verdict.Reasons)
+	}
+	if st.Tail == nil || st.Tail.Arrived != 0 || st.Tail.LagEnd != 0 {
+		t.Errorf("tail %+v, want one with nothing arrived and no lag", st.Tail)
+	}
+	if cu := r.CatchUp; cu == nil || cu.Status != "not run" || cu.PeakRate != 0 || !strings.Contains(cu.Verdict, "no keep-up step at 1× or above passed") {
+		t.Errorf("catch-up = %+v; want not run, since no step passed, at a peak rate of 0", cu)
+	}
+}
+
+// RS-T6b, live: a step can pass on stragglers while nothing arrives in its window. An idle
+// topic gets 60 records once, a second into the step's warmup, under up to 8 s of jitter, so
+// most are due in the window though they arrived before it. The 1x step passes with
+// tail.arrived 0, so catch-up's rate (D10) is 0 and catch-up is not run, for that reason. The
+// baseline is 5 s so that a catch-up that does run (the mutant) ends sooner.
+func TestLiveShadowStragglersAloneLeaveCatchUpNotRun(t *testing.T) {
+	r, _ := liveShadow(t, shadowSetup{name: "it-shadow-straggle", idle: true, partitions: 3, multiples: "[1]", catchUp: true,
+		conditions: "    jitterMs: 8000\n", seed: 5252, stragglers: 60,
+		timing: Timing{Warmup: 5 * time.Second, Step: 20 * time.Second, Baseline: 5 * time.Second}})
+	if r.Status != "complete" || r.KeepUp == nil || len(r.KeepUp.Steps) != 1 || r.KeepUp.Steps[0].Tail == nil {
+		t.Fatalf("status %q (%s), keep-up %+v; want complete, one step with a tail", r.Status, r.Reason, r.KeepUp)
+	}
+	st := r.KeepUp.Steps[0]
+	t.Logf("1x: %s %q; tail %+v; scheduled %d, sent %d, acked %d", st.Verdict.Status, st.Verdict.Reasons, *st.Tail, st.Send.Scheduled, st.Send.Sent, st.Send.Acked)
+	// The setup: the stragglers were due in the window and arrived before it, and the step passed.
+	if st.Tail.Arrived != 0 || st.Send.Scheduled == 0 || st.Verdict.Status != "pass" {
+		t.Fatalf("1x %s, tail arrived %d, scheduled %d; want a pass on stragglers alone (0 arrived, some scheduled)",
+			st.Verdict.Status, st.Tail.Arrived, st.Send.Scheduled)
+	}
+	want := "⚠️ Catch-up: not run: the live topics received nothing in keep-up's windows."
+	if cu := r.CatchUp; cu == nil || cu.Status != "not run" || cu.Verdict != want || cu.PeakRate != 0 {
+		t.Errorf("catch-up = %+v; want not run at a peak rate of 0: %q", cu, want)
+	}
+}
