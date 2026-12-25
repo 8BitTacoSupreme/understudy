@@ -121,7 +121,8 @@ only read access to the live topic.
      so the step schedules M× the arrivals of a window shifted by up to `jitterMs`. On a steady
      source that is M× what arrived: within 1% in
      `TestLiveShadowJitterWithinTheWarmupSchedulesWhatArrived` (Datagen at 1×, 4 s of jitter, a
-     5 s warmup, a 20 s step). A source whose rate changes moves it by the difference between
+     5 s warmup, a 60 s step: at 20 s the two 4 s edges' noise put the 1% bound at about 2 sd,
+     FM5-10). A source whose rate changes moves it by the difference between
      its arrivals over the `jitterMs` before the window and over the window's last `jitterMs`,
      at most about `jitterMs` / the step's length times that change. Over the default 20-minute
      step, a rate 20% higher at the window's end leaves Scheduled under 0.1% below M× what

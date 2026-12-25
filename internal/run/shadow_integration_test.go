@@ -697,13 +697,16 @@ func TestLiveShadowStragglersAloneLeaveCatchUpNotRun(t *testing.T) {
 	}
 }
 
-// FM5-1's known answer: under a jitter the warmup covers, a step schedules what arrived. A busy
-// partition's clock carries each record about jitterMs late, so the window's first sends are the
-// warmup's last 4 s of arrivals, standing in for the window's own last 4 s, which land past its
-// end. On Datagen at 1x, with 4 s of jitter and the 5 s warmup, the step schedules within 1% of
-// what arrived in its window, and passes.
+// FM5-1's known answer: on Datagen at 1x, with 4 s of jitter, the 5 s warmup and a 60 s step,
+// the step schedules within 1% of what arrived in its window, and passes. A busy partition's
+// clock carries each record about jitterMs late, so the window's first sends are the warmup's
+// last 4 s of arrivals, and its own last 4 s land past its end: the shift moves the counted
+// window by up to jitterMs. On Datagen's steady rate the two 4 s edges differ only by their
+// Poisson noise, about 77 records: 0.5% of a 20 s step, which put the 1% bound at about 2 sd
+// (FM5-10), and under 0.2% of a 60 s one.
 func TestLiveShadowJitterWithinTheWarmupSchedulesWhatArrived(t *testing.T) {
-	r, _ := liveShadow(t, shadowSetup{name: "it-shadow-jitter", multiples: "[1]", conditions: "    jitterMs: 4000\n", seed: 4242})
+	r, _ := liveShadow(t, shadowSetup{name: "it-shadow-jitter", multiples: "[1]", conditions: "    jitterMs: 4000\n", seed: 4242,
+		timing: Timing{Warmup: 5 * time.Second, Step: 60 * time.Second}})
 	if c := checkNamed(r, "conditions"); c.Status != "pass" || !strings.HasPrefix(c.Detail, "jitter up to 4000 ms (seed 4242)") {
 		t.Errorf("conditions check %+v, want a pass with 4000 ms of jitter", c)
 	}
