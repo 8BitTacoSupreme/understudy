@@ -473,7 +473,9 @@ small next to the step.
 and at preflight (against the run's warmup), and says the warmup it needs or the jitter it
 allows. Under `loop: false` the window is one pass in a call of its own, so nothing stands in
 for the sends jitter carries past its end: there `jitterMs` is also held to a hundredth of the
-shortest pass, so at most about 1% of a pass's sends land past its window, the share of a
+shortest pass. That bound is in time: the sends that land past a pass's window are those of at
+most its last hundredth, about 1% of its length, which is about 1% of its sends when that
+hundredth runs at the pass's average rate (more when the pass ends busier), the share of a
 window's scheduled records the judge already lets go unsent (`keptSchedule`, 0.99).
 `warmupMinutes` is held to 153722867, the longest warmup a duration holds, and the comparison
 is in milliseconds, so no `jitterMs` reaches a duration it would wrap. *Cost if wrong:* a fit check at Load refuses files

@@ -744,11 +744,13 @@ func (cd *Conditions) CheckFit(f Fit) []string {
 			}
 		}
 	}
-	// FM5-1: a send is up to jitterMs late, and a busy partition's clock carries each of its
-	// records about that late, so a window's first sends are the traffic of the jitterMs before
-	// it. A warmup at least that long sends them, and they stand in for the window's last
-	// stretch, which lands past its end, so the window carries a step's worth. The comparison is
-	// in milliseconds, so no jitterMs wraps a duration here, and no jitter it lets through is
+	// FM5-1, FM5-7: a send is up to jitterMs late, and a busy partition's clock carries each of
+	// its records about that late, so a looped or shadow window's first sends are the traffic of
+	// the jitterMs before it. A warmup at least that long sends them, and they stand in for the
+	// window's last stretch, which lands past its end, so the window counts a window shifted by
+	// up to jitterMs: a step's worth on a steady source, and off by about jitterMs / f.Step
+	// times any change in the rate between those two stretches. The comparison is in
+	// milliseconds, so no jitterMs wraps a duration here, and no jitter it lets through is
 	// longer than a warmup, which checkTests holds to a duration (FM5-2).
 	if j, most := int64(cd.JitterMs), f.Warmup.Milliseconds(); j > most {
 		const why = "%d ms is longer than the %v warmup before each step's window: a send is up to jitterMs late, " +

@@ -188,6 +188,10 @@ only read access to the live topic.
 
 - Any write to the source cluster: no records, groups, offsets, configs or quotas.
 - A step that passes while Understudy delivered less than M× what arrived on the source.
+  *Amended 2026-12-25 after /falsify M5 (FM5-7):* with `jitterMs`, this holds up to the jitter
+  shift D8 describes: Scheduled is M× the arrivals of a window shifted by up to `jitterMs`, so
+  on a source whose rate changes over the step it can sit up to about `jitterMs` / the step's
+  length times that change below M× what arrived (Ruling D8, `jitterMs`).
 - Memory that grows with the source's rate or a pause's length past the tail's budget.
 
 ## Approaches
