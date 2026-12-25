@@ -28,7 +28,7 @@ internal/run/readerskew.go	Impossible: gt.Impossible}	Impossible: 0}	./internal/
 internal/run/readerskew.go	return s.groupE2E.Seconds()	return s.obs.Seconds()	./internal/run/	unit	-run ^TestGroupSecondsAreTheGroupsStore$
 internal/run/readerskew.go	if s.groupE2E == nil {\n\t\treturn nil\n\t}	// no nil guard	./internal/run/	unit	-run ^TestGroupSecondsAreTheGroupsStore$
 internal/run/readerskew.go	if g.Missed > 0 {	if g.Missed >= 0 {	./internal/run/	unit	-run ^TestGroupProgress$
-internal/run/result.go	const ResultSchemaVersion = 10	const ResultSchemaVersion = 8	./internal/run/	unit	-run ^TestResultSchemaVersionIs10$
+internal/run/result.go	const ResultSchemaVersion = 11	const ResultSchemaVersion = 8	./internal/run/	unit	-run ^TestResultSchemaVersionIs11$
 internal/run/keepup.go	json:"group_e2e"	json:"groupE2E"	./internal/run/	unit	-run ^TestGroupE2EJSONNames$
 internal/run/readerskew.go	json:"cap_reached"	json:"capReached"	./internal/run/	unit	-run ^TestGroupE2EJSONNames$
 internal/run/keepup.go	snd := s.Send	snd := s.Send\n\tif s.GroupE2E.Missed > 0 {\n\t\tu("the group missed %d records", s.GroupE2E.Missed)\n\t}	./internal/run/	unit	-run ^TestJudgeIgnoresGroupE2E$

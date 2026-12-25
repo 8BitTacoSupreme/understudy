@@ -92,10 +92,16 @@ func topicRetentions(tunings []kadmin.Tuning, topics []kadmin.Topic, names []str
 	return out
 }
 
-// catchUpGate is "" when catch-up runs, else why it doesn't.
-func catchUpGate(capacityLow, backlogBytes float64, rs []topicRetention) string {
+// catchUpGate is "" when catch-up runs, else why it doesn't. rate is catch-up's peak rate
+// (catchUpRate).
+func catchUpGate(capacityLow, rate, backlogBytes float64, rs []topicRetention) string {
 	if capacityLow < 1 {
 		return "no keep-up step at 1× or above passed"
+	}
+	// Shadow (RS-T6b): a step can pass on a straggler while nothing arrived in any keep-up
+	// window. A peak rate of 0 leaves no backlog to build or clear.
+	if rate <= 0 {
+		return "the live topics received nothing in keep-up's windows"
 	}
 	if len(rs) == 0 {
 		return ""
@@ -273,7 +279,7 @@ func (e *engine) catchUp(ctx context.Context, s *session) (stopped bool) {
 	r, cfg := e.r, e.cfg
 	b := *cfg.Tests.CatchUp.BacklogMinutes
 	m := r.KeepUp.CapacityLow
-	rate := float64(r.Replay.WindowRecords) / e.replay.window.Length.Seconds()
+	rate := catchUpRate(r, e.replay.window.Length)
 	commit := time.Duration(*cfg.Target.Consumers.CommitIntervalMs) * time.Millisecond
 	f := catchUpFacts{Multiple: m, Rate: rate, Limit: 3 * time.Duration(b) * time.Minute, Resolution: e.interval() + commit}
 	cu := &CatchUp{BacklogMinutes: b, BuildMultiple: m, PeakRate: rate, BacklogTargetRecords: int64(float64(b) * 60 * rate),
@@ -289,7 +295,7 @@ func (e *engine) catchUp(ctx context.Context, s *session) (stopped bool) {
 	if c := r.Preflight.Cluster; c != nil {
 		topics = c.Topics
 	}
-	why := catchUpGate(m, float64(b)*60*perSec/m, topicRetentions(r.Tunings, topics, e.topics))
+	why := catchUpGate(m, rate, float64(b)*60*perSec/m, topicRetentions(r.Tunings, topics, e.topics))
 	if why != "" {
 		cu.Status, cu.Verdict = "not run", "⚠️ Catch-up: not run: "+why+"."
 		e.logf("catch-up: %s", cu.Verdict)

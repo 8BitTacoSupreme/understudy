@@ -2,6 +2,7 @@ package run
 
 import (
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -199,6 +200,25 @@ func TestAnalyzeStepCutsHostToTheWindow(t *testing.T) {
 	}
 	if st.Host.CPUs != runtime.NumCPU() {
 		t.Errorf("host CPUs = %d, want %d", st.Host.CPUs, runtime.NumCPU())
+	}
+}
+
+// S1, S3: in shadow a second's scheduled count is adjusted by the growth of the tail's lag, so
+// a second the tail caught up in can be below zero. The series keeps it as it is.
+func TestShadowSeriesKeepsANegativeScheduled(t *testing.T) {
+	sends := []replay.SendSecond{
+		{Unix: t0.Unix(), Scheduled: 120},
+		{Unix: t0.Unix() + 1, Scheduled: -40},
+		{Unix: t0.Unix() + 2},
+	}
+	var got []float64
+	for _, p := range series(nil, nil, nil, nil, nil, sends, warmupThen(t0), nil) {
+		if p.Source == "replay" && p.Metric == "scheduled" {
+			got = append(got, p.Value)
+		}
+	}
+	if want := []float64{120, -40, 0}; !slices.Equal(got, want) {
+		t.Errorf("replay/scheduled points = %v, want %v", got, want)
 	}
 }
 

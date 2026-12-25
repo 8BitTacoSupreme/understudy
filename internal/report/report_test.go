@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -240,6 +241,100 @@ func keepUpSample() *run.Result {
 		Producer: map[string]string{"linger.ms": "5 (ProducerLinger)", "acks": "all (RequiredAcks)"},
 		Reader:   map[string]string{"read.ahead.bytes": "268435456 (the whole step)"}}
 	return r
+}
+
+// shadowSample is keepUpSample as a shadow run: the live understudy.m1.datagen of cluster lab
+// tailed into understudy-it-dst at 812 records/s, on another cluster than the target's.
+func shadowSample() *run.Result {
+	r := keepUpSample()
+	r.Config.Source.Mode = "shadow"
+	q, rate := 20.0, 812.0
+	r.Replay = &run.ReplayInfo{Mode: "shadow", SourceCluster: "lab", Rack: "rack-12", QuotaPercent: &q, ArrivalPerSec: &rate,
+		Routes:   []replay.Route{{Source: "understudy.m1.datagen", Target: "understudy-it-dst", SourcePartitions: 6, TargetPartitions: 6, KeepPartition: true}},
+		Producer: map[string]string{"linger.ms": "5 (ProducerLinger)"},
+		Reader:   replay.TailSettings("rack-12", q)}
+	return r
+}
+
+// S3: shadow has no window, so the section says what was tailed and at what rate, and the
+// reader's sentence stays.
+func TestKeepUpShadowReplayLine(t *testing.T) {
+	md := Markdown(shadowSample())
+	const want = "Tailed understudy.m1.datagen (cluster lab) into understudy-it-dst, in steps of 5 s warmup + 20 s window; the source topics received 812 records/s when preflight sampled them.\n" +
+		"The replay reader opened 5 broker connections on cluster lab (one client per step; steps.csv has each step's count).\n"
+	if !strings.Contains(md, want) {
+		t.Errorf("report.md lacks %q", want)
+	}
+	if strings.Contains(md, "Replayed ") {
+		t.Error("report.md of a shadow run says Replayed")
+	}
+}
+
+// D8: on a live tail every condition is a delay, so shadow's note and sentence say nothing of
+// mirror's looped or one-pass windows, though Load defaults shadow's loop to false.
+func TestKeepUpShadowConditionsNote(t *testing.T) {
+	r := shadowSample()
+	loop := false
+	r.Config.Source.Conditions = &config.Conditions{Loop: &loop, Events: []config.Event{{At: "8s", Pause: "3s"}}}
+	md := Markdown(r)
+	const note = "On a live tail every condition is a delay, timed from the start of each keep-up step's window: catch-up, broker-loss and no-loss's drain tail without them. A pause holds what arrives during it and sends it at its end; a burst holds what arrives during its compress and sends it within that compress's last into, so nothing after it moves. Jitter delays each record by up to jitterMs before either, and each partition still sends in log order. A held record is held once, whatever the multiple: its copies are made as it is sent. A hold that fills the tail's memory share pauses that partition's fetching, so the rest waits on the source and is caught up under source.quotaPercent."
+	if !strings.Contains(md, "\n\n"+note+"\n\n") {
+		t.Errorf("report.md lacks shadow's note as its own paragraph:\n  %q", note)
+	}
+	for _, s := range []string{"brings the rest forward", "Windows differ in length", "replays the window once", "one pass of the window"} {
+		if strings.Contains(md, s) {
+			t.Errorf("report.md of a shadow run says %q", s)
+		}
+	}
+	if want := "Each keep-up step ran under source.conditions, timed from its window's start: pause at 8s (3s). Catch-up and broker-loss replay without them.\n"; !strings.Contains(md, want) {
+		t.Errorf("report.md lacks the conditions sentence %q", want)
+	}
+}
+
+func TestShadowSameClusterLine(t *testing.T) {
+	const want = "\n\nThe source topics are on the target cluster, so tailing them added outbound load equal to their arrival rate (ADR-0004).\n"
+	r := shadowSample()
+	if md := Markdown(r); strings.Contains(md, "The source topics are on the target cluster") {
+		t.Error("report.md of a source on another cluster says it is on the target's")
+	}
+	r.Replay.SameCluster = true
+	md := Markdown(r)
+	if !strings.Contains(md, want) {
+		t.Errorf("report.md lacks %q", want)
+	}
+	if strings.Contains(md, "reading them added outbound load equal to the replay rate") {
+		t.Error("report.md of a shadow run has mirror's same-cluster sentence")
+	}
+}
+
+// S3: shadow adds no column to steps.csv, summary.csv or timeseries.csv; the tail's settings
+// reach tunings.csv as replay-reader rows.
+func TestShadowCSVsKeepTheirColumns(t *testing.T) {
+	mirror, shadow := keepUpSample(), shadowSample()
+	for _, c := range []struct {
+		name string
+		of   func(*run.Result) [][]string
+	}{{"steps.csv", steps}, {"summary.csv", summary}, {"timeseries.csv", timeseries}} {
+		if got, want := c.of(shadow)[0], c.of(mirror)[0]; !slices.Equal(got, want) {
+			t.Errorf("%s header = %v, want mirror's %v", c.name, got, want)
+		}
+	}
+	s := summary(shadow)
+	if i := slices.Index(s[0], "mode"); i < 0 || s[1][i] != "shadow" {
+		t.Errorf("summary.csv: header %v, row %v; want the mode cell %q", s[0], s[1], "shadow")
+	}
+	rows := map[string]string{}
+	for _, row := range tunings(shadow) {
+		if row[0] == "replay-reader" && row[1] == "understudy-replay-reader" {
+			rows[row[2]] = row[3]
+		}
+	}
+	if got, want := rows["client.rack"], "rack-12 (Rack)"; got != want {
+		t.Errorf("tunings.csv client.rack = %q, want %q", got, want)
+	}
+	if got, want := rows["fetch.cap"], "20% over each partition's arrival rate, "; !strings.HasPrefix(got, want) {
+		t.Errorf("tunings.csv fetch.cap = %q, want it to start %q", got, want)
+	}
 }
 
 // A step measured as never throttled is a real 0: 0.0 in the report, 0 in steps.csv.

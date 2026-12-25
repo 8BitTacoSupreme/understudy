@@ -1,0 +1,257 @@
+# Mutations for shadow replay (M5 5.2): the copies, the live timeline, the cap, the scheduled adjustment, the tail, preflight, the session and the outputs.
+# Columns (TAB-separated): file, old, new, package[, tags[, go test args]].
+# Rows tagged integration need the all-in-one lab and UNDERSTUDY_IT_BOOTSTRAP=localhost:9092; run them 3 times. Rows whose -run names TestLab3 run only on the 3-broker lab (make it-lab3's env).
+internal/config/config.go	if f.Live {	if false {	./internal/config/
+internal/config/config.go	return s.At + s.Pause + s.Compress	return s.At + s.Pause	./internal/config/
+internal/config/config.go	if !f.Live && cd.Loop != nil && !*cd.Loop {	if cd.Loop != nil && !*cd.Loop {	./internal/config/
+internal/config/config.go	if end := f.end(spans[i-1]); spans[i].At < end {	if end := spans[i-1].End(); spans[i].At < end {	./internal/config/
+internal/config/config.go	if end := f.end(sp); window >= 0 && end > window*9/10 {	if end := sp.End(); window >= 0 && end > window*9/10 {	./internal/config/
+internal/config/config.go	if c.Source.Mode == "shadow" && len(errs) == 0 {	if false {	./internal/config/
+internal/config/config.go	Scrape: ScrapeInterval, Live: true})	Scrape: ScrapeInterval, Live: false})	./internal/config/
+internal/config/config.go	cp.Loop = nil	// cp.Loop = nil	./internal/config/
+internal/config/config.go	if cd == nil || c.Source.Mode != "shadow" {	if cd == nil || c.Source.Mode == "shadow" {	./internal/config/
+internal/config/config.go	if c.Source.Mode == "observe" {	if c.Source.Mode == "observe" || c.Source.Mode == "shadow" {	./internal/config/
+internal/config/config.go	yaml:"rack" json:"rack,omitempty"	yaml:"racks" json:"rack,omitempty"	./internal/config/
+internal/config/config.go	yaml:"rack" json:"rack,omitempty"	yaml:"rack" json:"-"	./internal/config/
+internal/config/config.go	if c.replays() && *c.Tests.CatchUp.Enabled	if c.Source.Mode == "mirror" && *c.Tests.CatchUp.Enabled	./internal/config/
+# Task 2: copies by a frozen draw (D2), the live timeline (D8), the cap's allowance (S2), the scheduled adjustment (S1), sendCopiesAt and the order per copy (D3).
+internal/replay/shadow.go	whole := math.Floor(m)	whole := math.Ceil(m)	./internal/replay/	unit	-run ^TestCopies$
+internal/replay/shadow.go	< frac {	> frac {	./internal/replay/	unit	-run ^TestCopies$
+internal/replay/shadow.go	n++	// no extra copy	./internal/replay/	unit	-run ^TestCopies$
+internal/replay/shadow.go	{copyKey, uint64(partition), uint64(offset)}	{uint64(partition), uint64(offset)}	./internal/replay/	unit	-run ^TestCopyDrawIsFrozen$
+internal/replay/shadow.go	if x < e.At+e.Pause {	if x <= e.At+e.Pause {	./internal/replay/	unit	-run ^TestTimelineLiveBoundaries$
+internal/replay/shadow.go	return e.At + e.Compress - e.Into + time.Duration(	return e.At + e.Compress + time.Duration(	./internal/replay/	unit	-run ^(TestTimelineLiveBoundaries|TestTimelineNeverSendsEarly)$
+internal/replay/shadow.go	out[i].Start.Add(e.Compress)	out[i].Start.Add(e.Into)	./internal/replay/	unit	-run ^TestTimelineRealized$
+internal/replay/shadow.go	return max(1, arrived+int64(math.Floor(surplus)))	return arrived + int64(math.Floor(surplus))	./internal/replay/	unit	-run ^TestAllowance$
+internal/replay/shadow.go	return max(1, arrived)	return arrived	./internal/replay/	unit	-run ^TestAllowance$
+internal/replay/shadow.go	min(elapsed, 10*time.Second)	(10*time.Second)	./internal/replay/	unit	-run ^TestAllowance$
+internal/replay/shadow.go	q / 100 * rate	q * rate	./internal/replay/	unit	-run ^TestAllowance$
+internal/replay/shadow.go	if elapsed <= 0 {\n\t\treturn max(1, arrived)\n\t}	// no guard	./internal/replay/	unit	-run ^TestAllowance$
+internal/replay/shadow.go	return int64(math.Round(m*float64(now))) - int64(math.Round(m*float64(prev)))	return int64(math.Round(m*float64(now-prev)))	./internal/replay/	unit	-run ^TestAdjustmentTelescopes$
+internal/replay/producer.go	s.bucket(sec).Scheduled += n	s.bucket(sec).Scheduled += 1	./internal/replay/	unit	-run ^TestStatsAddScheduled
+internal/replay/shadow.go	step.Err() != nil {\n\t\tp.pastEnd.Add(int64(n))	step.Err() != nil {\n\t\tp.pastEnd.Add(1)	./internal/replay/	unit	-run ^TestSendCopiesAtCountsEveryCopyPastTheEnd$
+internal/replay/shadow.go	t.Stop()\n\t\t\tp.pastEnd.Add(int64(n))	t.Stop()\n\t\t\tp.pastEnd.Add(1)	./internal/replay/	unit	-run ^TestSendCopiesAtCountsEveryCopyPastTheEnd$
+internal/replay/shadow.go	for i := range int64(n) {	for i := range int64(min(n, 1)) {	./internal/replay/	unit	-run ^TestSendCopiesAtSendsEveryCopyWhenDue$
+internal/replay/joiner.go	if j.perCopy {	if false {	./internal/replay/	unit	-run ^TestJoinerOrdersEachCopyOnItsOwn$
+internal/replay/joiner.go	if j.perCopy {	if true {	./internal/replay/	unit	-run ^TestJoinerOrdersEachCopyOnItsOwn$
+internal/replay/joiner.go	o.copy = src.Copy	o.copy = src.Offset	./internal/replay/	unit	-run ^TestJoinerOrdersEachCopyOnItsOwn$
+# Task 3: the tail's partitions: copies queued at fetch, the memory share (goal 9) and the cap (S2).
+internal/replay/tail.go	if n == 0 {	if false {	./internal/replay/	unit	-run ^TestTailPartQueuesCopies$
+internal/replay/tail.go	pt.next = rec.Offset + 1\n\t\tn := copies(c.m, pt.th, pt.p, rec.Offset)\n\t\tif n == 0 {\n\t\t\tcontinue // a fractional multiple's unselected record (D2)\n\t\t}	n := copies(c.m, pt.th, pt.p, rec.Offset)\n\t\tif n == 0 {\n\t\t\tcontinue // a fractional multiple's unselected record (D2)\n\t\t}\n\t\tpt.next = rec.Offset + 1	./internal/replay/	unit	-run ^TestTailPartQueuesCopies$
+internal/replay/tail.go	pt.fetched[sec] += int64(len(recs))	pt.fetched[sec]++	./internal/replay/	unit	-run ^TestTailPartQueuesCopies$
+internal/replay/tail.go	pt.maxTake = max(pt.maxTake, int64(len(recs)))	pt.maxTake = int64(len(recs))	./internal/replay/	unit	-run ^TestTailPartQueuesCopies$
+internal/replay/tail.go	due := c.start.Add(pt.clock.Next(at))	due := c.start.Add(at)	./internal/replay/	unit	-run ^TestTailPartDueFollowsTheLiveTimeline$
+internal/replay/tail.go	liveAt(c.events, x+	liveAt(nil, x+	./internal/replay/	unit	-run ^TestTailPartDueFollowsTheLiveTimeline$
+internal/replay/tail.go	x+c.jitter.draw(pt.th, pt.p, rec.Offset, 0)	x	./internal/replay/	unit	-run ^TestTailPartDueFollowsTheLiveTimeline$
+internal/replay/tail.go	c.stats.addScheduled(due.Unix(), int64(n))	c.stats.addScheduled(now.Unix(), int64(n))	./internal/replay/	unit	-run ^TestTailPartDueFollowsTheLiveTimeline$
+internal/replay/tail.go	pt.counts[ev] += int64(n)	pt.counts[ev]++	./internal/replay/	unit	-run ^TestTailPartDueFollowsTheLiveTimeline$
+internal/replay/tail.go	if due.Before(c.end) {	if true {	./internal/replay/	unit	-run ^TestTailPartSchedulesOnlyBeforeTheEnd$
+internal/replay/tail.go	if pt.queued >= pt.share {	if pt.queued > pt.share {	./internal/replay/	unit	-run ^TestTailPartPausesAtItsShare$
+internal/replay/tail.go	end: next,	end: next + 10,	./internal/replay/	unit	-run ^TestTailPartPausesAtItsShare$
+internal/replay/tail.go	pt.queued <= pt.share/2	pt.queued <= pt.share/4	./internal/replay/	unit	-run ^TestTailPartPausesAtItsShare$
+internal/replay/tail.go	pt.recent(sec) >= pt.allow {	pt.recent(sec) > pt.allow {	./internal/replay/	unit	-run ^TestTailPartCapPausesUntilTheWindowSlides$
+internal/replay/tail.go	for s := sec - capSeconds + 1; s <= sec; s++ {	for s := sec - capSeconds + 2; s <= sec; s++ {	./internal/replay/	unit	-run ^TestTailPartCapPausesUntilTheWindowSlides$
+internal/replay/tail.go	for s := sec - capSeconds + 1; s <= sec; s++ {	for s := sec - capSeconds; s <= sec; s++ {	./internal/replay/	unit	-run ^TestTailPartCapPausesUntilTheWindowSlides$
+internal/replay/tail.go	if pt.capped && (pt.next >= end || pt.recent(sec) < allow) {	if false {	./internal/replay/	unit	-run ^TestTailPartCapPausesUntilTheWindowSlides$
+internal/replay/tail.go	if pt.next < pt.end && pt.recent(sec) >= pt.allow {	if pt.recent(sec) >= pt.allow {	./internal/replay/	unit	-run ^TestTailPartCaughtUpNeverMeetsTheCap$
+internal/replay/tail.go	pt.next < pt.end &&	pt.next <= pt.end &&	./internal/replay/	unit	-run ^TestTailPartCaughtUpNeverMeetsTheCap$
+internal/replay/tail.go	pt.next < pt.end &&	pt.next >= pt.end &&	./internal/replay/	unit	-run ^TestTailPartWithBacklogMeetsTheCap$
+internal/replay/tail.go	pt.end = end	// the sampled end not kept	./internal/replay/	unit	-run ^TestTailPartWithBacklogMeetsTheCap$
+internal/replay/tail.go	(pt.next >= end || pt.recent(sec) < allow)	(pt.recent(sec) < allow)	./internal/replay/	unit	-run ^TestTailPartWithBacklogMeetsTheCap$
+internal/replay/tail.go	if !pt.budget {	if true {	./internal/replay/	unit	-run ^TestTailPartBothReasonsHold$
+internal/replay/tail.go	if !pt.capped {	if true {	./internal/replay/	unit	-run ^TestTailPartBothReasonsHold$
+internal/replay/tail.go	pt.budget, pt.wasBudget = true, true	pt.budget, pt.wasBudget = true, false	./internal/replay/	unit	-run ^TestTailPartCountsPausedSeconds$
+internal/replay/tail.go	pt.capped, pt.wasCapped = true, true	pt.capped, pt.wasCapped = true, false	./internal/replay/	unit	-run ^TestTailPartCountsPausedSeconds$
+internal/replay/tail.go	pt.wasBudget = pt.budget	// the share's flag not reset	./internal/replay/	unit	-run ^TestTailPartCountsPausedSeconds$
+internal/replay/tail.go	pt.wasCapped = pt.capped	// the cap's flag not reset	./internal/replay/	unit	-run ^TestTailPartCountsPausedSeconds$
+internal/replay/tail.go	pt.wasCapped = pt.capped	pt.wasCapped = !pt.capped	./internal/replay/	unit	-run ^TestTailPartIdleNeverPauses$
+internal/replay/tail.go	n += int64(h.n)	n += int64(min(h.n, 1))	./internal/replay/	unit	-run ^TestTailPartRestCountsQueuedCopies$
+internal/replay/tail.go	case pt.more <- struct{}{}:	case <-make(chan struct{}):	./internal/replay/	unit	-run ^TestTailPartPopsInLogOrderUntilTheCallEnds$
+internal/replay/tail.go	if ctx.Err() == nil && len(pt.queue) > 0 {	if len(pt.queue) > 0 {	./internal/replay/	unit	-run ^TestTailPartPopsInLogOrderUntilTheCallEnds$
+internal/replay/tail.go	return shares(2*budget, n)	return shares(budget, n)	./internal/replay/	unit	-run ^TestTailShares$
+# Task 4: the tail's call: its grid samples (the lag's adjustment S1, the allowance S2), the sampler's misses, the window keep-up reads (S4), its settings and copy numbers.
+internal/replay/tail.go	c.stats.addScheduled(sec-1, adj)	// c.stats.addScheduled(sec-1, adj)	./internal/replay/	unit	-run ^TestTailTickSchedulesTheLagsGrowth$
+internal/replay/tail.go	c.stats.addScheduled(sec-1, adj)	c.stats.addScheduled(sec, adj)	./internal/replay/	unit	-run ^TestTailTickSchedulesTheLagsGrowth$
+internal/replay/tail.go	prev = s.ticks[n-1].lag	prev = 0	./internal/replay/	unit	-run ^TestTailTickSchedulesTheLagsGrowth$
+internal/replay/tail.go	; adj != 0 {	; true {	./internal/replay/	unit	-run ^TestTailTickClampsALagBelowZero$
+internal/replay/tail.go	tk.lag += max(0, end-next)	tk.lag += end - next	./internal/replay/	unit	-run ^TestTailTickClampsALagBelowZero$
+internal/replay/tail.go	at.Sub(s.start), t.QuotaPercent)	at.Sub(s.start), 0)	./internal/replay/	unit	-run ^TestTailTickSetsEachPartitionsAllowance$
+internal/replay/tail.go	back, _ := s.at(sec - capSeconds)	back := s.startEnds	./internal/replay/	unit	-run ^TestTailTickSetsEachPartitionsAllowance$
+internal/replay/tail.go	start.Truncate(every).Add(every)	start.Add(every)	./internal/replay/	unit	-run ^TestSampleLoopTicksOnTheGrid$
+internal/replay/tail.go	misses >= 10	misses >= 11	./internal/replay/	unit	-run ^TestSampleLoopFailsAfterTenMisses$
+internal/replay/tail.go	misses = 0	// misses = 0	./internal/replay/	unit	-run ^TestSampleLoopFailsAfterTenMisses$
+internal/replay/tail.go	case <-call.Done():	case <-make(chan struct{}):	./internal/replay/	unit	-run ^TestSampleLoopStopsWhenTheStepDoes$
+internal/replay/tail.go	misses >= 10 && call.Err() == nil	misses >= 10	./internal/replay/	unit	-run ^TestSampleLoopStopsWhenTheStepDoes$
+internal/replay/tail.go	w.Arrived += e - ends0[tp][p]	w.Arrived += ends0[tp][p] - e	./internal/replay/	unit	-run ^TestTailWindow$
+internal/replay/tail.go	if tk := s.ticks[i]; tk.at <= sec {	if tk := s.ticks[i]; tk.at == sec {	./internal/replay/	unit	-run ^TestTailWindow$
+internal/replay/tail.go	if tk.at <= from || tk.at > to {	if tk.at < from || tk.at >= to {	./internal/replay/	unit	-run ^TestTailWindow$
+internal/replay/tail.go	Producer: p, Budget: budget, source: NewStats()}	Producer: p, Budget: budget}	./internal/replay/	unit	-run ^TestTailWindow$
+internal/replay/tail.go	" (the whole call: one even share per partition)"	" (the whole call)"	./internal/replay/	unit	-run ^TestTailSettings$
+internal/replay/tail.go	"a 32nd of the share, at most 1048576 (FetchMaxPartitionBytes)"	"a 16th of the share, at most 1048576 (FetchMaxPartitionBytes)"	./internal/replay/	unit	-run ^TestTailSettings$
+internal/replay/tail.go	" (ConnIdleTimeout)"	" (ConnIdleTimeout: kept)"	./internal/replay/	unit	-run ^TestTailSettings$
+internal/replay/tail.go	clientRack = rack + " (Rack)"	clientRack = rack	./internal/replay/	unit	-run ^TestTailSettings$
+internal/replay/tail.go	"none (Rack unset: each partition's leader serves the tail)"	"none"	./internal/replay/	unit	-run ^TestTailSettings$
+internal/replay/tail.go	"%g%% over each partition's arrival rate	"%g over each partition's arrival rate	./internal/replay/	unit	-run ^TestTailSettings$
+internal/replay/tail.go	t.copies += int64(math.Ceil(m))	t.copies += int64(math.Floor(m))	./internal/replay/	unit	-run ^TestTailCopyNumbersContinueAcrossCalls$
+internal/replay/tail.go	func (t *Tail) PassLength(multiple float64, c Conditions) time.Duration { return 0 }	func (t *Tail) PassLength(multiple float64, c Conditions) time.Duration { return time.Second }	./internal/replay/	unit	-run ^TestTailPassLengthIsZero$
+internal/replay/tail.go	if err != nil {\n\t\treturn Ran{}, fmt.Errorf("replay tail: reading the source's start offsets	if false {\n\t\treturn Ran{}, fmt.Errorf("replay tail: reading the source's start offsets	./internal/replay/	unit	-run ^TestTailCallFailsWithoutASource$
+# Task 5: preflight in shadow: the arrival sample, the rack check, the conditions against the step window.
+internal/run/shadow.go	grown += max(0, a.Offset-b.Offset)	grown += max(0, b.Offset-a.Offset)	./internal/run/	unit	-run ^TestArrivalRate$
+internal/run/shadow.go	grown += max(0, a.Offset-b.Offset)	grown += a.Offset - b.Offset	./internal/run/	unit	-run ^TestArrivalRate$
+internal/run/shadow.go	float64(grown) / over.Seconds()	float64(grown) / 10	./internal/run/	unit	-run ^TestArrivalRate$
+internal/run/shadow.go	if b.Err != nil {	if false {	./internal/run/	unit	-run ^TestArrivalRate$
+internal/run/shadow.go	case a.Err != nil:	case false:	./internal/run/	unit	-run ^TestArrivalRate$
+internal/run/shadow.go	case !ok:	case ok && false:	./internal/run/	unit	-run ^TestArrivalRate$
+internal/run/shadow.go	if rack == "" {	if false {	./internal/run/	unit	-run ^TestRackCheck$
+internal/run/shadow.go	if b.Rack == rack {	if b.Rack != rack {	./internal/run/	unit	-run ^TestRackCheck$
+internal/run/shadow.go	if b.Rack != "" {	if true {	./internal/run/	unit	-run ^TestRackCheck$
+internal/run/shadow.go	return "warn", fmt.Sprintf("no source broker	return "pass", fmt.Sprintf("no source broker	./internal/run/	unit	-run ^TestRackCheck$
+internal/run/shadow.go	return "pass", detail	return "warn", detail	./internal/run/	unit	-run ^TestRackCheck$
+internal/run/shadow.go	(racks %v): each partition's leader serves the tail	(racks: %v): each partition's leader serves the tail	./internal/run/	unit	-run ^TestRackCheck$
+internal/run/shadow.go	"brokers %v are in rack %q"	"brokers %v in rack %q"	./internal/run/	unit	-run ^TestRackCheck$
+internal/run/shadow.go	"; replica.selector.class %s on brokers %v"	"; selector %s on brokers %v"	./internal/run/	unit	-run ^TestRackCheck$
+internal/run/shadow.go	if class, ok := selectors[b.ID]; ok {	if class, ok := selectors[b.ID]; ok || true {	./internal/run/	unit	-run ^TestRackCheck$
+internal/run/shadow.go	if class == "" || class == "(null)" {	if class == "" {	./internal/run/	unit	-run ^TestRackCheck$
+internal/run/shadow.go	class = "unset"	class = "none"	./internal/run/	unit	-run ^TestRackCheck$
+internal/run/shadow.go	slices.Sort(in)	_ = in // not sorted	./internal/run/	unit	-run ^TestRackCheck$
+internal/run/shadow.go	slices.Sort(groups[c])	slices.Reverse(groups[c])	./internal/run/	unit	-run ^TestRackCheck$
+internal/run/shadow.go	sort.Strings(classes)	sort.Sort(sort.Reverse(sort.StringSlice(classes)))	./internal/run/	unit	-run ^TestRackCheck$
+internal/run/shadow.go	sort.Strings(known)	sort.Sort(sort.Reverse(sort.StringSlice(known)))	./internal/run/	unit	-run ^TestRackCheck$
+internal/run/shadow.go	if err != nil || rc.Err != nil {	if err != nil {	./internal/run/	unit	-run ^TestSelectorClasses$
+internal/run/shadow.go	if c.Key == "replica.selector.class" {	if c.Key != "replica.selector.class" {	./internal/run/	unit	-run ^TestSelectorClasses$
+internal/run/shadow.go	out[int32(id)] = c.MaybeValue()	out[int32(id)] = "x"	./internal/run/	unit	-run ^TestSelectorClasses$
+internal/run/shadow.go	return cfg.Clusters[cfg.SourceCluster()].Rack	return cfg.Clusters[cfg.Target.Cluster].Rack	./internal/run/	unit	-run ^TestTailRackIsTheSourceClusters$
+internal/run/conditions.go	Live: e.cfg.Source.Mode == "shadow"}	Live: false}	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	cd, ku, tm := e.cfg.KeepUpConditions(), e.cfg.Tests.KeepUp, e.timing()	cd, ku, tm := e.cfg.Source.Conditions, e.cfg.Tests.KeepUp, e.timing()	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/conditions.go	if rate > 0 {	if true {	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/run/shadow.go	if e.cfg.Source.Mode == "shadow" {	if e.cfg.Source.Mode != "shadow" {	./internal/run/	unit	-run ^TestNewReplayerByMode$
+internal/run/shadow.go	QuotaPercent, prod, tailBudget)	QuotaPercent, prod, 0)	./internal/run/	unit	-run ^TestNewReplayerByMode$
+internal/run/shadow.go	if r.Replay.Mode != "shadow" {	if true {	./internal/run/	unit	-run ^TestCatchUpRate$
+internal/run/shadow.go	secs+z-a	z-a	./internal/run/	unit	-run ^TestCatchUpRate$
+internal/run/shadow.go	if secs == 0 {	if false {	./internal/run/	unit	-run ^TestCatchUpRate$
+internal/run/result.go	const ResultSchemaVersion = 11	const ResultSchemaVersion = 10	./internal/run/	unit	-run ^TestResultSchemaVersionIs11$
+internal/run/keepup.go	json:"tail,omitempty"	json:"tail_window,omitempty"	./internal/run/	unit	-run ^TestShadowJSON$
+internal/run/keepup.go	json:"tail,omitempty"	json:"tail"	./internal/run/	unit	-run ^TestShadowJSON$
+internal/run/replaymode.go	json:"window_records,omitempty"	json:"window_records"	./internal/run/	unit	-run ^TestShadowJSON$
+internal/run/replaymode.go	json:"arrival_per_sec,omitempty"	json:"arrival_per_sec"	./internal/run/	unit	-run ^TestShadowJSON$
+internal/run/replaymode.go	json:"mode"	json:"replay_mode"	./internal/run/	unit	-run ^TestShadowJSON$
+internal/run/lag.go	return cfg.Source.Mode == "mirror" || cfg.Source.Mode == "shadow"	return cfg.Source.Mode == "mirror"	./internal/run/	unit	-run ^TestOwnGroup$
+internal/config/config.go	add("flink: not built yet")	add("flink: not built yet")\n\t}\n\tif c.Source.Mode == "shadow" {\n\t\tadd("source.mode: shadow is not built yet")	./internal/config/	unit	-run ^TestUnsupported$
+internal/config/config.go	if c.Target.Timestamps == "source" {	if c.Source.Mode == "shadow" {\n\t\tadd("source.mode: shadow is not built yet")\n\t}\n\tif c.Target.Timestamps == "source" {	./internal/run/	unit	-run ^TestExecuteRefusesWhatThisBuildCantRun$
+internal/replay/tail.go	t.last = nil //	_ = t.last //	./internal/replay/	unit	-run ^TestTailCallThatFailsLeavesNoWindow$
+internal/run/shadow.go	if tail == nil || serr != nil {	if tail == nil {	./internal/run/	unit	-run ^TestStepTailOnlyWhenTheCallRan$
+internal/run/catchup.go	if rate <= 0 {	if false {	./internal/run/	unit	-run ^TestCatchUpGate$
+internal/run/catchup.go	if rate <= 0 {	if rate < 0 {	./internal/run/	unit	-run ^TestCatchUpGate$
+internal/run/catchup.go	catchUpGate(m, rate,	catchUpGate(m, 1,	./internal/run/	unit	-run ^TestCatchUpNotRunWhenNothingArrived$
+# Task 7: the verdict speaks of the live topics, S4's reason, the run's note, report.md, the CSVs and validate.
+internal/run/shadow.go	"the live topics' rate")	"the window's rate")	./internal/run/	unit	-run ^TestVerdictSaysLiveTopics$
+internal/run/shadow.go	tw == nil || v.Status == "pass" ||	tw == nil ||	./internal/run/	unit	-run ^TestTailReason$
+internal/run/shadow.go	|| !slices.ContainsFunc(v.Reasons, behind) {	|| (false && !slices.ContainsFunc(v.Reasons, behind)) {	./internal/run/	unit	-run ^TestTailReason$
+internal/run/shadow.go	strings.HasPrefix(r, "fell behind schedule")	strings.Contains(r, "fell behind schedule")	./internal/run/	unit	-run ^TestTailReason$
+internal/run/shadow.go	if tw.BudgetPausedSeconds > 0 {	if tw.BudgetPausedSeconds >= 0 {	./internal/run/	unit	-run ^TestTailReason$
+internal/run/shadow.go	"%d s at its memory share"	"%d s at its share"	./internal/run/	unit	-run ^TestTailReason$
+internal/run/shadow.go	if tw.CapPausedSeconds > 0 {	if tw.CapPausedSeconds >= 0 {	./internal/run/	unit	-run ^TestTailReason$
+internal/run/shadow.go	"%d s by its fetch cap (source.quotaPercent)"	"%d s by its fetch cap"	./internal/run/	unit	-run ^TestTailReason$
+internal/run/shadow.go	"paused "+strings.Join(paused, " and ")	"paused "+strings.Join(paused, ", ")	./internal/run/	unit	-run ^TestTailReason$
+internal/run/shadow.go	"paused "+strings.Join	"held "+strings.Join	./internal/run/	unit	-run ^TestTailReason$
+internal/run/shadow.go	if tw.SourceThrottledMs > 0 {	if tw.SourceThrottledMs >= 0 {	./internal/run/	unit	-run ^TestTailReason$
+internal/run/shadow.go	" by the source's brokers")	" by the source")	./internal/run/	unit	-run ^TestTailReason$
+internal/run/shadow.go	strings.Join(parts, ", and ")	strings.Join(parts, " and ")	./internal/run/	unit	-run ^TestTailReason$
+internal/run/shadow.go	if len(parts) > 0 {	if len(parts) >= 0 {	./internal/run/	unit	-run ^TestTailReason$
+internal/run/shadow.go	", tail lag %d at the window's end"	", tail lag %d"	./internal/run/	unit	-run ^TestTailProgress$
+internal/run/shadow.go	if tw == nil {\n\t\treturn ""	if tw == nil {\n\t\treturn ", no tail"	./internal/run/	unit	-run ^TestTailProgress$
+internal/run/shadow.go	if mode == "shadow" {	if mode != "shadow" {	./internal/run/	unit	-run ^TestModeNote$
+internal/run/shadow.go	"Mirror mode: each step	"Mirror mode: a step	./internal/run/	unit	-run ^TestModeNote$
+internal/config/config.go	cp.Loop = nil	// cp.Loop = nil	./internal/run/	unit	-run ^TestShadowConditionsWording$
+internal/run/analyze.go	ok(float64(s.Scheduled)))	ok(float64(max(0, s.Scheduled))))	./internal/run/	unit	-run ^TestShadowSeriesKeepsANegativeScheduled$
+internal/report/markdown.go	if shadow {\n\t\t\tp("Tailed	if !shadow {\n\t\t\tp("Tailed	./internal/report/	unit	-run ^TestKeepUpShadowReplayLine$
+internal/report/markdown.go	if shadow {\n\t\t\t\toutbound =	if !shadow {\n\t\t\t\toutbound =	./internal/report/	unit	-run ^TestShadowSameClusterLine$
+internal/report/markdown.go	if shadow {\n\t\t\tnote =	if !shadow {\n\t\t\tnote =	./internal/report/	unit	-run ^TestKeepUpShadowConditionsNote$
+internal/report/markdown.go	cd := r.Config.KeepUpConditions()	cd := r.Config.Source.Conditions	./internal/report/	unit	-run ^TestKeepUpShadowConditionsNote$
+internal/report/report.go	{"mode", r.Config.Source.Mode},	{"mode", "mirror"},	./internal/report/	unit	-run ^TestShadowCSVsKeepTheirColumns$
+cmd/understudy/main.go	cd != nil && cfg.Source.Mode == "mirror" {	cd != nil {	./cmd/understudy/	unit	-run ^TestValidateShadowPrintsNoRecordedTimeReading$
+# Fix wave (final review I1, RS-F1): each sample read has until the next tick and a timeout is a miss, past ticks are skipped, the last read may outlive the step's end by a tick, and a window with no end tick is unmeasured, so keep-up's step is inconclusive.
+internal/replay/tail.go	rctx, rcancel := context.WithDeadline(call, at.Add(every))	rctx, rcancel := context.WithCancel(call)	./internal/replay/	unit	-run ^TestSampleLoopBoundsEachRead$
+internal/replay/tail.go	misses >= 10 && call.Err() == nil	misses >= 10 && call.Err() == nil && !errors.Is(err, context.DeadlineExceeded)	./internal/replay/	unit	-run ^TestSampleLoopBoundsEachRead$
+internal/replay/tail.go	context.WithDeadline(call, at.Add(every))	context.WithDeadline(call, end)	./internal/replay/	unit	-run ^TestSampleLoopLastReadOutlivesTheEnd$
+internal/replay/tail.go	context.WithDeadline(call, at.Add(every))	context.WithDeadline(call, at.Add(2*every))	./internal/replay/	unit	-run ^TestSampleLoopLastReadOutlivesTheEnd$
+internal/replay/tail.go	at = nextTick(at, time.Now(), every)	at = at.Add(every)	./internal/replay/	unit	-run ^TestSampleLoopSkipsTicksAlreadyPast$
+internal/replay/tail.go	in.After(at) {\n\t\treturn in\n	in.After(at) {\n\t\treturn in.Add(-every)\n	./internal/replay/	unit	-run ^TestSampleLoopSkipsTicksAlreadyPast$
+internal/replay/tail.go	in.After(at)	!in.Before(at)	./internal/replay/	unit	-run ^TestSampleLoopSkipsTicksAlreadyPast$
+internal/replay/tail.go	w.MissingTo = to	// w.MissingTo = to	./internal/replay/	unit	-run ^TestTailWindow$
+internal/replay/tail.go	return tk.at == sec })	return tk.at <= sec })	./internal/replay/	unit	-run ^TestTailWindow$
+internal/replay/tail.go	if s == nil || !tickAt(to) {	if s != nil && !tickAt(to) {	./internal/replay/	unit	-run ^TestTailCallThatFailsLeavesNoWindow$
+internal/replay/tail.go	MissingFrom int64 `json:"-"`	MissingFrom int64 `json:"missing_from"`	./internal/replay/	unit	-run ^TestTailWindow$
+internal/replay/tail.go	MissingTo   int64 `json:"-"`	MissingTo   int64 `json:"missing_to"`	./internal/replay/	unit	-run ^TestTailWindow$
+internal/run/shadow.go	if tw == nil || (tw.MissingFrom == 0 && tw.MissingTo == 0) {	if tw == nil || tw.MissingFrom == 0 {	./internal/run/	unit	-run ^TestUnmeasuredTail$
+internal/run/shadow.go	if tw == nil || (tw.MissingFrom == 0 && tw.MissingTo == 0) {	if tw == nil || (tw.MissingFrom == 0 && tw.MissingTo == 0) || true {	./internal/run/	unit	-run ^TestUnmeasuredTail$
+internal/run/shadow.go	return StepVerdict{Status: "inconclusive", Reasons: []string{fmt.Sprintf(	return StepVerdict{Status: "fail", Reasons: []string{fmt.Sprintf(	./internal/run/	unit	-run ^TestUnmeasuredTail$
+internal/run/shadow.go	strings.Join(at, " and "))}}, nil	strings.Join(at, " and "))}}, tw	./internal/run/	unit	-run ^TestUnmeasuredTail$
+internal/run/shadow.go	time.Unix(m.sec, 0)	time.Unix(m.sec-1, 0)	./internal/run/	unit	-run ^TestUnmeasuredTail$
+internal/run/shadow.go	at %s failed or timed out"	at %s failed"	./internal/run/	unit	-run ^TestUnmeasuredTail$
+# Fix wave part 2 (RS-F4): a window with no tick at a from past the call's start second is unmeasured too, and the step's reason names which ends were missed.
+internal/replay/tail.go	if s == nil || (from > s.start.Unix() && !tickAt(from)) {	if s == nil || !tickAt(from) {	./internal/replay/	unit	-run ^TestTailWindow$
+internal/replay/tail.go	from > s.start.Unix() && !tickAt(from)	from >= s.start.Unix() && !tickAt(from)	./internal/replay/	unit	-run ^TestTailWindow$
+internal/replay/tail.go	(from > s.start.Unix() && !tickAt(from))	(from > s.start.Unix())	./internal/replay/	unit	-run ^TestTailWindow$
+internal/replay/tail.go	w.MissingFrom = from	// w.MissingFrom = from	./internal/replay/	unit	-run ^TestTailWindow$
+internal/replay/tail.go	if s == nil || (from > s.start.Unix()	if s != nil && (from > s.start.Unix()	./internal/replay/	unit	-run ^TestTailCallThatFailsLeavesNoWindow$
+internal/run/shadow.go	if tw == nil || (tw.MissingFrom == 0 && tw.MissingTo == 0) {	if tw == nil || tw.MissingTo == 0 {	./internal/run/	unit	-run ^TestUnmeasuredTail$
+internal/run/shadow.go	if m.sec != 0 {	if true {	./internal/run/	unit	-run ^TestUnmeasuredTail$
+internal/run/shadow.go	{{"start", tw.MissingFrom}, {"end", tw.MissingTo}}	{{"end", tw.MissingFrom}, {"end", tw.MissingTo}}	./internal/run/	unit	-run ^TestUnmeasuredTail$
+internal/run/shadow.go	reads = "reads"	reads = "read"	./internal/run/	unit	-run ^TestUnmeasuredTail$
+internal/run/shadow.go	strings.Join(edges, " and ")	strings.Join(edges, " or ")	./internal/run/	unit	-run ^TestUnmeasuredTail$
+internal/run/shadow.go	if tailOpts != nil {	if true {	./internal/run/	unit	-run ^TestNewReplayerByMode$
+# Task 8: live known answers on the all-in-one lab: K2 (read-only), K4 (the cap), K6 (pause, burst, jitter), and the call's live paths (RS-T4a, P-F7).
+internal/replay/shadow.go	p.Send(ctx, rec, rt, due, base+i)	p.Send(ctx, rec, Route{Source: rt.Source, Target: rec.Topic}, due, base+i)	./internal/replay/	integration	-run ^TestLiveTailIsReadOnly$
+internal/replay/tail.go	t.cl = cl	t.cl = cl\n\t_, _ = kadm.NewClient(cl).ListGroups(ctx)	./internal/replay/	integration	-run ^TestLiveTailIsReadOnly$
+internal/replay/tail.go	allow := allowance(end-back[pt.topic][pt.p], end-s.startEnds[pt.topic][pt.p], at.Sub(s.start), t.QuotaPercent)	allow := max(math.MaxInt64, allowance(end-back[pt.topic][pt.p], end-s.startEnds[pt.topic][pt.p], at.Sub(s.start), t.QuotaPercent))	./internal/replay/	integration	-run ^TestLiveTailCatchUpIsCapped$
+internal/replay/tail.go	now := time.Now() // one fetch's records arrived together	now := c.start // every record received at the call's start	./internal/replay/	integration	-run ^TestLiveTailPauseHoldsThenFlushes$
+internal/replay/shadow.go	return e.At + e.Compress - e.Into + time.Duration(float64(x-e.At)*float64(e.Into)/float64(e.Compress)), i	return x, i	./internal/replay/	integration	-run ^TestLiveTailBurstReleasesAtItsEnd$
+internal/replay/tail.go	due := c.start.Add(pt.clock.Next(at))	due := c.start.Add(at)	./internal/replay/	integration	-run ^TestLiveTailJitterKeepsPartitionOrder$
+internal/replay/tail.go	sendCopiesAt(ctx, sctx, end, h.rec, rt, h.due, base, h.n)	sendCopiesAt(ctx, sctx, end, h.rec, rt, time.Now(), base, h.n)	./internal/replay/	integration	-run ^TestLiveTail(PauseHoldsThenFlushes|BurstReleasesAtItsEnd|JitterKeepsPartitionOrder)$
+internal/replay/tail.go	t.Producer.pastEnd.Add(pt.rest())	_ = pt.rest // the queue's copies not counted	./internal/replay/	integration	-run ^TestLiveTailCutShortCountsWhatItHeld$
+internal/replay/tail.go	defer context.AfterFunc(until, cancel)()	_ = until // until not wired	./internal/replay/	integration	-run ^TestLiveTailStepUntilEndsWhenUntilEnds$
+internal/replay/tail.go	if serr != nil {\n\t\t\tcancel()\n\t\t}	// the sampler's error doesn't end the call	./internal/replay/	integration	-run ^TestLiveTailSamplerFailureEndsTheCall$
+internal/replay/tail.go	return ran, serr	return ran, nil	./internal/replay/	integration	-run ^TestLiveTailSamplerFailureEndsTheCall$
+internal/replay/tail.go	if perr != nil {\n\t\treturn ran, perr\n\t}\n\treturn ran, serr	_ = perr\n\treturn ran, serr	./internal/replay/	integration	-run ^TestLiveTailFetchErrorEndsTheCall$
+internal/replay/tail.go	t.last = s	_ = s // t.last not stored	./internal/replay/	integration	-run ^TestLiveTailPauseHoldsThenFlushes$
+# Fix wave (RS-F1), live: the call's last sample reads under the call, not the step, so it outlives the step's end; and a hung source ends the call in about 10 s.
+internal/replay/tail.go	serr = sampleLoop(cctx, start	serr = sampleLoop(sctx, start	./internal/replay/	integration	-run ^TestLiveTailLastTickOutlivesTheStep$
+internal/replay/tail.go	if perr != nil {\n\t\tcancel() // a fetch error ends the call: the senders and the sampler stop\n\t}	cancel() // a fetch error ends the call: the senders and the sampler stop	./internal/replay/	integration	-run ^TestLiveTailLastTickOutlivesTheStep$
+internal/replay/tail.go	rctx, rcancel := context.WithDeadline(call, at.Add(every))	rctx, rcancel := context.WithCancel(call)	./internal/replay/	integration	-run ^TestLiveTailHungSourceEndsTheCall$
+# Task 9: live known answers at the engine level: K1 (the live rate), K3 (falling behind), K3b (a pause overflow), K7 (an idle topic), RS-T6b (stragglers alone), and the shadow lines no unit test reaches.
+internal/run/engine.go	if cfg.Source.Mode != "observe" {	if cfg.Source.Mode == "mirror" {	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
+internal/run/session.go	s.j.OrderPerCopy()	// s.j.OrderPerCopy()	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
+internal/run/replaymode.go	st.Tail = stepTail(s.tail, &st, serr)	// st.Tail = stepTail(s.tail, &st, serr)	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
+internal/run/replaymode.go	r.KeepUp.Verdict = liveRate(r.KeepUp.Verdict)	// r.KeepUp.Verdict = liveRate(r.KeepUp.Verdict)	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
+internal/run/replaymode.go	tailProgress(st.Tail)	""	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
+internal/run/replaymode.go	modeNote(e.cfg.Source.Mode),	modeNote("mirror"),	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
+internal/run/replaymode.go	if cfg.Source.Mode == "shadow" {\n\t\te.logf("keep-up: the source topics receive	if false {\n\t\te.logf("keep-up: the source topics receive	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
+internal/run/session.go	s.tail.Close()	_ = s.tail // the tail's admin client not closed	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
+internal/run/lag.go	return cfg.Source.Mode == "mirror" || cfg.Source.Mode == "shadow"	return cfg.Source.Mode == "mirror"	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
+internal/run/shadow.go	after, err := srcAdm.ListEndOffsets(ctx, names...)	after, err := before, error(nil)	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
+internal/run/shadow.go	case <-time.After(arrivalSample):	case <-time.After(arrivalSample / 10):	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
+internal/run/shadow.go	e.check("arrival", "pass",	e.check("arrival", "warn",	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
+internal/replay/tail.go	c.stats.addScheduled(sec-1, adj)	// c.stats.addScheduled(sec-1, adj)	./internal/run/	integration	-run ^TestLiveShadowFallingBehindIsCaught$
+internal/run/replaymode.go	st.Verdict = tailReason(st.Verdict, st.Tail)	// st.Verdict = tailReason(st.Verdict, st.Tail)	./internal/run/	integration	-run ^TestLiveShadowFallingBehindIsCaught$
+internal/run/shadow.go	if r.Replay.Mode != "shadow" {	if true {	./internal/run/	integration	-run ^TestLiveShadowFallingBehindIsCaught$
+internal/replay/tail.go	adjustment(c.m, prev, tk.lag)	0 * adjustment(c.m, prev, tk.lag)	./internal/run/	integration	-run ^TestLiveShadowPauseOverflowIsUnderstudysLimit$
+internal/run/replaymode.go	conditionsLine(cfg.KeepUpConditions(), r.KeepUp.Seed)	conditionsLine(cfg.Source.Conditions, r.KeepUp.Seed)	./internal/run/	integration	-run ^TestLiveShadowPauseOverflowIsUnderstudysLimit$
+internal/run/replaymode.go	keepUpVerdict(steps, cfg.KeepUpConditions())	keepUpVerdict(steps, cfg.Source.Conditions)	./internal/run/	integration	-run ^TestLiveShadowPauseOverflowIsUnderstudysLimit$
+internal/run/shadow.go	srcConn: srcConn, shape: sh, partitions: partitions}	srcConn: srcConn, partitions: partitions}\n\t_ = sh // the conditions not handed to the tail	./internal/run/	integration	-run ^TestLiveShadowPauseOverflowIsUnderstudysLimit$
+internal/replay/tail.go	if !errors.Is(fe.Err, context.DeadlineExceeded) && !errors.Is(fe.Err, context.Canceled) {	if !errors.Is(fe.Err, context.Canceled) {	./internal/run/	integration	-run ^TestLiveShadowIdleTopicIsInconclusive$
+internal/run/shadow.go	e.check("arrival", "warn", "the source topics received nothing	e.check("arrival", "pass", "the source topics received nothing	./internal/run/	integration	-run ^TestLiveShadowIdleTopicIsInconclusive$
+internal/run/shadow.go	if rack != "" {	if false {	./internal/run/	integration	-run ^TestLiveShadowIdleTopicIsInconclusive$
+internal/run/catchup.go	if rate <= 0 {	if false {	./internal/run/	integration	-run ^TestLiveShadowStragglersAloneLeaveCatchUpNotRun$
+internal/run/replaymode.go	if s.tail != nil {	if true {	./internal/run/	integration	-run ^TestLiveKeepUpBracketsABrokerQuota$
+internal/run/keepup.go	if heldBack {	if false && heldBack {	./internal/run/	integration	-run ^TestLiveShadowFallingBehindIsCaught$
+# Fix wave part 2 (RS-F4): keep-up's call of unmeasuredTail, killed through tailOpts' hook on the tail's end-of-window reads.
+internal/run/replaymode.go	st.Verdict, st.Tail = unmeasuredTail(st.Verdict, st.Tail)	// st.Verdict, st.Tail = unmeasuredTail(st.Verdict, st.Tail)	./internal/run/	integration	-run ^TestLiveShadowUnmeasuredWindowIsInconclusive$
+# The two rows below are killed by a nil-pointer panic inside Execute, never by an assertion: with the branch gone Execute doesn't return, so no assertion can see it.
+# Shadow takes the window path, which reads the nil source.window.
+internal/run/replaymode.go	if cfg.Source.Mode == "shadow" {\n\t\treturn e.preflightTail(	if false {\n\t\treturn e.preflightTail(	./internal/run/	integration	-run ^TestLiveShadowIdleTopicIsInconclusive$
+# Preflight skips the replay half, so openSession reads a nil e.replay. Its run leaves Understudy's group on understudy.m1.datagen, so run it last and delete the group after.
+internal/run/engine.go	mirror := e.cfg.Source.Mode != "observe"	mirror := e.cfg.Source.Mode == "mirror"	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
+# Task 10, on the 3-broker lab only (UNDERSTUDY_IT_LAB3=1 UNDERSTUDY_IT_BOOTSTRAP=localhost:9092,localhost:9093,localhost:9094; its brokers in rack-11 to rack-13 with RackAwareReplicaSelector): K5, the tail's rack (D7), and the rack check's read of each broker's replica.selector.class, which the all-in-one lab never reaches (no broker there has a rack). Run them 3 times, never in an all-in-one pass, so the row above stays that pass's last.
+internal/replay/tail.go	opts = append(opts, kgo.Rack(t.Rack))	// the tail sends no rack	./internal/replay/	integration	-run ^TestLab3TailReadsFromItsRack$
+internal/run/shadow.go	brokerIDs(src.Brokers)...); err == nil {	brokerIDs(src.Brokers)...); err != nil {	./internal/run/	integration	-run ^TestLab3ShadowRackCheckReadsEachBrokersSelector$

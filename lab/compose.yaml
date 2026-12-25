@@ -66,6 +66,11 @@ x-broker-env: &broker-env
   # Topics are created deliberately, so a typo in a profile cannot create one.
   KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
   KAFKA_HEAP_OPTS: "-Xms1g -Xmx1g"
+  # Follower fetching (KIP-392), for shadow's K5: each broker has a rack of its own
+  # (KAFKA_BROKER_RACK below), and a leader points a consumer that sends client.rack at the
+  # replica in its rack, so the shadow tail with a rack reads from that follower. Consumers
+  # with no rack (every other test) still read from leaders.
+  KAFKA_REPLICA_SELECTOR_CLASS: org.apache.kafka.common.replica.RackAwareReplicaSelector
 
 services:
   controller-1:
@@ -89,6 +94,7 @@ services:
     environment:
       <<: *broker-env
       KAFKA_NODE_ID: 11
+      KAFKA_BROKER_RACK: rack-11 # K5: a rack per broker, named for its node id
       KAFKA_ADVERTISED_LISTENERS: "INTERNAL://broker-1:29092,EXTERNAL://localhost:9092"
     volumes: *agent-mounts
     ports: ["9092:9092", "9404:9404"]
@@ -100,6 +106,7 @@ services:
     environment:
       <<: *broker-env
       KAFKA_NODE_ID: 12
+      KAFKA_BROKER_RACK: rack-12
       KAFKA_ADVERTISED_LISTENERS: "INTERNAL://broker-2:29092,EXTERNAL://localhost:9093"
     volumes: *agent-mounts
     ports: ["9093:9092", "9405:9404"]
@@ -111,6 +118,7 @@ services:
     environment:
       <<: *broker-env
       KAFKA_NODE_ID: 13
+      KAFKA_BROKER_RACK: rack-13
       KAFKA_ADVERTISED_LISTENERS: "INTERNAL://broker-3:29092,EXTERNAL://localhost:9094"
     volumes: *agent-mounts
     ports: ["9094:9092", "9406:9404"]

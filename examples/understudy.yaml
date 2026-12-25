@@ -3,7 +3,7 @@ version: 1
 name: payments-month-end
 
 source:
-  mode: mirror                  # mirror | shadow | observe
+  mode: mirror                  # mirror | shadow | observe. shadow tails live topics from their end: set cluster, leave out window
   cluster: bench                # cluster the mirror topics live on (mirror mode)
   topics:
     - name: payments.cdc.v1
@@ -27,6 +27,7 @@ clusters:
     # A test cluster, so a run needs no confirmation. Left out, production is true: a run
     # that sends load stops and asks you to type the cluster's key (or --confirm-target).
     production: false
+    # rack: rack-a              # shadow only, on source.cluster: the tail's client.rack, to fetch from a follower (needs RackAwareReplicaSelector)
     security:
       protocol: SASL_SSL
       sasl:

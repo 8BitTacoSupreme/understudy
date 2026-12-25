@@ -37,6 +37,7 @@ type KeepUp struct {
 
 // ReplayInfo is what the replay read and where it wrote.
 type ReplayInfo struct {
+	Mode            string `json:"mode"` // mirror or shadow
 	SourceCluster   string `json:"source_cluster"`
 	SourceClusterID string `json:"source_cluster_id"`
 	TargetClusterID string `json:"target_cluster_id"`
@@ -45,11 +46,15 @@ type ReplayInfo struct {
 	SameCluster bool `json:"same_cluster"`
 	// Production is the target's clusters.<key>.production. ConfirmedBy is how the run was
 	// let send to it: prompt, flag (--confirm-target) or not needed; empty for a preflight.
-	Production    bool              `json:"production"`
-	ConfirmedBy   string            `json:"confirmed_by,omitempty"`
-	Routes        []replay.Route    `json:"routes"`
-	WindowOffsets replay.Ranges     `json:"window_offsets"`
-	WindowRecords int64             `json:"window_records"`
+	Production    bool           `json:"production"`
+	ConfirmedBy   string         `json:"confirmed_by,omitempty"`
+	Routes        []replay.Route `json:"routes"`
+	WindowOffsets replay.Ranges  `json:"window_offsets,omitempty"` // mirror only (S3)
+	WindowRecords int64          `json:"window_records,omitempty"` // mirror only (S3)
+	// Shadow's: the tail's client.rack, source.quotaPercent and preflight's 10 s arrival sample.
+	Rack          string            `json:"rack,omitempty"`
+	QuotaPercent  *float64          `json:"quota_percent,omitempty"`
+	ArrivalPerSec *float64          `json:"arrival_per_sec,omitempty"`
 	Producer      map[string]string `json:"producer"`
 	Reader        map[string]string `json:"reader"`
 	// Records the matcher couldn't pair: reads with no send (someone else writes to a
@@ -66,6 +71,8 @@ type replayPlan struct {
 	srcConn  []kgo.Opt // reaches the source cluster (kconn.Opts)
 	window   replay.Schedule
 	shape    shape // source.conditions, for keep-up's steps only (R1)
+	// partitions is shadow's: the source partitions preflight described, per topic. Nil in mirror.
+	partitions map[string][]int32
 }
 
 // missingTopics lists topics the cluster doesn't have. A failed listing returns none:
@@ -132,6 +139,9 @@ func (e *engine) preflightReplay(ctx context.Context, adm *kadm.Client, dst *kad
 	for _, n := range a.Notes() {
 		e.check("route", "warn", "%s", n)
 	}
+	if cfg.Source.Mode == "shadow" {
+		return e.preflightTail(ctx, srcAdm, srcConn, srcKey, src, dst, a)
+	}
 	from, _ := time.Parse(time.RFC3339Nano, cfg.Source.Window.From) // Load checked both
 	to, _ := time.Parse(time.RFC3339Nano, cfg.Source.Window.To)
 	ranges, notes, err := replay.WindowOffsets(ctx, srcAdm, names, from, to)
@@ -167,7 +177,7 @@ func (e *engine) preflightReplay(ctx context.Context, adm *kadm.Client, dst *kad
 		e.check("replay read load", "warn", "the source topics are on the target cluster: reading them adds outbound load equal to the replay rate (ADR-0004)")
 	}
 	e.replay = &replayPlan{approved: a, ranges: ranges, srcConn: srcConn, window: sched, shape: sh}
-	e.r.Replay = &ReplayInfo{SourceCluster: srcKey, SourceClusterID: src.ClusterID, TargetClusterID: dst.ClusterID,
+	e.r.Replay = &ReplayInfo{Mode: "mirror", SourceCluster: srcKey, SourceClusterID: src.ClusterID, TargetClusterID: dst.ClusterID,
 		SameCluster: same, Routes: a.Routes(), WindowOffsets: ranges, WindowRecords: ranges.Offsets(),
 		Producer: replay.ProducerSettings(cfg.Target.Producer, cfg.Target.Timestamps), Reader: replay.ReaderSettings()}
 	return nil
@@ -215,8 +225,8 @@ func (m mirrorOrder) abortReason() string {
 	return ""
 }
 
-// mirror runs the enabled tests in order on one session: keep-up, catch-up, broker-loss, then
-// no-loss.
+// mirror runs the replay modes, mirror and shadow: the enabled tests in order on one session,
+// keep-up, catch-up, broker-loss, then no-loss.
 func (e *engine) mirror(ctx context.Context) {
 	r := e.r
 	r.E2E.Clock = r.Preflight.Clock
@@ -260,7 +270,7 @@ func (e *engine) mirror(ctx context.Context) {
 		lagNote = "Understudy's consumer group was off (target.consumers.members: 0): consumer lag was not judged."
 	}
 	r.Notes = append(r.Notes,
-		"Mirror mode: each step replays the window at a multiple of its recorded rate. E2E is send to read, matched by partition and offset on Understudy's own clock (ADR-0004), so it includes the producer's linger and batching.",
+		modeNote(e.cfg.Source.Mode),
 		"A step passes when Understudy kept the schedule, E2E p99 stayed under the threshold, no produce failed, every broker's request handlers were at least 20% idle, and no partition was under-replicated or shrank its ISR. Host steal over 5%, a missing measurement, or Understudy itself falling behind make a step inconclusive. A step that fell behind while a broker returned throttle time for at least 5% of the window fails instead: a client quota or a cluster limit held it back.",
 		lagNote,
 		"Broker TotalTimeMs is rounded to whole ms per request by Kafka (RequestChannel.scala), so sub-ms requests count as 0.",
@@ -284,10 +294,14 @@ func stepSweep(j *replay.Joiner, noLoss bool) {
 func (e *engine) keepUp(ctx context.Context, s *session) (aborted bool) {
 	r, cfg, p := e.r, e.cfg, e.replay
 	tm := e.timing()
-	e.logf("keep-up: %d records in the window; %s; scrape every %v (Ctrl-C stops and writes a partial report)",
-		p.ranges.Offsets(), p.shape.steps(tm), e.interval())
+	if cfg.Source.Mode == "shadow" {
+		e.logf("keep-up: the source topics receive %.0f records/s (10 s sample); %s; scrape every %v (Ctrl-C stops and writes a partial report)", *r.Replay.ArrivalPerSec, p.shape.steps(tm), e.interval())
+	} else {
+		e.logf("keep-up: %d records in the window; %s; scrape every %v (Ctrl-C stops and writes a partial report)",
+			p.ranges.Offsets(), p.shape.steps(tm), e.interval())
+	}
 	r.KeepUp.Seed = p.shape.runSeed()
-	if line := conditionsLine(cfg.Source.Conditions, r.KeepUp.Seed); line != "" {
+	if line := conditionsLine(cfg.KeepUpConditions(), r.KeepUp.Seed); line != "" {
 		e.logf("%s", line)
 	}
 	ku := cfg.Tests.KeepUp
@@ -320,17 +334,23 @@ func (e *engine) keepUp(ctx context.Context, s *session) (aborted bool) {
 		}
 		stepSweep(s.j, *cfg.Tests.NoLoss.Enabled)
 		e.analyzeStep(&st, s.sc.ticks(), s.obs.Seconds(), s.stats, s.group)
+		st.Tail = stepTail(s.tail, &st, serr)
 		gsecs := s.groupSeconds()
 		st.GroupE2E = stepGroupE2E(*cfg.Target.Consumers.Members, gsecs, st.WindowStart, st.WindowEnd, gt)
 		st.Verdict = stepVerdict(serr, rerr, judge(st, *cfg.Thresholds.P99Ms, lagRule{On: s.group != nil, MaxGrowthPerMin: *cfg.Thresholds.MaxLagGrowthPerMin}))
+		st.Verdict, st.Tail = unmeasuredTail(st.Verdict, st.Tail)
 		st.Verdict = flushReason(st.Verdict, p.shape.events, st.Events, st.Send.Delay)
+		st.Verdict = tailReason(st.Verdict, st.Tail)
 		r.KeepUp.Steps = append(r.KeepUp.Steps, st)
-		e.logf("  step %d: %gx %s, landed %d / sent %d / scheduled %d, ack p99 %.1f ms, E2E p99 %s%s%s", i, m, st.Verdict.Status,
-			st.Send.Acked, st.Send.Sent, st.Send.Scheduled, st.Send.Ack.P99, p99String(st.E2E.E2E), groupProgress(st.GroupE2E), reasonsString(st.Verdict.Reasons))
+		e.logf("  step %d: %gx %s, landed %d / sent %d / scheduled %d, ack p99 %.1f ms, E2E p99 %s%s%s%s", i, m, st.Verdict.Status,
+			st.Send.Acked, st.Send.Sent, st.Send.Scheduled, st.Send.Ack.P99, p99String(st.E2E.E2E), groupProgress(st.GroupE2E), tailProgress(st.Tail), reasonsString(st.Verdict.Reasons))
 	}
 	steps := r.KeepUp.Steps
 	r.KeepUp.CapacityLow, r.KeepUp.CapacityHigh = capacity(steps)
-	r.KeepUp.Verdict = keepUpVerdict(steps, cfg.Source.Conditions)
+	r.KeepUp.Verdict = keepUpVerdict(steps, cfg.KeepUpConditions())
+	if s.tail != nil {
+		r.KeepUp.Verdict = liveRate(r.KeepUp.Verdict)
+	}
 	if len(steps) > 0 {
 		r.WindowStart, r.WindowEnd = steps[0].WindowStart, steps[len(steps)-1].WindowEnd
 	}

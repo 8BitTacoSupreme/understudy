@@ -99,6 +99,36 @@ func TestJoinerCountsOutOfOrderBySendOrder(t *testing.T) {
 	}
 }
 
+// D3: shadow sends a record's copies together, so in a target partition copy 1 of offset
+// 10 lands before copy 0 of offset 11. Each copy on its own is in order; mirror's (copy,
+// offset) order counts it out of order. Per copy, a copy's own swap still counts.
+func TestJoinerOrdersEachCopyOnItsOwn(t *testing.T) {
+	s0 := func(copy, off int64) Source { return Source{Topic: "s", Partition: 0, Copy: copy, Offset: off} }
+	ack := func(j *Joiner, srcs ...Source) int64 {
+		for i, src := range srcs {
+			j.Acked("t", 0, int64(i), j0, src)
+		}
+		return j.Ledger().OutOfOrder
+	}
+	together := []Source{s0(0, 10), s0(1, 10), s0(0, 11), s0(1, 11)}
+	shadow, _ := newTestJoiner()
+	shadow.OrderPerCopy()
+	if got := ack(shadow, together...); got != 0 {
+		t.Errorf("per copy, copies sent together: out of order = %d; want 0", got)
+	}
+	mirror, _ := newTestJoiner()
+	if got := ack(mirror, together...); got != 1 {
+		t.Errorf("mirror, copies sent together: out of order = %d; want 1 (copy 0 of 11 after copy 1 of 10)", got)
+	}
+	// Every offset's copies land in copy order, so only a key per copy sees copy 0's swap.
+	// Mirror's order would count 2: copy 0's 10, and copy 1's 11 after copy 2's 10.
+	swapped, _ := newTestJoiner()
+	swapped.OrderPerCopy()
+	if got := ack(swapped, s0(0, 11), s0(0, 10), s0(1, 10), s0(2, 10), s0(1, 11), s0(2, 11)); got != 1 {
+		t.Errorf("per copy, copy 0's 11 landed before its 10: out of order = %d; want 1", got)
+	}
+}
+
 // The ledger tells an acked record the observer read past without seeing (lost) from one
 // it never got to (unread). Lost needs no age: the observer reads a partition in order, so
 // once it is past an offset that record will never come. An unread record is kept until it

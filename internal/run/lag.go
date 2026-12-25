@@ -155,13 +155,18 @@ func observedGroups(ticks []tick, groups []string, keep func(tick) bool) []Obser
 	return out
 }
 
-// ownGroup is the name of Understudy's own consumer group, understudy-<run_id>, in mirror
-// mode with members > 0; "" when the group is off.
+// ownGroup is the name of Understudy's own consumer group, understudy-<run_id>, in the
+// replay modes (mirror and shadow) with members > 0; "" when the group is off.
 func ownGroup(cfg *config.Config, runID string) string {
-	if cfg.Source.Mode != "mirror" || *cfg.Target.Consumers.Members <= 0 {
+	if !replays(cfg) || *cfg.Target.Consumers.Members <= 0 {
 		return ""
 	}
 	return config.OwnGroupPrefix + runID
+}
+
+// replays is whether Understudy replays into the target: mirror and shadow do, observe doesn't.
+func replays(cfg *config.Config) bool {
+	return cfg.Source.Mode == "mirror" || cfg.Source.Mode == "shadow"
 }
 
 // groupLeftNote is the run's note when Understudy's group couldn't be deleted.

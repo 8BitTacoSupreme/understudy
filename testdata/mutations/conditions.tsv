@@ -74,7 +74,7 @@ internal/config/config.go	if pass < 2*f.Scrape {	if pass < 1*f.Scrape {	./intern
 # Without the parse error's early return, the overflow rows gain a second message (the shape check on the unparsed span).
 internal/config/config.go	errs = append(errs, fmt.Sprintf("source.conditions.events[%d].%v", i, err))\n\t\t\treturn errs	errs = append(errs, fmt.Sprintf("source.conditions.events[%d].%v", i, err))	./internal/config/	unit	-run ^TestConditionsFit$
 # C-F11 (a nil Loop is looped), a nil Conditions, and no Multiples as 1x.
-internal/config/config.go	if cd.Loop != nil && !*cd.Loop {	if cd.Loop == nil || !*cd.Loop {	./internal/config/	unit	-run ^TestConditionsFit$
+internal/config/config.go	if !f.Live && cd.Loop != nil && !*cd.Loop {	if !f.Live && (cd.Loop == nil || !*cd.Loop) {	./internal/config/	unit	-run ^TestConditionsFit$
 internal/config/config.go	if cd == nil {\n\t\treturn nil	if cd == nil {\n\t\treturn []string{"nil"}	./internal/config/	unit	-run ^TestConditionsFit$
 internal/config/config.go	top := 1.0	top := 0.5	./internal/config/	unit	-run ^TestConditionsFit$
 # Span and End: each event's end, and the field a duration that overflows is named by.
@@ -191,7 +191,7 @@ internal/run/replaymode.go	serr := keepUpStep(ctx, s.rp, p.shape, &st, m, tm)	se
 # Options.Seed without jitter is no seed: a call with no events is then the zero Conditions, the plain call (S6). It is zeroed before the draw, so the draw's own guard (`seed == 0 && cd.JitterMs > 0`: no draw without jitter) stays observable.
 internal/run/conditions.go	if cd.JitterMs <= 0 {\n\t\tseed = 0	if false {\n\t\tseed = 0	./internal/run/	unit	-run ^TestPreflightConditions$
 # run.json schema 10 (R15, U15). The live row (keepUp storing the run's seed) is Task 8's.
-internal/run/result.go	const ResultSchemaVersion = 10	const ResultSchemaVersion = 9	./internal/run/	unit	-run ^TestResultSchemaVersionIs10$
+internal/run/result.go	const ResultSchemaVersion = 11	const ResultSchemaVersion = 9	./internal/run/	unit	-run ^TestResultSchemaVersionIs11$
 internal/run/keepup.go	`json:"events,omitempty"`	`json:"event,omitempty"`	./internal/run/	unit	-run ^TestConditionsJSON$
 internal/run/keepup.go	`json:"events,omitempty"`	`json:"events"`	./internal/run/	unit	-run ^TestConditionsJSON$
 internal/run/replaymode.go	`json:"seed,omitempty"`	`json:"seed"`	./internal/run/	unit	-run ^TestConditionsJSON$
@@ -313,7 +313,7 @@ internal/replay/step.go	c, &ran, t)	c, &ran, nil)	./internal/replay/	integration
 internal/run/conditions.go	sh.looped(tm.Warmup)	sh.looped(0)	./internal/run/	integration	-run ^TestLiveConditionsShapeEveryStep$
 internal/run/replaymode.go	r.KeepUp.Seed = p.shape.runSeed()	// keep_up.seed not set	./internal/run/	integration	-run ^TestLiveConditionsShapeEveryStep$
 internal/run/replaymode.go	serr := keepUpStep(ctx, s.rp, p.shape, &st, m, tm)	serr := keepUpStep(ctx, s.rp, shape{}, &st, m, tm)	./internal/run/	integration	-run ^TestLiveConditionsShapeEveryStep$
-internal/run/replaymode.go	r.KeepUp.Verdict = keepUpVerdict(steps, cfg.Source.Conditions)	r.KeepUp.Verdict = verdictLine(steps)	./internal/run/	integration	-run ^TestLiveConditionsShapeEveryStep$
+internal/run/replaymode.go	r.KeepUp.Verdict = keepUpVerdict(steps, cfg.KeepUpConditions())	r.KeepUp.Verdict = verdictLine(steps)	./internal/run/	integration	-run ^TestLiveConditionsShapeEveryStep$
 internal/run/replaymode.go	e.logf("%s", line)	_ = line // the terminal line not logged	./internal/run/	integration	-run ^TestLiveConditionsShapeEveryStep$
 # S4, a flush past the producer's buffer: preflight never checks the conditions (no warning, and the step runs plain), the warning dropped, and the step's flush reason dropped.
 internal/run/replaymode.go	sh, err := e.preflightConditions(ranges.Offsets(), to.Sub(from))	sh, err := shape{}, error(nil)	./internal/run/	integration	-run ^TestLiveFlushPastTheBufferIsNamed$

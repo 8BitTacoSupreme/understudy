@@ -42,10 +42,10 @@ func TestVerdictsOrder(t *testing.T) {
 	}
 }
 
-// run.json version 10 adds keep_up.seed and steps[].events.
-func TestResultSchemaVersionIs10(t *testing.T) {
-	if ResultSchemaVersion != 10 {
-		t.Errorf("ResultSchemaVersion = %d, want 10 (keep_up.seed, steps[].events)", ResultSchemaVersion)
+// run.json version 11 adds replay.mode, shadow's replay fields and steps[].tail.
+func TestResultSchemaVersionIs11(t *testing.T) {
+	if ResultSchemaVersion != 11 {
+		t.Errorf("ResultSchemaVersion = %d, want 11 (replay.mode, shadow's replay fields, steps[].tail)", ResultSchemaVersion)
 	}
 }
 

@@ -158,7 +158,7 @@ func TestLoadAppliesSchemaDefaults(t *testing.T) {
 	}
 }
 
-// In observe and shadow mode Understudy can't raise the rate, so the only multiple is 1.
+// In observe mode Understudy can't raise the rate, so the only multiple is 1.
 func TestObserveDefaultsToOneMultiple(t *testing.T) {
 	c := mustLoad(t, validObserve, nil)
 	if !slices.Equal(c.Tests.KeepUp.Multiples, []float64{1}) {
@@ -333,7 +333,8 @@ func TestLoadRejects(t *testing.T) {
 		{"multiples order", m, "target:\n", "tests:\n  keepUp:\n    multiples: [1, 3, 2]\ntarget:\n", "tests.keepUp.multiples: must increase"},
 		{"multiples positive", m, "target:\n", "tests:\n  keepUp:\n    multiples: [0, 1]\ntarget:\n", "tests.keepUp.multiples[0]: 0 must be greater than 0"},
 		{"observe multiples", o, "    stepMinutes: 5\n", "    stepMinutes: 5\n    multiples: [1, 2]\n", "tests.keepUp.multiples: observe mode can only measure the arriving load ([1])"},
-		{"shadow multiples", s, "target:\n", "tests:\n  keepUp:\n    multiples: [1, 2]\ntarget:\n", "tests.keepUp.multiples: shadow mode can't exceed 1"},
+		{"shadow catch-up without the group", s, "  allowClusterIds", "  consumers:\n    members: 0\n  allowClusterIds",
+			"tests.catchUp: needs Understudy's own consumer group, which target.consumers.members: 0 turns off: set members to 1 or more, or set tests.catchUp.enabled: false"},
 		{"stepMinutes", o, "stepMinutes: 5", "stepMinutes: 0", "tests.keepUp.stepMinutes: 0 is below the minimum of 1"},
 		{"warmupMinutes", o, "warmupMinutes: 1", "warmupMinutes: -1", "tests.keepUp.warmupMinutes: -1 is below the minimum of 0"},
 		{"refineSteps", o, "warmupMinutes: 1", "warmupMinutes: 1\n    refineSteps: -1", "tests.keepUp.refineSteps: -1 is below the minimum of 0"},
@@ -605,7 +606,7 @@ func TestUnsupported(t *testing.T) {
 		"clusters.laptop-docker.metrics.prometheus: running without broker metrics is not built yet") {
 		t.Errorf("a cluster without broker metrics should be unsupported; got %q", got)
 	}
-	// Mirror with only loop set is runnable; shadow isn't built.
+	// Mirror with only loop set is runnable.
 	loop := edit(t, edit(t, validMirror, "  window:\n", "  conditions:\n    loop: true\n  window:\n"), "target:\n",
 		"tests:\n  catchUp:\n    enabled: false\n  noLoss:\n    enabled: false\ntarget:\n")
 	if u := mustLoad(t, loop, benchEnv).Unsupported(); len(u) != 0 {
@@ -629,8 +630,9 @@ func TestUnsupported(t *testing.T) {
 	}
 	shadow := edit(t, edit(t, validMirror, "  mode: mirror\n", "  mode: shadow\n  cluster: other\n"),
 		"  window:\n    from: \"2026-10-31T21:00:00Z\"\n    to: \"2026-11-01T01:00:00Z\"\n", "")
-	if got := strings.Join(mustLoad(t, shadow, benchEnv).Unsupported(), "\n"); !strings.Contains(got, "source.mode: shadow is not built yet (observe and mirror are)") {
-		t.Errorf("shadow should be unsupported; got %q", got)
+	// Shadow is built (M5 5.2).
+	if u := mustLoad(t, shadow, benchEnv).Unsupported(); len(u) != 0 {
+		t.Errorf("shadow should be runnable, got %q", u)
 	}
 	off := edit(t, validObserve, "    stepMinutes: 5\n", "    stepMinutes: 5\n    enabled: false\n")
 	// No-loss is built too, but it counts what the keep-up ladder sends, so it can't run alone.
@@ -816,6 +818,127 @@ func TestLoadChecksConditionsFit(t *testing.T) {
 	_, err = load(t, edit(t, late, "      - at: 25m\n        pause: 3m\n", "      - at: 2m\n        burst: { compress: 1081s, into: 10s }\n"), benchEnv)
 	if want := "source.conditions.events[0].burst: compress (18m1s) is longer than the 18m0s left in the 20m0s window after at (2m0s): a burst compresses traffic from the rest of its step"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("a burst whose compress runs past its step: Load error = %v\nwant it to contain %q", err, want)
+	}
+}
+
+// A live tail's step is the step window itself (S3, D8): an event ends when its flush or its
+// burst's hold ends, and loop means nothing. Each case runs with Live and without it.
+func TestConditionsFitLive(t *testing.T) {
+	const pre = "source.conditions."
+	for _, c := range []struct {
+		name     string
+		loop     *bool
+		window   time.Duration
+		events   []Event
+		live     []string
+		notLive  []string
+		notLoopy string // a substring one of notLive's errors holds
+	}{
+		{name: "a burst whose hold ends in the last tenth", window: 20 * time.Second,
+			events: []Event{{At: "12s", Burst: &Burst{Compress: "7s", Into: "1s"}}},
+			live:   []string{pre + "events[0]: ends at 19s, in the last tenth of the 20s window (after 18s): its flush or burst would land as the window closes: end it by 18s or lengthen tests.keepUp.stepMinutes"}},
+		{name: "a pause after a burst whose hold is still running", window: 20 * time.Second,
+			events: []Event{{At: "2s", Burst: &Burst{Compress: "6s", Into: "1s"}}, {At: "5s", Pause: "1s"}},
+			live:   []string{pre + "events[1]: starts at 5s, before events[0] ends at 8s: events are listed in order of at and may not overlap"}},
+		{name: "a pause fits either way", window: 20 * time.Second,
+			events: []Event{{At: "8s", Pause: "3s"}}},
+		{name: "loop false with no window", loop: ptr(false), window: 0,
+			events:   []Event{{At: "2s", Pause: "1s"}},
+			notLive:  []string{pre + "loop"},
+			notLoopy: pre + "loop"},
+	} {
+		cd := &Conditions{Loop: c.loop, Events: c.events}
+		f := Fit{Step: 20 * time.Second, Window: c.window, Multiples: []float64{1, 2}, Scrape: 5 * time.Second}
+		f.Live = true
+		if got := cd.CheckFit(f); !slices.Equal(got, c.live) {
+			t.Errorf("%s, Live: CheckFit =\n  %q\nwant\n  %q", c.name, got, c.live)
+		}
+		f.Live = false
+		got := cd.CheckFit(f)
+		if c.notLoopy != "" {
+			if !slices.ContainsFunc(got, func(e string) bool { return strings.HasPrefix(e, c.notLoopy) }) {
+				t.Errorf("%s, not Live: CheckFit = %q, want a %s error", c.name, got, c.notLoopy)
+			}
+		} else if len(got) != len(c.notLive) {
+			t.Errorf("%s, not Live: CheckFit = %q, want %q", c.name, got, c.notLive)
+		}
+	}
+}
+
+// shadowWithStep is the shadow base of TestLoadRejects, with a one-minute step.
+func shadowWithStep(t *testing.T) string {
+	t.Helper()
+	s := edit(t, edit(t, validMirror, "  mode: mirror\n", "  mode: shadow\n  cluster: other\n"),
+		"  window:\n    from: \"2026-10-31T21:00:00Z\"\n    to: \"2026-11-01T01:00:00Z\"\n", "")
+	return edit(t, s, "target:\n", "tests:\n  keepUp:\n    stepMinutes: 1\ntarget:\n")
+}
+
+// Load checks a shadow file's events against its step, as a live tail runs them (S3).
+func TestLoadChecksShadowConditionsFit(t *testing.T) {
+	base := shadowWithStep(t)
+	burst := func(at string) string {
+		return edit(t, base, "  cluster: other\n", "  cluster: other\n  conditions:\n    events:\n      - at: "+at+"\n        burst: { compress: 5s, into: 1s }\n")
+	}
+	_, err := load(t, burst("50s"), benchEnv)
+	if want := "source.conditions.events[0]: ends at 55s, in the last tenth of the 1m0s window (after 54s)"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("a burst whose hold ends at 55s: Load error = %v\nwant it to contain %q", err, want)
+	}
+	mustLoad(t, burst("40s"), benchEnv)
+	// loop defaults to false in shadow mode, and a once pass has no window to fit.
+	mustLoad(t, edit(t, base, "  cluster: other\n", "  cluster: other\n  conditions:\n    events:\n      - at: 10s\n        pause: 5s\n"), benchEnv)
+}
+
+// Keep-up's steps run source.conditions, but loop means nothing on a live tail (D8).
+func TestKeepUpConditions(t *testing.T) {
+	conds := "  cluster: other\n  conditions:\n    jitterMs: 20\n    events:\n      - at: 10s\n        pause: 5s\n"
+	shadow := mustLoad(t, edit(t, shadowWithStep(t), "  cluster: other\n", conds), benchEnv)
+	got := shadow.KeepUpConditions()
+	if got == nil || got.Loop != nil || got.JitterMs != 20 || !slices.Equal(got.Events, shadow.Source.Conditions.Events) {
+		t.Errorf("shadow KeepUpConditions = %+v, want Loop nil, JitterMs 20 and the same events", got)
+	}
+	if l := shadow.Source.Conditions.Loop; l == nil || *l {
+		t.Errorf("the config's own loop = %v, want it left pointing to false", l)
+	}
+	mirror := mustLoad(t, edit(t, validMirror, "  window:\n", "  conditions:\n    jitterMs: 20\n  window:\n"), benchEnv)
+	if mirror.KeepUpConditions() != mirror.Source.Conditions || mirror.Source.Conditions == nil {
+		t.Errorf("mirror KeepUpConditions = %p, want Source.Conditions itself (%p)", mirror.KeepUpConditions(), mirror.Source.Conditions)
+	}
+	if got := mustLoad(t, validMirror, benchEnv).KeepUpConditions(); got != nil {
+		t.Errorf("no conditions: KeepUpConditions = %+v, want nil", got)
+	}
+}
+
+// Shadow sends copies of live records, so it has mirror's ladder; observe can't raise the rate.
+func TestShadowDefaultsToTheMirrorLadder(t *testing.T) {
+	base := shadowWithStep(t)
+	if got := mustLoad(t, base, benchEnv).Tests.KeepUp.Multiples; !slices.Equal(got, []float64{1, 2, 3, 5}) {
+		t.Errorf("shadow multiples default = %v, want [1 2 3 5]", got)
+	}
+	if got := mustLoad(t, validObserve, nil).Tests.KeepUp.Multiples; !slices.Equal(got, []float64{1}) {
+		t.Errorf("observe multiples default = %v, want [1]", got)
+	}
+	withMultiples := edit(t, base, "    stepMinutes: 1\n", "    stepMinutes: 1\n    multiples: [1, 2.5, 10]\n")
+	if got := mustLoad(t, withMultiples, benchEnv).Tests.KeepUp.Multiples; !slices.Equal(got, []float64{1, 2.5, 10}) {
+		t.Errorf("shadow multiples [1, 2.5, 10] loaded as %v", got)
+	}
+}
+
+// rack is a connection field, as bootstrap and security are: Cluster.Hash (which identifies the
+// resolved connection settings) covers it, and Config.Hash (the test identity) never does.
+func TestClusterRack(t *testing.T) {
+	withRack := edit(t, validMirror, "  other:\n    bootstrap: other:9092\n", "  other:\n    bootstrap: other:9092\n    rack: rack-12\n")
+	with, without := mustLoad(t, withRack, benchEnv), mustLoad(t, validMirror, benchEnv)
+	if got := with.Clusters["other"].Rack; got != "rack-12" {
+		t.Errorf("rack: rack-12 loaded as %q", got)
+	}
+	if got := without.Clusters["other"].Rack; got != "" {
+		t.Errorf("no rack loaded as %q", got)
+	}
+	if with.Clusters["other"].Hash() == without.Clusters["other"].Hash() {
+		t.Errorf("Cluster.Hash is equal with and without a rack, but it covers the connection's fields")
+	}
+	if with.Hash() != without.Hash() {
+		t.Errorf("Config.Hash changed with a cluster's rack: the test identity leaves clusters out")
 	}
 }
 

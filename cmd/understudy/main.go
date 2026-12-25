@@ -130,8 +130,9 @@ func validate(args []string, stdout, stderr io.Writer) int {
 		cfg.Hash(), cfg.Name, cfg.Source.Mode, topics, ku.Multiples, *ku.StepMinutes, *ku.WarmupMinutes)
 	fmt.Fprintf(stdout, "cluster  %s  %s (bootstrap %v, prometheus %v, node %v, observer %s, generator %s)\n",
 		cl.Hash(), cfg.Target.Cluster, cl.Brokers, cl.Metrics.Prometheus, cl.Metrics.Node, cl.Placement.Observer, cl.Placement.Generator)
-	// S8: each event in step time. validate reads no records, so in recorded time.
-	if cd := cfg.Source.Conditions; cd != nil {
+	// S8: each event in step time. validate reads no records, so in recorded time: mirror only,
+	// as shadow's reading in recorded time would be wrong (preflight prints it in records).
+	if cd := cfg.Source.Conditions; cd != nil && cfg.Source.Mode == "mirror" {
 		for _, line := range cd.Readings(ku.Multiples, 0) {
 			fmt.Fprintf(stdout, "event    %s\n", line)
 		}

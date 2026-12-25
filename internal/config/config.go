@@ -116,6 +116,11 @@ type Cluster struct {
 	EnvironmentTag string    `yaml:"environmentTag" json:"environmentTag,omitempty"`
 	Placement      Placement `yaml:"placement" json:"placement"`
 	NTPServer      string    `yaml:"ntpServer" json:"ntpServer"`
+	// Rack is the client.rack a shadow tail reading this cluster sends (kgo.Rack), so brokers
+	// running RackAwareReplicaSelector serve it from a replica in that rack (goal 7). Only the
+	// tail uses it (Ruling D7). Like bootstrap and security it is a connection field, so
+	// Cluster.Hash covers it; Config.Hash, the test identity, leaves clusters out.
+	Rack string `yaml:"rack" json:"rack,omitempty"`
 	// Brokers is Bootstrap split on commas, after ${VAR} expansion.
 	Brokers []string `yaml:"-" json:"-"`
 	// unresolved holds unset-variable errors. They only fail a run that uses this
@@ -335,6 +340,12 @@ func Load(path string, lookup func(string) (string, bool)) (*Config, error) {
 		k := c.Tests.KeepUp
 		errs = append(errs, c.Source.Conditions.CheckFit(Fit{Step: time.Duration(*k.StepMinutes) * time.Minute, Window: to.Sub(from), Multiples: k.Multiples, Scrape: ScrapeInterval})...)
 	}
+	// S3, D8: a live tail has no window, so only the step's own rules apply.
+	if c.Source.Mode == "shadow" && len(errs) == 0 {
+		k := c.Tests.KeepUp
+		step := time.Duration(*k.StepMinutes) * time.Minute
+		errs = append(errs, c.Source.Conditions.CheckFit(Fit{Step: step, Window: step, Multiples: k.Multiples, Scrape: ScrapeInterval, Live: true})...)
+	}
 	if err := errs.err(path); err != nil {
 		return nil, err
 	}
@@ -378,7 +389,7 @@ func (c *Config) applyDefaults() {
 	if k.Multiples == nil {
 		k.Multiples = []float64{1, 2, 3, 5}
 		// Without Understudy producing, the arriving load is the only load.
-		if c.Source.Mode == "observe" || c.Source.Mode == "shadow" {
+		if c.Source.Mode == "observe" {
 			k.Multiples = []float64{1}
 		}
 	}
@@ -595,6 +606,23 @@ func (e Event) Span() (Span, error) {
 // End is when the event ends in step time: a pause's flush, or the end of a burst's sending.
 func (s Span) End() time.Duration { return s.At + s.Pause + s.Into }
 
+// LiveEnd is when an event ends on a live tail (D8): a pause at its flush, a burst when its
+// hold ends, since its release ends there too.
+func (s Span) LiveEnd() time.Duration { return s.At + s.Pause + s.Compress }
+
+// KeepUpConditions is source.conditions as keep-up's steps run them. In shadow it is a copy
+// with Loop left out (nil): loop means nothing on a live tail (D8). Otherwise it is
+// Source.Conditions itself. Nil stays nil.
+func (c *Config) KeepUpConditions() *Conditions {
+	cd := c.Source.Conditions
+	if cd == nil || c.Source.Mode != "shadow" {
+		return cd
+	}
+	cp := *cd
+	cp.Loop = nil
+	return &cp
+}
+
 // Fit is what source.conditions must fit: the file's own timing at Load, and the run's at
 // preflight, whose answer wins (Rulings R13, S5).
 type Fit struct {
@@ -602,6 +630,15 @@ type Fit struct {
 	Window    time.Duration // source.window's length, in recorded time
 	Multiples []float64
 	Scrape    time.Duration // ScrapeInterval: a window needs two scrapes
+	Live      bool          // shadow: the step-window rules only, a burst ending at at + compress (S3, D8)
+}
+
+// end is when sp ends for this fit: its hold's end on a live tail, its sending's end otherwise.
+func (f Fit) end(sp Span) time.Duration {
+	if f.Live {
+		return sp.LiveEnd()
+	}
+	return sp.End()
 }
 
 // CheckFit gives "field: message" (fieldErrors' form) for each refusal, in event order. A nil
@@ -633,7 +670,7 @@ func (cd *Conditions) CheckFit(f Fit) []string {
 	}
 	// S7: one error names both rules, since a pair out of order also overlaps.
 	for i := 1; i < len(spans); i++ {
-		if end := spans[i-1].End(); spans[i].At < end {
+		if end := f.end(spans[i-1]); spans[i].At < end {
 			errs.add(fmt.Sprintf("source.conditions.events[%d]", i), "starts at %v, before events[%d] ends at %v: events are listed in order of at and may not overlap",
 				spans[i].At, i-1, end)
 		}
@@ -642,7 +679,7 @@ func (cd *Conditions) CheckFit(f Fit) []string {
 	// step. Once (S2), it is one pass at the highest multiple, whose pass is the shortest: refine
 	// multiples lie below it. Each refusal says what to change (final review M1).
 	window, which, change := f.Step, fmt.Sprintf("the %v window (after %v)", f.Step, f.Step*9/10), " or lengthen tests.keepUp.stepMinutes"
-	if cd.Loop != nil && !*cd.Loop {
+	if !f.Live && cd.Loop != nil && !*cd.Loop {
 		top := 1.0
 		if len(f.Multiples) > 0 {
 			top = slices.Max(f.Multiples)
@@ -670,7 +707,7 @@ func (cd *Conditions) CheckFit(f Fit) []string {
 		window, which, change = pass, fmt.Sprintf("the shortest window (one pass at %vx: %v)", top, pass), ", lengthen source.window or lower the highest multiple"
 	}
 	for i, sp := range spans {
-		if end := sp.End(); window >= 0 && end > window*9/10 {
+		if end := f.end(sp); window >= 0 && end > window*9/10 {
 			errs.add(fmt.Sprintf("source.conditions.events[%d]", i), "ends at %v, in the last tenth of %s: its flush or burst would land as the window closes: end it by %v%s",
 				end, which, window*9/10, change)
 		}
@@ -916,10 +953,6 @@ func (c *Config) checkTests(errs *fieldErrors) {
 		if !slices.Equal(k.Multiples, []float64{1}) {
 			errs.add("tests.keepUp.multiples", "observe mode can only measure the arriving load ([1]), got %v", k.Multiples)
 		}
-	case "shadow":
-		if len(k.Multiples) > 0 && slices.Max(k.Multiples) > 1 {
-			errs.add("tests.keepUp.multiples", "shadow mode can't exceed 1: a live tail arrives at its own rate, got %v", k.Multiples)
-		}
 	}
 	if *k.StepMinutes < 1 {
 		errs.add("tests.keepUp.stepMinutes", "%d is below the minimum of 1", *k.StepMinutes)
@@ -933,7 +966,7 @@ func (c *Config) checkTests(errs *fieldErrors) {
 	if b := *c.Tests.CatchUp.BacklogMinutes; b < 1 {
 		errs.add("tests.catchUp.backlogMinutes", "%d is below the minimum of 1", b)
 	}
-	if c.Source.Mode == "mirror" && *c.Tests.CatchUp.Enabled && *c.Target.Consumers.Members == 0 {
+	if c.replays() && *c.Tests.CatchUp.Enabled && *c.Target.Consumers.Members == 0 {
 		errs.add("tests.catchUp", "needs Understudy's own consumer group, which target.consumers.members: 0 turns off: set members to 1 or more, or set tests.catchUp.enabled: false")
 	}
 	if b := c.Tests.BrokerLoss.Broker; b != nil && *b < 0 {
@@ -988,9 +1021,6 @@ func (c *Config) WithCluster(name string) error {
 func (c *Config) Unsupported() []string {
 	var u []string
 	add := func(format string, a ...any) { u = append(u, fmt.Sprintf(format, a...)) }
-	if c.Source.Mode == "shadow" {
-		add("source.mode: shadow is not built yet (observe and mirror are)")
-	}
 	if c.Flink != nil {
 		add("flink: not built yet")
 	}

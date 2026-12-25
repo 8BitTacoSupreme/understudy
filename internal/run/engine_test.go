@@ -14,7 +14,7 @@ import (
 // bootstrap below doesn't exist, so reaching preflight would fail differently.
 func TestExecuteRefusesWhatThisBuildCantRun(t *testing.T) {
 	body := `version: 1
-name: shadow-not-built
+name: timestamps-not-built
 source:
   mode: shadow
   cluster: x
@@ -29,6 +29,7 @@ clusters:
     metrics:
       prometheus: ["192.0.2.1:9404"]
 target:
+  timestamps: source
   cluster: x
   allowClusterIds: [id]
 tests:
@@ -48,8 +49,12 @@ tests:
 	var out strings.Builder
 	r, err := Execute(context.Background(), Options{Config: cfg, ConfigPath: p, Out: &out})
 	if r != nil || err == nil || !strings.Contains(err.Error(), "this build can't run it") ||
-		!strings.Contains(err.Error(), "source.mode: shadow is not built yet") {
+		!strings.Contains(err.Error(), "target.timestamps: source is not built yet") {
 		t.Fatalf("Execute = %v, %v", r, err)
+	}
+	// Shadow is built: the refusal names only what isn't.
+	if strings.Contains(err.Error(), "source.mode") {
+		t.Errorf("shadow is built, but the refusal names it: %v", err)
 	}
 	if out.Len() != 0 {
 		t.Errorf("nothing should run before the refusal, got output %q", out.String())

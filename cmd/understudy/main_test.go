@@ -237,6 +237,50 @@ func TestValidatePrintsEachEventInStepTime(t *testing.T) {
 	}
 }
 
+// validate reads no records, and shadow's events hold what arrives live, so a reading in
+// recorded time would be wrong: validate prints none, and preflight prints them in records.
+func TestValidateShadowPrintsNoRecordedTimeReading(t *testing.T) {
+	const body = `version: 1
+name: shadow-validate
+source:
+  mode: shadow
+  cluster: lab
+  topics:
+    - name: payments
+      replayAs: bench.payments
+  conditions:
+    events:
+      - at: 30s
+        pause: 10s
+clusters:
+  lab:
+    bootstrap: localhost:9092
+    security:
+      protocol: PLAINTEXT
+    metrics:
+      prometheus: ["localhost:9404"]
+target:
+  cluster: lab
+  allowClusterIds: ["MkU3OEVBNTcwNTJENDM2Qk"]
+`
+	path := filepath.Join(t.TempDir(), "shadow.yaml")
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	if code := run([]string{"validate", "-c", path}, &out, &errOut); code != 0 {
+		t.Fatalf("validate: exit %d, stderr %q", code, errOut.String())
+	}
+	if !strings.HasPrefix(out.String(), "test     ") {
+		t.Fatalf("validate printed no hashes: %q", out.String())
+	}
+	for _, s := range []string{"event ", "recorded window"} {
+		if strings.Contains(out.String(), s) {
+			t.Errorf("validate of a shadow config says %q:\n%s", s, out.String())
+		}
+	}
+}
+
 func TestValidateRefusesWhatThisBuildCantRun(t *testing.T) {
 	// The Linode cluster without its host variable is a config error, not a crash.
 	t.Setenv("UNDERSTUDY_LINODE_HOST", "")

@@ -154,6 +154,9 @@ func TestOwnGroup(t *testing.T) {
 	}{
 		{"mirror, one member", cfg("mirror", 1), "understudy-20261215T120000Z-bench-lab"},
 		{"mirror, group off", cfg("mirror", 0), ""},
+		// Shadow reuses Understudy's own group (spec goal 1).
+		{"shadow, two members", cfg("shadow", 2), "understudy-20261215T120000Z-bench-lab"},
+		{"shadow, group off", cfg("shadow", 0), ""},
 		{"observe, two members", cfg("observe", 2), ""},
 	}
 	for _, tc := range tests {
