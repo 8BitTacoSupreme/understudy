@@ -10,6 +10,7 @@ package run
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"os"
@@ -400,6 +401,10 @@ func TestLiveShadowKeepsTheLiveRate(t *testing.T) {
 	if c := checkNamed(r, "arrival"); c.Status != "pass" || !strings.HasPrefix(c.Detail, "the source topics received ") || !strings.HasSuffix(c.Detail, " records/s over a 10 s sample") {
 		t.Errorf("arrival check %+v, want a pass with the sampled rate", c)
 	}
+	// F5 (falsify M5): run.json's replay.quota_percent is source.quotaPercent, its default 20.
+	if b, err := json.Marshal(r.Replay); err != nil || !strings.Contains(string(b), `"quota_percent":20,`) {
+		t.Errorf("run.json's replay = %s (%v), want quota_percent 20, source.quotaPercent's default", b, err)
+	}
 	if rate != nil {
 		if line := fmt.Sprintf("keep-up: the source topics receive %.0f records/s (10 s sample); ", *rate); !strings.Contains(out, "\n"+line) {
 			t.Errorf("output has no keep-up opening line starting %q", line)
@@ -667,13 +672,14 @@ func TestLiveShadowUnmeasuredWindowIsInconclusive(t *testing.T) {
 }
 
 // RS-T6b, live: a step can pass on stragglers while nothing arrives in its window. An idle
-// topic gets 60 records once, a second into the step's warmup, under up to 8 s of jitter, so
-// most are due in the window though they arrived before it. The 1x step passes with
-// tail.arrived 0, so catch-up's rate (D10) is 0 and catch-up is not run, for that reason. The
-// baseline is 5 s so that a catch-up that does run (the mutant) ends sooner.
+// topic gets 60 records once, a second into the step's warmup, under up to 5 s of jitter (the
+// whole warmup, the most FM5-1 allows), so some are due in the window though they arrived
+// before it. The 1x step passes with tail.arrived 0, so catch-up's rate (D10) is 0 and catch-up
+// is not run, for that reason. The baseline is 5 s so that a catch-up that does run (the
+// mutant) ends sooner.
 func TestLiveShadowStragglersAloneLeaveCatchUpNotRun(t *testing.T) {
 	r, _ := liveShadow(t, shadowSetup{name: "it-shadow-straggle", idle: true, partitions: 3, multiples: "[1]", catchUp: true,
-		conditions: "    jitterMs: 8000\n", seed: 5252, stragglers: 60,
+		conditions: "    jitterMs: 5000\n", seed: 5252, stragglers: 60,
 		timing: Timing{Warmup: 5 * time.Second, Step: 20 * time.Second, Baseline: 5 * time.Second}})
 	if r.Status != "complete" || r.KeepUp == nil || len(r.KeepUp.Steps) != 1 || r.KeepUp.Steps[0].Tail == nil {
 		t.Fatalf("status %q (%s), keep-up %+v; want complete, one step with a tail", r.Status, r.Reason, r.KeepUp)
@@ -688,5 +694,30 @@ func TestLiveShadowStragglersAloneLeaveCatchUpNotRun(t *testing.T) {
 	want := "⚠️ Catch-up: not run: the live topics received nothing in keep-up's windows."
 	if cu := r.CatchUp; cu == nil || cu.Status != "not run" || cu.Verdict != want || cu.PeakRate != 0 {
 		t.Errorf("catch-up = %+v; want not run at a peak rate of 0: %q", cu, want)
+	}
+}
+
+// FM5-1's known answer: under a jitter the warmup covers, a step schedules what arrived. A busy
+// partition's clock carries each record about jitterMs late, so the window's first sends are the
+// warmup's last 4 s of arrivals, standing in for the window's own last 4 s, which land past its
+// end. On Datagen at 1x, with 4 s of jitter and the 5 s warmup, the step schedules within 1% of
+// what arrived in its window, and passes.
+func TestLiveShadowJitterWithinTheWarmupSchedulesWhatArrived(t *testing.T) {
+	r, _ := liveShadow(t, shadowSetup{name: "it-shadow-jitter", multiples: "[1]", conditions: "    jitterMs: 4000\n", seed: 4242})
+	if c := checkNamed(r, "conditions"); c.Status != "pass" || !strings.HasPrefix(c.Detail, "jitter up to 4000 ms (seed 4242)") {
+		t.Errorf("conditions check %+v, want a pass with 4000 ms of jitter", c)
+	}
+	if r.Status != "complete" || r.KeepUp == nil || len(r.KeepUp.Steps) != 1 || r.KeepUp.Steps[0].Tail == nil {
+		t.Fatalf("status %q (%s), keep-up %+v; want complete, one step with a tail", r.Status, r.Reason, r.KeepUp)
+	}
+	st := r.KeepUp.Steps[0]
+	tw, snd := *st.Tail, st.Send
+	t.Logf("1x: %s %q; tail %+v; scheduled %d (%+.2f%% of arrived), sent %d, acked %d",
+		st.Verdict.Status, st.Verdict.Reasons, tw, snd.Scheduled, (float64(snd.Scheduled)/float64(tw.Arrived)-1)*100, snd.Sent, snd.Acked)
+	if !(tw.Arrived > 0) || !near(float64(snd.Scheduled), float64(tw.Arrived), 0.01) {
+		t.Errorf("scheduled %d, want within 1%% of the %d arrived in the window", snd.Scheduled, tw.Arrived)
+	}
+	if st.Verdict.Status != "pass" {
+		t.Errorf("1x: %s %q, want a pass", st.Verdict.Status, st.Verdict.Reasons)
 	}
 }

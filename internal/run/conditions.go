@@ -129,7 +129,7 @@ func (e *engine) preflightConditions(windowRecords int64, windowLength time.Dura
 	if !ConditionsSet(cd) {
 		return shape{}, nil
 	}
-	fit := config.Fit{Step: tm.Step, Window: windowLength, Multiples: ku.Multiples, Scrape: e.interval(),
+	fit := config.Fit{Step: tm.Step, Window: windowLength, Warmup: tm.Warmup, Multiples: ku.Multiples, Scrape: e.interval(),
 		Live: e.cfg.Source.Mode == "shadow"}
 	errs := cd.CheckFit(fit)
 	if len(errs) > 0 {
