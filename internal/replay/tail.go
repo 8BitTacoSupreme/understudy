@@ -245,11 +245,14 @@ type TailWindow struct {
 	BudgetPausedSeconds int64 `json:"budget_paused_seconds"`
 	CapPausedSeconds    int64 `json:"cap_paused_seconds"`
 	SourceThrottledMs   int64 `json:"source_throttled_ms"`
-	// MissingTick is the window's end second when the call has no tick there (RS-F1): its
-	// read of the source's end offsets failed or timed out (or a stall skipped it), or no
-	// call ran. LagEnd and Arrived are then an earlier tick's, so the window isn't measured.
-	// 0 when the tick is there. Never in run.json: keep-up records no tail for such a window.
-	MissingTick int64 `json:"-"`
+	// MissingFrom and MissingTo are the window's from and to seconds when the call has no tick
+	// there (RS-F1, RS-F4): its read of the source's end offsets failed or timed out (or a
+	// stall skipped it), or no call ran. A from at or before the call's start second has its
+	// start offsets instead, so it is never missing. LagStart or LagEnd, and Arrived, are then an
+	// earlier tick's, so the window isn't measured. 0 when the tick is there. Never in
+	// run.json: keep-up records no tail for such a window.
+	MissingFrom int64 `json:"-"`
+	MissingTo   int64 `json:"-"`
 }
 
 // tailTick is one grid tick's sample.
@@ -472,14 +475,23 @@ func (t *Tail) ReaderConnects() int64 { return t.readerConnects.Load() }
 // offsets are the ticks' at from and at to, or the nearest earlier one's (the call's start
 // before the first tick). The paused seconds count the ticks in (from, to]: each reports the
 // second before it. The throttle is the most any one source broker returned in [from, to).
-// MissingTick is to when the call has no tick there, or no call ran (RS-F1).
+// MissingTo is to, and MissingFrom from, when the call has no tick there, or no call ran
+// (RS-F1, RS-F4).
 func (t *Tail) Window(from, to int64) TailWindow {
 	w := TailWindow{SourceThrottledMs: t.source.Window(from, to).Throttle.Milliseconds()}
 	t.mu.Lock()
 	s := t.last
 	t.mu.Unlock()
-	if s == nil || !slices.ContainsFunc(s.ticks, func(tk tailTick) bool { return tk.at == to }) {
-		w.MissingTick = to
+	tickAt := func(sec int64) bool {
+		return slices.ContainsFunc(s.ticks, func(tk tailTick) bool { return tk.at == sec })
+	}
+	if s == nil || !tickAt(to) {
+		w.MissingTo = to
+	}
+	// The first tick is the second after the call's start: a from at or before that start
+	// second has the call's start offsets, a sample of its own (RS-F4).
+	if s == nil || (from > s.start.Unix() && !tickAt(from)) {
+		w.MissingFrom = from
 	}
 	if s == nil {
 		return w

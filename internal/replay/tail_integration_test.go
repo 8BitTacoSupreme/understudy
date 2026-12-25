@@ -1035,7 +1035,7 @@ func TestLiveTailLastTickOutlivesTheStep(t *testing.T) {
 	if !slices.Contains(at, last.Unix()) {
 		t.Errorf("no tick at %d, the call's last, whose read answered 500 ms in, after the end: ticks at %v; want it taken, not cut short at the end", last.Unix(), at)
 	}
-	if w := r.tail.Window(ran.Started.Unix()+1, last.Unix()); w.MissingTick != 0 {
+	if w := r.tail.Window(ran.Started.Unix()+1, last.Unix()); w.MissingFrom != 0 || w.MissingTo != 0 {
 		t.Errorf("Window to the last tick %d: %+v; want it measured", last.Unix(), w)
 	}
 	if took := returned.Sub(end); took > time.Second+200*time.Millisecond {

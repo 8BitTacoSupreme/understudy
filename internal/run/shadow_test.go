@@ -146,15 +146,21 @@ func TestTailReason(t *testing.T) {
 	}
 }
 
-// RS-F1 (4), final review I1: a step whose tail has no sample at the window's end is
-// inconclusive, whatever the judge said, and records no tail. Its Scheduled lacks the multiple
-// times the lag's growth since the last sample, so a pass could hide a tail that fell behind,
-// and the window's lag_end and arrived would be an earlier tick's. A measured window, or no
-// tail, changes nothing.
+// RS-F1 (4) and RS-F4, final review I1: a step whose tail has no sample at the window's end, or
+// at its start, is inconclusive, whatever the judge said, and records no tail. Without the end
+// sample its Scheduled lacks the multiple times the lag's growth since the last sample; without
+// the start's, it carries the growth from the sample before the window, so a lag that fell
+// there under-counts it. Either way a pass could hide a tail that fell behind, and the window's
+// lag and arrived would be an earlier tick's. A measured window, or no tail, changes nothing.
 func TestUnmeasuredTail(t *testing.T) {
-	missed := &replay.TailWindow{LagStart: 3, LagEnd: 9, Arrived: 16000, BudgetPausedSeconds: 4,
-		MissingTick: time.Date(2026, 12, 24, 12, 0, 5, 0, time.UTC).Unix()}
-	const why = "Understudy's tail didn't measure its lag at the window's end, so the step's scheduled count is incomplete: its read of the source's end offsets at 2026-12-24T12:00:05Z failed or timed out"
+	from := time.Date(2026, 12, 24, 11, 59, 45, 0, time.UTC).Unix()
+	to := time.Date(2026, 12, 24, 12, 0, 5, 0, time.UTC).Unix()
+	missed := &replay.TailWindow{LagStart: 3, LagEnd: 9, Arrived: 16000, BudgetPausedSeconds: 4, MissingTo: to}
+	missedStart := &replay.TailWindow{LagStart: 3, LagEnd: 9, Arrived: 16000, MissingFrom: from}
+	missedBoth := &replay.TailWindow{LagStart: 3, LagEnd: 9, Arrived: 16000, MissingFrom: from, MissingTo: to}
+	const why = "Understudy's tail didn't measure its lag at the window's end, so the step's scheduled count isn't the window's: its read of the source's end offsets at 2026-12-24T12:00:05Z failed or timed out"
+	const whyStart = "Understudy's tail didn't measure its lag at the window's start, so the step's scheduled count isn't the window's: its read of the source's end offsets at 2026-12-24T11:59:45Z failed or timed out"
+	const whyBoth = "Understudy's tail didn't measure its lag at the window's start and end, so the step's scheduled count isn't the window's: its reads of the source's end offsets at 2026-12-24T11:59:45Z and 2026-12-24T12:00:05Z failed or timed out"
 	unmeasured := StepVerdict{Status: "inconclusive", Reasons: []string{why}}
 	measured := &replay.TailWindow{LagStart: 3, LagEnd: 9, Arrived: 16000}
 	const behind = "fell behind schedule: sent 7700 of 16000 scheduled records, p99 send delay 900 ms"
@@ -168,6 +174,10 @@ func TestUnmeasuredTail(t *testing.T) {
 		{"a pass, unmeasured", StepVerdict{Status: "pass"}, missed, unmeasured, nil},
 		{"a fail, unmeasured", StepVerdict{Status: "fail", Reasons: []string{behind}}, missed, unmeasured, nil},
 		{"inconclusive, unmeasured", StepVerdict{Status: "inconclusive", Reasons: []string{behind}}, missed, unmeasured, nil},
+		{"a pass, its start unmeasured: Scheduled may be under-counted", StepVerdict{Status: "pass"}, missedStart,
+			StepVerdict{Status: "inconclusive", Reasons: []string{whyStart}}, nil},
+		{"a fail, both ends unmeasured", StepVerdict{Status: "fail", Reasons: []string{behind}}, missedBoth,
+			StepVerdict{Status: "inconclusive", Reasons: []string{whyBoth}}, nil},
 		{"a pass, measured", StepVerdict{Status: "pass"}, measured, StepVerdict{Status: "pass"}, measured},
 		{"a fail, measured", StepVerdict{Status: "fail", Reasons: []string{behind}}, measured, StepVerdict{Status: "fail", Reasons: []string{behind}}, measured},
 		{"no tail (mirror, or a failed call)", StepVerdict{Status: "pass"}, nil, StepVerdict{Status: "pass"}, nil},

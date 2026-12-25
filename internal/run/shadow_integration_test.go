@@ -602,6 +602,70 @@ func TestLiveShadowIdleTopicIsInconclusive(t *testing.T) {
 	}
 }
 
+// heldEndTicks holds the shadow tail's own ListOffsets answers (tailOpts) in its call's last two
+// seconds, 1.5 s each, in kgo's read loop: those samples' reads time out, as on a source broker
+// that hung at the window's end. The first answer is the call's start offsets, which date the
+// call; dur is its length. Two seconds, not one: keep-up's window ends a few ms before its call
+// does, so the window's last second is the call's last or the one before it.
+type heldEndTicks struct {
+	dur   time.Duration
+	mu    sync.Mutex
+	start time.Time // the first answer's
+	held  []int64   // the seconds whose answers were held
+}
+
+func (h *heldEndTicks) OnBrokerRead(_ kgo.BrokerMetadata, key int16, _ int, _, _ time.Duration, _ error) {
+	if key != kmsg.ListOffsets.Int16() {
+		return
+	}
+	now := time.Now()
+	h.mu.Lock()
+	if h.start.IsZero() {
+		h.start = now
+	}
+	last, sec := h.start.Add(h.dur).Unix(), now.Unix()
+	hold := sec >= last-1 && sec <= last+1
+	if hold {
+		h.held = append(h.held, sec)
+	}
+	h.mu.Unlock()
+	if hold {
+		time.Sleep(1500 * time.Millisecond)
+	}
+}
+
+// RS-F1 (4), live at the engine level: a keep-up step whose tail misses its sample at the
+// window's end is inconclusive, naming that second, and records no tail, whatever the judge
+// said. The source is datagen at 1x, a step K1 passes; the tail's reads in its call's last two
+// seconds time out (heldEndTicks), two misses, so the call itself doesn't fail.
+func TestLiveShadowUnmeasuredWindowIsInconclusive(t *testing.T) {
+	timing := Timing{Warmup: 5 * time.Second, Step: 10 * time.Second}
+	h := &heldEndTicks{dur: timing.Warmup + timing.Step}
+	tailOpts = []kgo.Opt{kgo.WithHooks(h)}
+	t.Cleanup(func() { tailOpts = nil })
+	r, _ := liveShadow(t, shadowSetup{name: "it-shadow-unmeasured", multiples: "[1]", timing: timing})
+	if r.Status != "complete" || r.Reason != "" || r.KeepUp == nil || len(r.KeepUp.Steps) != 1 {
+		t.Fatalf("status %q (%q), keep-up %+v; want complete with no reason, one step", r.Status, r.Reason, r.KeepUp)
+	}
+	st := r.KeepUp.Steps[0]
+	_, z := fullSeconds(st.WindowStart, st.WindowEnd)
+	h.mu.Lock()
+	held := slices.Clone(h.held)
+	h.mu.Unlock()
+	t.Logf("1x: %s %q; tail %+v; the window ends at %d; held the reads at %v", st.Verdict.Status, st.Verdict.Reasons, st.Tail, z, held)
+	if !slices.Contains(held, z) {
+		t.Fatalf("setup: the reads held were at %v, not at %d, the window's last second", held, z)
+	}
+	want := "Understudy's tail didn't measure its lag at the window's end, so the step's scheduled count isn't the window's: its read of the source's end offsets at " +
+		time.Unix(z, 0).UTC().Format(time.RFC3339) + " failed or timed out"
+	if st.Verdict.Status != "inconclusive" || !slices.Equal(st.Verdict.Reasons, []string{want}) {
+		t.Errorf("step %s %q; want inconclusive, for %q alone", st.Verdict.Status, st.Verdict.Reasons, want)
+	}
+	if st.Tail != nil {
+		t.Errorf("tail %+v; want none: its lag_end and arrived would be an earlier tick's", *st.Tail)
+	}
+}
+
 // RS-T6b, live: a step can pass on stragglers while nothing arrives in its window. An idle
 // topic gets 60 records once, a second into the step's warmup, under up to 8 s of jitter, so
 // most are due in the window though they arrived before it. The 1x step passes with

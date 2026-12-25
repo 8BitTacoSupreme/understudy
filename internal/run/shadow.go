@@ -209,13 +209,22 @@ func tailRack(cfg *config.Config) string {
 // tailBudget, when set (tests only), is the shadow tail's memory budget; 0 is replay's 256 MiB.
 var tailBudget int64
 
-// newReplayer is the session's replay for e.replay: in shadow a Tail (srcConn, tailRack,
-// the plan's partitions and routes, source.quotaPercent, prod, tailBudget). Otherwise it is
-// mirror's Replayer. The Tail is also returned on its own, nil in mirror.
+// tailOpts, when set (tests only), follow srcConn in the shadow tail's client options: a hook
+// there sees the tail's own requests. Unset, the tail gets srcConn itself.
+var tailOpts []kgo.Opt
+
+// newReplayer is the session's replay for e.replay: in shadow a Tail (srcConn, and tailOpts
+// when set, tailRack, the plan's partitions and routes, source.quotaPercent, prod,
+// tailBudget). Otherwise it is mirror's Replayer. The Tail is also returned on its own, nil
+// in mirror.
 func (e *engine) newReplayer(prod *replay.Producer) (replayer, *replay.Tail) {
 	p := e.replay
 	if e.cfg.Source.Mode == "shadow" {
-		t := replay.NewTail(p.srcConn, tailRack(e.cfg), p.partitions, p.approved.Routes(), *e.cfg.Source.QuotaPercent, prod, tailBudget)
+		src := p.srcConn
+		if tailOpts != nil {
+			src = slices.Concat(p.srcConn, tailOpts)
+		}
+		t := replay.NewTail(src, tailRack(e.cfg), p.partitions, p.approved.Routes(), *e.cfg.Source.QuotaPercent, prod, tailBudget)
 		return t, t
 	}
 	return &replay.Replayer{Source: p.srcConn, Ranges: p.ranges, Routes: p.approved.Routes(), Window: p.window, Producer: prod}, nil
@@ -232,17 +241,32 @@ func stepTail(tail *replay.Tail, st *Step, serr error) *replay.TailWindow {
 }
 
 // unmeasuredTail is a keep-up step's verdict and tail once its tail is checked for a sample
-// at the window's end (RS-F1). Without one the step's Scheduled lacks M × the lag's growth
-// since the last sample, so the judge's verdict can't stand, and a pass could hide a tail
-// that fell behind: the step is inconclusive, naming the missing sample, and records no tail
-// (its lag_end and arrived would be an earlier tick's). Otherwise both are unchanged.
+// at each end of the window (RS-F1, RS-F4). Without the end's, the step's Scheduled lacks M ×
+// the lag's growth since the last sample; without the start's, it carries the growth since
+// the sample before the window, which under-counts it when the lag fell there. Either way the
+// judge's verdict can't stand, and a pass could hide a tail that fell behind: the step is
+// inconclusive, naming the missing samples, and records no tail (its lag and arrived would be
+// an earlier tick's). Otherwise both are unchanged.
 func unmeasuredTail(v StepVerdict, tw *replay.TailWindow) (StepVerdict, *replay.TailWindow) {
-	if tw == nil || tw.MissingTick == 0 {
+	if tw == nil || (tw.MissingFrom == 0 && tw.MissingTo == 0) {
 		return v, tw
 	}
+	var edges, at []string
+	for _, m := range []struct {
+		edge string
+		sec  int64
+	}{{"start", tw.MissingFrom}, {"end", tw.MissingTo}} {
+		if m.sec != 0 {
+			edges, at = append(edges, m.edge), append(at, time.Unix(m.sec, 0).UTC().Format(time.RFC3339))
+		}
+	}
+	reads := "read"
+	if len(at) > 1 {
+		reads = "reads"
+	}
 	return StepVerdict{Status: "inconclusive", Reasons: []string{fmt.Sprintf(
-		"Understudy's tail didn't measure its lag at the window's end, so the step's scheduled count is incomplete: its read of the source's end offsets at %s failed or timed out",
-		time.Unix(tw.MissingTick, 0).UTC().Format(time.RFC3339))}}, nil
+		"Understudy's tail didn't measure its lag at the window's %s, so the step's scheduled count isn't the window's: its %s of the source's end offsets at %s failed or timed out",
+		strings.Join(edges, " and "), reads, strings.Join(at, " and "))}}, nil
 }
 
 // liveRate is a keep-up verdict as shadow says it: "the recorded window's rate" becomes

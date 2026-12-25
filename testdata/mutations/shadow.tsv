@@ -178,16 +178,29 @@ internal/replay/tail.go	context.WithDeadline(call, at.Add(every))	context.WithDe
 internal/replay/tail.go	at = nextTick(at, time.Now(), every)	at = at.Add(every)	./internal/replay/	unit	-run ^TestSampleLoopSkipsTicksAlreadyPast$
 internal/replay/tail.go	in.After(at) {\n\t\treturn in\n	in.After(at) {\n\t\treturn in.Add(-every)\n	./internal/replay/	unit	-run ^TestSampleLoopSkipsTicksAlreadyPast$
 internal/replay/tail.go	in.After(at)	!in.Before(at)	./internal/replay/	unit	-run ^TestSampleLoopSkipsTicksAlreadyPast$
-internal/replay/tail.go	w.MissingTick = to	// w.MissingTick = to	./internal/replay/	unit	-run ^TestTailWindow$
-internal/replay/tail.go	return tk.at == to })	return tk.at <= to })	./internal/replay/	unit	-run ^TestTailWindow$
-internal/replay/tail.go	if s == nil || !slices.ContainsFunc(	if s != nil && !slices.ContainsFunc(	./internal/replay/	unit	-run ^TestTailCallThatFailsLeavesNoWindow$
-internal/replay/tail.go	MissingTick int64 `json:"-"`	MissingTick int64 `json:"missing_tick"`	./internal/replay/	unit	-run ^TestTailWindow$
-internal/run/shadow.go	if tw == nil || tw.MissingTick == 0 {	if tw == nil {	./internal/run/	unit	-run ^TestUnmeasuredTail$
-internal/run/shadow.go	if tw == nil || tw.MissingTick == 0 {	if tw == nil || tw.MissingTick == 0 || true {	./internal/run/	unit	-run ^TestUnmeasuredTail$
+internal/replay/tail.go	w.MissingTo = to	// w.MissingTo = to	./internal/replay/	unit	-run ^TestTailWindow$
+internal/replay/tail.go	return tk.at == sec })	return tk.at <= sec })	./internal/replay/	unit	-run ^TestTailWindow$
+internal/replay/tail.go	if s == nil || !tickAt(to) {	if s != nil && !tickAt(to) {	./internal/replay/	unit	-run ^TestTailCallThatFailsLeavesNoWindow$
+internal/replay/tail.go	MissingFrom int64 `json:"-"`	MissingFrom int64 `json:"missing_from"`	./internal/replay/	unit	-run ^TestTailWindow$
+internal/replay/tail.go	MissingTo   int64 `json:"-"`	MissingTo   int64 `json:"missing_to"`	./internal/replay/	unit	-run ^TestTailWindow$
+internal/run/shadow.go	if tw == nil || (tw.MissingFrom == 0 && tw.MissingTo == 0) {	if tw == nil || tw.MissingFrom == 0 {	./internal/run/	unit	-run ^TestUnmeasuredTail$
+internal/run/shadow.go	if tw == nil || (tw.MissingFrom == 0 && tw.MissingTo == 0) {	if tw == nil || (tw.MissingFrom == 0 && tw.MissingTo == 0) || true {	./internal/run/	unit	-run ^TestUnmeasuredTail$
 internal/run/shadow.go	return StepVerdict{Status: "inconclusive", Reasons: []string{fmt.Sprintf(	return StepVerdict{Status: "fail", Reasons: []string{fmt.Sprintf(	./internal/run/	unit	-run ^TestUnmeasuredTail$
-internal/run/shadow.go	.UTC().Format(time.RFC3339))}}, nil	.UTC().Format(time.RFC3339))}}, tw	./internal/run/	unit	-run ^TestUnmeasuredTail$
-internal/run/shadow.go	time.Unix(tw.MissingTick, 0)	time.Unix(tw.MissingTick-1, 0)	./internal/run/	unit	-run ^TestUnmeasuredTail$
+internal/run/shadow.go	strings.Join(at, " and "))}}, nil	strings.Join(at, " and "))}}, tw	./internal/run/	unit	-run ^TestUnmeasuredTail$
+internal/run/shadow.go	time.Unix(m.sec, 0)	time.Unix(m.sec-1, 0)	./internal/run/	unit	-run ^TestUnmeasuredTail$
 internal/run/shadow.go	at %s failed or timed out"	at %s failed"	./internal/run/	unit	-run ^TestUnmeasuredTail$
+# Fix wave part 2 (RS-F4): a window with no tick at a from past the call's start second is unmeasured too, and the step's reason names which ends were missed.
+internal/replay/tail.go	if s == nil || (from > s.start.Unix() && !tickAt(from)) {	if s == nil || !tickAt(from) {	./internal/replay/	unit	-run ^TestTailWindow$
+internal/replay/tail.go	from > s.start.Unix() && !tickAt(from)	from >= s.start.Unix() && !tickAt(from)	./internal/replay/	unit	-run ^TestTailWindow$
+internal/replay/tail.go	(from > s.start.Unix() && !tickAt(from))	(from > s.start.Unix())	./internal/replay/	unit	-run ^TestTailWindow$
+internal/replay/tail.go	w.MissingFrom = from	// w.MissingFrom = from	./internal/replay/	unit	-run ^TestTailWindow$
+internal/replay/tail.go	if s == nil || (from > s.start.Unix()	if s != nil && (from > s.start.Unix()	./internal/replay/	unit	-run ^TestTailCallThatFailsLeavesNoWindow$
+internal/run/shadow.go	if tw == nil || (tw.MissingFrom == 0 && tw.MissingTo == 0) {	if tw == nil || tw.MissingTo == 0 {	./internal/run/	unit	-run ^TestUnmeasuredTail$
+internal/run/shadow.go	if m.sec != 0 {	if true {	./internal/run/	unit	-run ^TestUnmeasuredTail$
+internal/run/shadow.go	{{"start", tw.MissingFrom}, {"end", tw.MissingTo}}	{{"end", tw.MissingFrom}, {"end", tw.MissingTo}}	./internal/run/	unit	-run ^TestUnmeasuredTail$
+internal/run/shadow.go	reads = "reads"	reads = "read"	./internal/run/	unit	-run ^TestUnmeasuredTail$
+internal/run/shadow.go	strings.Join(edges, " and ")	strings.Join(edges, " or ")	./internal/run/	unit	-run ^TestUnmeasuredTail$
+internal/run/shadow.go	if tailOpts != nil {	if true {	./internal/run/	unit	-run ^TestNewReplayerByMode$
 # Task 8: live known answers on the all-in-one lab: K2 (read-only), K4 (the cap), K6 (pause, burst, jitter), and the call's live paths (RS-T4a, P-F7).
 internal/replay/shadow.go	p.Send(ctx, rec, rt, due, base+i)	p.Send(ctx, rec, Route{Source: rt.Source, Target: rec.Topic}, due, base+i)	./internal/replay/	integration	-run ^TestLiveTailIsReadOnly$
 internal/replay/tail.go	t.cl = cl	t.cl = cl\n\t_, _ = kadm.NewClient(cl).ListGroups(ctx)	./internal/replay/	integration	-run ^TestLiveTailIsReadOnly$
@@ -232,6 +245,8 @@ internal/run/shadow.go	if rack != "" {	if false {	./internal/run/	integration	-r
 internal/run/catchup.go	if rate <= 0 {	if false {	./internal/run/	integration	-run ^TestLiveShadowStragglersAloneLeaveCatchUpNotRun$
 internal/run/replaymode.go	if s.tail != nil {	if true {	./internal/run/	integration	-run ^TestLiveKeepUpBracketsABrokerQuota$
 internal/run/keepup.go	if heldBack {	if false && heldBack {	./internal/run/	integration	-run ^TestLiveShadowFallingBehindIsCaught$
+# Fix wave part 2 (RS-F4): keep-up's call of unmeasuredTail, killed through tailOpts' hook on the tail's end-of-window reads.
+internal/run/replaymode.go	st.Verdict, st.Tail = unmeasuredTail(st.Verdict, st.Tail)	// st.Verdict, st.Tail = unmeasuredTail(st.Verdict, st.Tail)	./internal/run/	integration	-run ^TestLiveShadowUnmeasuredWindowIsInconclusive$
 # The two rows below are killed by a nil-pointer panic inside Execute, never by an assertion: with the branch gone Execute doesn't return, so no assertion can see it.
 # Shadow takes the window path, which reads the nil source.window.
 internal/run/replaymode.go	if cfg.Source.Mode == "shadow" {\n\t\treturn e.preflightTail(	if false {\n\t\treturn e.preflightTail(	./internal/run/	integration	-run ^TestLiveShadowIdleTopicIsInconclusive$

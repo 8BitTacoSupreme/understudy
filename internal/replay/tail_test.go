@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -668,14 +670,25 @@ func TestSampleLoopStopsWhenTheStepDoes(t *testing.T) {
 
 // RS-F1 (1), final review I1: each read has until the next tick. A read that hangs, as one on
 // a hung source broker does for about 30 s under kgo's retries, is cut there and is a miss,
-// so 10 of them end the loop in about 10 ticks, not minutes later or at the step's end.
+// so 10 of them end the loop, not minutes later or at the step's end. Each read checks its own
+// bound as it begins, so the test holds on a host 10-50x slower (make test-s390x, under qemu):
+// a read that begins late has less time left, never more. A read without that bound returns
+// at once, so a loop that doesn't bound its reads fails here at once too, and doesn't hang.
 func TestSampleLoopBoundsEachRead(t *testing.T) {
 	const every = 20 * time.Millisecond
 	call, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var deadlines []time.Time
+	var unbounded []string
 	hung := func(ctx context.Context) (map[string]map[int32]int64, error) {
-		dl, _ := ctx.Deadline()
+		// The deadline is the next multiple of every, so it is on the grid, and at most every
+		// away. every/2 of slack covers the wall clock's drift from the timer's monotonic one.
+		dl, ok := ctx.Deadline()
+		if left := time.Until(dl); !ok || !dl.Equal(dl.Truncate(every)) || left > every+every/2 {
+			unbounded = append(unbounded, fmt.Sprintf("read %d: deadline set %t, %v away, on the grid %t",
+				len(deadlines)+len(unbounded), ok, left.Round(time.Millisecond), dl.Equal(dl.Truncate(every))))
+			return nil, errors.New("an unbounded read")
+		}
 		deadlines = append(deadlines, dl)
 		<-ctx.Done()
 		return nil, ctx.Err()
@@ -685,28 +698,27 @@ func TestSampleLoopBoundsEachRead(t *testing.T) {
 	go func() {
 		done <- sampleLoop(call, start, start.Add(10*time.Second), every, hung, func(time.Time, map[string]map[int32]int64) {})
 	}()
+	var err error
 	select {
-	case err := <-done:
-		took := time.Since(start)
-		if want := "replay tail: reading the source's end offsets failed 10 times in a row: context deadline exceeded"; err == nil || err.Error() != want || !errors.Is(err, context.DeadlineExceeded) {
-			t.Errorf("every read hangs: error %v; want %q, wrapping context.DeadlineExceeded", err, want)
-		}
-		if limit := 10*every + 200*time.Millisecond; took > limit {
-			t.Errorf("every read hangs: the 10-misses error came %v after the start; want within %v (10 ticks of %v, and slack)", took, limit, every)
-		}
-		first := start.Truncate(every).Add(every)
-		for i, dl := range deadlines {
-			if want := first.Add(time.Duration(i+1) * every); !dl.Equal(want) {
-				t.Errorf("read %d's deadline %v; want %v, the next tick's", i, dl.Sub(start), want.Sub(start))
-			}
-		}
-		if len(deadlines) != 10 {
-			t.Errorf("every read hangs: %d reads before the error, want 10", len(deadlines))
-		}
-	case <-time.After(2 * time.Second):
+	case err = <-done:
+	case <-time.After(30 * time.Second):
 		cancel()
 		<-done
-		t.Fatal("every read hangs: still sampling 2 s after the start; want the 10-misses error within about 10 ticks")
+		t.Fatal("every read hangs: still sampling 30 s after the start; want the 10-misses error after 10 reads, each cut at its next tick")
+	}
+	if len(unbounded) > 0 {
+		t.Errorf("reads not bounded by the next tick: %s", strings.Join(unbounded, "; "))
+	}
+	if want := "replay tail: reading the source's end offsets failed 10 times in a row: context deadline exceeded"; err == nil || err.Error() != want || !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("every read hangs: error %v; want %q, wrapping context.DeadlineExceeded", err, want)
+	}
+	if len(deadlines) != 10 {
+		t.Errorf("every read hangs: %d reads cut at their next tick before the error, want 10", len(deadlines))
+	}
+	for i := 1; i < len(deadlines); i++ {
+		if !deadlines[i].After(deadlines[i-1]) {
+			t.Errorf("read %d's deadline %v isn't after read %d's, %v: each read has its own tick", i, deadlines[i].Sub(start), i-1, deadlines[i-1].Sub(start))
+		}
 	}
 }
 
@@ -830,7 +842,8 @@ func TestSampleLoopLastReadOutlivesTheEnd(t *testing.T) {
 // and at to, or the nearest earlier one's: before the first tick, the call's start, with its
 // start offsets and a lag of 0. The paused seconds are the ticks in (from, to], each of
 // which reports the second before it. The throttle is the most any one source broker
-// returned over [from, to).
+// returned over [from, to). A to with no tick, or a from past the call's start second with
+// none, is named as missing (RS-F1, RS-F4): the call started at 99.5, so 99 isn't missing.
 func TestTailWindow(t *testing.T) {
 	tl := NewTail(nil, "", nil, nil, 20, nil, 0)
 	if tl.source == nil {
@@ -856,10 +869,11 @@ func TestTailWindow(t *testing.T) {
 		{"both ticks there", 102, 109, TailWindow{LagStart: 2, LagEnd: 9, Arrived: 70 + 21,
 			BudgetPausedSeconds: 1, CapPausedSeconds: 3, SourceThrottledMs: 450}},
 		{"no tick at to: 107's, and to named as missing (RS-F1)", 103, 108, TailWindow{LagStart: 3, LagEnd: 7, Arrived: 40 + 12,
-			BudgetPausedSeconds: 1, CapPausedSeconds: 2, SourceThrottledMs: 450, MissingTick: 108}},
-		{"no tick at from: 107's, and to there", 108, 109, TailWindow{LagStart: 7, LagEnd: 9, Arrived: 20 + 6,
-			CapPausedSeconds: 1}},
+			BudgetPausedSeconds: 1, CapPausedSeconds: 2, SourceThrottledMs: 450, MissingTo: 108}},
+		{"no tick at from: 107's, and from named as missing (RS-F4)", 108, 109, TailWindow{LagStart: 7, LagEnd: 9, Arrived: 20 + 6,
+			CapPausedSeconds: 1, MissingFrom: 108}},
 		{"from before the first tick: the call's start", 95, 101, TailWindow{LagEnd: 1, Arrived: 20 + 6}},
+		{"from in the call's start second, before its first tick: the call's start", 99, 101, TailWindow{LagEnd: 1, Arrived: 20 + 6}},
 	} {
 		if got := tl.Window(c.from, c.to); got != c.want {
 			t.Errorf("%s: Window(%d, %d) = %+v, want %+v", c.why, c.from, c.to, got, c.want)
@@ -961,7 +975,7 @@ func TestTailCallThatFailsLeavesNoWindow(t *testing.T) {
 	if _, err := tl.StepWith(ctx, 1, time.Minute, Conditions{}); err == nil {
 		t.Fatal("no source: StepWith returned no error")
 	}
-	if got := tl.Window(1010, 1070); got != (TailWindow{MissingTick: 1070}) {
-		t.Errorf("after a call that failed at its start, Window(1010, 1070) = %+v; want the zero window, not the last call's, with its end tick missing (RS-F1)", got)
+	if got := tl.Window(1010, 1070); got != (TailWindow{MissingFrom: 1010, MissingTo: 1070}) {
+		t.Errorf("after a call that failed at its start, Window(1010, 1070) = %+v; want the zero window, not the last call's, with both its ticks missing (RS-F1, RS-F4)", got)
 	}
 }
