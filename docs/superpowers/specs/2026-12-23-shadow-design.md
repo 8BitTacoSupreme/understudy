@@ -5,6 +5,7 @@ Status: design for the autonomous roadmap (plan decision 1 pre-approves it). Jer
 wrong. The builder check's answers are at the end and win over earlier text.
 
 Amended 2026-12-24 after the build: S2, K4, K3b, K5, K7b.
+Amended 2026-12-25 after the final review: the tail's lag samples (rulings RS-F1, RS-F4).
 
 ## Intent
 
@@ -57,13 +58,28 @@ only read access to the live topic.
    that fell behind the live topic pass. That's a hollow pass, an anti-goal. So, in shadow, a
    step's `Scheduled` is the copies of the records the tail fetched that were due in the window,
    plus M × (tail lag at the window's end − tail lag at its start). Tail lag is the source's end
-   offsets minus the tail's next offsets, summed over partitions, from a `ListEndOffsets` on the
-   source at those two instants (read-only). A tail that kept up has lag near 0 at both ends, and
-   then Scheduled is exact. A lagging tail adds what it never read, and the existing rule
+   offsets minus the tail's next offsets, summed over partitions, from `ListEndOffsets` on the
+   source (read-only), sampled as below (amended 2026-12-25, RS-F1). A tail that kept up has lag
+   near 0 at both ends, and then Scheduled is exact. A lagging tail adds what it never read, and the existing rule
    "fell behind schedule: sent X of Y" fires unchanged. The judge doesn't change (as 5.1's R11).
-   - Each step records `tail: {lag_start, lag_end, arrived}` in `run.json`, where `arrived` is
-     the records that reached the source in the window, and the step's progress line shows the
-     lag at the window's end.
+   - Each keep-up step whose window was measured at both ends (below) records
+     `tail: {lag_start, lag_end, arrived}` in `run.json`, where `arrived` is the records that
+     reached the source in the window, and the step's progress line shows the lag at the window's
+     end. A step with an unmeasured window, or whose call failed, has neither.
+   - **The tail's lag samples (amended 2026-12-25, rulings RS-F1, RS-F4).** The tail reads the
+     source's end offsets at each whole second after the call's start, through the last one at or
+     before the step's end. Each read has until the next second. A read that fails or times out
+     is a miss. A miss records no sample, so it adds no lag adjustment and sets no new cap
+     allowance. The next good sample adds the lag's whole growth since the last one to the
+     second just ended before it. If no later sample comes, no second gets it. 10 misses in a
+     row end the call with an error. A read cut short because the call ended isn't a miss. When a read runs long, the next sample is for the second the clock is then in. The
+     seconds before it are skipped, not read late under a past second. The last read may outlive
+     the step's end, by at most 1 s.
+   - A keep-up window with no sample at its start or at its end is unmeasured (amended
+     2026-12-25, RS-F1, RS-F4). The step is inconclusive, its reason names the missing edge or
+     edges and their times, and it records no `tail` in `run.json`. So catch-up's arrival rate
+     (D10) leaves that step out. A window that starts no later than the call's start second has
+     the call's start offsets as its start sample.
    - **Ruling D4:** lag counts offsets, so a transactional source's commit markers count as
      records in a lagging tail's shortfall. Cost if wrong: a lagging tail over a transactional
      topic reads a little further behind than it was. A caught-up tail is exact.
@@ -113,7 +129,8 @@ only read access to the live topic.
    half of it has been sent, as in mirror. Payloads never touch disk.
 10. **An idle topic is normal.** The tail has no `stuckAfter`: a partition with no new records
     isn't an error. A step with nothing scheduled is inconclusive ("nothing was scheduled in the
-    window", as today). Only fetch errors end a call.
+    window", as today). Once a call is reading, the errors that end it are a fetch error and 10
+    missed lag samples in a row (goal 5; amended 2026-12-25, RS-F1).
 11. **Preflight in shadow mode:**
     - connect to the source cluster; describe the source topics; the replay guard (unchanged,
       `replay.Guard`); the `replayAs` topics exist on the target;
@@ -209,9 +226,9 @@ Source: the lab's running Datagen connector (`understudy-m1-datagen`) at its own
   (ruling RS-T8c). Known-bad: the cap removed, and the tail catches up faster.
 - **K5, follower fetching (3-broker lab):** with `broker.rack` set per broker and
   `replica.selector.class=RackAwareReplicaSelector` added to `lab/compose.yaml`, a tail with
-  `rack: <a follower's rack>` reads its records from that follower (per-broker fetch bytes, from
-  a kgo hook), not the leader. Known-bad: no rack, and it reads from the leader. A preflight test
-  on the same lab (`internal/run/shadow_lab3_integration_test.go`) passes the "rack" check with
+  `rack: <a follower's rack>` reads its records from that follower (records fetched from each
+  broker, counted by a kgo hook), not the leader. Known-bad: no rack, and it reads from the
+  leader. A preflight test on the same lab (`internal/run/shadow_lab3_integration_test.go`) passes the "rack" check with
   `rack-12`: it names broker 12 as in that rack, and `RackAwareReplicaSelector` on every broker.
 - **K6, conditions:** a pause shows zero sends in its span, then a flush; a burst sends
   [at, at+C)'s arrivals within [at+C−I, at+C); jitter keeps partition order.
@@ -242,12 +259,15 @@ answered here. Where this section and the text above disagree, this section wins
   `timeseries.csv`'s `scheduled` column. A shadow tail calls `stats.scheduled` per copy at fetch
   time, with the record's due second, as mirror's sender does. Its end-offset sampler (S2) runs on
   the whole-second grid (`gridStart`). Each tick it adds M × (lag now − lag at the last tick) to
-  the second just ended. The per-second sums telescope, so a window's `Scheduled` is the fetched
-  copies plus M × (lag at the window's end − lag at its start). A second whose lag fell can read
-  below what was fetched in it; it is never below what arrived in it. `tail` in `run.json` is per
-  keep-up step only. Catch-up and broker-loss get the adjustment through `SendWindow`, with no
-  record of their own. Cost if wrong: a per-second `scheduled` value is approximate, by one tick's
-  fetch timing; window sums are exact.
+  the second just ended. The per-second sums telescope, so a window's `Scheduled`, with a sample
+  at both ends, is the fetched copies plus M × (lag at the window's end − lag at its start). A
+  second whose lag fell can read below what was fetched in it. A second with no sample gets no
+  adjustment: the next good sample adds it to the second just ended before it, and if no later
+  sample comes, no second gets it (amended 2026-12-25, RS-F1, RS-F4). `tail` in `run.json` is
+  per keep-up step only. Catch-up and broker-loss get the adjustment through `SendWindow`, with
+  no record of their own. Cost if wrong: a per-second `scheduled` value is approximate (by one
+  tick's fetch timing, or by the missed seconds' growth after a miss); a window's sum is exact
+  when it has a sample at both ends (amended 2026-12-25, RS-F1, RS-F4).
 - **S2 (goal 6: the cap is per partition).** Each source partition has its own cap, from its own
   end offsets, sampled every second on the grid. It limits only the surplus over the live rate.
   Over any trailing 10 s that ends while the partition has backlog, a partition may fetch what
