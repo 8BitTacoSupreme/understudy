@@ -6,8 +6,9 @@ wrong. The builder check's answers are at the end and win over earlier text.
 
 Amended 2026-12-24 after the build: S2, K4, K3b, K5, K7b.
 Amended 2026-12-25 after the final review: the tail's lag samples (rulings RS-F1, RS-F4).
-Amended 2026-12-25 after /falsify M5: D8's `jitterMs` is no longer than the warmup, and K7b's
-jitter is the 5 s warmup (rulings FM5-1, FM5-2).
+Amended 2026-12-25 after /falsify M5: D8's `jitterMs` is no longer than the warmup, which
+shifts a step's count by up to `jitterMs`, and K7b's jitter is the 5 s warmup (rulings FM5-1,
+FM5-2, FM5-7).
 
 ## Intent
 
@@ -110,14 +111,23 @@ only read access to the live topic.
    it arrives, so in shadow every condition is a delay. **Ruling D8:**
    - `at` counts from the start of each keep-up step's measured window, in wall-clock time.
      Shadow's multiples are copies and never speed up time.
-   - `jitterMs`: a delay over [0, jitterMs], as in mirror. *Amended after /falsify M5 (FM5-1):*
-     no longer than the warmup, as in mirror. A partition's clock carries each record about
-     `jitterMs` late, so with a shorter warmup a window's first sends would be arrivals from
-     before the call, which the tail never read, while its last `jitterMs` of arrivals land
+   - `jitterMs`: a delay over [0, jitterMs], as in mirror. *Amended after /falsify M5 (FM5-1,
+     FM5-7):* no longer than the warmup, as in mirror. A partition's clock carries each record
+     about `jitterMs` late, so with a shorter warmup a window's first sends would be arrivals
+     from before the call, which the tail never read, while its last `jitterMs` of arrivals land
      past its end: the step scheduled about half of what arrived under 30 s of jitter and no
-     warmup, and passed. With the warmup at least that long, the step schedules within 1% of
-     what arrived (`TestLiveShadowJitterWithinTheWarmupSchedulesWhatArrived`: 4 s of jitter, a
-     5 s warmup).
+     warmup, and passed. With the warmup at least that long, the window is in steady state:
+     jitter shifts what is due by up to `jitterMs` rather than leaving the window's start empty,
+     so the step schedules M× the arrivals of a window shifted by up to `jitterMs`. On a steady
+     source that is M× what arrived: within 1% in
+     `TestLiveShadowJitterWithinTheWarmupSchedulesWhatArrived` (Datagen at 1×, 4 s of jitter, a
+     5 s warmup, a 20 s step). A source whose rate changes moves it by the difference between
+     its arrivals over the `jitterMs` before the window and over the window's last `jitterMs`,
+     at most about `jitterMs` / the step's length times that change. Over the default 20-minute
+     step, a rate 20% higher at the window's end leaves Scheduled under 0.1% below M× what
+     arrived at 5 s of jitter, but about 3% below at the 3 minutes the default warmup allows,
+     while the judge's send checks ask for 99% of Scheduled (`keptSchedule`). So keep `jitterMs`
+     small next to the step.
    - `pause: p`: records arriving in [at, at+p) are held and sent at at+p, as in mirror.
    - `burst: {compress: C, into: I}`: records arriving in [at, at+C) are held and released over
      [at+C−I, at+C), so C of traffic lands within I. Nothing after moves. Mirror instead sends

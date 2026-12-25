@@ -11,7 +11,7 @@ in the per-second `sent`; a burst compresses as configured."
 
 Amended 2026-12-25 after /falsify M5: `jitterMs` is bounded by the warmup, and under
 `loop: false` by a hundredth of the shortest pass, and `warmupMinutes` by the longest duration
-(rulings FM5-1, FM5-2, in the fit checks below).
+(rulings FM5-1, FM5-2, FM5-7, in the fit checks below).
 
 Bound by Jeremy (2026-12-21): `events[].at` counts from each step's start, so every keep-up
 step gets the same shape, and the schema text says so. Merge on green; no approval stop on the
@@ -458,10 +458,17 @@ warmup and a 20-minute step (window from 3m0s to 23m0s, its last tenth from 21m0
 Kept from today: `jitterMs ≥ 0`, `loop` in mirror only, one of burst and pause, the duration
 pattern. ~~`jitterMs` gets no upper bound: a long one only thins the step's first and last
 `jitterMs`, and the first is in the warmup.~~ *Amended 2026-12-25 after /falsify M5 (FM5-1,
-FM5-2):* `jitterMs` is bounded by the warmup. A partition's clock carries each record about
-`jitterMs` late, so a window's first sends are the traffic of the `jitterMs` before it, which
-only a warmup at least that long sends; with one, the warmup's last sends that jitter carries
-into the window stand in for the window's own last sends, which it carries past the end.
+FM5-2, FM5-7):* `jitterMs` is bounded by the warmup. A partition's clock carries each record
+about `jitterMs` late, so a looped or shadow window's first sends are the traffic of the
+`jitterMs` before it, which only a warmup at least that long sends. With one, the window is in
+steady state: jitter shifts what is due by up to `jitterMs` rather than leaving the window's
+start empty, so the window counts the traffic of a window shifted by up to `jitterMs`, which is
+its own traffic on a steady source. A source whose rate changes moves the count by the
+difference between its traffic over the `jitterMs` before the window and over the window's
+last `jitterMs`, at most about `jitterMs` / the step's length times that change: over the
+default 20-minute step, a rate 20% higher at the window's end moves it under 0.1% at 5 s of
+jitter and about 3% at the 3 minutes the default warmup allows. So `jitterMs` is best kept
+small next to the step.
 `CheckFit` refuses a longer `jitterMs`, in mirror and shadow, at Load (against `warmupMinutes`)
 and at preflight (against the run's warmup), and says the warmup it needs or the jitter it
 allows. Under `loop: false` the window is one pass in a call of its own, so nothing stands in
