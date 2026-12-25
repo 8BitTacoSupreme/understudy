@@ -338,6 +338,7 @@ func (e *engine) keepUp(ctx context.Context, s *session) (aborted bool) {
 		gsecs := s.groupSeconds()
 		st.GroupE2E = stepGroupE2E(*cfg.Target.Consumers.Members, gsecs, st.WindowStart, st.WindowEnd, gt)
 		st.Verdict = stepVerdict(serr, rerr, judge(st, *cfg.Thresholds.P99Ms, lagRule{On: s.group != nil, MaxGrowthPerMin: *cfg.Thresholds.MaxLagGrowthPerMin}))
+		st.Verdict, st.Tail = unmeasuredTail(st.Verdict, st.Tail)
 		st.Verdict = flushReason(st.Verdict, p.shape.events, st.Events, st.Send.Delay)
 		st.Verdict = tailReason(st.Verdict, st.Tail)
 		r.KeepUp.Steps = append(r.KeepUp.Steps, st)

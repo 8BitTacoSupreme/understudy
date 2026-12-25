@@ -231,6 +231,20 @@ func stepTail(tail *replay.Tail, st *Step, serr error) *replay.TailWindow {
 	return &w
 }
 
+// unmeasuredTail is a keep-up step's verdict and tail once its tail is checked for a sample
+// at the window's end (RS-F1). Without one the step's Scheduled lacks M × the lag's growth
+// since the last sample, so the judge's verdict can't stand, and a pass could hide a tail
+// that fell behind: the step is inconclusive, naming the missing sample, and records no tail
+// (its lag_end and arrived would be an earlier tick's). Otherwise both are unchanged.
+func unmeasuredTail(v StepVerdict, tw *replay.TailWindow) (StepVerdict, *replay.TailWindow) {
+	if tw == nil || tw.MissingTick == 0 {
+		return v, tw
+	}
+	return StepVerdict{Status: "inconclusive", Reasons: []string{fmt.Sprintf(
+		"Understudy's tail didn't measure its lag at the window's end, so the step's scheduled count is incomplete: its read of the source's end offsets at %s failed or timed out",
+		time.Unix(tw.MissingTick, 0).UTC().Format(time.RFC3339))}}, nil
+}
+
 // liveRate is a keep-up verdict as shadow says it: "the recorded window's rate" becomes
 // "the live topics' rate" (goal 13). Mirror's verdictLine doesn't change.
 func liveRate(verdict string) string {

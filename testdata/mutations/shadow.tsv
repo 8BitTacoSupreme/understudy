@@ -80,8 +80,8 @@ internal/replay/tail.go	back, _ := s.at(sec - capSeconds)	back := s.startEnds	./
 internal/replay/tail.go	start.Truncate(every).Add(every)	start.Add(every)	./internal/replay/	unit	-run ^TestSampleLoopTicksOnTheGrid$
 internal/replay/tail.go	misses >= 10	misses >= 11	./internal/replay/	unit	-run ^TestSampleLoopFailsAfterTenMisses$
 internal/replay/tail.go	misses = 0	// misses = 0	./internal/replay/	unit	-run ^TestSampleLoopFailsAfterTenMisses$
-internal/replay/tail.go	case <-step.Done():	case <-make(chan struct{}):	./internal/replay/	unit	-run ^TestSampleLoopStopsWhenTheStepDoes$
-internal/replay/tail.go	misses >= 10 && step.Err() == nil	misses >= 10	./internal/replay/	unit	-run ^TestSampleLoopStopsWhenTheStepDoes$
+internal/replay/tail.go	case <-call.Done():	case <-make(chan struct{}):	./internal/replay/	unit	-run ^TestSampleLoopStopsWhenTheStepDoes$
+internal/replay/tail.go	misses >= 10 && call.Err() == nil	misses >= 10	./internal/replay/	unit	-run ^TestSampleLoopStopsWhenTheStepDoes$
 internal/replay/tail.go	w.Arrived += e - ends0[tp][p]	w.Arrived += ends0[tp][p] - e	./internal/replay/	unit	-run ^TestTailWindow$
 internal/replay/tail.go	if tk := s.ticks[i]; tk.at <= sec {	if tk := s.ticks[i]; tk.at == sec {	./internal/replay/	unit	-run ^TestTailWindow$
 internal/replay/tail.go	if tk.at <= from || tk.at > to {	if tk.at < from || tk.at >= to {	./internal/replay/	unit	-run ^TestTailWindow$
@@ -170,6 +170,24 @@ internal/report/markdown.go	if shadow {\n\t\t\tnote =	if !shadow {\n\t\t\tnote =
 internal/report/markdown.go	cd := r.Config.KeepUpConditions()	cd := r.Config.Source.Conditions	./internal/report/	unit	-run ^TestKeepUpShadowConditionsNote$
 internal/report/report.go	{"mode", r.Config.Source.Mode},	{"mode", "mirror"},	./internal/report/	unit	-run ^TestShadowCSVsKeepTheirColumns$
 cmd/understudy/main.go	cd != nil && cfg.Source.Mode == "mirror" {	cd != nil {	./cmd/understudy/	unit	-run ^TestValidateShadowPrintsNoRecordedTimeReading$
+# Fix wave (final review I1, RS-F1): each sample read has until the next tick and a timeout is a miss, past ticks are skipped, the last read may outlive the step's end by a tick, and a window with no end tick is unmeasured, so keep-up's step is inconclusive.
+internal/replay/tail.go	rctx, rcancel := context.WithDeadline(call, at.Add(every))	rctx, rcancel := context.WithCancel(call)	./internal/replay/	unit	-run ^TestSampleLoopBoundsEachRead$
+internal/replay/tail.go	misses >= 10 && call.Err() == nil	misses >= 10 && call.Err() == nil && !errors.Is(err, context.DeadlineExceeded)	./internal/replay/	unit	-run ^TestSampleLoopBoundsEachRead$
+internal/replay/tail.go	context.WithDeadline(call, at.Add(every))	context.WithDeadline(call, end)	./internal/replay/	unit	-run ^TestSampleLoopLastReadOutlivesTheEnd$
+internal/replay/tail.go	context.WithDeadline(call, at.Add(every))	context.WithDeadline(call, at.Add(2*every))	./internal/replay/	unit	-run ^TestSampleLoopLastReadOutlivesTheEnd$
+internal/replay/tail.go	at = nextTick(at, time.Now(), every)	at = at.Add(every)	./internal/replay/	unit	-run ^TestSampleLoopSkipsTicksAlreadyPast$
+internal/replay/tail.go	in.After(at) {\n\t\treturn in\n	in.After(at) {\n\t\treturn in.Add(-every)\n	./internal/replay/	unit	-run ^TestSampleLoopSkipsTicksAlreadyPast$
+internal/replay/tail.go	in.After(at)	!in.Before(at)	./internal/replay/	unit	-run ^TestSampleLoopSkipsTicksAlreadyPast$
+internal/replay/tail.go	w.MissingTick = to	// w.MissingTick = to	./internal/replay/	unit	-run ^TestTailWindow$
+internal/replay/tail.go	return tk.at == to })	return tk.at <= to })	./internal/replay/	unit	-run ^TestTailWindow$
+internal/replay/tail.go	if s == nil || !slices.ContainsFunc(	if s != nil && !slices.ContainsFunc(	./internal/replay/	unit	-run ^TestTailCallThatFailsLeavesNoWindow$
+internal/replay/tail.go	MissingTick int64 `json:"-"`	MissingTick int64 `json:"missing_tick"`	./internal/replay/	unit	-run ^TestTailWindow$
+internal/run/shadow.go	if tw == nil || tw.MissingTick == 0 {	if tw == nil {	./internal/run/	unit	-run ^TestUnmeasuredTail$
+internal/run/shadow.go	if tw == nil || tw.MissingTick == 0 {	if tw == nil || tw.MissingTick == 0 || true {	./internal/run/	unit	-run ^TestUnmeasuredTail$
+internal/run/shadow.go	return StepVerdict{Status: "inconclusive", Reasons: []string{fmt.Sprintf(	return StepVerdict{Status: "fail", Reasons: []string{fmt.Sprintf(	./internal/run/	unit	-run ^TestUnmeasuredTail$
+internal/run/shadow.go	.UTC().Format(time.RFC3339))}}, nil	.UTC().Format(time.RFC3339))}}, tw	./internal/run/	unit	-run ^TestUnmeasuredTail$
+internal/run/shadow.go	time.Unix(tw.MissingTick, 0)	time.Unix(tw.MissingTick-1, 0)	./internal/run/	unit	-run ^TestUnmeasuredTail$
+internal/run/shadow.go	at %s failed or timed out"	at %s failed"	./internal/run/	unit	-run ^TestUnmeasuredTail$
 # Task 8: live known answers on the all-in-one lab: K2 (read-only), K4 (the cap), K6 (pause, burst, jitter), and the call's live paths (RS-T4a, P-F7).
 internal/replay/shadow.go	p.Send(ctx, rec, rt, due, base+i)	p.Send(ctx, rec, Route{Source: rt.Source, Target: rec.Topic}, due, base+i)	./internal/replay/	integration	-run ^TestLiveTailIsReadOnly$
 internal/replay/tail.go	t.cl = cl	t.cl = cl\n\t_, _ = kadm.NewClient(cl).ListGroups(ctx)	./internal/replay/	integration	-run ^TestLiveTailIsReadOnly$
@@ -184,6 +202,10 @@ internal/replay/tail.go	if serr != nil {\n\t\t\tcancel()\n\t\t}	// the sampler's
 internal/replay/tail.go	return ran, serr	return ran, nil	./internal/replay/	integration	-run ^TestLiveTailSamplerFailureEndsTheCall$
 internal/replay/tail.go	if perr != nil {\n\t\treturn ran, perr\n\t}\n\treturn ran, serr	_ = perr\n\treturn ran, serr	./internal/replay/	integration	-run ^TestLiveTailFetchErrorEndsTheCall$
 internal/replay/tail.go	t.last = s	_ = s // t.last not stored	./internal/replay/	integration	-run ^TestLiveTailPauseHoldsThenFlushes$
+# Fix wave (RS-F1), live: the call's last sample reads under the call, not the step, so it outlives the step's end; and a hung source ends the call in about 10 s.
+internal/replay/tail.go	serr = sampleLoop(cctx, start	serr = sampleLoop(sctx, start	./internal/replay/	integration	-run ^TestLiveTailLastTickOutlivesTheStep$
+internal/replay/tail.go	if perr != nil {\n\t\tcancel() // a fetch error ends the call: the senders and the sampler stop\n\t}	cancel() // a fetch error ends the call: the senders and the sampler stop	./internal/replay/	integration	-run ^TestLiveTailLastTickOutlivesTheStep$
+internal/replay/tail.go	rctx, rcancel := context.WithDeadline(call, at.Add(every))	rctx, rcancel := context.WithCancel(call)	./internal/replay/	integration	-run ^TestLiveTailHungSourceEndsTheCall$
 # Task 9: live known answers at the engine level: K1 (the live rate), K3 (falling behind), K3b (a pause overflow), K7 (an idle topic), RS-T6b (stragglers alone), and the shadow lines no unit test reaches.
 internal/run/engine.go	if cfg.Source.Mode != "observe" {	if cfg.Source.Mode == "mirror" {	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
 internal/run/session.go	s.j.OrderPerCopy()	// s.j.OrderPerCopy()	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$

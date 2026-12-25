@@ -605,7 +605,9 @@ func TestSampleLoopFailsAfterTenMisses(t *testing.T) {
 // the loop at once and with no error, even when that read would have been the 10th failure
 // in a row: the step cut it short, the source didn't fail it.
 func TestSampleLoopStopsWhenTheStepDoes(t *testing.T) {
-	const every = 20 * time.Millisecond
+	// A read has until the next tick (RS-F1): a tick of 100 ms leaves the cancel below that
+	// long to land before the blocked read would time out on its own and count as a miss.
+	const every = 100 * time.Millisecond
 	// loop runs sampleLoop with a read that fails fails times, then blocks until its ctx is
 	// done. blocked receives once a read blocks.
 	loop := func(fails int) (cancel context.CancelFunc, blocked <-chan struct{}, done <-chan error) {
@@ -657,11 +659,171 @@ func TestSampleLoopStopsWhenTheStepDoes(t *testing.T) {
 	defer cancel()
 	select {
 	case <-blocked:
-	case <-time.After(2 * time.Second):
-		t.Fatal("no 10th read blocked within 2 s")
+	case <-time.After(3 * time.Second):
+		t.Fatal("no 10th read blocked within 3 s")
 	}
 	cancel()
 	stopped("9 reads failed, the step ended during the 10th", done, time.Now())
+}
+
+// RS-F1 (1), final review I1: each read has until the next tick. A read that hangs, as one on
+// a hung source broker does for about 30 s under kgo's retries, is cut there and is a miss,
+// so 10 of them end the loop in about 10 ticks, not minutes later or at the step's end.
+func TestSampleLoopBoundsEachRead(t *testing.T) {
+	const every = 20 * time.Millisecond
+	call, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var deadlines []time.Time
+	hung := func(ctx context.Context) (map[string]map[int32]int64, error) {
+		dl, _ := ctx.Deadline()
+		deadlines = append(deadlines, dl)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	start := time.Now()
+	done := make(chan error, 1)
+	go func() {
+		done <- sampleLoop(call, start, start.Add(10*time.Second), every, hung, func(time.Time, map[string]map[int32]int64) {})
+	}()
+	select {
+	case err := <-done:
+		took := time.Since(start)
+		if want := "replay tail: reading the source's end offsets failed 10 times in a row: context deadline exceeded"; err == nil || err.Error() != want || !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("every read hangs: error %v; want %q, wrapping context.DeadlineExceeded", err, want)
+		}
+		if limit := 10*every + 200*time.Millisecond; took > limit {
+			t.Errorf("every read hangs: the 10-misses error came %v after the start; want within %v (10 ticks of %v, and slack)", took, limit, every)
+		}
+		first := start.Truncate(every).Add(every)
+		for i, dl := range deadlines {
+			if want := first.Add(time.Duration(i+1) * every); !dl.Equal(want) {
+				t.Errorf("read %d's deadline %v; want %v, the next tick's", i, dl.Sub(start), want.Sub(start))
+			}
+		}
+		if len(deadlines) != 10 {
+			t.Errorf("every read hangs: %d reads before the error, want 10", len(deadlines))
+		}
+	case <-time.After(2 * time.Second):
+		cancel()
+		<-done
+		t.Fatal("every read hangs: still sampling 2 s after the start; want the 10-misses error within about 10 ticks")
+	}
+}
+
+// RS-F1 (2), final review I1: a tick whose interval has passed by the time the last read
+// returns is skipped, not read late. After a read that overran 3.5 ticks, the next tick is the
+// one the clock is in, so no tick carries a past second's label with later offsets.
+func TestSampleLoopSkipsTicksAlreadyPast(t *testing.T) {
+	const every = 50 * time.Millisecond
+	type read struct{ at, began time.Time }
+	var reads []read
+	var began, slowEnded time.Time
+	calls, repeats := 0, 0
+	tick := func(at time.Time, _ map[string]map[int32]int64) {
+		if n := len(reads); n > 0 && !at.After(reads[n-1].at) {
+			repeats++ // counted, not kept: a loop that re-fires one tick spins, and mustn't flood the log
+			return
+		}
+		reads = append(reads, read{at, began})
+	}
+	ends := func(context.Context) (map[string]map[int32]int64, error) {
+		began = time.Now()
+		if calls++; calls == 1 {
+			time.Sleep(3*every + every/2) // a stall its bound can't cut short: the host's, or a read that ignores its ctx
+			slowEnded = time.Now()
+			return nil, errors.New("boom")
+		}
+		return offsetsOf(1), nil
+	}
+	start := time.Now()
+	err := sampleLoop(context.Background(), start, start.Add(10*every), every, ends, tick)
+	if err != nil {
+		t.Fatalf("sampleLoop: %v", err)
+	}
+	if len(reads) == 0 {
+		t.Fatal("no tick after the slow read")
+	}
+	// The tick the clock was in when the slow read returned: the ones before it are past.
+	if in := slowEnded.Truncate(every); reads[0].at.Before(in) {
+		t.Errorf("the first read overran to %v: the next tick is at %v; want %v or later: the ticks it overran are skipped",
+			slowEnded.Sub(start), reads[0].at.Sub(start), in.Sub(start))
+	}
+	if repeats > 0 {
+		t.Errorf("%d ticks fired under a label already used, or an earlier one; want each label once, in order", repeats)
+	}
+	for i, r := range reads {
+		if late := r.began.Sub(r.at); late < 0 || late >= every+every/2 {
+			t.Errorf("tick %d at %v: its read began %v after its label; want within one interval of it", i, r.at.Sub(start), late)
+			break // the first is enough
+		}
+	}
+}
+
+// RS-F1 (3), final review FFR (a): the call's last tick isn't cut short at the step's end.
+// Its read has until the next multiple of every, past end and no further: a slow answer
+// there still makes the tick, and a hung one is a miss by then.
+func TestSampleLoopLastReadOutlivesTheEnd(t *testing.T) {
+	const every = 100 * time.Millisecond
+	loop := func(answer bool) (ticks map[int64]map[string]map[int32]int64, last, end time.Time, deadline time.Time, returned time.Time, err error) {
+		start := time.Now()
+		last = start.Truncate(every).Add(3 * every) // the call's last tick
+		end = last.Add(every / 4)
+		ticks = map[int64]map[string]map[int32]int64{}
+		ends := func(ctx context.Context) (map[string]map[int32]int64, error) {
+			if time.Now().Before(last) {
+				return offsetsOf(1), nil
+			}
+			deadline, _ = ctx.Deadline()
+			if answer {
+				select {
+				case <-time.After(time.Until(last.Add(every / 2))): // past end, before the next tick
+					return offsetsOf(2), nil
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			}
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		call, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() {
+			done <- sampleLoop(call, start, end, every, ends,
+				func(at time.Time, e map[string]map[int32]int64) { ticks[at.UnixNano()] = e })
+		}()
+		select {
+		case err = <-done:
+		case <-time.After(2 * time.Second):
+			cancel()
+			<-done
+			t.Fatalf("answer %t: still sampling 2 s after the start; the last read was never cut", answer)
+		}
+		return ticks, last, end, deadline, time.Now(), err
+	}
+
+	ticks, last, end, deadline, _, err := loop(true)
+	if err != nil {
+		t.Fatalf("the last read answers late: %v", err)
+	}
+	if want := last.Add(every); !deadline.Equal(want) {
+		t.Errorf("the last tick's read had until %v after end; want %v, the next multiple", deadline.Sub(end), want.Sub(end))
+	}
+	if got := ticks[last.UnixNano()]; !reflect.DeepEqual(got, offsetsOf(2)) {
+		t.Errorf("the last tick's read answered %v after end: the tick got %v; want its answer %v, not cut short at end",
+			last.Add(every/2).Sub(end), got, offsetsOf(2))
+	}
+
+	_, last, end, deadline, returned, err := loop(false)
+	if err != nil {
+		t.Errorf("the last read hangs: %v; want no error: one miss", err)
+	}
+	if want := last.Add(every); !deadline.Equal(want) {
+		t.Errorf("the last tick's hung read had until %v after end; want %v, the next multiple", deadline.Sub(end), want.Sub(end))
+	}
+	if limit := last.Add(every + 50*time.Millisecond); returned.After(limit) {
+		t.Errorf("the last read hangs: the loop returned %v after end; want by %v: no later than the next multiple", returned.Sub(end), limit.Sub(end))
+	}
 }
 
 // S4, goal 5: the window keep-up reads. The lag and the end offsets are the ticks' at from
@@ -693,8 +855,10 @@ func TestTailWindow(t *testing.T) {
 	}{
 		{"both ticks there", 102, 109, TailWindow{LagStart: 2, LagEnd: 9, Arrived: 70 + 21,
 			BudgetPausedSeconds: 1, CapPausedSeconds: 3, SourceThrottledMs: 450}},
-		{"no tick at to: 107's", 103, 108, TailWindow{LagStart: 3, LagEnd: 7, Arrived: 40 + 12,
-			BudgetPausedSeconds: 1, CapPausedSeconds: 2, SourceThrottledMs: 450}},
+		{"no tick at to: 107's, and to named as missing (RS-F1)", 103, 108, TailWindow{LagStart: 3, LagEnd: 7, Arrived: 40 + 12,
+			BudgetPausedSeconds: 1, CapPausedSeconds: 2, SourceThrottledMs: 450, MissingTick: 108}},
+		{"no tick at from: 107's, and to there", 108, 109, TailWindow{LagStart: 7, LagEnd: 9, Arrived: 20 + 6,
+			CapPausedSeconds: 1}},
 		{"from before the first tick: the call's start", 95, 101, TailWindow{LagEnd: 1, Arrived: 20 + 6}},
 	} {
 		if got := tl.Window(c.from, c.to); got != c.want {
@@ -797,7 +961,7 @@ func TestTailCallThatFailsLeavesNoWindow(t *testing.T) {
 	if _, err := tl.StepWith(ctx, 1, time.Minute, Conditions{}); err == nil {
 		t.Fatal("no source: StepWith returned no error")
 	}
-	if got := tl.Window(1010, 1070); got != (TailWindow{}) {
-		t.Errorf("after a call that failed at its start, Window(1010, 1070) = %+v; want the zero window, not the last call's", got)
+	if got := tl.Window(1010, 1070); got != (TailWindow{MissingTick: 1070}) {
+		t.Errorf("after a call that failed at its start, Window(1010, 1070) = %+v; want the zero window, not the last call's, with its end tick missing (RS-F1)", got)
 	}
 }

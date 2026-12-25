@@ -245,6 +245,11 @@ type TailWindow struct {
 	BudgetPausedSeconds int64 `json:"budget_paused_seconds"`
 	CapPausedSeconds    int64 `json:"cap_paused_seconds"`
 	SourceThrottledMs   int64 `json:"source_throttled_ms"`
+	// MissingTick is the window's end second when the call has no tick there (RS-F1): its
+	// read of the source's end offsets failed or timed out (or a stall skipped it), or no
+	// call ran. LagEnd and Arrived are then an earlier tick's, so the window isn't measured.
+	// 0 when the tick is there. Never in run.json: keep-up records no tail for such a window.
+	MissingTick int64 `json:"-"`
 }
 
 // tailTick is one grid tick's sample.
@@ -288,7 +293,8 @@ func (t *Tail) StepUntil(ctx, until context.Context, multiple float64, step time
 // stepUntil is one call: StepUntil under c. It reads one source client from the
 // partitions' end offsets, queues each record's copies at fetch (S1), samples the source's
 // end offsets on the whole-second grid for the lag and the cap, and returns once the step
-// has ended and every sender has stopped. A fetch error or 10 failed samples in a row end it.
+// has ended, every sender has stopped and the last sample's read has returned, a tick past
+// the end at most. A fetch error or 10 failed samples in a row end it.
 func (t *Tail) stepUntil(ctx, until context.Context, m float64, step time.Duration, c Conditions) (Ran, error) {
 	t.mu.Lock()
 	t.last = nil // a call that fails before its samples leaves no window, never the last call's
@@ -312,9 +318,14 @@ func (t *Tail) stepUntil(ctx, until context.Context, m float64, step time.Durati
 	}
 	start := time.Now()
 	end := start.Add(step)
-	sctx, cancel := context.WithDeadline(ctx, end)
+	// cctx is the call: ctx, until or an error end it. The samples' reads run under it, so the
+	// last may outlive end, by a tick at most (RS-F1). sctx also ends at end: the senders and
+	// the poll loop stop there.
+	cctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer context.AfterFunc(until, cancel)()
+	sctx, scancel := context.WithDeadline(cctx, end)
+	defer scancel()
 
 	from, n := map[string]map[int32]kgo.Offset{}, 0
 	for tp, ps := range startEnds {
@@ -368,7 +379,7 @@ func (t *Tail) stepUntil(ctx, until context.Context, m float64, step time.Durati
 	sampled := make(chan struct{})
 	go func() {
 		defer close(sampled)
-		serr = sampleLoop(sctx, start, end, time.Second,
+		serr = sampleLoop(cctx, start, end, time.Second,
 			func(ctx context.Context) (map[string]map[int32]int64, error) { return t.endOffsets(ctx, read) },
 			func(at time.Time, ends map[string]map[int32]int64) { t.tick(call, s.parts, s, at, ends) })
 		if serr != nil {
@@ -376,7 +387,9 @@ func (t *Tail) stepUntil(ctx, until context.Context, m float64, step time.Durati
 		}
 	}()
 	perr := t.poll(sctx, cl, call, byTP)
-	cancel() // a fetch error ends the call: the senders and the sampler stop
+	if perr != nil {
+		cancel() // a fetch error ends the call: the senders and the sampler stop
+	}
 	wg.Wait()
 	<-sampled
 	// pop stops once the call has ended, even with records queued: their copies were
@@ -459,11 +472,15 @@ func (t *Tail) ReaderConnects() int64 { return t.readerConnects.Load() }
 // offsets are the ticks' at from and at to, or the nearest earlier one's (the call's start
 // before the first tick). The paused seconds count the ticks in (from, to]: each reports the
 // second before it. The throttle is the most any one source broker returned in [from, to).
+// MissingTick is to when the call has no tick there, or no call ran (RS-F1).
 func (t *Tail) Window(from, to int64) TailWindow {
 	w := TailWindow{SourceThrottledMs: t.source.Window(from, to).Throttle.Milliseconds()}
 	t.mu.Lock()
 	s := t.last
 	t.mu.Unlock()
+	if s == nil || !slices.ContainsFunc(s.ticks, func(tk tailTick) bool { return tk.at == to }) {
+		w.MissingTick = to
+	}
 	if s == nil {
 		return w
 	}
@@ -531,34 +548,48 @@ func (t *Tail) nextCopies(m float64) int64 {
 }
 
 // sampleLoop runs tick at each multiple of every after start, through the last one at or
-// before end. It reads ends under step and stops when step is done. A failed read skips its
-// tick; 10 in a row end the loop with
+// before end, and stops when call is done. Each read of ends has until the next multiple
+// (RS-F1): a hung source is a miss a tick, not one read held for kgo's 30 s retry timeout.
+// So the last read may run past end, by at most every: the call's last tick isn't cut short.
+// A read that fails or times out skips its tick; 10 in a row end the loop with
 // "replay tail: reading the source's end offsets failed 10 times in a row: <err>".
-// A read the step's end cut short is no failure of the source's.
-func sampleLoop(step context.Context, start, end time.Time, every time.Duration,
+// A read cut short because call ended is no failure of the source's.
+func sampleLoop(call context.Context, start, end time.Time, every time.Duration,
 	ends func(context.Context) (map[string]map[int32]int64, error),
 	tick func(at time.Time, ends map[string]map[int32]int64)) error {
 	misses := 0
 	// The first multiple after start, as the scraper's gridStart is for a second.
-	for at := start.Truncate(every).Add(every); !at.After(end); at = at.Add(every) {
+	for at := start.Truncate(every).Add(every); !at.After(end); at = nextTick(at, time.Now(), every) {
 		timer := time.NewTimer(time.Until(at))
 		select {
 		case <-timer.C:
-		case <-step.Done():
+		case <-call.Done():
 			timer.Stop()
 			return nil
 		}
-		e, err := ends(step)
+		rctx, rcancel := context.WithDeadline(call, at.Add(every))
+		e, err := ends(rctx)
+		rcancel()
 		if err == nil {
 			misses = 0
 			tick(at, e)
 			continue
 		}
-		if misses++; misses >= 10 && step.Err() == nil {
+		if misses++; misses >= 10 && call.Err() == nil {
 			return fmt.Errorf("replay tail: reading the source's end offsets failed 10 times in a row: %w", err)
 		}
 	}
 	return nil
+}
+
+// nextTick is the tick after at: at+every, or, when the last read or tick ran past it, the
+// multiple of every that now is in. The ticks it skips are past: read now, each would carry
+// now's end offsets under an earlier second (RS-F1).
+func nextTick(at, now time.Time, every time.Duration) time.Time {
+	if in := now.Truncate(every); in.After(at) {
+		return in
+	}
+	return at.Add(every)
 }
 
 // tick is one grid tick (S1, S2, S4). Each partition's lag is max(0, end − next). The tick

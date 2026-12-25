@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -952,6 +953,147 @@ func TestLiveTailFetchErrorEndsTheCall(t *testing.T) {
 	}
 	if took > time.Second {
 		t.Errorf("the call returned %v after its reader closed; want within 1 s", took)
+	}
+	_, fs := lastCall(t, r.tail)
+	accounted(t, r, fs)
+	r.finish(t)
+}
+
+// heldOffsets holds a client's ListOffsets answers in kgo's read loop, as a slow or hung
+// source broker would: the nth answer (from 1), read at now, waits hold(n, now), or until
+// release closes. kgo fails a request whose ctx ends while its answer waits (abandonOnCancel),
+// so the hold is the read's latency as the tail's sampler sees it.
+type heldOffsets struct {
+	hold    func(n int64, now time.Time) time.Duration
+	n       atomic.Int64
+	release chan struct{}
+}
+
+func (h *heldOffsets) OnBrokerRead(_ kgo.BrokerMetadata, key int16, _ int, _, _ time.Duration, _ error) {
+	if key != kmsg.ListOffsets.Int16() {
+		return
+	}
+	if d := h.hold(h.n.Add(1), time.Now()); d > 0 {
+		select {
+		case <-time.After(d):
+		case <-h.release:
+		}
+	}
+}
+
+// heldAdmin gives the tail an admin client whose ListOffsets answers h holds. Close h.release
+// before the rig's finish closes the client.
+func heldAdmin(t *testing.T, r *tailRig, boot string, h *heldOffsets) {
+	t.Helper()
+	h.release = make(chan struct{})
+	cl, err := kgo.NewClient(kgo.SeedBrokers(boot), kgo.WithHooks(h))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.tail.adm = kadm.NewClient(cl) // the call reads its start offsets and its samples through it
+}
+
+// RS-F1 (3), final review FFR (a). The call's last tick isn't cut short at the step's end: its
+// read may outlive the end, by a tick at most. The start offsets are answered just after a
+// whole second, so the 5 s call ends a few ms into its last second; every later answer waits
+// until half a second into its tick, so the last tick's comes after the end. That tick is
+// still taken, and the call returns within a tick of its end.
+func TestLiveTailLastTickOutlivesTheStep(t *testing.T) {
+	boot := liveBootstrap(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	r := liveTailRig(t, ctx, boot, datagen, 6)
+	h := &heldOffsets{hold: func(n int64, now time.Time) time.Duration {
+		sec := now.Truncate(time.Second)
+		if n == 1 { // the start offsets: answered 20 ms into the next second
+			return sec.Add(time.Second + 20*time.Millisecond).Sub(now)
+		}
+		if half := sec.Add(time.Second / 2); now.Before(half) {
+			return half.Sub(now)
+		}
+		return 0
+	}}
+	heldAdmin(t, r, boot, h)
+	const step = 5 * time.Second
+	ran, err := r.tail.StepWith(ctx, 1, step, Conditions{})
+	returned := time.Now()
+	close(h.release)
+	if err != nil {
+		t.Fatalf("StepWith: %v", err)
+	}
+	end := ran.Started.Add(step)
+	last := end.Truncate(time.Second)
+	if into := end.Sub(last); into >= time.Second/2 {
+		t.Fatalf("setup: the call ended %v into its last second; its last tick's answer, at 500 ms, wouldn't come after the end", into)
+	}
+	s, fs := lastCall(t, r.tail)
+	var at []int64
+	for _, tk := range s.ticks {
+		at = append(at, tk.at)
+	}
+	t.Logf("ended %v into second %d; returned %v after the end; ticks at %v", end.Sub(last), last.Unix(), returned.Sub(end), at)
+	if !slices.Contains(at, last.Unix()) {
+		t.Errorf("no tick at %d, the call's last, whose read answered 500 ms in, after the end: ticks at %v; want it taken, not cut short at the end", last.Unix(), at)
+	}
+	if w := r.tail.Window(ran.Started.Unix()+1, last.Unix()); w.MissingTick != 0 {
+		t.Errorf("Window to the last tick %d: %+v; want it measured", last.Unix(), w)
+	}
+	if took := returned.Sub(end); took > time.Second+200*time.Millisecond {
+		t.Errorf("the call returned %v after its end; want within a tick (1 s) and slack", took)
+	}
+	accounted(t, r, fs)
+	r.finish(t)
+}
+
+// RS-F1 (1), final review I1. A hung source broker ends the call within about 10 s, with the
+// sampler's 10-misses error, and not 5-7 minutes later: each read has until the next tick,
+// where kgo's own retries would hold it about 30 s. From 2 s into a 60 s call every
+// ListOffsets answer waits 3 s in the admin client's read loop, so each read times out.
+func TestLiveTailHungSourceEndsTheCall(t *testing.T) {
+	boot := liveBootstrap(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	r := liveTailRig(t, ctx, boot, datagen, 6)
+	var hung atomic.Bool
+	h := &heldOffsets{hold: func(int64, time.Time) time.Duration {
+		if hung.Load() {
+			return 3 * time.Second
+		}
+		return 0
+	}}
+	heldAdmin(t, r, boot, h)
+	hungAt := make(chan time.Time, 1)
+	go func() {
+		time.Sleep(2 * time.Second)
+		hungAt <- time.Now()
+		hung.Store(true)
+	}()
+	cctx, ccancel := context.WithCancel(ctx)
+	defer ccancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := r.tail.StepWith(cctx, 1, 60*time.Second, Conditions{})
+		done <- err
+	}()
+	var err error
+	select {
+	case err = <-done:
+	case <-time.After(30 * time.Second):
+		close(h.release)
+		ccancel()
+		<-done
+		t.Fatal("the source hung 2 s into a 60 s call: the call still runs 28 s later; want it ended within about 10 s")
+	}
+	returned := time.Now()
+	close(h.release)
+	took := returned.Sub(<-hungAt)
+	t.Logf("the call returned %v after the source hung: %v", took, err)
+	if err == nil || !strings.Contains(err.Error(), "replay tail: reading the source's end offsets failed 10 times in a row") ||
+		!errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("the call returned %v; want the sampler's 10-misses error, wrapping context.DeadlineExceeded", err)
+	}
+	if took > 13*time.Second {
+		t.Errorf("the call returned %v after the source hung; want within about 10 s: 10 reads, each cut at its next tick", took)
 	}
 	_, fs := lastCall(t, r.tail)
 	accounted(t, r, fs)

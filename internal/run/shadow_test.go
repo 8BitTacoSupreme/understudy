@@ -146,6 +146,42 @@ func TestTailReason(t *testing.T) {
 	}
 }
 
+// RS-F1 (4), final review I1: a step whose tail has no sample at the window's end is
+// inconclusive, whatever the judge said, and records no tail. Its Scheduled lacks the multiple
+// times the lag's growth since the last sample, so a pass could hide a tail that fell behind,
+// and the window's lag_end and arrived would be an earlier tick's. A measured window, or no
+// tail, changes nothing.
+func TestUnmeasuredTail(t *testing.T) {
+	missed := &replay.TailWindow{LagStart: 3, LagEnd: 9, Arrived: 16000, BudgetPausedSeconds: 4,
+		MissingTick: time.Date(2026, 12, 24, 12, 0, 5, 0, time.UTC).Unix()}
+	const why = "Understudy's tail didn't measure its lag at the window's end, so the step's scheduled count is incomplete: its read of the source's end offsets at 2026-12-24T12:00:05Z failed or timed out"
+	unmeasured := StepVerdict{Status: "inconclusive", Reasons: []string{why}}
+	measured := &replay.TailWindow{LagStart: 3, LagEnd: 9, Arrived: 16000}
+	const behind = "fell behind schedule: sent 7700 of 16000 scheduled records, p99 send delay 900 ms"
+	for _, c := range []struct {
+		name     string
+		v        StepVerdict
+		tw       *replay.TailWindow
+		want     StepVerdict
+		wantTail *replay.TailWindow
+	}{
+		{"a pass, unmeasured", StepVerdict{Status: "pass"}, missed, unmeasured, nil},
+		{"a fail, unmeasured", StepVerdict{Status: "fail", Reasons: []string{behind}}, missed, unmeasured, nil},
+		{"inconclusive, unmeasured", StepVerdict{Status: "inconclusive", Reasons: []string{behind}}, missed, unmeasured, nil},
+		{"a pass, measured", StepVerdict{Status: "pass"}, measured, StepVerdict{Status: "pass"}, measured},
+		{"a fail, measured", StepVerdict{Status: "fail", Reasons: []string{behind}}, measured, StepVerdict{Status: "fail", Reasons: []string{behind}}, measured},
+		{"no tail (mirror, or a failed call)", StepVerdict{Status: "pass"}, nil, StepVerdict{Status: "pass"}, nil},
+	} {
+		got, tail := unmeasuredTail(c.v, c.tw)
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: verdict %s %q, want %s %q", c.name, got.Status, got.Reasons, c.want.Status, c.want.Reasons)
+		}
+		if tail != c.wantTail {
+			t.Errorf("%s: tail %+v, want %+v", c.name, tail, c.wantTail)
+		}
+	}
+}
+
 func TestTailProgress(t *testing.T) {
 	if got := tailProgress(nil); got != "" {
 		t.Errorf("tailProgress(nil) = %q, want none", got)
