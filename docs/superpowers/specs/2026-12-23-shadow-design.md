@@ -6,6 +6,8 @@ wrong. The builder check's answers are at the end and win over earlier text.
 
 Amended 2026-12-24 after the build: S2, K4, K3b, K5, K7b.
 Amended 2026-12-25 after the final review: the tail's lag samples (rulings RS-F1, RS-F4).
+Amended 2026-12-25 after /falsify M5: D8's `jitterMs` is no longer than the warmup, and K7b's
+jitter is the 5 s warmup (rulings FM5-1, FM5-2).
 
 ## Intent
 
@@ -108,7 +110,14 @@ only read access to the live topic.
    it arrives, so in shadow every condition is a delay. **Ruling D8:**
    - `at` counts from the start of each keep-up step's measured window, in wall-clock time.
      Shadow's multiples are copies and never speed up time.
-   - `jitterMs`: a delay over [0, jitterMs], as in mirror.
+   - `jitterMs`: a delay over [0, jitterMs], as in mirror. *Amended after /falsify M5 (FM5-1):*
+     no longer than the warmup, as in mirror. A partition's clock carries each record about
+     `jitterMs` late, so with a shorter warmup a window's first sends would be arrivals from
+     before the call, which the tail never read, while its last `jitterMs` of arrivals land
+     past its end: the step scheduled about half of what arrived under 30 s of jitter and no
+     warmup, and passed. With the warmup at least that long, the step schedules within 1% of
+     what arrived (`TestLiveShadowJitterWithinTheWarmupSchedulesWhatArrived`: 4 s of jitter, a
+     5 s warmup).
    - `pause: p`: records arriving in [at, at+p) are held and sent at at+p, as in mirror.
    - `burst: {compress: C, into: I}`: records arriving in [at, at+C) are held and released over
      [at+C−I, at+C), so C of traffic lands within I. Nothing after moves. Mirror instead sends
@@ -235,7 +244,8 @@ Source: the lab's running Datagen connector (`understudy-m1-datagen`) at its own
 - **K7, idle:** a tail on a topic that gets nothing for 40 s (more than mirror's 30 s
   `stuckAfter`) returns no error, and its step is inconclusive with "nothing was scheduled".
 - **K7b, stragglers alone leave catch-up not run** (RS-T6b): an idle topic gets 60 records, once,
-  a second after keep-up's first step starts, under up to 8 s of jitter. The 1× step passes with
+  a second after keep-up's first step starts, under up to 5 s of jitter (the 5 s warmup:
+  amended after /falsify M5 from 8 s, which FM5-1 refuses). The 1× step passes with
   records scheduled and `tail.arrived` 0. Catch-up is "not run: the live topics received nothing
   in keep-up's windows", at a peak rate of 0.
 - **Unit tables** (`schedule_test.go` style): copy selection at 1, 2, 0.5 and 1.5× with

@@ -9,6 +9,10 @@ checks. *`loop: false` in mirror replays the window once per step.* Known answer
 with hand-worked values (`schedule_test.go` style). Live: a pause shows zero sends then a flush
 in the per-second `sent`; a burst compresses as configured."
 
+Amended 2026-12-25 after /falsify M5: `jitterMs` is bounded by the warmup, and under
+`loop: false` by a hundredth of the shortest pass, and `warmupMinutes` by the longest duration
+(rulings FM5-1, FM5-2, in the fit checks below).
+
 Bound by Jeremy (2026-12-21): `events[].at` counts from each step's start, so every keep-up
 step gets the same shape, and the schema text says so. Merge on green; no approval stop on the
 design. Already ruled in the roadmap row: `loop: false` in mirror replays the window once per
@@ -452,8 +456,20 @@ warmup and a 20-minute step (window from 3m0s to 23m0s, its last tenth from 21m0
 | `loop: false`, a 30 s window, multiples [1, 5] | `source.conditions.loop: at 5x one pass of the 30s window lasts 6s, under the two scrape intervals (10s) a window needs` |
 
 Kept from today: `jitterMs ≥ 0`, `loop` in mirror only, one of burst and pause, the duration
-pattern. `jitterMs` gets no upper bound: a long one only thins the step's first and last
-`jitterMs`, and the first is in the warmup. *Cost if wrong:* a fit check at Load refuses files
+pattern. ~~`jitterMs` gets no upper bound: a long one only thins the step's first and last
+`jitterMs`, and the first is in the warmup.~~ *Amended 2026-12-25 after /falsify M5 (FM5-1,
+FM5-2):* `jitterMs` is bounded by the warmup. A partition's clock carries each record about
+`jitterMs` late, so a window's first sends are the traffic of the `jitterMs` before it, which
+only a warmup at least that long sends; with one, the warmup's last sends that jitter carries
+into the window stand in for the window's own last sends, which it carries past the end.
+`CheckFit` refuses a longer `jitterMs`, in mirror and shadow, at Load (against `warmupMinutes`)
+and at preflight (against the run's warmup), and says the warmup it needs or the jitter it
+allows. Under `loop: false` the window is one pass in a call of its own, so nothing stands in
+for the sends jitter carries past its end: there `jitterMs` is also held to a hundredth of the
+shortest pass, so at most about 1% of a pass's sends land past its window, the share of a
+window's scheduled records the judge already lets go unsent (`keptSchedule`, 0.99).
+`warmupMinutes` is held to 153722867, the longest warmup a duration holds, and the comparison
+is in milliseconds, so no `jitterMs` reaches a duration it would wrap. *Cost if wrong:* a fit check at Load refuses files
 that loaded before (fixtures with `at: 1m`, the example's pause at 25m). None of them could run,
 since `Unsupported` refused them; each is listed above for the builder.
 
