@@ -247,6 +247,17 @@ internal/run/replaymode.go	if s.tail != nil {	if true {	./internal/run/	integrat
 internal/run/keepup.go	if heldBack {	if false && heldBack {	./internal/run/	integration	-run ^TestLiveShadowFallingBehindIsCaught$
 # Fix wave part 2 (RS-F4): keep-up's call of unmeasuredTail, killed through tailOpts' hook on the tail's end-of-window reads.
 internal/run/replaymode.go	st.Verdict, st.Tail = unmeasuredTail(st.Verdict, st.Tail)	// st.Verdict, st.Tail = unmeasuredTail(st.Verdict, st.Tail)	./internal/run/	integration	-run ^TestLiveShadowUnmeasuredWindowIsInconclusive$
+# After /falsify M5 (FM5-3), the claims that had no test: F3 the tail reads uncommitted (D1), F4 its two clients' ID, F5 run.json's replay.quota_percent, F6 preflight's shadow estimate. The F3, F4 (reader) and F5 (live) rows are the falsify review's own.
+internal/replay/tail.go	kgo.FetchIsolationLevel(kgo.ReadUncommitted())	kgo.FetchIsolationLevel(kgo.ReadCommitted())	./internal/replay/	integration	-run ^TestLiveTailReplaysAbortedRecords$
+internal/replay/tail.go	opts := slices.Concat(t.Source, []kgo.Opt{kgo.ClientID("understudy-replay-reader"),	opts := slices.Concat(t.Source, []kgo.Opt{kgo.ClientID("understudy-shadow-tail"),	./internal/replay/	integration	-run ^TestLiveTailReplaysAbortedRecords$
+internal/replay/tail.go	cl, err := kgo.NewClient(slices.Concat(t.Source, []kgo.Opt{kgo.ClientID("understudy-replay-reader"),	cl, err := kgo.NewClient(slices.Concat(t.Source, []kgo.Opt{kgo.ClientID("understudy-shadow-tail"),	./internal/replay/	unit	-run ^TestTailAdminClientID$
+internal/run/shadow.go	QuotaPercent: &q, ArrivalPerSec: &rate,	ArrivalPerSec: &rate,	./internal/run/	unit	-run ^TestShadowReplay$
+internal/run/shadow.go	QuotaPercent: &q, ArrivalPerSec: &rate,	ArrivalPerSec: &rate,	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
+internal/run/shadow.go	Reader: replay.TailSettings(rack, q)}	Reader: replay.TailSettings(rack, 20)}	./internal/run/	unit	-run ^TestShadowReplay$
+internal/run/shadow.go	SameCluster: src.ClusterID == dst.ClusterID,	SameCluster: src.ClusterID != dst.ClusterID,	./internal/run/	unit	-run ^TestShadowReplay$
+internal/run/shadow.go	e.preflightConditions(int64(rate*tm.Step.Seconds()), tm.Step)	e.preflightConditions(int64(rate), tm.Step)	./internal/run/	unit	-run ^TestShadowConditionsEstimate$
+# F1's known answer (FM5-1): under a jitter the warmup covers, the step schedules within 1% of what arrived. Twice the drawn jitter (8 s) outruns the 5 s warmup, and the window's first 3 s go unsent.
+internal/replay/tail.go	x+c.jitter.draw(pt.th, pt.p, rec.Offset, 0)	x+2*c.jitter.draw(pt.th, pt.p, rec.Offset, 0)	./internal/run/	integration	-run ^TestLiveShadowJitterWithinTheWarmupSchedulesWhatArrived$
 # The two rows below are killed by a nil-pointer panic inside Execute, never by an assertion: with the branch gone Execute doesn't return, so no assertion can see it.
 # Shadow takes the window path, which reads the nil source.window.
 internal/run/replaymode.go	if cfg.Source.Mode == "shadow" {\n\t\treturn e.preflightTail(	if false {\n\t\treturn e.preflightTail(	./internal/run/	integration	-run ^TestLiveShadowIdleTopicIsInconclusive$
