@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -958,6 +959,52 @@ func TestTailCallFailsWithoutASource(t *testing.T) {
 	case <-closed:
 	case <-time.After(5 * time.Second):
 		t.Fatal("Close still waits after 5 s")
+	}
+}
+
+// clientOpts records, for each client the tail makes, its client ID and whether it reads
+// partitions (the reader) or not (the admin client).
+type clientOpts struct {
+	mu   sync.Mutex
+	seen []tailClient
+}
+
+type tailClient struct {
+	id    string
+	reads bool
+}
+
+func (c *clientOpts) OnNewClient(cl *kgo.Client) {
+	id, _ := cl.OptValue(kgo.ClientID).(string)
+	ps, _ := cl.OptValue(kgo.ConsumePartitions).(map[string]map[int32]kgo.Offset)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.seen = append(c.seen, tailClient{id: id, reads: len(ps) > 0})
+}
+
+func (c *clientOpts) clients() []tailClient {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.seen)
+}
+
+// F4 (falsify M5): the tail's admin client, which reads the source's end offsets, is made
+// before any broker answers, with the client ID the README tells operators to quota
+// (understudy-replay-reader). The reader client needs the source's offsets, so its ID is
+// TestLiveTailReplaysAbortedRecords'.
+func TestTailAdminClientID(t *testing.T) {
+	tl := NewTail([]kgo.Opt{kgo.SeedBrokers("127.0.0.1:1")}, "", map[string][]int32{"t": {0}},
+		[]Route{{Source: "t", Target: "t-copy"}}, 20, &Producer{stats: NewStats()}, 0)
+	defer tl.Close()
+	opts := &clientOpts{}
+	tl.hooks = []kgo.Hook{opts}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if _, err := tl.StepWith(ctx, 1, time.Minute, Conditions{}); err == nil {
+		t.Fatal("no source: StepWith returned no error")
+	}
+	if got, want := opts.clients(), []tailClient{{id: "understudy-replay-reader"}}; !slices.Equal(got, want) {
+		t.Errorf("clients made before the source answered: %+v, want only the admin client, %+v", got, want)
 	}
 }
 

@@ -466,6 +466,88 @@ func TestLiveTailIsReadOnly(t *testing.T) {
 	}
 }
 
+// F3, F4 (falsify M5). The tail reads uncommitted (D1), as mirror mode does, so the records of
+// a transaction the source aborts are replayed too; and both its clients carry the client ID
+// the README tells operators to put a quota on. The source is a test-owned topic: while a 12 s
+// call at 1x tails it, a transactional producer commits 200 records and then aborts 200 more.
+// Read committed, the tail would skip the aborted 200.
+func TestLiveTailReplaysAbortedRecords(t *testing.T) {
+	boot := liveBootstrap(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	suffix := strconv.FormatInt(time.Now().UnixNano(), 36)
+	txn, err := kgo.NewClient(kgo.SeedBrokers(boot), kgo.TransactionalID("understudy-it-txn-"+suffix),
+		kgo.RecordPartitioner(kgo.ManualPartitioner()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(txn.Close)
+	src := "understudy-it-tail-txn-" + suffix
+	liveTopic(t, ctx, txn, src, 1, 1)
+	r := liveTailRig(t, ctx, boot, src, 1)
+	clients := &clientOpts{}
+	r.tail.hooks = []kgo.Hook{clients}
+
+	called := make(chan error, 1)
+	go func() {
+		_, err := r.tail.StepWith(ctx, 1, 12*time.Second, Conditions{})
+		called <- err
+	}()
+	// The tail lists its start offsets before it makes its reader, so once the reader exists
+	// every transaction below is past the start.
+	for deadline := time.Now().Add(10 * time.Second); !slices.ContainsFunc(clients.clients(), func(c tailClient) bool { return c.reads }); time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the tail made no reader within 10 s")
+		}
+	}
+	transaction := func(kind string, end kgo.TransactionEndTry) {
+		if err := txn.BeginTransaction(); err != nil {
+			t.Fatal(err)
+		}
+		recs := make([]*kgo.Record, 200)
+		for i := range recs {
+			recs[i] = &kgo.Record{Topic: src, Partition: 0, Value: []byte(kind + "-" + strconv.Itoa(i))}
+		}
+		if err := txn.ProduceSync(ctx, recs...).FirstErr(); err != nil {
+			t.Fatal(err)
+		}
+		if err := txn.EndTransaction(ctx, end); err != nil {
+			t.Fatal(err)
+		}
+	}
+	transaction("committed", kgo.TryCommit)
+	transaction("aborted", kgo.TryAbort)
+	if err := <-called; err != nil {
+		t.Fatal(err)
+	}
+	s, fs := lastCall(t, r.tail)
+	accounted(t, r, fs)
+	r.finish(t)
+
+	got := map[string]bool{}
+	readRange(t, ctx, boot, r.dst, map[int32]int64{0: 0}, endOffsets(t, ctx, r.adm, r.dst), func(rec *kgo.Record) bool {
+		got[string(rec.Value)] = true
+		return true
+	})
+	t.Logf("%s from its start offsets %v: %d distinct values replayed into %s", src, s.startEnds[src], len(got), r.dst)
+	for _, kind := range []string{"committed", "aborted"} {
+		var missing []int
+		for i := range 200 {
+			if !got[kind+"-"+strconv.Itoa(i)] {
+				missing = append(missing, i)
+			}
+		}
+		if len(missing) > 0 {
+			t.Errorf("the replay lacks %d of the source's 200 %s records (first %s-%d): the tail reads uncommitted (D1), so it replays every record the source received, committed or not",
+				len(missing), kind, kind, missing[0])
+		}
+	}
+	// The admin client (end offsets) is made first, then the call's reader.
+	if got, want := clients.clients(), []tailClient{{id: "understudy-replay-reader"}, {id: "understudy-replay-reader", reads: true}}; !slices.Equal(got, want) {
+		t.Errorf("the tail's clients: %+v, want %+v: the README's quota is on client ID understudy-replay-reader", got, want)
+	}
+}
+
 // K4. A tail that fell behind catches up under the cap (S2, RS-T3a, RS-T3b). The budget is
 // 96 KiB, so a pause at 5 s for 20 s fills each busy partition's share within a second and
 // pauses it there, and the tail falls behind until the flush at 25 s. It then catches up at

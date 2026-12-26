@@ -406,6 +406,100 @@ func TestShadowJSON(t *testing.T) {
 	}
 }
 
+// F5 (falsify M5): run.json's replay block for a shadow run, as preflight builds it.
+// quota_percent is the run's source.quotaPercent, its default 20 or a set 35, beside the plan's
+// rack, routes, clusters and sampled rate.
+func TestShadowReplay(t *testing.T) {
+	cfg := shadowConditionsConfig(t, "", "[1]") // source prod in rack-b; quotaPercent defaults to 20
+	dst := &kadmin.Cluster{ClusterID: "MkU3OEVBNTcwNTJENDM2Qk", Topics: []kadmin.Topic{
+		{Name: "payments", Partitions: []int32{0, 1}}, {Name: "bench.payments", Partitions: []int32{0, 1}}}}
+	a, err := replay.Guard(cfg, dst, dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := &kadmin.Cluster{ClusterID: "c3JjLWNsdXN0ZXItaWQ"}
+	for _, q := range []float64{0, 35} {
+		want := `{"mode":"shadow","source_cluster":"prod","source_cluster_id":"c3JjLWNsdXN0ZXItaWQ","target_cluster_id":"MkU3OEVBNTcwNTJENDM2Qk",` +
+			`"same_cluster":false,"rack":"rack-b","quota_percent":20,"arrival_per_sec":812.5}`
+		if q != 0 {
+			cfg.Source.QuotaPercent = &q
+			want = strings.Replace(want, `"quota_percent":20`, `"quota_percent":35`, 1)
+		}
+		info := shadowReplay(cfg, "prod", src, dst, a, "rack-b", 812.5)
+		b, err := json.Marshal(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]json.RawMessage
+		if err := json.Unmarshal(b, &m); err != nil {
+			t.Fatal(err)
+		}
+		// The keys this test pins; routes, producer and reader are the plan's and replay's own.
+		pinned := map[string]json.RawMessage{}
+		for _, k := range []string{"mode", "source_cluster", "source_cluster_id", "target_cluster_id", "same_cluster", "rack", "quota_percent", "arrival_per_sec"} {
+			if v, ok := m[k]; ok {
+				pinned[k] = v
+			}
+		}
+		if got, _ := json.Marshal(pinned); string(got) != canonicalJSON(t, want) {
+			t.Errorf("quotaPercent %v: replay = %s, want %s", *cfg.Source.QuotaPercent, got, canonicalJSON(t, want))
+		}
+		if !slices.Equal(info.Routes, a.Routes()) || !reflect.DeepEqual(info.Reader, replay.TailSettings("rack-b", *cfg.Source.QuotaPercent)) {
+			t.Errorf("quotaPercent %v: routes %v and reader %v, want the plan's %v and TailSettings(rack-b, %v)",
+				*cfg.Source.QuotaPercent, info.Routes, info.Reader, a.Routes(), *cfg.Source.QuotaPercent)
+		}
+	}
+	if info := shadowReplay(cfg, "prod", dst, dst, a, "", 0); !info.SameCluster || info.Rack != "" || *info.ArrivalPerSec != 0 {
+		t.Errorf("a source on the target, no rack, nothing arrived: %+v; want same_cluster, no rack and a rate of 0", *info)
+	}
+}
+
+// canonicalJSON is s re-marshalled through a map, so key order is json.Marshal's.
+func canonicalJSON(t *testing.T, s string) string {
+	t.Helper()
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(s), &m); err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// F6 (falsify M5): in shadow, a step's window at 1x holds what arrives over the run's step at
+// the sampled rate: 707 records/s over a 30 s step is 21,210, so a 24 s pause holds about
+// 16,968. At 2,100 records/s it holds 50,400, past the producer's 50,000-record buffer, so
+// shadow reaches S3's flush warning.
+func TestShadowConditionsEstimate(t *testing.T) {
+	for _, c := range []struct {
+		rate    float64
+		reading string
+		warn    bool
+	}{
+		{707, "events[0]: pause at 2s for 24s of step time: holds about 16968 records at 1x", false},
+		{2100, "events[0]: pause at 2s for 24s of step time: holds about 50400 records at 1x", true},
+	} {
+		var out strings.Builder
+		e := &engine{o: Options{Timing: Timing{Warmup: 5 * time.Second, Step: 30 * time.Second}, Out: &out},
+			r: &Result{}, cfg: shadowConditionsConfig(t, pauseAt("2s", "24s"), "[1]")}
+		if _, err := e.shadowConditions(c.rate); err != nil {
+			t.Fatalf("%v records/s: %v", c.rate, err)
+		}
+		if !strings.Contains(out.String(), c.reading) {
+			t.Errorf("%v records/s: output lacks %q:\n%s", c.rate, c.reading, out.String())
+		}
+		want := []Check{{"conditions", "pass", "pause at 2s (24s); keep-up steps only"}}
+		if c.warn {
+			want = append(want, Check{"conditions", "warn", "events[0]: the pause holds about 50400 records at 1x, more than Understudy's producer buffers (50000 records, or 32 MB): its flush will queue in Understudy's own producer and show up as send delay"})
+		}
+		if got := e.r.Preflight.Checks; !reflect.DeepEqual(got, want) {
+			t.Errorf("%v records/s: checks = %q, want %q", c.rate, got, want)
+		}
+	}
+}
+
 // D10: catch-up's peak rate is the recorded window's in mirror. In shadow it is the live
 // topics' mean arrival rate over keep-up's measured windows; a step without a tail is left
 // out, and with no tails it is 0.

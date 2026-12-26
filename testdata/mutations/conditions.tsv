@@ -85,7 +85,7 @@ internal/config/config.go	fmt.Errorf("pause: %w", err)	fmt.Errorf("at: %w", err)
 internal/config/config.go	fmt.Errorf("burst: %w", err)	fmt.Errorf("burst.into: %w", err)	./internal/config/	unit	-run ^TestConditionsFit$
 internal/config/config.go	s.Into, err = time.ParseDuration(e.Burst.Into)	s.Into, err = time.ParseDuration(e.Burst.Compress)	./internal/config/	unit	-run ^TestConditionsFit$
 # Load runs the fit checks against the file's own timing (S5).
-internal/config/config.go	errs = append(errs, c.Source.Conditions.CheckFit(Fit{Step: time.Duration(*k.StepMinutes) * time.Minute, Window: to.Sub(from), Multiples: k.Multiples, Scrape: ScrapeInterval})...)	_, _, _ = k, from, to // Load's fit check removed	./internal/config/	unit	-run ^TestLoadChecksConditionsFit$
+internal/config/config.go	errs = append(errs, c.Source.Conditions.CheckFit(Fit{Step: time.Duration(*k.StepMinutes) * time.Minute, Window: to.Sub(from),\n\t\t\tWarmup: time.Duration(*k.WarmupMinutes) * time.Minute, Multiples: k.Multiples, Scrape: ScrapeInterval})...)	_, _, _ = k, from, to // Load's fit check removed	./internal/config/	unit	-run ^TestLoadChecksConditionsFit$
 # The readings (S8): in records with a rate, in recorded time without one; the multiple scales both.
 internal/config/config.go	case recsPerSec > 0 && j == 0:	case false:	./internal/config/	unit	-run ^TestConditionsReadings$
 internal/config/config.go	case recsPerSec > 0:	case false:	./internal/config/	unit	-run ^TestConditionsReadings$
@@ -332,3 +332,28 @@ internal/run/session.go	e.startScraper(ctx, gridStart(time.Now()), lag)	e.startS
 internal/run/engine.go	start := gridStart(time.Now())	start := time.Now()	./internal/run/	integration	-run ^TestLiveObserveSamplesObservedGroups$
 # The held count's due.Before(end) half (Task 7's carry): a pause still holding at the call's end counts nothing. Config refuses such a pause, so the test calls StepWith directly.
 internal/replay/step.go	if ev >= 0 && due.Before(end) {	if ev >= 0 {	./internal/replay/	integration	-run ^TestLivePausePastTheCallsEndCountsNothing$
+# After /falsify M5, F1 (FM5-1): CheckFit refuses a jitterMs longer than the warmup, in every mode, at Load (the file's warmupMinutes) and at preflight (the run's Timing.Warmup), and says how long a warmup it needs.
+internal/config/config.go	f.Warmup.Milliseconds(); j > most {	f.Warmup.Milliseconds(); j > most+1 {	./internal/config/	unit	-run ^TestConditionsFitJitter$
+internal/config/config.go	f.Warmup.Milliseconds(); j > most {	f.Warmup.Milliseconds(); j >= most {	./internal/config/	unit	-run ^TestConditionsFitJitter$
+internal/config/config.go	f.Warmup.Milliseconds(); j > most {	f.Warmup.Milliseconds(); false {	./internal/config/	unit	-run ^TestLoadChecksJitterAgainstTheWarmup$
+internal/config/config.go	if n := (j-1)/60000 + 1; n <= MaxWarmupMinutes {	if n := j/60000 + 1; n <= MaxWarmupMinutes {	./internal/config/	unit	-run ^TestConditionsFitJitter$
+internal/config/config.go	if n := (j-1)/60000 + 1; n <= MaxWarmupMinutes {	if n := (j-1)/60000 + 1; n < MaxWarmupMinutes {	./internal/config/	unit	-run ^TestConditionsFitJitter$
+internal/config/config.go	Window: to.Sub(from),\n\t\t\tWarmup: time.Duration(*k.WarmupMinutes) * time.Minute,	Window: to.Sub(from),\n\t\t\tWarmup: time.Duration(*k.WarmupMinutes+1) * time.Minute,	./internal/config/	unit	-run ^TestLoadChecksJitterAgainstTheWarmup$
+internal/config/config.go	Window: step, Warmup: time.Duration(*k.WarmupMinutes) * time.Minute,	Window: step, Warmup: time.Duration(*k.WarmupMinutes+1) * time.Minute,	./internal/config/	unit	-run ^TestLoadChecksJitterAgainstTheWarmup$
+internal/run/conditions.go	Window: windowLength, Warmup: tm.Warmup,	Window: windowLength, Warmup: tm.Step,	./internal/run/	unit	-run ^TestPreflightConditions$
+# loop: false (FM5-1's stronger rule): a pass's jitter is held to a hundredth of the shortest pass, since nothing after the pass stands in for the sends it carries past its end.
+internal/config/config.go	pass >= 0 && int64(cd.JitterMs) > most {	pass >= 0 && int64(cd.JitterMs) > most+1 {	./internal/config/	unit	-run ^TestConditionsFitJitter$
+internal/config/config.go	if most := (pass / 100).Milliseconds();	if most := (pass / 50).Milliseconds();	./internal/config/	unit	-run ^TestConditionsFitJitter$
+internal/config/config.go	pass >= 0 && int64(cd.JitterMs) > most {	pass >= 0 && false {	./internal/run/	unit	-run ^TestPreflightConditions$
+internal/config/config.go	pass >= 0 && int64(cd.JitterMs) > most {	int64(cd.JitterMs) > most {	./internal/config/	unit	-run ^TestConditionsFit$
+# F2 (FM5-2): no jitterMs or warmup wraps a duration. warmupMinutes is held to what a duration holds, and the jitter to the warmup in milliseconds.
+internal/config/config.go	const MaxWarmupMinutes = math.MaxInt64 / int64(time.Minute)	const MaxWarmupMinutes = math.MaxInt64/int64(time.Minute) + 1	./internal/config/	unit	-run ^TestJitterAndWarmupNeverWrap$
+internal/config/config.go	if int64(*k.WarmupMinutes) > MaxWarmupMinutes {	if int64(*k.WarmupMinutes) >= MaxWarmupMinutes {	./internal/config/	unit	-run ^TestJitterAndWarmupNeverWrap$
+internal/config/config.go	if int64(*k.WarmupMinutes) > MaxWarmupMinutes {	if false {	./internal/config/	unit	-run ^TestJitterAndWarmupNeverWrap$
+internal/config/config.go	if j, most := int64(cd.JitterMs), f.Warmup.Milliseconds();	if j, most := int64(cd.JitterMs), int64(f.Warmup);	./internal/config/	unit	-run ^TestJitterAndWarmupNeverWrap$
+# F8 (FM5-5): conditions that change no step (no jitter, no events, the mode's own loop) hash as if left out.
+internal/config/config.go	\t\tid.Source.Conditions = nil	\t\t// id.Source.Conditions = nil	./internal/config/	unit	-run ^TestHashIgnoresConditionsThatChangeNothing$
+internal/config/config.go	cd != nil && cd.JitterMs == 0 && len(cd.Events) == 0	cd != nil && cd.JitterMs >= 0 && len(cd.Events) == 0	./internal/config/	unit	-run ^TestHashIgnoresConditionsThatChangeNothing$
+internal/config/config.go	cd.JitterMs == 0 && len(cd.Events) == 0 && *cd.Loop	cd.JitterMs == 0 && len(cd.Events) >= 0 && *cd.Loop	./internal/config/	unit	-run ^TestHashIgnoresConditionsThatChangeNothing$
+internal/config/config.go	&& *cd.Loop == (c.Source.Mode == "mirror") {	&& *cd.Loop {	./internal/config/	unit	-run ^TestHashIgnoresConditionsThatChangeNothing$
+internal/config/config.go	&& *cd.Loop == (c.Source.Mode == "mirror") {	&& (*cd.Loop || true) {	./internal/config/	unit	-run ^TestHashIgnoresConditionsThatChangeNothing$

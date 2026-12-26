@@ -23,7 +23,7 @@ const arrivalSample = 10 * time.Second
 // preflightTail is preflight's shadow half (goal 11, S3): the arrival sample, the rack
 // check, the conditions against the step window, and the plan. srcAdm reaches the source.
 func (e *engine) preflightTail(ctx context.Context, srcAdm *kadm.Client, srcConn []kgo.Opt, srcKey string, src, dst *kadmin.Cluster, a *replay.Approved) error {
-	cfg, tm := e.cfg, e.timing()
+	cfg := e.cfg
 	names := make([]string, 0, len(cfg.Source.Topics))
 	for _, t := range cfg.Source.Topics {
 		names = append(names, t.Name)
@@ -54,20 +54,31 @@ func (e *engine) preflightTail(ctx context.Context, srcAdm *kadm.Client, srcConn
 		e.check("rack", status, "%s", detail)
 	}
 
-	sh, err := e.preflightConditions(int64(rate*tm.Step.Seconds()), tm.Step)
+	sh, err := e.shadowConditions(rate)
 	if err != nil {
 		return err
 	}
-	same := src.ClusterID == dst.ClusterID
-	if same {
+	if src.ClusterID == dst.ClusterID {
 		e.check("replay read load", "warn", "the source topics are on the target cluster: tailing them adds outbound load equal to their arrival rate (ADR-0004)")
 	}
 	e.replay = &replayPlan{approved: a, srcConn: srcConn, shape: sh, partitions: partitions}
-	q := *cfg.Source.QuotaPercent
-	e.r.Replay = &ReplayInfo{Mode: "shadow", SourceCluster: srcKey, SourceClusterID: src.ClusterID, TargetClusterID: dst.ClusterID,
-		SameCluster: same, Routes: a.Routes(), Rack: rack, QuotaPercent: &q, ArrivalPerSec: &rate,
-		Producer: replay.ProducerSettings(cfg.Target.Producer, cfg.Target.Timestamps), Reader: replay.TailSettings(rack, q)}
+	e.r.Replay = shadowReplay(cfg, srcKey, src, dst, a, rack, rate)
 	return nil
+}
+
+// shadowConditions is preflightConditions on the live tail: a step's window at 1x holds what
+// arrives over one step at the sampled rate.
+func (e *engine) shadowConditions(rate float64) (shape, error) {
+	tm := e.timing()
+	return e.preflightConditions(int64(rate*tm.Step.Seconds()), tm.Step)
+}
+
+// shadowReplay is run.json's replay block for a shadow run (schema 11).
+func shadowReplay(cfg *config.Config, srcKey string, src, dst *kadmin.Cluster, a *replay.Approved, rack string, rate float64) *ReplayInfo {
+	q := *cfg.Source.QuotaPercent
+	return &ReplayInfo{Mode: "shadow", SourceCluster: srcKey, SourceClusterID: src.ClusterID, TargetClusterID: dst.ClusterID,
+		SameCluster: src.ClusterID == dst.ClusterID, Routes: a.Routes(), Rack: rack, QuotaPercent: &q, ArrivalPerSec: &rate,
+		Producer: replay.ProducerSettings(cfg.Target.Producer, cfg.Target.Timestamps), Reader: replay.TailSettings(rack, q)}
 }
 
 // sampleArrivals reads the source topics' end offsets twice, arrivalSample apart, and gives

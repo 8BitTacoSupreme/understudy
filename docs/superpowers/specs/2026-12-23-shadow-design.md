@@ -6,6 +6,9 @@ wrong. The builder check's answers are at the end and win over earlier text.
 
 Amended 2026-12-24 after the build: S2, K4, K3b, K5, K7b.
 Amended 2026-12-25 after the final review: the tail's lag samples (rulings RS-F1, RS-F4).
+Amended 2026-12-25 after /falsify M5: D8's `jitterMs` is no longer than the warmup, which
+shifts a step's count by up to `jitterMs`, and K7b's jitter is the 5 s warmup (rulings FM5-1,
+FM5-2, FM5-7).
 
 ## Intent
 
@@ -108,7 +111,24 @@ only read access to the live topic.
    it arrives, so in shadow every condition is a delay. **Ruling D8:**
    - `at` counts from the start of each keep-up step's measured window, in wall-clock time.
      Shadow's multiples are copies and never speed up time.
-   - `jitterMs`: a delay over [0, jitterMs], as in mirror.
+   - `jitterMs`: a delay over [0, jitterMs], as in mirror. *Amended after /falsify M5 (FM5-1,
+     FM5-7):* no longer than the warmup, as in mirror. A partition's clock carries each record
+     about `jitterMs` late, so with a shorter warmup a window's first sends would be arrivals
+     from before the call, which the tail never read, while its last `jitterMs` of arrivals land
+     past its end: the step scheduled about half of what arrived under 30 s of jitter and no
+     warmup, and passed. With the warmup at least that long, the window is in steady state:
+     jitter shifts what is due by up to `jitterMs` rather than leaving the window's start empty,
+     so the step schedules M× the arrivals of a window shifted by up to `jitterMs`. On a steady
+     source that is M× what arrived: within 1% in
+     `TestLiveShadowJitterWithinTheWarmupSchedulesWhatArrived` (Datagen at 1×, 4 s of jitter, a
+     5 s warmup, a 60 s step: at 20 s the two 4 s edges' noise put the 1% bound at about 2 sd,
+     FM5-10). A source whose rate changes moves it by the difference between
+     its arrivals over the `jitterMs` before the window and over the window's last `jitterMs`,
+     at most about `jitterMs` / the step's length times that change. Over the default 20-minute
+     step, a rate 20% higher at the window's end leaves Scheduled under 0.1% below M× what
+     arrived at 5 s of jitter, but about 3% below at the 3 minutes the default warmup allows,
+     while the judge's send checks ask for 99% of Scheduled (`keptSchedule`). So keep `jitterMs`
+     small next to the step.
    - `pause: p`: records arriving in [at, at+p) are held and sent at at+p, as in mirror.
    - `burst: {compress: C, into: I}`: records arriving in [at, at+C) are held and released over
      [at+C−I, at+C), so C of traffic lands within I. Nothing after moves. Mirror instead sends
@@ -169,6 +189,10 @@ only read access to the live topic.
 
 - Any write to the source cluster: no records, groups, offsets, configs or quotas.
 - A step that passes while Understudy delivered less than M× what arrived on the source.
+  *Amended 2026-12-25 after /falsify M5 (FM5-7):* with `jitterMs`, this holds up to the jitter
+  shift D8 describes: Scheduled is M× the arrivals of a window shifted by up to `jitterMs`, so
+  on a source whose rate changes over the step it can sit up to about `jitterMs` / the step's
+  length times that change below M× what arrived (Ruling D8, `jitterMs`).
 - Memory that grows with the source's rate or a pause's length past the tail's budget.
 
 ## Approaches
@@ -235,7 +259,8 @@ Source: the lab's running Datagen connector (`understudy-m1-datagen`) at its own
 - **K7, idle:** a tail on a topic that gets nothing for 40 s (more than mirror's 30 s
   `stuckAfter`) returns no error, and its step is inconclusive with "nothing was scheduled".
 - **K7b, stragglers alone leave catch-up not run** (RS-T6b): an idle topic gets 60 records, once,
-  a second after keep-up's first step starts, under up to 8 s of jitter. The 1× step passes with
+  a second after keep-up's first step starts, under up to 5 s of jitter (the 5 s warmup:
+  amended after /falsify M5 from 8 s, which FM5-1 refuses). The 1× step passes with
   records scheduled and `tail.arrived` 0. Catch-up is "not run: the live topics received nothing
   in keep-up's windows", at a peak rate of 0.
 - **Unit tables** (`schedule_test.go` style): copy selection at 1, 2, 0.5 and 1.5× with

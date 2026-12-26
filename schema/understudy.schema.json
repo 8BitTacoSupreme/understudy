@@ -122,7 +122,7 @@
               "type": "integer",
               "minimum": 0,
               "default": 0,
-              "description": "Random delay of 0 to jitterMs added to each record's send time before events; each partition still sends in log order. The seed is drawn per run and stored in run.json."
+              "description": "Random delay of 0 to jitterMs added to each record's send time before events; each partition still sends in log order. At most the warmup (tests.keepUp.warmupMinutes × 60000), and under loop: false at most a hundredth of one pass at the highest multiple. The seed is drawn per run and stored in run.json."
             },
             "loop": {
               "type": "boolean",
@@ -441,7 +441,9 @@
             "warmupMinutes": {
               "type": "integer",
               "minimum": 0,
-              "default": 3
+              "maximum": 153722867,
+              "default": 3,
+              "description": "At most 153722867, the longest warmup Understudy can hold as a duration."
             },
             "refineSteps": {
               "type": "integer",

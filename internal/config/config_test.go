@@ -1,8 +1,11 @@
 package config
 
 import (
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -779,18 +782,19 @@ func TestConditionsFit(t *testing.T) {
 	// loop: false's pass fit is about the measured window, which is one pass long (R10's
 	// window_end). The jitter allowance lengthens the window's call (one pass plus jitterMs, so
 	// its last records aren't dropped), not the window: jitter neither rescues a pass under two
-	// scrapes nor refuses one that holds them. At 5x a 45 s window's pass is 9 s, a 50 s one's 10 s.
+	// scrapes nor refuses one that holds them. At 5x a 49.75 s window's pass is 9.95 s, a 50 s
+	// one's 10 s, and 99 ms of jitter is within a hundredth of either (FM5-1).
 	for _, c := range []struct {
 		window time.Duration
 		want   []string
 	}{
-		{45 * time.Second, []string{"source.conditions.loop: at 5x one pass of the 45s window lasts 9s" + scrapes}},
+		{49750 * time.Millisecond, []string{"source.conditions.loop: at 5x one pass of the 49.75s window lasts 9.95s" + scrapes}},
 		{50 * time.Second, nil},
 	} {
-		jittered := &Conditions{Loop: ptr(false), JitterMs: 5000}
-		f := Fit{Step: 20 * time.Minute, Window: c.window, Multiples: []float64{1, 5}, Scrape: 5 * time.Second}
+		jittered := &Conditions{Loop: ptr(false), JitterMs: 99}
+		f := Fit{Step: 20 * time.Minute, Window: c.window, Warmup: time.Minute, Multiples: []float64{1, 5}, Scrape: 5 * time.Second}
 		if got := jittered.CheckFit(f); !slices.Equal(got, c.want) {
-			t.Errorf("a %v window with 5 s of jitter: CheckFit = %q, want %q", c.window, got, c.want)
+			t.Errorf("a %v window with 99 ms of jitter: CheckFit = %q, want %q", c.window, got, c.want)
 		}
 	}
 }
@@ -997,5 +1001,297 @@ func TestOnlyTheTargetNeedsBrokerMetrics(t *testing.T) {
 		"      prometheus: [\"${BENCH_HOST}:9404\"]\n", "")
 	if got := mustLoad(t, same, benchEnv).Unsupported(); !slices.Equal(got, []string{"clusters.bench" + refused}) {
 		t.Errorf("a source that is also the target, without broker metrics, should be refused; got %q", got)
+	}
+}
+
+// jitterRefusal is CheckFit's refusal of a jitter longer than the warmup (FM5-1): jitterMs ms
+// against a warmup that prints as warmup, with what to change.
+func jitterRefusal(jitterMs int64, warmup string, minutes, most int64) string {
+	return fmt.Sprintf("source.conditions.jitterMs: %d ms is longer than the %s warmup before each step's window: "+
+		"a send is up to jitterMs late, so the window's first sends are records from up to jitterMs before it, which a shorter warmup never sends: "+
+		"raise tests.keepUp.warmupMinutes to at least %d or lower jitterMs to at most %d", jitterMs, warmup, minutes, most)
+}
+
+// FM5-1: a send is up to jitterMs late, and a busy partition's clock carries every record about
+// that late, so a step's window holds the jitter's reach of the traffic before it in place of its
+// own last stretch, which lands past the step's end. A warmup at least that long puts the window
+// in steady state, so CheckFit refuses a longer jitter: looped, live and once. A loop: false
+// window is one pass in a call of its own, so nothing after the pass stands in for its last
+// sends: there the jitter is also held to a hundredth of the shortest pass, the share of a
+// window's scheduled records a step may leave unsent. The base is a 20-minute step over a
+// 10-minute window at 1x and 5x: one pass at 5x lasts 2m0s, and a hundredth of it 1.2 s.
+func TestConditionsFitJitter(t *testing.T) {
+	pass := func(ms int64) string {
+		return fmt.Sprintf("source.conditions.jitterMs: %d ms is more than a hundredth of the shortest window (one pass at 5x: 2m0s): "+
+			"a pass's last sends, up to jitterMs late, would land after its window, and nothing after the pass stands in for them: "+
+			"lower jitterMs to at most 1200, lengthen source.window, lower the highest multiple, or set loop: true", ms)
+	}
+	for _, c := range []struct {
+		name       string
+		live, once bool
+		warmup     time.Duration
+		jitterMs   int
+		want       []string
+	}{
+		{"looped: the jitter is the warmup", false, false, 5 * time.Second, 5000, nil},
+		{"looped: 1 ms past the warmup", false, false, 5 * time.Second, 5001, []string{jitterRefusal(5001, "5s", 1, 5000)}},
+		{"looped: no warmup", false, false, 0, 1, []string{jitterRefusal(1, "0s", 1, 0)}},
+		{"looped: no jitter and no warmup", false, false, 0, 0, nil},
+		{"looped: a whole 2 minutes, which needs a 2-minute warmup", false, false, 5 * time.Second, 120000, []string{jitterRefusal(120000, "5s", 2, 5000)}},
+		{"live: the jitter is the warmup", true, false, 3 * time.Minute, 180000, nil},
+		{"live: 1 ms past the warmup", true, false, 3 * time.Minute, 180001, []string{jitterRefusal(180001, "3m0s", 4, 180000)}},
+		{"live: no warmup", true, false, 0, 1, []string{jitterRefusal(1, "0s", 1, 0)}},
+		{"live: no jitter and no warmup", true, false, 0, 0, nil},
+		// The longest warmup there is, 153722867 minutes, is the most a refusal can ask for.
+		{"live: a jitter of the longest warmup", true, false, 3 * time.Minute, 9223372020000, []string{jitterRefusal(9223372020000, "3m0s", 153722867, 180000)}},
+		// A shadow file's loop is false after Load, and a live tail has no pass.
+		{"live: loop: false has no pass", true, true, 3 * time.Minute, 180000, nil},
+		{"once: a hundredth of the pass", false, true, time.Minute, 1200, nil},
+		{"once: 1 ms past a hundredth of the pass", false, true, time.Minute, 1201, []string{pass(1201)}},
+		{"once: past the pass's hundredth and the warmup", false, true, time.Second, 1201, []string{pass(1201), jitterRefusal(1201, "1s", 1, 1000)}},
+		{"once: no warmup", false, true, 0, 1, []string{jitterRefusal(1, "0s", 1, 0)}},
+		{"once: no jitter and no warmup", false, true, 0, 0, nil},
+	} {
+		cd := &Conditions{JitterMs: c.jitterMs}
+		if c.once {
+			cd.Loop = ptr(false)
+		}
+		f := Fit{Step: 20 * time.Minute, Window: 10 * time.Minute, Warmup: c.warmup, Multiples: []float64{1, 5}, Scrape: 5 * time.Second, Live: c.live}
+		if got := cd.CheckFit(f); !slices.Equal(got, c.want) {
+			t.Errorf("%s: CheckFit =\n  %q\nwant\n  %q", c.name, got, c.want)
+		}
+	}
+}
+
+// FM5-1 at Load: validate checks jitterMs against the file's own warmupMinutes, in mirror and in
+// shadow, so it refuses a jitter wider than the warmup before a run.
+func TestLoadChecksJitterAgainstTheWarmup(t *testing.T) {
+	mirror := func(warmup, jitter string) string {
+		body := edit(t, validMirror, "  window:\n", "  conditions:\n    jitterMs: "+jitter+"\n  window:\n")
+		if warmup == "" {
+			return body
+		}
+		return edit(t, body, "target:\n", "tests:\n  keepUp:\n    warmupMinutes: "+warmup+"\ntarget:\n")
+	}
+	shadow := func(warmup, jitter string) string {
+		body := edit(t, shadowWithStep(t), "  cluster: other\n", "  cluster: other\n  conditions:\n    jitterMs: "+jitter+"\n")
+		if warmup == "" {
+			return body
+		}
+		return edit(t, body, "    stepMinutes: 1\n", "    stepMinutes: 1\n    warmupMinutes: "+warmup+"\n")
+	}
+	for _, m := range []struct {
+		mode string
+		body func(warmup, jitter string) string
+	}{{"mirror", mirror}, {"shadow", shadow}} {
+		for _, c := range []struct{ warmup, jitter, want string }{
+			{"1", "60000", ""},
+			{"1", "60001", jitterRefusal(60001, "1m0s", 2, 60000)},
+			{"0", "1", jitterRefusal(1, "0s", 1, 0)},
+			{"0", "0", ""},
+			// warmupMinutes left out: its default, 3.
+			{"", "180000", ""},
+			{"", "180001", jitterRefusal(180001, "3m0s", 4, 180000)},
+		} {
+			_, err := load(t, m.body(c.warmup, c.jitter), benchEnv)
+			switch {
+			case c.want == "" && err != nil:
+				t.Errorf("%s, warmupMinutes %q, jitterMs %s: Load error = %v, want none", m.mode, c.warmup, c.jitter, err)
+			case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)):
+				t.Errorf("%s, warmupMinutes %q, jitterMs %s: Load error = %v\nwant it to contain %q", m.mode, c.warmup, c.jitter, err, c.want)
+			}
+		}
+	}
+}
+
+// FM5-2: no jitterMs, and no warmup it is compared with, wraps a duration. The falsify review's
+// two jitters, one that wrapped negative (no jitter at all) and one that wrapped to 448 µs, are
+// refused against the default warmup and against the longest warmup a duration holds, which is
+// warmupMinutes' maximum; no warmup can be that long, so the refusal says only to lower the
+// jitter. A jitter of that whole warmup loads, and is exactly that long.
+func TestJitterAndWarmupNeverWrap(t *testing.T) {
+	const most = 153722867 // warmupMinutes' maximum: math.MaxInt64 / time.Minute
+	mirror := func(warmup string, jitter int64) string {
+		return edit(t, edit(t, validMirror, "  window:\n", fmt.Sprintf("  conditions:\n    jitterMs: %d\n  window:\n", jitter)),
+			"target:\n", "tests:\n  keepUp:\n    warmupMinutes: "+warmup+"\ntarget:\n")
+	}
+	shadow := func(warmup string, jitter int64) string {
+		return edit(t, edit(t, shadowWithStep(t), "  cluster: other\n", fmt.Sprintf("  cluster: other\n  conditions:\n    jitterMs: %d\n", jitter)),
+			"    stepMinutes: 1\n", "    stepMinutes: 1\n    warmupMinutes: "+warmup+"\n")
+	}
+	for _, m := range []struct {
+		mode string
+		body func(warmup string, jitter int64) string
+	}{{"mirror", mirror}, {"shadow", shadow}} {
+		for _, jitter := range []int64{9223372036855, 18446744073710} {
+			for _, w := range []struct {
+				minutes, prints string
+				ms              int64
+			}{{"3", "3m0s", 180000}, {fmt.Sprint(most), "2562047h47m0s", most * 60000}} {
+				want := fmt.Sprintf("source.conditions.jitterMs: %d ms is longer than the %s warmup before each step's window: "+
+					"a send is up to jitterMs late, so the window's first sends are records from up to jitterMs before it, which a shorter warmup never sends: "+
+					"lower jitterMs to at most %d: no warmup is that long (warmupMinutes' maximum is 153722867)", jitter, w.prints, w.ms)
+				if _, err := load(t, m.body(w.minutes, jitter), benchEnv); err == nil || !strings.Contains(err.Error(), want) {
+					t.Errorf("%s, warmupMinutes %s, jitterMs %d: Load error = %v\nwant it to contain %q", m.mode, w.minutes, jitter, err, want)
+				}
+			}
+		}
+		const over = "tests.keepUp.warmupMinutes: 153722868 is above the maximum of 153722867 (the longest time Understudy can hold, 2562047h47m16.854775807s)"
+		if _, err := load(t, m.body("153722868", 0), benchEnv); err == nil || !strings.Contains(err.Error(), over) {
+			t.Errorf("%s, warmupMinutes 153722868: Load error = %v\nwant it to contain %q", m.mode, err, over)
+		}
+		c, err := load(t, m.body(fmt.Sprint(most), most*60000), benchEnv)
+		if err != nil {
+			t.Fatalf("%s, the longest warmup and a jitter as long: %v", m.mode, err)
+		}
+		if got := time.Duration(c.Source.Conditions.JitterMs) * time.Millisecond; got != most*time.Minute || got <= 0 {
+			t.Errorf("%s: the longest jitter Load accepts is %v as a duration, want the %v warmup", m.mode, got, most*time.Minute)
+		}
+	}
+}
+
+// FM5-4: every float field refuses NaN and ±Inf at validate. Each range check is false for NaN
+// (and +Inf passes those with no upper bound), and Hash's JSON can hold neither, so a config Load
+// accepted would panic there. The fields are found by walking Config's YAML fields, so a new one
+// without a case here fails the test.
+func TestLoadRefusesNonFiniteNumbers(t *testing.T) {
+	s := edit(t, edit(t, validMirror, "  mode: mirror\n", "  mode: shadow\n  cluster: other\n"),
+		"  window:\n    from: \"2026-10-31T21:00:00Z\"\n    to: \"2026-11-01T01:00:00Z\"\n", "")
+	cases := map[string]struct {
+		field string // the field the refusal names
+		body  func(v string) string
+	}{
+		"source.quotaPercent": {"source.quotaPercent", func(v string) string {
+			return edit(t, s, "  cluster: other\n", "  cluster: other\n  quotaPercent: "+v+"\n")
+		}},
+		"tests.keepUp.multiples": {"tests.keepUp.multiples[1]", func(v string) string {
+			return edit(t, validMirror, "target:\n", "tests:\n  keepUp:\n    multiples: [1, "+v+"]\ntarget:\n")
+		}},
+		"thresholds.p99Ms": {"thresholds.p99Ms", func(v string) string {
+			return edit(t, validMirror, "target:\n", "thresholds:\n  p99Ms: "+v+"\ntarget:\n")
+		}},
+		"thresholds.maxLagGrowthPerMin": {"thresholds.maxLagGrowthPerMin", func(v string) string {
+			return edit(t, validMirror, "target:\n", "thresholds:\n  maxLagGrowthPerMin: "+v+"\ntarget:\n")
+		}},
+	}
+	var floats []string
+	var walk func(path string, ty reflect.Type)
+	walk = func(path string, ty reflect.Type) {
+		switch ty.Kind() {
+		case reflect.Float32, reflect.Float64:
+			floats = append(floats, path)
+		case reflect.Pointer, reflect.Slice:
+			walk(path, ty.Elem())
+		case reflect.Map:
+			walk(path+".*", ty.Elem())
+		case reflect.Struct:
+			for i := range ty.NumField() {
+				if name, _, _ := strings.Cut(ty.Field(i).Tag.Get("yaml"), ","); name != "" && name != "-" {
+					walk(strings.TrimPrefix(path+"."+name, "."), ty.Field(i).Type)
+				}
+			}
+		}
+	}
+	walk("", reflect.TypeOf(Config{}))
+	slices.Sort(floats)
+	if want := slices.Sorted(maps.Keys(cases)); !slices.Equal(floats, want) {
+		t.Fatalf("Config's float fields are %q; this test has cases for %q", floats, want)
+	}
+	for _, path := range floats {
+		for yamlValue, prints := range map[string]string{".nan": "NaN", ".inf": "+Inf", "-.inf": "-Inf"} {
+			c, err := load(t, cases[path].body(yamlValue), benchEnv)
+			if err == nil {
+				func() {
+					defer func() {
+						if p := recover(); p != nil {
+							t.Errorf("%s: %s: Load accepted it, and Hash panicked: %v", path, yamlValue, p)
+						}
+					}()
+					c.Hash()
+					t.Errorf("%s: %s: Load accepted it", path, yamlValue)
+				}()
+				continue
+			}
+			// One refusal for the field: the range check doesn't judge a number that isn't one.
+			if want := cases[path].field + ": " + prints + " is not a finite number"; !strings.Contains(err.Error(), want) || strings.Count(err.Error(), cases[path].field+": ") != 1 {
+				t.Errorf("%s: %s: Load error = %v\nwant it to contain %q, the only refusal for %s", path, yamlValue, err, want, cases[path].field)
+			}
+		}
+	}
+}
+
+// falsifyShadow is the falsify review's shadow base (cfg/base.yaml at 41a9f0c), whose test hash
+// was 539095f3….
+const falsifyShadow = `version: 1
+name: falsify-shadow
+source:
+  mode: shadow
+  cluster: src
+  topics:
+    - name: live.topic
+      replayAs: understudy-falsify-replay
+clusters:
+  src:
+    bootstrap: localhost:9092
+    security:
+      protocol: PLAINTEXT
+    production: false
+  tgt:
+    bootstrap: localhost:9092
+    security:
+      protocol: PLAINTEXT
+    metrics:
+      prometheus: ["localhost:9404"]
+    production: false
+target:
+  cluster: tgt
+  allowClusterIds: ["x"]
+tests:
+  keepUp:
+    stepMinutes: 1
+    warmupMinutes: 0
+`
+
+// FM5-5: conditions that change nothing hash as if left out. The falsify review's five
+// spellings: a shadow test with no conditions, with conditions: {loop: false} and with
+// {jitterMs: 0}; a mirror test with none and with loop: true, its default. The absent spellings'
+// hashes are pinned to the ones 41a9f0c printed before any canonicalising, so none moved, and
+// conditions that change a step still change the hash.
+func TestHashIgnoresConditionsThatChangeNothing(t *testing.T) {
+	const shadowHash = "539095f35ede6f2748f9217068720a608b08e2580c25c67b5c89ab915b6bf373"
+	const mirrorHash = "c7e3f1def614a172772c0ed498ae9b75cc071adb07a3a1191b166b1171feb652"
+	mirror := edit(t, edit(t, falsifyShadow, "  mode: shadow\n", "  mode: mirror\n"), "      replayAs: understudy-falsify-replay\n",
+		"      replayAs: understudy-falsify-replay\n  window: {from: '2026-12-01T00:00:00Z', to: '2026-12-01T00:10:00Z'}\n")
+	cond := func(body, conditions string) string {
+		return edit(t, body, "clusters:\n", "  conditions: "+conditions+"\nclusters:\n")
+	}
+	hash := func(body string) string { return mustLoad(t, body, nil).Hash() }
+	for _, c := range []struct{ name, body, want string }{
+		{"shadow, no conditions", falsifyShadow, shadowHash},
+		{"shadow, conditions: {}", cond(falsifyShadow, "{}"), shadowHash},
+		{"shadow, jitterMs: 0", cond(falsifyShadow, "{jitterMs: 0}"), shadowHash},
+		{"shadow, loop: false", cond(falsifyShadow, "{loop: false}"), shadowHash},
+		{"shadow, jitterMs: 0 and loop: false", cond(falsifyShadow, "{jitterMs: 0, loop: false}"), shadowHash},
+		{"shadow, quotaPercent: 20 (its default, the falsify review's control)",
+			edit(t, falsifyShadow, "  cluster: src\n", "  cluster: src\n  quotaPercent: 20\n"), shadowHash},
+		{"mirror, no conditions", mirror, mirrorHash},
+		{"mirror, loop: true", cond(mirror, "{loop: true}"), mirrorHash},
+		{"mirror, conditions: {}", cond(mirror, "{}"), mirrorHash},
+		{"mirror, jitterMs: 0 and loop: true", cond(mirror, "{jitterMs: 0, loop: true}"), mirrorHash},
+	} {
+		if got := hash(c.body); got != c.want {
+			t.Errorf("%s: hash %s, want %s", c.name, got, c.want)
+		}
+	}
+	warm := edit(t, falsifyShadow, "    warmupMinutes: 0\n", "    warmupMinutes: 1\n")
+	for _, c := range []struct{ name, body, base string }{
+		{"shadow, a pause", cond(falsifyShadow, "{events: [{at: 10s, pause: 5s}]}"), falsifyShadow},
+		{"shadow, jitterMs: 5", cond(warm, "{jitterMs: 5}"), warm},
+		{"mirror, loop: false", cond(mirror, "{loop: false}"), mirror},
+		{"mirror, a pause", cond(mirror, "{events: [{at: 10s, pause: 5s}]}"), mirror},
+	} {
+		if hash(c.body) == hash(c.base) {
+			t.Errorf("%s: hashes as the test without it, but it changes every keep-up step", c.name)
+		}
 	}
 }

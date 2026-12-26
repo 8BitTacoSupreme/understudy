@@ -35,8 +35,9 @@ const (
 )
 
 // Config is understudy.yaml. Field names follow the schema; every optional field that has
-// a schema default holds that default after Load, so writing a default out explicitly and
-// leaving it out give the same Hash.
+// a schema default holds that default after Load, and Hash leaves out source.conditions that
+// change no keep-up step, so writing a default out explicitly and leaving it out give the
+// same Hash.
 type Config struct {
 	Version    int                 `yaml:"version" json:"version"`
 	Name       string              `yaml:"name" json:"name"`
@@ -313,10 +314,10 @@ func Load(path string, lookup func(string) (string, bool)) (*Config, error) {
 		}
 	}
 	th := c.Thresholds
-	if *th.P99Ms <= 0 {
+	if errs.finite("thresholds.p99Ms", *th.P99Ms) && *th.P99Ms <= 0 {
 		errs.add("thresholds.p99Ms", "%v must be greater than 0", *th.P99Ms)
 	}
-	if *th.MaxLagGrowthPerMin < 0 {
+	if errs.finite("thresholds.maxLagGrowthPerMin", *th.MaxLagGrowthPerMin) && *th.MaxLagGrowthPerMin < 0 {
 		errs.add("thresholds.maxLagGrowthPerMin", "%v is below the minimum of 0", *th.MaxLagGrowthPerMin)
 	}
 	if *th.RecoverySeconds < 1 {
@@ -338,13 +339,15 @@ func Load(path string, lookup func(string) (string, bool)) (*Config, error) {
 		from, _ := time.Parse(time.RFC3339Nano, c.Source.Window.From)
 		to, _ := time.Parse(time.RFC3339Nano, c.Source.Window.To)
 		k := c.Tests.KeepUp
-		errs = append(errs, c.Source.Conditions.CheckFit(Fit{Step: time.Duration(*k.StepMinutes) * time.Minute, Window: to.Sub(from), Multiples: k.Multiples, Scrape: ScrapeInterval})...)
+		errs = append(errs, c.Source.Conditions.CheckFit(Fit{Step: time.Duration(*k.StepMinutes) * time.Minute, Window: to.Sub(from),
+			Warmup: time.Duration(*k.WarmupMinutes) * time.Minute, Multiples: k.Multiples, Scrape: ScrapeInterval})...)
 	}
 	// S3, D8: a live tail has no window, so only the step's own rules apply.
 	if c.Source.Mode == "shadow" && len(errs) == 0 {
 		k := c.Tests.KeepUp
 		step := time.Duration(*k.StepMinutes) * time.Minute
-		errs = append(errs, c.Source.Conditions.CheckFit(Fit{Step: step, Window: step, Multiples: k.Multiples, Scrape: ScrapeInterval, Live: true})...)
+		errs = append(errs, c.Source.Conditions.CheckFit(Fit{Step: step, Window: step, Warmup: time.Duration(*k.WarmupMinutes) * time.Minute,
+			Multiples: k.Multiples, Scrape: ScrapeInterval, Live: true})...)
 	}
 	if err := errs.err(path); err != nil {
 		return nil, err
@@ -486,7 +489,7 @@ func (c *Config) checkSource(errs *fieldErrors, path string, lookup func(string)
 		}
 	}
 
-	if q := *s.QuotaPercent; q < 1 || q > 100 {
+	if q := *s.QuotaPercent; errs.finite("source.quotaPercent", q) && (q < 1 || q > 100) {
 		errs.add("source.quotaPercent", "%v is outside 1..100", q)
 	}
 	if s.Mode == "shadow" && s.Cluster == "" {
@@ -623,11 +626,15 @@ func (c *Config) KeepUpConditions() *Conditions {
 	return &cp
 }
 
+// MaxWarmupMinutes is the longest warmup a time.Duration holds (FM5-2).
+const MaxWarmupMinutes = math.MaxInt64 / int64(time.Minute)
+
 // Fit is what source.conditions must fit: the file's own timing at Load, and the run's at
 // preflight, whose answer wins (Rulings R13, S5).
 type Fit struct {
 	Step      time.Duration // the measured window (stepMinutes, or the run's Timing.Step)
 	Window    time.Duration // source.window's length, in recorded time
+	Warmup    time.Duration // before each step's window (warmupMinutes, or the run's Timing.Warmup)
 	Multiples []float64
 	Scrape    time.Duration // ScrapeInterval: a window needs two scrapes
 	Live      bool          // shadow: the step-window rules only, a burst ending at at + compress (S3, D8)
@@ -704,6 +711,16 @@ func (cd *Conditions) CheckFit(f Fit) []string {
 					top, f.Window, full, fix)
 			}
 		}
+		// FM5-1: the window is one pass in a call of its own, so the sends jitter carries past
+		// its end are not made up by anything after it, and the step's warmup, a call before
+		// it, can't fill its start. That costs the window up to jitterMs of the pass, so the
+		// jitter is held to a hundredth of the shortest pass: the share of a window's scheduled
+		// records the judge already lets go unsent (keptSchedule).
+		if most := (pass / 100).Milliseconds(); pass >= 0 && int64(cd.JitterMs) > most {
+			errs.add("source.conditions.jitterMs", "%d ms is more than a hundredth of the shortest window (one pass at %vx: %v): "+
+				"a pass's last sends, up to jitterMs late, would land after its window, and nothing after the pass stands in for them: lower jitterMs to at most %d, %s",
+				cd.JitterMs, top, pass, most, fix)
+		}
 		window, which, change = pass, fmt.Sprintf("the shortest window (one pass at %vx: %v)", top, pass), ", lengthen source.window or lower the highest multiple"
 	}
 	for i, sp := range spans {
@@ -725,6 +742,25 @@ func (cd *Conditions) CheckFit(f Fit) []string {
 				errs.add(fmt.Sprintf("source.conditions.events[%d].burst", i), "starts at %v, at or past the end of the %v window, so it has no traffic left to compress: start it before %v",
 					sp.At, f.Step, f.Step)
 			}
+		}
+	}
+	// FM5-1, FM5-7: a send is up to jitterMs late, and a busy partition's clock carries each of
+	// its records about that late, so a looped or shadow window's first sends are the traffic of
+	// the jitterMs before it. A warmup at least that long sends them, and they stand in for the
+	// window's last stretch, which lands past its end, so the window counts a window shifted by
+	// up to jitterMs: a step's worth on a steady source, and off by about jitterMs / f.Step
+	// times any change in the rate between those two stretches. The comparison is in
+	// milliseconds, so no jitterMs wraps a duration here, and no jitter it lets through is
+	// longer than a warmup, which checkTests holds to a duration (FM5-2).
+	if j, most := int64(cd.JitterMs), f.Warmup.Milliseconds(); j > most {
+		const why = "%d ms is longer than the %v warmup before each step's window: a send is up to jitterMs late, " +
+			"so the window's first sends are records from up to jitterMs before it, which a shorter warmup never sends: "
+		if n := (j-1)/60000 + 1; n <= MaxWarmupMinutes {
+			errs.add("source.conditions.jitterMs", why+"raise tests.keepUp.warmupMinutes to at least %d or lower jitterMs to at most %d",
+				j, f.Warmup, n, most)
+		} else {
+			errs.add("source.conditions.jitterMs", why+"lower jitterMs to at most %d: no warmup is that long (warmupMinutes' maximum is %d)",
+				j, f.Warmup, most, MaxWarmupMinutes)
 		}
 	}
 	return errs
@@ -938,8 +974,8 @@ func (c *Config) checkTests(errs *fieldErrors) {
 	}
 	increasing := true
 	for i, m := range k.Multiples {
-		if m <= 0 {
-			errs.add(fmt.Sprintf("tests.keepUp.multiples[%d]", i), "%v must be greater than 0", m)
+		if p := fmt.Sprintf("tests.keepUp.multiples[%d]", i); errs.finite(p, m) && m <= 0 {
+			errs.add(p, "%v must be greater than 0", m)
 		}
 		if i > 0 && m <= k.Multiples[i-1] {
 			increasing = false
@@ -959,6 +995,12 @@ func (c *Config) checkTests(errs *fieldErrors) {
 	}
 	if *k.WarmupMinutes < 0 {
 		errs.add("tests.keepUp.warmupMinutes", "%d is below the minimum of 0", *k.WarmupMinutes)
+	}
+	// FM5-2: the warmup is a duration, and jitterMs is checked against it (CheckFit), so neither
+	// can wrap.
+	if int64(*k.WarmupMinutes) > MaxWarmupMinutes {
+		errs.add("tests.keepUp.warmupMinutes", "%d is above the maximum of %d (the longest time Understudy can hold, %v)",
+			*k.WarmupMinutes, MaxWarmupMinutes, time.Duration(math.MaxInt64))
 	}
 	if *k.RefineSteps < 0 {
 		errs.add("tests.keepUp.refineSteps", "%d is below the minimum of 0", *k.RefineSteps)
@@ -1069,9 +1111,13 @@ func (c *Config) Unsupported() []string {
 // Hash is the test identity: the SHA-256 of the canonical JSON of everything except
 // where the test runs. Left out: clusters, source.cluster, target.cluster,
 // target.allowClusterIds, target.observeGroups (they only watch), flink.rest,
-// flink.tokenEnv and output.
+// flink.tokenEnv and output. source.conditions with no jitter, no events and the mode's own
+// loop change no step, so they hash as left out (FM5-5).
 func (c *Config) Hash() string {
 	id := *c
+	if cd := c.Source.Conditions; cd != nil && cd.JitterMs == 0 && len(cd.Events) == 0 && *cd.Loop == (c.Source.Mode == "mirror") { // Load sets Loop
+		id.Source.Conditions = nil
+	}
 	id.Clusters = nil
 	id.Source.Cluster = ""
 	id.Target.Cluster = ""
@@ -1155,6 +1201,16 @@ type fieldErrors []string
 
 func (e *fieldErrors) add(field, format string, a ...any) {
 	*e = append(*e, field+": "+fmt.Sprintf(format, a...))
+}
+
+// finite refuses NaN and ±Inf (FM5-4), which every range check lets through one way or another
+// and Hash's JSON can't hold, and reports whether v is a number the range checks can judge.
+func (e *fieldErrors) finite(field string, v float64) bool {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		e.add(field, "%v is not a finite number", v)
+		return false
+	}
+	return true
 }
 
 func (e *fieldErrors) oneOf(field, v string, allowed []string) {

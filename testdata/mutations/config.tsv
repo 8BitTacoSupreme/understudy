@@ -27,7 +27,7 @@ internal/config/config.go	if !c.replays() || c.SourceCluster() != c.Target.Clust
 internal/config/config.go	errs.add("source.window", "required in mirror mode")	_ = 0	./internal/config/
 internal/config/config.go	case s.Mode != "mirror" && s.Window != nil:	case false:	./internal/config/
 internal/config/config.go	if !from.Before(to) {	if false {	./internal/config/
-internal/config/config.go	if q := *s.QuotaPercent; q < 1 || q > 100 {	if q := *s.QuotaPercent; q < 0 || q > 100 {	./internal/config/
+internal/config/config.go	errs.finite("source.quotaPercent", q) && (q < 1 || q > 100) {	errs.finite("source.quotaPercent", q) && (q < 0 || q > 100) {	./internal/config/
 internal/config/config.go	if s.Mode == "shadow" && s.Cluster == "" {	if false {	./internal/config/
 internal/config/config.go	errs.add("source.conditions", "replay modes only: in observe mode the generator shapes the traffic")	_ = 0	./internal/config/
 internal/config/config.go	if *cd.Loop && s.Mode != "mirror" {	if false {	./internal/config/
@@ -55,12 +55,12 @@ internal/config/config.go	if *pr.BatchBytes < 1024 {	if *pr.BatchBytes < 512 {	.
 internal/config/config.go	errs.oneOf("target.producer.acks", pr.Acks, Enums["target.producer.acks"])	_ = 0	./internal/config/
 internal/config/config.go	errs.oneOf("target.timestamps", t.Timestamps, Enums["target.timestamps"])	_ = 0	./internal/config/
 internal/config/config.go	if !increasing {	if false && !increasing {	./internal/config/
-internal/config/config.go	if m <= 0 {	if m < 0 {	./internal/config/
+internal/config/config.go	errs.finite(p, m) && m <= 0 {	errs.finite(p, m) && m < 0 {	./internal/config/
 internal/config/config.go	if !slices.Equal(k.Multiples, []float64{1}) {	if false {	./internal/config/
 internal/config/config.go	if *k.StepMinutes < 1 {	if *k.StepMinutes < 2 {	./internal/config/
 internal/config/config.go	if *k.StepMinutes < 1 {	if *k.StepMinutes < 0 {	./internal/config/
 internal/config/config.go	errs.add("flink.rest", "required")	_ = 0	./internal/config/
-internal/config/config.go	if *th.P99Ms <= 0 {	if *th.P99Ms < 0 {	./internal/config/
+internal/config/config.go	&& *th.P99Ms <= 0 {	&& *th.P99Ms < 0 {	./internal/config/
 internal/config/config.go	if seen[f] {	if false {	./internal/config/
 internal/config/config.go	if c.Version != Version {	if false {	./internal/config/
 internal/config/config.go	if !namePattern.MatchString(c.Name) {	if false {	./internal/config/
@@ -115,3 +115,11 @@ internal/config/config.go	\tswitch {\n\tcase !*c.Tests.NoLoss.Enabled:	\tif *c.T
 # lab/m4-brokerloss.yaml (Task 5b): the 3-broker lab's broker-loss config stays runnable, not production, with broker-loss on.
 lab/m4-brokerloss.yaml	production: false   # a lab	production: true   # a lab	./internal/config/	unit	-run TestRepoConfigsLoad$
 lab/m4-brokerloss.yaml	brokerLoss:\n    enabled: true	brokerLoss:\n    enabled: false	./internal/config/	unit	-run TestRepoConfigsLoad$
+# After /falsify M5, F7 (FM5-4): every float field refuses NaN and ±Inf at validate, once, so Load never hands Hash a value its JSON can't hold.
+internal/config/config.go	errs.finite("source.quotaPercent", q) && (q < 1 || q > 100)	true && (q < 1 || q > 100)	./internal/config/	unit	-run ^TestLoadRefusesNonFiniteNumbers$
+internal/config/config.go	errs.finite(p, m) && m <= 0	true && m <= 0	./internal/config/	unit	-run ^TestLoadRefusesNonFiniteNumbers$
+internal/config/config.go	errs.finite("thresholds.p99Ms", *th.P99Ms) && *th.P99Ms <= 0	true && *th.P99Ms <= 0	./internal/config/	unit	-run ^TestLoadRefusesNonFiniteNumbers$
+internal/config/config.go	errs.finite("thresholds.maxLagGrowthPerMin", *th.MaxLagGrowthPerMin) && *th.MaxLagGrowthPerMin < 0	true && *th.MaxLagGrowthPerMin < 0	./internal/config/	unit	-run ^TestLoadRefusesNonFiniteNumbers$
+internal/config/config.go	if math.IsNaN(v) || math.IsInf(v, 0) {	if math.IsInf(v, 0) {	./internal/config/	unit	-run ^TestLoadRefusesNonFiniteNumbers$
+internal/config/config.go	if math.IsNaN(v) || math.IsInf(v, 0) {	if math.IsNaN(v) || math.IsInf(v, 1) {	./internal/config/	unit	-run ^TestLoadRefusesNonFiniteNumbers$
+internal/config/config.go	e.add(field, "%v is not a finite number", v)\n\t\treturn false	e.add(field, "%v is not a finite number", v)\n\t\treturn true	./internal/config/	unit	-run ^TestLoadRefusesNonFiniteNumbers$

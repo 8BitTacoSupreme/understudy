@@ -412,9 +412,19 @@ func runPreflightConditionsOn(t *testing.T, cfg *config.Config, seed uint64, rec
 	return sh, e.r.Preflight.Checks, out.String(), err
 }
 
+// overWarmup is CheckFit's refusal of a jitter longer than the run's 5 s warmup (FM5-1).
+func overWarmup(jitterMs int64) string {
+	return fmt.Sprintf("source.conditions.jitterMs: %d ms is longer than the 5s warmup before each step's window: "+
+		"a send is up to jitterMs late, so the window's first sends are records from up to jitterMs before it, which a shorter warmup never sends: "+
+		"raise tests.keepUp.warmupMinutes to at least 1 or lower jitterMs to at most 5000", jitterMs)
+}
+
 // U11, S3, S8, RS-T3c and Review Focus 5.
 func TestPreflightConditions(t *testing.T) {
 	const tail = "source.conditions.events[0]: ends at %v, in the last tenth of the 20s window (after 18s): its flush or burst would land as the window closes: end it by 18s or lengthen tests.keepUp.stepMinutes"
+	const pass201 = "source.conditions.jitterMs: 201 ms is more than a hundredth of the shortest window (one pass at 2x: 20s): " +
+		"a pass's last sends, up to jitterMs late, would land after its window, and nothing after the pass stands in for them: " +
+		"lower jitterMs to at most 200, lengthen source.window, lower the highest multiple, or set loop: true"
 	pause8s := shape{events: []config.Span{{At: 8 * time.Second, Pause: 3 * time.Second}}}
 	for _, c := range []struct {
 		name, conditions string
@@ -491,6 +501,25 @@ func TestPreflightConditions(t *testing.T) {
 			checks: []Check{{"conditions", "pass", "pause at 1s (15s); keep-up steps only"},
 				{"conditions", "warn", "events[0]: the pause holds about 60000 records at 5x, more than Understudy's producer buffers (50000 records, or 32 MB): its flush will queue in Understudy's own producer and show up as send delay"}},
 			shape: shape{events: []config.Span{{At: time.Second, Pause: 15 * time.Second}}}},
+		// FM5-1: the jitter is checked against the run's 5 s warmup, which wins over the file's
+		// 3 minutes that Load accepted it on, in mirror and in shadow.
+		{name: "mirror: a jitter of the run's warmup", conditions: "\n    jitterMs: 5000", seed: 99, records: 1000, length: 10 * time.Second,
+			checks: []Check{{"conditions", "pass", "jitter up to 5000 ms (seed 99); keep-up steps only"}},
+			shape:  shape{jitter: replay.Jitter{Seed: 99, Max: 5 * time.Second}}},
+		{name: "mirror: a jitter 1 ms past the run's warmup, which Load accepted", conditions: "\n    jitterMs: 5001", seed: 99, records: 1000, length: 10 * time.Second,
+			checks: []Check{{"conditions", "fail", overWarmup(5001)}}, failed: true},
+		{name: "shadow: a jitter of the run's warmup", shadow: true, conditions: "\n    jitterMs: 5000", seed: 99, records: 16000, length: 20 * time.Second,
+			checks: []Check{{"conditions", "pass", "jitter up to 5000 ms (seed 99); keep-up steps only"}},
+			shape:  shape{jitter: replay.Jitter{Seed: 99, Max: 5 * time.Second}}},
+		{name: "shadow: a jitter 1 ms past the run's warmup, which Load accepted", shadow: true, conditions: "\n    jitterMs: 5001", seed: 99, records: 16000, length: 20 * time.Second,
+			checks: []Check{{"conditions", "fail", overWarmup(5001)}}, failed: true},
+		// loop: false: one pass of the 40 s window at 2x is 20 s, so the jitter is held to 200 ms,
+		// where Load allowed the file's 10-minute window 3 s.
+		{name: "loop: false with a hundredth of the pass's jitter", conditions: "\n    jitterMs: 200\n    loop: false", seed: 99, records: 1000, length: 40 * time.Second,
+			checks: []Check{{"conditions", "pass", "jitter up to 200 ms (seed 99), each step's window replays the window once; keep-up steps only"}},
+			shape:  shape{jitter: replay.Jitter{Seed: 99, Max: 200 * time.Millisecond}, once: true}},
+		{name: "loop: false with 1 ms past a hundredth of the pass, which Load accepted", conditions: "\n    jitterMs: 201\n    loop: false", seed: 99, records: 1000, length: 40 * time.Second,
+			checks: []Check{{"conditions", "fail", pass201}}, failed: true},
 	} {
 		cfg := conditionsConfig(t, c.conditions, "[1, 2]")
 		if c.shadow {
@@ -532,6 +561,25 @@ func TestPreflightConditions(t *testing.T) {
 	want := []Check{{"conditions", "pass", fmt.Sprintf("jitter up to 20 ms (seed %d); keep-up steps only", sh.jitter.Seed)}}
 	if !reflect.DeepEqual(checks, want) {
 		t.Errorf("checks = %q, want %q", checks, want)
+	}
+
+	// FM5-2: a jitter that wraps a duration never reaches a step, or the conditions line. Load
+	// refuses these; preflight, handed one anyway, refuses it against the run's warmup in
+	// milliseconds, before any duration is made.
+	for _, j := range []int{9223372036855, 18446744073710} {
+		for _, cfg := range []*config.Config{conditionsConfig(t, "\n    jitterMs: 1", "[1, 2]"), shadowConditionsConfig(t, "\n    jitterMs: 1", "[1, 2]")} {
+			cfg.Source.Conditions.JitterMs = j
+			sh, checks, out, err := runPreflightConditionsOn(t, cfg, 99, 1000, 10*time.Second)
+			detail := fmt.Sprintf("source.conditions.jitterMs: %d ms is longer than the 5s warmup before each step's window: "+
+				"a send is up to jitterMs late, so the window's first sends are records from up to jitterMs before it, which a shorter warmup never sends: "+
+				"lower jitterMs to at most 5000: no warmup is that long (warmupMinutes' maximum is 153722867)", j)
+			if want := []Check{{"conditions", "fail", detail}}; !reflect.DeepEqual(checks, want) || err == nil || err.Error() != detail {
+				t.Errorf("%s, jitterMs %d: checks = %q, error %v; want %q", cfg.Source.Mode, j, checks, err, want)
+			}
+			if !reflect.DeepEqual(sh, shape{}) || strings.Contains(out, "jitter up to") {
+				t.Errorf("%s, jitterMs %d: shape %+v, output %q; want no shape and no jitter claimed", cfg.Source.Mode, j, sh, out)
+			}
+		}
 	}
 }
 
