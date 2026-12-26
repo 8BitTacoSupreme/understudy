@@ -1,8 +1,10 @@
 // Package report writes a run's results: run.json (the source of truth) and the files
-// derived from it, summary.csv, timeseries.csv, hardware.csv, tunings.csv and report.md.
+// derived from it, summary.csv, steps.csv, timeseries.csv, hardware.csv, tunings.csv and
+// report.md. Rebuild rewrites a results folder's derived files from its run.json alone.
 package report
 
 import (
+	"bytes"
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
@@ -21,7 +23,8 @@ import (
 // Files are the outputs Write produces, in the order it writes them.
 var Files = []string{"run.json", "summary.csv", "steps.csv", "timeseries.csv", "hardware.csv", "tunings.csv", "report.md"}
 
-// Write creates dir and writes every output file into it.
+// Write creates dir and writes every output file into it: run.json, then the files derived
+// from r, by the path Rebuild takes too.
 func Write(dir string, r *run.Result) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -33,6 +36,13 @@ func Write(dir string, r *run.Result) error {
 	if err := os.WriteFile(filepath.Join(dir, "run.json"), append(b, '\n'), 0o644); err != nil {
 		return err
 	}
+	_, err = writeDerived(dir, render(r))
+	return err
+}
+
+// render is every derived file's bytes, keyed by name.
+func render(r *run.Result) map[string][]byte {
+	out := map[string][]byte{"report.md": []byte(Markdown(r))}
 	for name, rows := range map[string][][]string{
 		"summary.csv":    summary(r),
 		"steps.csv":      steps(r),
@@ -40,24 +50,12 @@ func Write(dir string, r *run.Result) error {
 		"hardware.csv":   hardware(r),
 		"tunings.csv":    tunings(r),
 	} {
-		if err := writeCSV(filepath.Join(dir, name), rows); err != nil {
-			return err
-		}
+		var b bytes.Buffer
+		// Into a bytes.Buffer with csv's own comma, WriteAll can't fail.
+		csv.NewWriter(&b).WriteAll(rows)
+		out[name] = b.Bytes()
 	}
-	return os.WriteFile(filepath.Join(dir, "report.md"), []byte(Markdown(r)), 0o644)
-}
-
-func writeCSV(path string, rows [][]string) error {
-	f, err := os.Create(path)
-	if err != nil {
-		return err
-	}
-	w := csv.NewWriter(f)
-	if err := w.WriteAll(rows); err != nil {
-		f.Close()
-		return err
-	}
-	return f.Close()
+	return out
 }
 
 // num formats a measured value; a missing one is an empty cell, never 0.

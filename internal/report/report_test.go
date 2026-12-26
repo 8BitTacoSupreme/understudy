@@ -1448,6 +1448,8 @@ func TestMarkdownStatesTheRunsOwnNumbers(t *testing.T) {
 		r.BrokerLoss.PollIntervalMs = c.ms
 		has("poll interval", r, c.want)
 	}
+	r.Replay.Producer["retries"] = "5 (RecordRetries)"
+	lacks("bounded retries", has("bounded retries", r, "Failed sends count only non-retriable errors. Leadership stays off the restarted broker"), "without limit")
 	delete(r.Replay.Producer, "retries")
 	lacks("no retries", has("no retries", r, "Failed sends count only non-retriable errors. Leadership stays off the restarted broker"), "without limit")
 
