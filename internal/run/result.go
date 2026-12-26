@@ -40,8 +40,18 @@ import (
 // consumer's settings as the run used them, client.id included), generator_file
 // (source.generator.config as the file wrote it), replay.reader's client.id, replay.producer's
 // retries and consumer.max_held (the group join's cap, when the group is on): every fact the
-// outputs state is in run.json, so understudy report rebuilds them from it.
-const ResultSchemaVersion = 12
+// outputs state is in run.json, so understudy report rebuilds them from it. 13: rerun_of (a
+// rerun's: the run_id of the run it repeats and the SHA-256 of that run's run.json) and
+// replay.source_topic_ids (mirror: each source topic's ID at preflight, which understudy rerun
+// checks before it reads the recorded offsets again).
+const ResultSchemaVersion = 13
+
+// RerunOf is the run a rerun repeats (understudy rerun, schema 13): its run_id and the
+// SHA-256 of its run.json's bytes as the rerun read them.
+type RerunOf struct {
+	RunID         string `json:"run_id"`
+	RunJSONSHA256 string `json:"run_json_sha256"`
+}
 
 // Result is everything a run produced. It is written as run.json, and every other output
 // file is derived from it.
@@ -51,6 +61,8 @@ type Result struct {
 	// Status: complete, aborted (signal; window is partial or absent), or failed.
 	Status string `json:"status"`
 	Reason string `json:"reason,omitempty"`
+	// RerunOf is the run this one repeats; nil, and omitted, on a run.
+	RerunOf *RerunOf `json:"rerun_of,omitempty"`
 
 	Tool       Tool           `json:"tool"`
 	Config     *config.Config `json:"config"`

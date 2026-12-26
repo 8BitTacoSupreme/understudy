@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/8BitTacoSupreme/understudy/internal/run"
 )
@@ -32,7 +34,7 @@ const (
 // A refusal (load or render) returns a nil result and writes nothing. A failed write returns
 // the result, the states so far, and an error naming the file.
 func Rebuild(dir string) (*run.Result, []FileState, error) {
-	r, err := load(dir)
+	r, err := reportReader.Load(dir)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -81,21 +83,47 @@ func pathError(p string, err error) error {
 	return fmt.Errorf("%s: %w", p, err)
 }
 
-// load reads and strictly decodes dir/run.json (D4).
-func load(dir string) (*run.Result, error) {
+// Reader is how a command reads a results folder's run.json: report rebuilds folders,
+// rerun repeats them. Its messages name the command and verb.
+type Reader struct {
+	Cmd     string // "report" or "rerun": the command, as messages name it
+	Verb    string // "rebuild" or "rerun": what it does with a folder
+	Schemas []int  // the run.json versions it accepts, ascending
+	Older   string // why a version below Schemas[0] is refused, after "predates schema N, "
+}
+
+var reportReader = Reader{Cmd: "report", Verb: "rebuild", Schemas: []int{12, 13},
+	Older: "which first holds every fact the outputs state; this build doesn't rebuild it, and its own outputs are still in the folder"}
+
+// schemaList names versions for a message: "schema 13", "schemas 12 and 13",
+// "schemas 11, 12 and 13".
+func schemaList(vs []int) string {
+	s := make([]string, len(vs))
+	for i, v := range vs {
+		s[i] = strconv.Itoa(v)
+	}
+	last := len(s) - 1
+	if last == 0 {
+		return "schema " + s[0]
+	}
+	return "schemas " + strings.Join(s[:last], ", ") + " and " + s[last]
+}
+
+// Load reads and strictly decodes dir/run.json (6.1's D4), accepting rd.Schemas.
+func (rd Reader) Load(dir string) (*run.Result, error) {
 	switch st, err := os.Stat(dir); {
 	case errors.Is(err, fs.ErrNotExist):
 		return nil, fmt.Errorf("%s: no such folder", dir)
 	case err != nil:
 		return nil, pathError(dir, err)
 	case !st.IsDir():
-		return nil, fmt.Errorf("%s: is a file, not a results folder: give report the folder that holds run.json", dir)
+		return nil, fmt.Errorf("%s: is a file, not a results folder: give %s the folder that holds run.json", dir, rd.Cmd)
 	}
 	p := filepath.Join(dir, "run.json")
 	b, err := os.ReadFile(p)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return nil, fmt.Errorf("%s: not found: report rebuilds a results folder from the run.json in it", p)
+		return nil, fmt.Errorf("%s: not found: %s %ss a results folder from the run.json in it", p, rd.Cmd, rd.Verb)
 	case err != nil:
 		return nil, pathError(p, err)
 	}
@@ -120,10 +148,10 @@ func load(dir string) (*run.Result, error) {
 	switch v := peek.SchemaVersion; {
 	case v == nil:
 		return nil, fmt.Errorf("%s: has no schema_version: it isn't a run.json Understudy wrote", p)
-	case *v > run.ResultSchemaVersion:
-		return nil, fmt.Errorf("%s: schema_version %d was written by a newer Understudy: this build rebuilds schema %d only", p, *v, run.ResultSchemaVersion)
-	case *v < run.ResultSchemaVersion:
-		return nil, fmt.Errorf("%s: schema_version %d predates schema %d, which first holds every fact the outputs state; this build doesn't rebuild it, and its own outputs are still in the folder", p, *v, run.ResultSchemaVersion)
+	case *v > rd.Schemas[len(rd.Schemas)-1]:
+		return nil, fmt.Errorf("%s: schema_version %d was written by a newer Understudy: this build %ss %s only", p, *v, rd.Verb, schemaList(rd.Schemas))
+	case !slices.Contains(rd.Schemas, *v):
+		return nil, fmt.Errorf("%s: schema_version %d predates schema %d, %s", p, *v, rd.Schemas[0], rd.Older)
 	}
 
 	// A field this build doesn't know would be dropped, and the report rendered short.
@@ -131,7 +159,7 @@ func load(dir string) (*run.Result, error) {
 	strict.DisallowUnknownFields()
 	var r run.Result
 	if err := strict.Decode(&r); err != nil {
-		return nil, fmt.Errorf("%s: %w: this build can't decode it faithfully, so it doesn't rebuild it", p, err)
+		return nil, fmt.Errorf("%s: %w: this build can't decode it faithfully, so it doesn't %s it", p, err, rd.Verb)
 	}
 	return &r, nil
 }

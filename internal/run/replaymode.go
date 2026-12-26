@@ -40,7 +40,10 @@ type ReplayInfo struct {
 	Mode            string `json:"mode"` // mirror or shadow
 	SourceCluster   string `json:"source_cluster"`
 	SourceClusterID string `json:"source_cluster_id"`
-	TargetClusterID string `json:"target_cluster_id"`
+	// SourceTopicIDs is each source topic's ID as preflight described it (mirror, schema 13):
+	// a rerun refuses a topic whose ID changed, since its offsets then hold other records.
+	SourceTopicIDs  map[string]string `json:"source_topic_ids,omitempty"`
+	TargetClusterID string            `json:"target_cluster_id"`
 	// SameCluster: the source topics are on the target, so reading them is load on the
 	// cluster under test (ADR-0004).
 	SameCluster bool `json:"same_cluster"`

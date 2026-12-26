@@ -177,7 +177,7 @@ func removeDerived(t *testing.T, dir string) {
 // editRunJSON loads dir/run.json, edits it and writes it back as Write would.
 func editRunJSON(t *testing.T, dir string, edit func(*run.Result)) {
 	t.Helper()
-	r, err := load(dir)
+	r, err := reportReader.Load(dir)
 	if err != nil || r == nil {
 		t.Fatalf("load(%s) = %v, %v", dir, r, err)
 	}
@@ -367,7 +367,7 @@ func TestRunJSONRoundTripsLosslessly(t *testing.T) {
 	for _, fx := range goldenFixtures() {
 		t.Run(fx.name, func(t *testing.T) {
 			a := writeFixture(t, fx.r)
-			r, err := load(a)
+			r, err := reportReader.Load(a)
 			if err != nil || r == nil {
 				t.Fatalf("load = %v, %v", r, err)
 			}
@@ -669,8 +669,8 @@ func TestRebuildRefuses(t *testing.T) {
 		{name: "no version", setup: file(`{"status": "complete"}`),
 			exact: "<p>: has no schema_version: it isn't a run.json Understudy wrote"},
 		{name: "version as a string", setup: file(`{"schema_version": "12"}`), prefix: "<p>: schema_version isn't a number: "},
-		{name: "newer, with a new field", setup: file(`{"schema_version": 13, "observer_v2": {}}`),
-			exact: "<p>: schema_version 13 was written by a newer Understudy: this build rebuilds schema 12 only"},
+		{name: "newer, with a new field", setup: file(`{"schema_version": 14, "observer_v2": {}}`),
+			exact: "<p>: schema_version 14 was written by a newer Understudy: this build rebuilds schemas 12 and 13 only"},
 		{name: "older", setup: file(`{"schema_version": 11}`),
 			exact: "<p>: schema_version 11 predates schema 12, which first holds every fact the outputs state; this build doesn't rebuild it, and its own outputs are still in the folder"},
 		{name: "unknown top-level field", setup: written("observe complete", withField(func(m map[string]any) { m["observer_v2"] = map[string]any{} })),
@@ -720,6 +720,78 @@ func TestRebuildRefuses(t *testing.T) {
 				t.Errorf("%s: existed %v before the rebuild, %v after", dir, statBefore == nil, statAfter == nil)
 			}
 		})
+	}
+}
+
+func TestSchemaList(t *testing.T) {
+	for _, c := range []struct {
+		vs   []int
+		want string
+	}{
+		{[]int{13}, "schema 13"},
+		{[]int{12, 13}, "schemas 12 and 13"},
+		{[]int{11, 12, 13}, "schemas 11, 12 and 13"},
+	} {
+		if got := schemaList(c.vs); got != c.want {
+			t.Errorf("schemaList(%v) = %q, want %q", c.vs, got, c.want)
+		}
+	}
+}
+
+// A Reader's refusals name its own command, verb and accepted schemas: rerun reads 13 only,
+// report 12 and 13.
+func TestReaderNamesItsCommandAndSchemas(t *testing.T) {
+	rr := Reader{Cmd: "rerun", Verb: "rerun", Schemas: []int{13}, Older: "which first records the source topic IDs a rerun checks"}
+	loads := func(name string, rd Reader, dir string, version int) {
+		t.Helper()
+		if r, err := rd.Load(dir); err != nil || r == nil || r.SchemaVersion != version {
+			t.Errorf("%s: Load = %v, %v; want schema %d", name, r, err, version)
+		}
+	}
+	refuses := func(name, dir, want string) {
+		t.Helper()
+		if r, err := rr.Load(dir); r != nil || err == nil || err.Error() != want {
+			t.Errorf("%s: Load = %v, %v\nwant the refusal %q", name, r, err, want)
+		}
+	}
+	runJSON := func(dir string) string { return filepath.Join(dir, "run.json") }
+	holding := func(body string) string {
+		t.Helper()
+		dir := t.TempDir()
+		if err := os.WriteFile(runJSON(dir), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+
+	dir := writeFixture(t, fixture(t, "observe complete"))
+	loads("rerun at 13", rr, dir, 13)
+	loads("report at 13", reportReader, dir, 13)
+
+	old := writeFixture(t, fixture(t, "observe complete"))
+	editRunJSON(t, old, func(r *run.Result) { r.SchemaVersion = 12 })
+	loads("report at 12", reportReader, old, 12)
+	refuses("older", old, runJSON(old)+": schema_version 12 predates schema 13, which first records the source topic IDs a rerun checks")
+
+	newer := holding(`{"schema_version": 14}`)
+	refuses("newer", newer, runJSON(newer)+": schema_version 14 was written by a newer Understudy: this build reruns schema 13 only")
+	refuses("a file for the folder", runJSON(dir), runJSON(dir)+": is a file, not a results folder: give rerun the folder that holds run.json")
+	empty := t.TempDir()
+	refuses("no run.json", empty, runJSON(empty)+": not found: rerun reruns a results folder from the run.json in it")
+
+	var m map[string]any
+	if err := json.Unmarshal(readFile(t, runJSON(dir)), &m); err != nil {
+		t.Fatal(err)
+	}
+	m["observer_v2"] = map[string]any{}
+	edited, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unknown := holding(string(edited))
+	const suffix = ": this build can't decode it faithfully, so it doesn't rerun it"
+	if r, err := rr.Load(unknown); r != nil || err == nil || !strings.HasSuffix(err.Error(), suffix) {
+		t.Errorf("unknown field: Load = %v, %v; want a refusal ending %q", r, err, suffix)
 	}
 }
 

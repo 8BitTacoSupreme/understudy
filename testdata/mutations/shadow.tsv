@@ -129,7 +129,7 @@ internal/run/shadow.go	QuotaPercent, prod, tailBudget)	QuotaPercent, prod, 0)	./
 internal/run/shadow.go	if r.Replay.Mode != "shadow" {	if true {	./internal/run/	unit	-run ^TestCatchUpRate$
 internal/run/shadow.go	secs+z-a	z-a	./internal/run/	unit	-run ^TestCatchUpRate$
 internal/run/shadow.go	if secs == 0 {	if false {	./internal/run/	unit	-run ^TestCatchUpRate$
-internal/run/result.go	const ResultSchemaVersion = 12	const ResultSchemaVersion = 10	./internal/run/	unit	-run ^TestResultSchemaVersionIs12$
+internal/run/result.go	const ResultSchemaVersion = 13	const ResultSchemaVersion = 10	./internal/run/	unit	-run ^TestResultSchemaVersionIs13$
 internal/run/keepup.go	json:"tail,omitempty"	json:"tail_window,omitempty"	./internal/run/	unit	-run ^TestShadowJSON$
 internal/run/keepup.go	json:"tail,omitempty"	json:"tail"	./internal/run/	unit	-run ^TestShadowJSON$
 internal/run/replaymode.go	json:"window_records,omitempty"	json:"window_records"	./internal/run/	unit	-run ^TestShadowJSON$

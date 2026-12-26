@@ -43,10 +43,40 @@ func TestVerdictsOrder(t *testing.T) {
 	}
 }
 
-// run.json version 12 holds every fact the outputs state.
-func TestResultSchemaVersionIs12(t *testing.T) {
-	if ResultSchemaVersion != 12 {
-		t.Errorf("ResultSchemaVersion = %d, want 12 (observer, generator_file, replay.reader client.id, replay.producer retries, consumer.max_held)", ResultSchemaVersion)
+// run.json version 13 names what a rerun repeats and what it checks.
+func TestResultSchemaVersionIs13(t *testing.T) {
+	if ResultSchemaVersion != 13 {
+		t.Errorf("ResultSchemaVersion = %d, want 13 (rerun_of, replay.source_topic_ids)", ResultSchemaVersion)
+	}
+}
+
+// Schema 13's two new fields, under the spec's names, each written only when there is one.
+func TestRunJSONNamesTheSchema13Fields(t *testing.T) {
+	marshal := func(r *Result) string {
+		t.Helper()
+		b, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	got := marshal(&Result{
+		RerunOf: &RerunOf{RunID: "20261226T101500Z-m2-keepup-lab", RunJSONSHA256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"},
+		Replay:  &ReplayInfo{SourceTopicIDs: map[string]string{"orders": "q7Lb3kKZTq2bWlvqVYcWYQ=="}},
+	})
+	for _, want := range []string{
+		`"rerun_of":{"run_id":"20261226T101500Z-m2-keepup-lab","run_json_sha256":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"}`,
+		`"source_topic_ids":{"orders":"q7Lb3kKZTq2bWlvqVYcWYQ=="}`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("run.json lacks %s: %s", want, got)
+		}
+	}
+	empty := marshal(&Result{Replay: &ReplayInfo{}})
+	for _, unwanted := range []string{`"rerun_of"`, `"source_topic_ids"`} {
+		if strings.Contains(empty, unwanted) {
+			t.Errorf("run.json has %s with nothing to say: %s", unwanted, empty)
+		}
 	}
 }
 

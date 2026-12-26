@@ -1,0 +1,16 @@
+# Mutations for understudy rerun <dir> (M6 6.2): schema 13 (rerun_of, replay.source_topic_ids), report's reader of schemas 12 and 13 and its "Rerun of" line, the engine's recorded-window checks and notes, the overlay and its refusals, the CLI and the live known answers.
+# Columns (TAB-separated): file, old, new, package[, tags[, go test args]].
+# Rows tagged integration need the all-in-one lab and UNDERSTUDY_IT_BOOTSTRAP=localhost:9092; run them 3 times.
+
+# Task 1: schema 13, and the Reader that loads 12 and 13.
+internal/run/result.go	const ResultSchemaVersion = 13	const ResultSchemaVersion = 12	./internal/run/	unit	-run ^TestResultSchemaVersionIs13$
+internal/run/result.go	`json:"rerun_of,omitempty"`	`json:"rerun_of"`	./internal/run/	unit	-run ^TestRunJSONNamesTheSchema13Fields$
+internal/run/result.go	`json:"run_json_sha256"`	`json:"sha256"`	./internal/run/	unit	-run ^TestRunJSONNamesTheSchema13Fields$
+internal/run/replaymode.go	`json:"source_topic_ids,omitempty"`	`json:"source_topic_ids"`	./internal/run/	unit	-run ^TestRunJSONNamesTheSchema13Fields$
+internal/report/rebuild.go	Schemas: []int{12, 13}	Schemas: []int{13}	./internal/report/	unit	-run ^TestReaderNamesItsCommandAndSchemas$
+internal/report/rebuild.go	dir, rd.Cmd)	dir, "report")	./internal/report/	unit	-run ^TestReaderNamesItsCommandAndSchemas$
+internal/report/rebuild.go	p, rd.Cmd, rd.Verb)	p, "report", "rebuild")	./internal/report/	unit	-run ^TestReaderNamesItsCommandAndSchemas$
+internal/report/rebuild.go	p, err, rd.Verb)	p, err, "rebuild")	./internal/report/	unit	-run ^TestReaderNamesItsCommandAndSchemas$
+internal/report/rebuild.go	schemaList(rd.Schemas)	"schema 12"	./internal/report/	unit	-run ^TestReaderNamesItsCommandAndSchemas$
+internal/report/rebuild.go	rd.Schemas[0], rd.Older	rd.Schemas[len(rd.Schemas)-1], rd.Older	./internal/report/	unit	-run ^TestRebuildRefuses$
+internal/report/rebuild.go	" and "	", "	./internal/report/	unit	-run ^TestSchemaList$

@@ -3,7 +3,7 @@
 # Rows tagged integration need the all-in-one lab and UNDERSTUDY_IT_BOOTSTRAP=localhost:9092; run them 3 times.
 
 # Task 1: schema 12, the facts and their writers.
-internal/run/result.go	const ResultSchemaVersion = 12	const ResultSchemaVersion = 11	./internal/run/	unit	-run ^TestResultSchemaVersionIs12$
+internal/run/result.go	const ResultSchemaVersion = 13	const ResultSchemaVersion = 11	./internal/run/	unit	-run ^TestResultSchemaVersionIs13$
 internal/run/result.go	Observer  map[string]string `json:"observer"`	Observer  map[string]string `json:"observers"`	./internal/run/	unit	-run ^TestRunJSONNamesTheSchema12Fields$
 internal/run/result.go	`json:"generator_file,omitempty"`	`json:"generator_file"`	./internal/run/	unit	-run ^TestRunJSONNamesTheSchema12Fields$
 internal/run/result.go	`json:"max_held,omitempty"`	`json:"max_held"`	./internal/run/	unit	-run ^TestRunJSONNamesTheSchema12Fields$
@@ -51,9 +51,9 @@ internal/report/rebuild.go	raw[0] != '{' ||	false ||	./internal/report/	unit	-ru
 internal/report/rebuild.go	|| len(bytes.TrimSpace(b[dec.InputOffset():])) > 0 {	|| false {	./internal/report/	unit	-run ^TestRebuildRefuses$
 internal/report/rebuild.go	if err := json.Unmarshal(raw, &peek); err != nil {	if err := json.Unmarshal(raw, &peek); false {	./internal/report/	unit	-run ^TestRebuildRefuses$
 internal/report/rebuild.go	return nil, fmt.Errorf("%s: has no schema_version: it isn't a run.json Understudy wrote", p)	_ = v // absent: decoded anyway	./internal/report/	unit	-run ^TestRebuildRefuses$
-internal/report/rebuild.go	case *v > run.ResultSchemaVersion:	case *v > run.ResultSchemaVersion+1:	./internal/report/	unit	-run ^TestRebuildRefuses$
-internal/report/rebuild.go	case *v < run.ResultSchemaVersion:	case *v < run.ResultSchemaVersion-1:	./internal/report/	unit	-run ^TestRebuildRefuses$
-internal/report/rebuild.go	case *v < run.ResultSchemaVersion:	case *v < run.ResultSchemaVersion-1:	./internal/report/	unit	-run ^TestLoadRefusesARealSchema11RunJSON$
+internal/report/rebuild.go	case *v > rd.Schemas[len(rd.Schemas)-1]:	case *v > rd.Schemas[len(rd.Schemas)-1]+1:	./internal/report/	unit	-run ^TestRebuildRefuses$
+internal/report/rebuild.go	case !slices.Contains(rd.Schemas, *v):	case !slices.Contains(rd.Schemas, *v) && *v != 11:	./internal/report/	unit	-run ^TestRebuildRefuses$
+internal/report/rebuild.go	case !slices.Contains(rd.Schemas, *v):	case !slices.Contains(rd.Schemas, *v) && *v != 11:	./internal/report/	unit	-run ^TestLoadRefusesARealSchema11RunJSON$
 internal/report/rebuild.go	strict.DisallowUnknownFields()	// strict.DisallowUnknownFields()	./internal/report/	unit	-run ^TestRebuildRefuses$
 internal/report/rebuild.go	if v := recover(); v != nil {	if v := any(nil); v != nil {	./internal/report/	unit	-run ^TestRebuildRefuses$
 internal/report/markdown.go	r.WindowStart.Format("2006-01-02 15:04:05Z")	r.WindowStart.Local().Format("2006-01-02 15:04:05Z")	./internal/report/	unit	-run ^TestRebuildInAnotherTimeZone$
