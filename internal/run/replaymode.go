@@ -128,6 +128,13 @@ func (e *engine) preflightReplay(ctx context.Context, adm *kadm.Client, dst *kad
 		e.check("source topics", "fail", "cannot describe %v on cluster %s: %v", names, srcKey, err)
 		return fmt.Errorf("source: %v", err)
 	}
+	rr := e.o.Rerun // nil on a run
+	if rr != nil {
+		if err := recordedSource(rr.Replay, srcKey, src); err != nil {
+			e.check("rerun", "fail", "%v", err)
+			return err
+		}
+	}
 	a, err := replay.Guard(cfg, src, dst)
 	if err != nil {
 		e.check("replay guard", "fail", "%v", err)
@@ -147,13 +154,9 @@ func (e *engine) preflightReplay(ctx context.Context, adm *kadm.Client, dst *kad
 	}
 	from, _ := time.Parse(time.RFC3339Nano, cfg.Source.Window.From) // Load checked both
 	to, _ := time.Parse(time.RFC3339Nano, cfg.Source.Window.To)
-	ranges, notes, err := replay.WindowOffsets(ctx, srcAdm, names, from, to)
+	ranges, err := e.windowRanges(ctx, srcAdm, names, from, to)
 	if err != nil {
-		e.check("window", "fail", "%v", err)
 		return err
-	}
-	for _, n := range notes {
-		e.check("window", "warn", "%s", n)
 	}
 	if ranges.Offsets() == 0 {
 		e.check("window", "fail", "no records between %s and %s in %v", cfg.Source.Window.From, cfg.Source.Window.To, names)
@@ -179,11 +182,41 @@ func (e *engine) preflightReplay(ctx context.Context, adm *kadm.Client, dst *kad
 	if same {
 		e.check("replay read load", "warn", "the source topics are on the target cluster: reading them adds outbound load equal to the replay rate (ADR-0004)")
 	}
+	if rr != nil {
+		for _, n := range rerunNotes(rr, cfg, e.r.ClusterHash, src.ClusterID, dst.ClusterID, a.Routes()) {
+			e.check("rerun", "warn", "%s", n)
+		}
+	}
 	e.replay = &replayPlan{approved: a, ranges: ranges, srcConn: srcConn, window: sched, shape: sh}
 	e.r.Replay = &ReplayInfo{Mode: "mirror", SourceCluster: srcKey, SourceClusterID: src.ClusterID, TargetClusterID: dst.ClusterID,
-		SameCluster: same, Routes: a.Routes(), WindowOffsets: ranges, WindowRecords: ranges.Offsets(),
+		SourceTopicIDs: topicIDs(src),
+		SameCluster:    same, Routes: a.Routes(), WindowOffsets: ranges, WindowRecords: ranges.Offsets(),
 		Producer: replay.ProducerSettings(cfg.Target.Producer, cfg.Target.Timestamps), Reader: replay.ReaderSettings()}
 	return nil
+}
+
+// windowRanges is the window's offsets: on a run, resolved from source.window's timestamps,
+// with the retention notes as warnings; on a rerun, the recorded offsets once CheckRanges
+// passes, with no notes (D5).
+func (e *engine) windowRanges(ctx context.Context, srcAdm *kadm.Client, names []string, from, to time.Time) (replay.Ranges, error) {
+	if rr := e.o.Rerun; rr != nil {
+		rs := rr.Replay.WindowOffsets
+		if err := replay.CheckRanges(ctx, srcAdm, rs); err != nil {
+			e.check("window", "fail", "%v", err)
+			return nil, err
+		}
+		e.check("rerun", "pass", "the source still holds run %s's window: %d records at its recorded offsets", rr.Of.RunID, rs.Offsets())
+		return rs, nil
+	}
+	ranges, notes, err := replay.WindowOffsets(ctx, srcAdm, names, from, to)
+	if err != nil {
+		e.check("window", "fail", "%v", err)
+		return nil, err
+	}
+	for _, n := range notes {
+		e.check("window", "warn", "%s", n)
+	}
+	return ranges, nil
 }
 
 // mirrorOrder is mirror's sequence after keep-up: which tests are on, and which a signal

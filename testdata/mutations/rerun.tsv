@@ -20,3 +20,23 @@ internal/report/markdown.go	if o := r.RerunOf; o != nil {	if o := (&run.RerunOf{
 internal/report/markdown.go	, o.RunID)	, r.RunID)	./internal/report/	unit	-run ^TestMarkdownNamesTheRunARerunRepeats$
 internal/run/result.go	`json:"rerun_of,omitempty"`	`json:"rerun_of"`	./internal/report/	unit	-run ^TestRebuildsSchema12FoldersByteForByte$
 internal/run/replaymode.go	`json:"source_topic_ids,omitempty"`	`json:"source_topic_ids"`	./internal/report/	unit	-run ^TestRebuildsSchema12FoldersByteForByte$
+
+# Task 3: the engine's checks of the recorded source and window, its notes, the topic IDs it records, and rerun_of.
+internal/run/rerun.go	if src.ClusterID != rp.SourceClusterID {	if false {	./internal/run/	unit	-run ^TestRecordedSourceRefusesAnotherSource$
+internal/run/rerun.go	if !slices.Equal(rec, now) {	if false {	./internal/run/	unit	-run ^TestRecordedSourceRefusesAnotherSource$
+internal/run/rerun.go	; t.ID != id {	; false {	./internal/run/	unit	-run ^TestRecordedSourceRefusesAnotherSource$
+internal/run/rerun.go	; !slices.Equal(ps, t.Partitions) {	; false {	./internal/run/	unit	-run ^TestRecordedSourceRefusesAnotherSource$
+internal/run/rerun.go	rr.Replay.SourceCluster == rr.Cluster &&	true &&	./internal/run/	unit	-run ^TestRerunNotes$
+internal/run/rerun.go	&& tgt != rr.Cluster {	&& true {	./internal/run/	unit	-run ^TestRerunNotes$
+internal/run/rerun.go	if srcID != dstID {	if srcID == dstID {	./internal/run/	unit	-run ^TestRerunNotes$
+internal/run/rerun.go	if clusterHash != rr.ClusterHash {	if false {	./internal/run/	unit	-run ^TestRerunNotes$
+internal/run/rerun.go	if old.Source == rt.Source && old.TargetPartitions != rt.TargetPartitions {	if false {	./internal/run/	unit	-run ^TestRerunNotes$
+internal/run/rerun.go	tgt, clusterHash[:12], rr.Cluster	tgt, clusterHash, rr.Cluster	./internal/run/	unit	-run ^TestRerunNotes$
+internal/run/rerun.go	rr.ClusterHash[:12]))	rr.ClusterHash))	./internal/run/	unit	-run ^TestRerunNotes$
+internal/run/rerun.go	ids[t.Name] = t.ID	ids[t.Name] = t.Name	./internal/run/	unit	-run ^TestTopicIDs$
+internal/run/engine.go	r.RerunOf = &o.Rerun.Of	_ = o.Rerun	./internal/run/	unit	-run ^TestExecuteRecordsTheRunARerunRepeats$
+internal/replay/reader.go	continue // never read	// not exempt	./internal/replay/	unit	-run ^TestOutsideNamesTheFirstRangeTheLogNoLongerHolds$
+internal/replay/reader.go	if r.Start < s.Offset || r.End > e.Offset {	if r.End > e.Offset {	./internal/replay/	unit	-run ^TestOutsideNamesTheFirstRangeTheLogNoLongerHolds$
+internal/replay/reader.go	if r.Start < s.Offset || r.End > e.Offset {	if r.Start < s.Offset {	./internal/replay/	unit	-run ^TestOutsideNamesTheFirstRangeTheLogNoLongerHolds$
+internal/replay/reader.go	if !sok || !eok {	if false && (!sok || !eok) {	./internal/replay/	unit	-run ^TestOutsideNamesTheFirstRangeTheLogNoLongerHolds$
+internal/kadmin/kadmin.go	`json:"-"`	`json:"id"`	./internal/kadmin/	unit	-run ^TestTopicIDStaysOutOfRunJSON$

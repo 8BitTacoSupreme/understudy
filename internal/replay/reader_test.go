@@ -2,12 +2,14 @@ package replay
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 
@@ -332,5 +334,59 @@ func TestSharesSplitTheBudget(t *testing.T) {
 	defer rd.close()
 	if got := rd.cl.OptValue(kgo.FetchMaxPartitionBytes); rd.share != 2<<20 || got != int32(64<<10) {
 		t.Errorf("8 MiB over 2 partitions: share %d, FetchMaxPartitionBytes %v; want 2 MiB and 64 KiB", rd.share, got)
+	}
+}
+
+// A rerun's recorded window must still lie within each partition's log. The refusal names
+// the first range, by topic then partition, that doesn't; an empty range is never read, so
+// it is exempt.
+func TestOutsideNamesTheFirstRangeTheLogNoLongerHolds(t *testing.T) {
+	rs := Ranges{"b": {0: {10, 20}}, "a": {1: {5, 5}, 0: {100, 200}}}
+	set := func(l kadm.ListedOffsets, topic string, p int32, f func(*kadm.ListedOffset)) {
+		o := l[topic][p]
+		f(&o)
+		l[topic][p] = o
+	}
+	cases := []struct {
+		name string
+		edit func(lo, hi kadm.ListedOffsets)
+		want string // "" for no error
+	}{
+		{"the logs still hold the window", func(_, _ kadm.ListedOffsets) {}, ""},
+		{"a[0]'s log start passed its range", func(lo, _ kadm.ListedOffsets) {
+			set(lo, "a", 0, func(o *kadm.ListedOffset) { o.Offset = 150 })
+		}, "a[0]: the recorded window is offsets [100, 200), but the partition now holds [150, 300)"},
+		{"a[0]'s log ends inside its range", func(_, hi kadm.ListedOffsets) {
+			set(hi, "a", 0, func(o *kadm.ListedOffset) { o.Offset = 199 })
+		}, "a[0]: the recorded window is offsets [100, 200), but the partition now holds [0, 199)"},
+		{"a[0] and b[0] both out", func(lo, hi kadm.ListedOffsets) {
+			set(lo, "a", 0, func(o *kadm.ListedOffset) { o.Offset = 150 })
+			set(hi, "b", 0, func(o *kadm.ListedOffset) { o.Offset = 19 })
+		}, "a[0]: the recorded window is offsets [100, 200), but the partition now holds [150, 300)"},
+		{"a[0]'s start failed to list", func(lo, _ kadm.ListedOffsets) {
+			set(lo, "a", 0, func(o *kadm.ListedOffset) { o.Err = errors.New("boom") })
+		}, "a[0]: boom"},
+		{"b[0] missing from the end offsets", func(_, hi kadm.ListedOffsets) { delete(hi["b"], 0) }, "b[0]: not listed"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			// a[1]'s empty range lies below its log start, 9.
+			lo := kadm.ListedOffsets{
+				"a": {0: {Topic: "a", Partition: 0, Offset: 0}, 1: {Topic: "a", Partition: 1, Offset: 9}},
+				"b": {0: {Topic: "b", Partition: 0, Offset: 0}},
+			}
+			hi := kadm.ListedOffsets{
+				"a": {0: {Topic: "a", Partition: 0, Offset: 300}, 1: {Topic: "a", Partition: 1, Offset: 50}},
+				"b": {0: {Topic: "b", Partition: 0, Offset: 20}},
+			}
+			c.edit(lo, hi)
+			got := ""
+			if err := outside(rs, lo, hi); err != nil {
+				got = err.Error()
+			}
+			if got != c.want {
+				t.Errorf("outside = %q\nwant      %q", got, c.want)
+			}
+		})
 	}
 }

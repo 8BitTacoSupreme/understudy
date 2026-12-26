@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"slices"
 	"sort"
@@ -149,6 +150,47 @@ func WindowOffsets(ctx context.Context, adm *kadm.Client, topics []string, from,
 	}
 	sort.Strings(notes)
 	return rs, notes, nil
+}
+
+// CheckRanges is a rerun's check that the source still holds rs (6.2, D5): every non-empty
+// range lies within its partition's log, from the log start offset to the end offset. An
+// empty range is never read, so it is exempt.
+func CheckRanges(ctx context.Context, adm *kadm.Client, rs Ranges) error {
+	topics := slices.Sorted(maps.Keys(rs))
+	start, err := adm.ListStartOffsets(ctx, topics...)
+	if err != nil {
+		return fmt.Errorf("log start offsets: %w", err)
+	}
+	end, err := adm.ListEndOffsets(ctx, topics...)
+	if err != nil {
+		return fmt.Errorf("log end offsets: %w", err)
+	}
+	return outside(rs, start, end)
+}
+
+// outside is CheckRanges' judgement on listed start and end offsets: the first range, by
+// topic name then partition, that the log no longer holds.
+func outside(rs Ranges, start, end kadm.ListedOffsets) error {
+	for _, t := range slices.Sorted(maps.Keys(rs)) {
+		for _, p := range slices.Sorted(maps.Keys(rs[t])) {
+			r := rs[t][p]
+			if r.End <= r.Start {
+				continue // never read
+			}
+			s, sok := start.Lookup(t, p)
+			e, eok := end.Lookup(t, p)
+			if !sok || !eok {
+				return fmt.Errorf("%s[%d]: not listed", t, p)
+			}
+			if err := errors.Join(s.Err, e.Err); err != nil {
+				return fmt.Errorf("%s[%d]: %v", t, p, err)
+			}
+			if r.Start < s.Offset || r.End > e.Offset {
+				return fmt.Errorf("%s[%d]: the recorded window is offsets [%d, %d), but the partition now holds [%d, %d)", t, p, r.Start, r.End, s.Offset, e.Offset)
+			}
+		}
+	}
+	return nil
 }
 
 // pollEvery bounds each wait for a fetch, so a stuck partition is noticed while others

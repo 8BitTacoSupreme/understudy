@@ -44,8 +44,10 @@ type Options struct {
 	// Timing replaces the config's warmup and step lengths when set. Tests use seconds,
 	// where the schema's minimum is 5 minutes; the result records what was used.
 	Timing Timing
-	// Seed replaces the jitter seed preflight draws (Ruling R8): tests now, rerun (6.2) later. 0 draws one.
+	// Seed replaces the jitter seed preflight draws (Ruling R8); tests and rerun (6.2) set it. 0 draws one.
 	Seed uint64
+	// Rerun makes this run a rerun of the run it names (6.2). Nil for a run.
+	Rerun *Rerun
 	// PreflightOnly stops after the checks: nothing is consumed or measured.
 	PreflightOnly bool
 	// ConfirmTarget is --confirm-target: the target cluster's key, given ahead for a run
@@ -60,6 +62,16 @@ type Options struct {
 	// BrokerLossOperator is a test hook, called once in its own goroutine when the wait for
 	// the leave has begun and a good metadata poll was read (PF33). Nil in the product.
 	BrokerLossOperator func(ctx context.Context)
+}
+
+// Rerun is what a rerun repeats (understudy rerun, 6.2), from the original's run.json.
+// Mirror's preflight checks the source against it, replays Replay.WindowOffsets in place of
+// resolving source.window's timestamps, and reports what changed as rerun warnings.
+type Rerun struct {
+	Of          RerunOf     // recorded as this run's rerun_of
+	Cluster     string      // the original's cluster key
+	ClusterHash string      // the original's cluster_hash
+	Replay      *ReplayInfo // the original's replay: source key and ID, topic IDs, window, routes
 }
 
 // maxScrapeBytes caps one exporter response. The curated rules give ~80 KB per broker.
@@ -92,6 +104,9 @@ func Execute(ctx context.Context, o Options) (*Result, error) {
 		Cluster: cfg.Target.Cluster, ClusterHash: cluster.Hash(),
 		Started:  now,
 		Observer: maps.Clone(consume.Settings),
+	}
+	if o.Rerun != nil {
+		r.RerunOf = &o.Rerun.Of
 	}
 	if g := cfg.Source.Generator; g != nil && g.ConfigPath != "" {
 		r.Generator = generatorKeys(g.ConfigPath)

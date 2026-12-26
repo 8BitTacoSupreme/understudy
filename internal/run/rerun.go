@@ -1,0 +1,71 @@
+package run
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+
+	"github.com/8BitTacoSupreme/understudy/internal/config"
+	"github.com/8BitTacoSupreme/understudy/internal/kadmin"
+	"github.com/8BitTacoSupreme/understudy/internal/replay"
+)
+
+// recordedSource checks that src, the source cluster as preflight described it, is the one
+// rp's window belongs to (D4, D5, R5): its cluster ID, topic set, topic IDs and partitions.
+func recordedSource(rp *ReplayInfo, srcKey string, src *kadmin.Cluster) error {
+	if src.ClusterID != rp.SourceClusterID {
+		return fmt.Errorf("the recorded window belongs to cluster %s; source %s is cluster %s", rp.SourceClusterID, srcKey, src.ClusterID)
+	}
+	rec := slices.Sorted(maps.Keys(rp.WindowOffsets))
+	var now []string
+	for _, t := range src.Topics {
+		now = append(now, t.Name)
+	}
+	slices.Sort(now)
+	if !slices.Equal(rec, now) {
+		return fmt.Errorf("the recorded window has topics %v; the source topics are %v", rec, now)
+	}
+	for _, t := range src.Topics { // config order
+		if id := rp.SourceTopicIDs[t.Name]; t.ID != id {
+			return fmt.Errorf("source topic %s has topic ID %s; the recorded window's has %s: it was deleted and created again, so its offsets hold other records", t.Name, t.ID, id)
+		}
+		if ps := slices.Sorted(maps.Keys(rp.WindowOffsets[t.Name])); !slices.Equal(ps, t.Partitions) {
+			return fmt.Errorf("source topic %s has partitions %v; the recorded window has %v", t.Name, t.Partitions, ps)
+		}
+	}
+	return nil
+}
+
+// rerunNotes is what a rerun reports and doesn't refuse (D4, R6, R7), in this order: the
+// read load, the target's connection settings, then each route's target partitions.
+func rerunNotes(rr *Rerun, cfg *config.Config, clusterHash, srcID, dstID string, routes []replay.Route) []string {
+	src, tgt := cfg.SourceCluster(), cfg.Target.Cluster
+	var out []string
+	if rr.Replay.SourceCluster == rr.Cluster && tgt != rr.Cluster {
+		if srcID != dstID {
+			out = append(out, fmt.Sprintf("the original read and wrote %s; this rerun reads %s and writes %s, so the read load is no longer on the target", rr.Cluster, src, tgt))
+		} else {
+			out = append(out, fmt.Sprintf("the original read and wrote %s; this rerun reads %s and writes %s; both keys reach cluster %s, so the reads are still load on the target", rr.Cluster, src, tgt, dstID))
+		}
+	}
+	if clusterHash != rr.ClusterHash {
+		out = append(out, fmt.Sprintf("the target's connection settings differ from the original's: cluster %s hashes to %s, the original's cluster %s to %s", tgt, clusterHash[:12], rr.Cluster, rr.ClusterHash[:12]))
+	}
+	for _, rt := range routes {
+		for _, old := range rr.Replay.Routes {
+			if old.Source == rt.Source && old.TargetPartitions != rt.TargetPartitions {
+				out = append(out, fmt.Sprintf("replayAs topic %s has %d partitions; the original's had %d: the same records go in the same order, but a record with no key lands where the sticky partitioner puts it", rt.Target, rt.TargetPartitions, old.TargetPartitions))
+			}
+		}
+	}
+	return out
+}
+
+// topicIDs is replay.source_topic_ids: each source topic's ID by name.
+func topicIDs(src *kadmin.Cluster) map[string]string {
+	ids := map[string]string{}
+	for _, t := range src.Topics {
+		ids[t.Name] = t.ID
+	}
+	return ids
+}
