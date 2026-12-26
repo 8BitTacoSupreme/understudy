@@ -69,3 +69,11 @@ internal/report/markdown.go	run.Thousands(int64(c.MaxHeld))	run.Thousands(1_000_
 internal/report/markdown.go	rp == nil || !strings.HasPrefix(rp.Producer["retries"], "unlimited ")	rp == nil	./internal/report/	unit	-run ^TestRebuildReadsTheFactsFromTheFile$
 # The Task 2 review's bounded-retries case (report_test.go): a weakened prefix check states "without limit" for "5 (RecordRetries)".
 internal/report/markdown.go	!strings.HasPrefix(rp.Producer["retries"], "unlimited ")	rp.Producer["retries"] == ""	./internal/report/	unit	-run ^TestMarkdownStatesTheRunsOwnNumbers$
+
+# Task 4: the command: dispatch, the argument count, the refusal's exit code, the stdout block, the header's clean path and the usage line.
+cmd/understudy/main.go	case "report":	case "reports":	./cmd/understudy/	unit	-run ^TestReportRebuildsAFolder$
+cmd/understudy/main.go	fs.NArg() != 1	fs.NArg() > 1	./cmd/understudy/	unit	-run ^TestReportUsageErrors$
+cmd/understudy/main.go	fmt.Fprintf(stderr, "understudy report: %v\\n", err)\n\t\treturn 1	fmt.Fprintf(stderr, "understudy report: %v\\n", err)\n\t\treturn 0	./cmd/understudy/	unit	-run ^TestReportRefusesAndWritesNothing$
+cmd/understudy/main.go	"  %-16s%s\\n"	"  %-15s%s\\n"	./cmd/understudy/	unit	-run ^TestReportRebuildsAFolder$
+cmd/understudy/main.go	filepath.Clean(dir), r.SchemaVersion	fs.Arg(0), r.SchemaVersion	./cmd/understudy/	unit	-run ^TestReportRebuildsAFolder$
+cmd/understudy/main.go	report    <dir>	reports   <dir>	./cmd/understudy/	unit	-run ^TestHelpListsReport$
