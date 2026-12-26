@@ -1,0 +1,749 @@
+{
+  "schema_version": 11,
+  "run_id": "20261225T084324Z-m2-keepup-laptop-docker",
+  "status": "complete",
+  "tool": {
+    "version": "understudy dev (rev d1488649173110058d41fe90df760ddbad34af07+dirty, go1.26.0, linux/arm64)",
+    "go": "go1.26.0",
+    "goos": "linux",
+    "goarch": "arm64"
+  },
+  "config": {
+    "version": 1,
+    "name": "m2-keepup",
+    "source": {
+      "mode": "mirror",
+      "cluster": "laptop-docker",
+      "topics": [
+        {
+          "name": "understudy.m1.datagen",
+          "replayAs": "understudy.m2.replay"
+        }
+      ],
+      "window": {
+        "from": "2026-12-25T08:39:22Z",
+        "to": "2026-12-25T08:42:22Z"
+      },
+      "quotaPercent": 20,
+      "conditions": {
+        "jitterMs": 0,
+        "loop": true
+      }
+    },
+    "clusters": {
+      "laptop-docker": {
+        "bootstrap": "broker:29092",
+        "security": {
+          "protocol": "PLAINTEXT"
+        },
+        "metrics": {
+          "prometheus": [
+            "http://broker:9404/metrics"
+          ],
+          "node": [
+            "http://node-exporter:9100/metrics"
+          ]
+        },
+        "production": false,
+        "environmentTag": "docker-desktop-arm64",
+        "placement": {
+          "observer": "same-host",
+          "generator": "unknown"
+        },
+        "ntpServer": "time.cloudflare.com"
+      },
+      "linode": {
+        "bootstrap": "${UNDERSTUDY_LINODE_HOST}:9092",
+        "security": {
+          "protocol": "PLAINTEXT"
+        },
+        "metrics": {
+          "prometheus": [
+            "${UNDERSTUDY_LINODE_HOST}:9404"
+          ],
+          "node": [
+            "${UNDERSTUDY_LINODE_HOST}:9100"
+          ]
+        },
+        "production": false,
+        "environmentTag": "linode-x86",
+        "placement": {
+          "observer": "isolated",
+          "generator": "unknown"
+        },
+        "ntpServer": "time.cloudflare.com"
+      }
+    },
+    "target": {
+      "cluster": "laptop-docker",
+      "allowClusterIds": [
+        "MkU3OEVBNTcwNTJENDM2Qk"
+      ],
+      "producer": {
+        "acks": "all",
+        "idempotent": true,
+        "compression": "zstd",
+        "lingerMs": 5,
+        "batchBytes": 131072
+      },
+      "timestamps": "send",
+      "consumers": {
+        "members": 1,
+        "commitIntervalMs": 5000
+      }
+    },
+    "tests": {
+      "keepUp": {
+        "enabled": true,
+        "multiples": [
+          1,
+          2,
+          3,
+          5
+        ],
+        "stepMinutes": 5,
+        "warmupMinutes": 1,
+        "refineSteps": 1
+      },
+      "catchUp": {
+        "enabled": false,
+        "backlogMinutes": 60
+      },
+      "brokerLoss": {
+        "enabled": false
+      },
+      "noLoss": {
+        "enabled": true
+      }
+    },
+    "thresholds": {
+      "p99Ms": 100,
+      "maxLagGrowthPerMin": 0,
+      "recoverySeconds": 120
+    },
+    "output": {
+      "dir": "results"
+    }
+  },
+  "config_path": "lab/m2-keepup.yaml",
+  "test_hash": "64c67146e944b2a23d56419caff770dd1db8e0ec4400ba0a49d4cee6d8ef0fad",
+  "cluster": "laptop-docker",
+  "cluster_hash": "4197bf87729f41ec31dcc508edaf7913e4f2ea02a414ddeb1a6ee4e62b32370a",
+  "started": "2026-12-25T08:43:24.205674009Z",
+  "window_start": "2026-12-25T08:44:27.627191969Z",
+  "window_end": "2026-12-25T09:07:40.710665753Z",
+  "finished": "2026-12-25T09:07:45.004660505Z",
+  "preflight": {
+    "checks": [
+      {
+        "name": "observer",
+        "status": "pass",
+        "detail": "docker-desktop linux/arm64, 18 CPUs, container=true"
+      },
+      {
+        "name": "kafka",
+        "status": "pass",
+        "detail": "cluster MkU3OEVBNTcwNTJENDM2Qk, brokers [1], controller 1"
+      },
+      {
+        "name": "client quotas",
+        "status": "pass",
+        "detail": "no client quota applies to understudy-replay, understudy-observer or understudy-consumer"
+      },
+      {
+        "name": "consumer group",
+        "status": "pass",
+        "detail": "understudy-20261225T084324Z-m2-keepup-laptop-docker: 1 member will read understudy.m2.replay, committing every 5000 ms; its READ ACL is proven when the session opens, before any load; deleting it when the run ends needs DELETE on understudy- groups"
+      },
+      {
+        "name": "topic understudy.m2.replay",
+        "status": "pass",
+        "detail": "6 partitions, RF 1, leaders [1 1 1 1 1 1]"
+      },
+      {
+        "name": "configs",
+        "status": "pass",
+        "detail": "556 effective broker and topic configs with source"
+      },
+      {
+        "name": "rtt broker 1",
+        "status": "pass",
+        "detail": "floor 0.104 ms (min of 20 ApiVersions)"
+      },
+      {
+        "name": "jmx http://broker:9404/metrics",
+        "status": "pass",
+        "detail": "broker 1, all 17 broker metrics found, Eclipse Adoptium OpenJDK Runtime Environment 25.0.5.1+2-LTS"
+      },
+      {
+        "name": "node http://node-exporter:9100/metrics",
+        "status": "pass",
+        "detail": "docker-desktop aarch64, 18 CPUs, Docker Desktop"
+      },
+      {
+        "name": "ntp",
+        "status": "pass",
+        "detail": "observer offset +0.963 \u00b1 18.343 ms vs time.cloudflare.com (stratum 3)"
+      },
+      {
+        "name": "e2e clock",
+        "status": "pass",
+        "detail": "single-clock: replay: each record's send and read are matched by partition and offset on Understudy's own monotonic clock (ADR-0004)"
+      },
+      {
+        "name": "isolation",
+        "status": "warn",
+        "detail": "contended: detected: observer hostname docker-desktop is a broker host's nodename"
+      },
+      {
+        "name": "replay guard",
+        "status": "pass",
+        "detail": "target cluster MkU3OEVBNTcwNTJENDM2Qk is in allowClusterIds; 1 topics to replay"
+      },
+      {
+        "name": "no-loss target",
+        "status": "pass",
+        "detail": "the replayAs end offsets held still for 3s"
+      },
+      {
+        "name": "window",
+        "status": "pass",
+        "detail": "141516 records between 2026-12-25T08:39:22Z and 2026-12-25T08:42:22Z"
+      },
+      {
+        "name": "replay read load",
+        "status": "warn",
+        "detail": "the source topics are on the target cluster: reading them adds outbound load equal to the replay rate (ADR-0004)"
+      },
+      {
+        "name": "production",
+        "status": "pass",
+        "detail": "cluster laptop-docker is not marked production: no confirmation needed"
+      }
+    ],
+    "cluster": {
+      "cluster_id": "MkU3OEVBNTcwNTJENDM2Qk",
+      "controller": 1,
+      "brokers": [
+        {
+          "id": 1,
+          "host": "broker",
+          "port": 29092
+        }
+      ],
+      "topics": [
+        {
+          "name": "understudy.m2.replay",
+          "partitions": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "replication_factor": 1,
+          "leaders": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1
+          ]
+        }
+      ]
+    },
+    "rtt_floor_ms": {
+      "1": 0.103958
+    },
+    "ntp": {
+      "server": "time.cloudflare.com",
+      "offset_ms": 0.96309,
+      "error_bound_ms": 18.343394500000002,
+      "rtt_ms": 12.903637,
+      "stratum": 3
+    },
+    "observer": {
+      "hostname": "docker-desktop",
+      "goos": "linux",
+      "goarch": "arm64",
+      "num_cpu": 18,
+      "gomaxprocs": 18,
+      "go_version": "go1.26.0",
+      "understudy_version": "understudy dev (rev d1488649173110058d41fe90df760ddbad34af07+dirty, go1.26.0, linux/arm64)",
+      "boot_time": 1798150469,
+      "in_container": true
+    },
+    "isolation": {
+      "tag": "contended",
+      "detail": "detected: observer hostname docker-desktop is a broker host's nodename"
+    },
+    "jmx_endpoint_broker": {
+      "http://broker:9404/metrics": "1"
+    },
+    "clock_preflight": {
+      "status": "single-clock",
+      "gateable": true,
+      "detail": "replay: each record's send and read are matched by partition and offset on Understudy's own monotonic clock (ADR-0004)"
+    },
+    "broker_metrics": [
+      {
+        "endpoint": "http://broker:9404/metrics",
+        "found": [
+          "bytes in (BytesInPerSec)",
+          "messages in (MessagesInPerSec)",
+          "bytes out (BytesOutPerSec)",
+          "request-handler idle (RequestHandlerAvgIdlePercent)",
+          "network-processor idle (NetworkProcessorAvgIdlePercent)",
+          "Produce latency mean (TotalTimeMs)",
+          "Produce latency count (TotalTimeMs)",
+          "FetchConsumer latency mean (TotalTimeMs)",
+          "FetchConsumer latency count (TotalTimeMs)",
+          "under-replicated partitions",
+          "ISR shrinks (IsrShrinksPerSec)",
+          "leader count",
+          "produce purgatory size",
+          "broker id (app-info)",
+          "GC time (jvm_gc_collection_seconds)",
+          "JVM version (jvm_runtime_info)",
+          "bytes in, topic understudy.m2.replay"
+        ],
+        "missing": null
+      }
+    ]
+  },
+  "e2e": {
+    "window": {
+      "records": 0,
+      "log_append_time": 0,
+      "negatives": 0,
+      "overflow": 0,
+      "batches": 0,
+      "wire_bytes": 0,
+      "fetch_errors": 0,
+      "e2e": {
+        "ok": false,
+        "n": 0,
+        "min_ms": 0,
+        "p50_ms": 0,
+        "p90_ms": 0,
+        "p95_ms": 0,
+        "p99_ms": 0,
+        "p999_ms": 0,
+        "max_ms": 0
+      }
+    },
+    "clock": {
+      "status": "single-clock",
+      "gateable": true,
+      "detail": "replay: each record's send and read are matched by partition and offset on Understudy's own monotonic clock (ADR-0004)"
+    },
+    "min_rtt_floor_ms": 0,
+    "seconds": 0,
+    "records_per_sec": {
+      "v": 0,
+      "ok": false
+    }
+  },
+  "brokers": null,
+  "nodes": null,
+  "reconciliation": {
+    "observer_bytes_per_sec": {
+      "v": 0,
+      "ok": false
+    },
+    "broker_bytes_per_sec": {
+      "v": 0,
+      "ok": false
+    },
+    "diff_pct": {
+      "v": 0,
+      "ok": false
+    },
+    "ok": false,
+    "detail": ""
+  },
+  "tunings": [],
+  "timeseries": [
+    {
+      "unix": 1798188207,
+      "phase": "between steps",
+      "source": "observer",
+      "metric": "records",
+      "value": 274
+    },
+    {
+      "unix": 1798188207,
+      "phase": "between steps",
+      "source": "observer",
+      "metric": "wire_bytes",
+      "value": 30592
+    },
+    {
+      "unix": 1798188207,
+      "phase": "between steps",
+      "source": "observer",
+      "metric": "negatives",
+      "value": 0
+    }
+  ],
+  "notes": [
+    "Mirror mode: each step replays the window at a multiple of its recorded rate. E2E is send to read, matched by partition and offset on Understudy's own clock (ADR-0004), so it includes the producer's linger and batching.",
+    "A step passes when Understudy kept the schedule, E2E p99 stayed under the threshold, no produce failed, every broker's request handlers were at least 20% idle, and no partition was under-replicated or shrank its ISR. Host steal over 5%, a missing measurement, or Understudy itself falling behind make a step inconclusive. A step that fell behind while a broker returned throttle time for at least 5% of the window fails instead: a client quota or a cluster limit held it back.",
+    "Consumer lag: Understudy's own consumer group (understudy-20261225T084324Z-m2-keepup-laptop-docker) reads the replayAs topics through every step and drops what it reads, committing every target.consumers.commitIntervalMs, so it measures how well the cluster serves fetches, not how fast an application processes. Each scrape tick samples its committed lag (end offset minus commit, summed over partitions). A step's lag grew when the least-squares slope over the window is above thresholds.maxLagGrowthPerMin (records per minute) and the last sample is above what one commit interval explains (the landed rate times the commit interval). That fails the step when another check failed or a broker throttled Understudy's consumer for at least 5% of the window; otherwise the step is inconclusive, since Understudy's consumer may be the limit. Each step starts the group at the topics' end; a rebalance in the window makes the lag check inconclusive. Groups in target.observeGroups are sampled the same way and reported, never judged.",
+    "Broker TotalTimeMs is rounded to whole ms per request by Kafka (RequestChannel.scala), so sub-ms requests count as 0."
+  ],
+  "keep_up": {
+    "warmup_seconds": 60,
+    "step_seconds": 300,
+    "steps": [
+      {
+        "index": 0,
+        "multiple": 1,
+        "refine": false,
+        "started": "2026-12-25T08:43:27.627191969Z",
+        "window_start": "2026-12-25T08:44:27.627191969Z",
+        "window_end": "2026-12-25T08:49:27.627191969Z",
+        "send": {
+          "scheduled": 235062,
+          "sent": 235062,
+          "acked": 235059,
+          "failed": 0,
+          "bytes_per_sec": 30660.61204013378,
+          "delay": {
+            "ok": true,
+            "n": 235062,
+            "min_ms": 0.001,
+            "p50_ms": 0.499,
+            "p90_ms": 1.127,
+            "p95_ms": 1.271,
+            "p99_ms": 1.472,
+            "p999_ms": 1.885,
+            "max_ms": 15.727
+          },
+          "ack": {
+            "ok": true,
+            "n": 235059,
+            "min_ms": 0.14,
+            "p50_ms": 4.123,
+            "p90_ms": 6.303,
+            "p95_ms": 6.531,
+            "p99_ms": 6.835,
+            "p999_ms": 7.455,
+            "max_ms": 26.815
+          },
+          "throttled_ms": {
+            "v": 0,
+            "ok": true
+          }
+        },
+        "e2e": {
+          "records": 235059,
+          "log_append_time": 0,
+          "negatives": 0,
+          "overflow": 0,
+          "batches": 139333,
+          "wire_bytes": 26396307,
+          "fetch_errors": 0,
+          "e2e": {
+            "ok": true,
+            "n": 235059,
+            "min_ms": 0.192,
+            "p50_ms": 4.303,
+            "p90_ms": 6.507,
+            "p95_ms": 6.747,
+            "p99_ms": 7.091,
+            "p999_ms": 7.851,
+            "max_ms": 27.583
+          }
+        },
+        "brokers": [
+          {
+            "endpoint": "http://broker:9404/metrics",
+            "coverage": {
+              "attempted": 60,
+              "ok": 60
+            },
+            "window": {
+              "id": "1",
+              "jvm": "Eclipse Adoptium OpenJDK Runtime Environment 25.0.5.1+2-LTS",
+              "bytes_in_per_sec": {
+                "v": 216166.40390396403,
+                "ok": true
+              },
+              "messages_in_per_sec": {
+                "v": 1566.8313967351958,
+                "ok": true
+              },
+              "bytes_out_per_sec": {
+                "v": 0,
+                "ok": true
+              },
+              "topics": {
+                "understudy.m2.replay": {
+                  "bytes_in_per_sec": {
+                    "v": 88269.5720752652,
+                    "ok": true
+                  },
+                  "messages_in_per_sec": {
+                    "v": 786.0207845902238,
+                    "ok": true
+                  },
+                  "bytes_out_per_sec": {
+                    "v": 176539.1441505304,
+                    "ok": true
+                  }
+                }
+              },
+              "request_handler_idle": {
+                "v": 0.9874538158568683,
+                "ok": true
+              },
+              "request_handler_pool": "BrokerRequestHandlerAvgIdlePercent",
+              "request_handler_idle_bound": 0.001016949729066687,
+              "network_processor_idle": {
+                "v": 0.9999506038313146,
+                "ok": true
+              },
+              "produce_total_time_ms": {
+                "v": 0.0021230796449738976,
+                "ok": true
+              },
+              "fetch_consumer_total_time_ms": {
+                "v": 25.395816651156817,
+                "ok": true
+              },
+              "under_replicated_max": {
+                "v": 0,
+                "ok": true
+              },
+              "isr_shrinks": {
+                "v": 0,
+                "ok": true
+              },
+              "leader_count_change": {
+                "v": 0,
+                "ok": true
+              },
+              "produce_purgatory_max": {
+                "v": 0,
+                "ok": true
+              },
+              "gc_seconds_per_sec": {
+                "v": 0.0005016951996728979,
+                "ok": true
+              }
+            }
+          }
+        ],
+        "nodes": [
+          {
+            "endpoint": "http://node-exporter:9100/metrics",
+            "coverage": {
+              "attempted": 60,
+              "ok": 60
+            },
+            "window": {
+              "nodename": "docker-desktop",
+              "machine": "aarch64",
+              "release": "7.0.14-linuxkit",
+              "os": "Docker Desktop",
+              "cpus": 18,
+              "mem_total_bytes": {
+                "v": 8317202432,
+                "ok": true
+              },
+              "boot_time": {
+                "v": 1798150469,
+                "ok": true
+              },
+              "cpu_busy": {
+                "v": 0.03433608412011075,
+                "ok": true
+              },
+              "cpu_steal": {
+                "v": 0,
+                "ok": true
+              },
+              "cpu_iowait": {
+                "v": 0.0002283410925272208,
+                "ok": true
+              },
+              "busy_cpu_seconds": {
+                "v": 181.95000000003256,
+                "ok": true
+              }
+            }
+          }
+        ],
+        "reconciliation": {
+          "observer_bytes_per_sec": {
+            "v": 88273.00338983051,
+            "ok": true
+          },
+          "broker_bytes_per_sec": {
+            "v": 88269.5720752652,
+            "ok": true
+          },
+          "diff_pct": {
+            "v": 0.0038873130169797382,
+            "ok": true
+          },
+          "ok": true,
+          "detail": "observer 88273 B/s vs brokers 88270 B/s: +0.00%, within \u00b12%"
+        },
+        "verdict": {
+          "status": "pass"
+        },
+        "host": {
+          "load1": {
+            "v": 0.9928333333333335,
+            "ok": true
+          },
+          "understudy_cores": {
+            "v": 0.15045558515414323,
+            "ok": true
+          },
+          "cpus": 18
+        },
+        "reader_connections": 3,
+        "consumer": {
+          "lag_growth_per_min": {
+            "v": 1.1706585162545147,
+            "ok": true
+          },
+          "lag_last": {
+            "v": 499,
+            "ok": true
+          },
+          "lag_allowance": 3930.101694915254,
+          "throttled_ms": {
+            "v": 0,
+            "ok": true
+          },
+          "rebalances": 0
+        },
+        "group_e2e": {
+          "members": 1,
+          "e2e": {
+            "ok": true,
+            "n": 235059,
+            "min_ms": 0.181,
+            "p50_ms": 4.303,
+            "p90_ms": 6.507,
+            "p95_ms": 6.751,
+            "p99_ms": 7.095,
+            "p999_ms": 7.791,
+            "max_ms": 27.599
+          },
+          "missed": 0,
+          "cap_reached": false,
+          "impossible": 0,
+          "why": ""
+        }
+      }
+    ],
+    "capacity_low": 5,
+    "capacity_high": 0,
+    "verdict": "\u2705 Sustains at least 5x the recorded window's rate: every step passed. p99 7.2 ms at 5x."
+  },
+  "no_loss": {
+    "status": "pass",
+    "verdict": "\u2705 No records lost, duplicated or out of order within a partition (3113351 checked).",
+    "acked": 3113351,
+    "read": 3113351,
+    "lost": 0,
+    "unread": 0,
+    "expired_by_retention": 0,
+    "duplicate_or_foreign": 0,
+    "out_of_order": 0,
+    "failed_sends": 0,
+    "unsent_at_step_end": 1,
+    "high_watermarks": {
+      "understudy.m2.replay": {
+        "0": 10457900,
+        "1": 10469610,
+        "2": 5196991,
+        "3": 0,
+        "4": 15671581,
+        "5": 5243889
+      }
+    },
+    "drained": true,
+    "drain_seconds": 3.583e-06
+  },
+  "replay": {
+    "mode": "mirror",
+    "source_cluster": "laptop-docker",
+    "source_cluster_id": "MkU3OEVBNTcwNTJENDM2Qk",
+    "target_cluster_id": "MkU3OEVBNTcwNTJENDM2Qk",
+    "same_cluster": true,
+    "production": false,
+    "confirmed_by": "not needed",
+    "routes": [
+      {
+        "source": "understudy.m1.datagen",
+        "target": "understudy.m2.replay",
+        "source_partitions": 6,
+        "target_partitions": 6,
+        "keep_partition": true
+      }
+    ],
+    "window_offsets": {
+      "understudy.m1.datagen": {
+        "0": {
+          "start": 102131954,
+          "end": 102163405
+        },
+        "1": {
+          "start": 101900665,
+          "end": 101932088
+        },
+        "2": {
+          "start": 51007357,
+          "end": 51022935
+        },
+        "3": {
+          "start": 0,
+          "end": 0
+        },
+        "4": {
+          "start": 153039768,
+          "end": 153087127
+        },
+        "5": {
+          "start": 51190266,
+          "end": 51205971
+        }
+      }
+    },
+    "window_records": 141516,
+    "producer": {
+      "acks": "all (RequiredAcks)",
+      "batch.size": "131072 (ProducerBatchMaxBytes: franz-go's per-batch maximum, the nearest match)",
+      "buffer.memory": "33554432 (MaxBufferedBytes)",
+      "client.id": "understudy-replay",
+      "client.library": "franz-go",
+      "compression.type": "zstd (ProducerBatchCompression)",
+      "enable.idempotence": "true (DisableIdempotentWrite when false)",
+      "linger.ms": "5 (ProducerLinger)",
+      "max.buffered.records": "50000 (MaxBufferedRecords)",
+      "partitioner": "source partition when the partition counts match (ManualPartitioner), else Kafka murmur2 on the key (StickyKeyPartitioner)",
+      "record.timestamp": "send"
+    },
+    "reader": {
+      "connections.max.idle.ms": "540000 (ConnIdleTimeout: kept through the wait between passes)",
+      "fetch.max.partition.bytes": "a 32nd of the share, at most 1048576 (FetchMaxPartitionBytes)",
+      "read.ahead.bytes": "268435456 (the whole step: an even share per partition for each of two passes)"
+    },
+    "foreign": 0,
+    "missed": 0,
+    "impossible": 0
+  },
+  "consumer": {
+    "group": "understudy-20261225T084324Z-m2-keepup-laptop-docker",
+    "members": 1,
+    "commit_interval_ms": 5000
+  }
+}

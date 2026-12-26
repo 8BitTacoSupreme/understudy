@@ -10,8 +10,161 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/8BitTacoSupreme/understudy/internal/config"
+	"github.com/8BitTacoSupreme/understudy/internal/report"
 	zrun "github.com/8BitTacoSupreme/understudy/internal/run"
 )
+
+// resultsFolder writes a finished observe run into a new folder, as run does.
+func resultsFolder(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "r1")
+	r := &zrun.Result{SchemaVersion: zrun.ResultSchemaVersion, RunID: "r1", Status: "complete", Cluster: "g",
+		Config:   &config.Config{Name: "t", Source: config.Source{Mode: "observe"}},
+		Observer: map[string]string{"client.id": "understudy-observer"}}
+	if err := report.Write(dir, r); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func TestReportUsageErrors(t *testing.T) {
+	dir := resultsFolder(t)
+	t.Chdir(t.TempDir()) // no argument must not mean the working directory
+	for _, c := range []struct {
+		args []string
+		says string
+	}{
+		{[]string{"report"}, "understudy report: want one results folder, got 0 arguments\n"},
+		{[]string{"report", "a", "b"}, "understudy report: want one results folder, got 2 arguments\n"},
+		{[]string{"report", "--bogus", dir}, "-bogus"},
+	} {
+		var out, errOut bytes.Buffer
+		code := run(c.args, &out, &errOut)
+		if code != 2 || out.Len() != 0 || !strings.Contains(errOut.String(), c.says) ||
+			!strings.Contains(errOut.String(), "usage: understudy report <dir>\n") {
+			t.Errorf("run(%q) exit %d, stdout %q, stderr %q; want 2, nothing, %q and the usage line",
+				c.args, code, out.String(), errOut.String(), c.says)
+		}
+	}
+}
+
+func TestReportRebuildsAFolder(t *testing.T) {
+	dir := resultsFolder(t)
+	if err := os.Remove(filepath.Join(dir, "steps.csv")); err != nil {
+		t.Fatal(err)
+	}
+	md, err := os.ReadFile(filepath.Join(dir, "report.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "report.md"), append(md, 'x'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	code := run([]string{"report", dir}, &out, &errOut)
+	want := "rebuilt " + dir + " from run.json (schema 12, complete)\n" +
+		"  summary.csv     same\n" +
+		"  steps.csv       written\n" +
+		"  timeseries.csv  same\n" +
+		"  hardware.csv    same\n" +
+		"  tunings.csv     same\n" +
+		"  report.md       updated\n"
+	if code != 0 || errOut.Len() != 0 || out.String() != want {
+		t.Errorf("report: exit %d, stderr %q, stdout\n%s\nwant\n%s", code, errOut.String(), out.String(), want)
+	}
+
+	out.Reset()
+	code = run([]string{"report", dir + "/"}, &out, &errOut)
+	if head, _, _ := strings.Cut(out.String(), "\n"); code != 0 || head != "rebuilt "+dir+" from run.json (schema 12, complete)" {
+		t.Errorf("report <dir>/: exit %d, header %q, want the folder's clean path", code, head)
+	}
+}
+
+func TestReportRefusesAndWritesNothing(t *testing.T) {
+	old, err := os.ReadFile("../../internal/report/testdata/schema-11/run.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const predates = "schema_version 11 predates schema 12, which first holds every fact the outputs state; this build doesn't rebuild it, and its own outputs are still in the folder"
+	for _, c := range []struct {
+		name    string
+		runJSON string // "" writes none
+		want    func(dir string) string
+	}{
+		{"no folder", "", func(dir string) string { return dir + ": no such folder" }},
+		{"no run.json", "", func(dir string) string {
+			return dir + "/run.json: not found: report rebuilds a results folder from the run.json in it"
+		}},
+		{"older", `{"schema_version": 11}`, func(dir string) string { return dir + "/run.json: " + predates }},
+		{"newer", `{"schema_version": 13}`, func(dir string) string {
+			return dir + "/run.json: schema_version 13 was written by a newer Understudy: this build rebuilds schema 12 only"
+		}},
+		{"unknown field", `{"schema_version": 12, "zzz": 1}`, func(dir string) string {
+			return dir + `/run.json: json: unknown field "zzz": this build can't decode it faithfully, so it doesn't rebuild it`
+		}},
+		{"a real schema 11", string(old), func(dir string) string { return dir + "/run.json: " + predates }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "r1")
+			if c.name != "no folder" {
+				if err := os.Mkdir(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if c.runJSON != "" {
+				if err := os.WriteFile(filepath.Join(dir, "run.json"), []byte(c.runJSON), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var out, errOut bytes.Buffer
+			code := run([]string{"report", dir}, &out, &errOut)
+			want := "understudy report: " + c.want(dir) + "\n"
+			if code != 1 || out.Len() != 0 || errOut.String() != want {
+				t.Errorf("exit %d, stdout %q, stderr %q; want 1, nothing, %q", code, out.String(), errOut.String(), want)
+			}
+			for _, name := range report.Derived() {
+				if _, err := os.Stat(filepath.Join(dir, name)); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("%s after a refusal: %v, want none", name, err)
+				}
+			}
+		})
+	}
+
+	for _, c := range []struct {
+		name  string
+		block func(dir, p string) error
+	}{
+		// The read follows the link to not-exist; the write then finds no parent folder.
+		{"a write fails", func(dir, p string) error { return os.Symlink(filepath.Join(dir, "missing", "tunings.csv"), p) }},
+		{"a read fails", func(_, p string) error { return os.Mkdir(p, 0o755) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := resultsFolder(t)
+			p := filepath.Join(dir, "tunings.csv")
+			if err := os.Remove(p); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.block(dir, p); err != nil {
+				t.Fatal(err)
+			}
+			var out, errOut bytes.Buffer
+			code := run([]string{"report", dir}, &out, &errOut)
+			if code != 1 || out.Len() != 0 || !strings.HasPrefix(errOut.String(), "understudy report: "+p+": ") {
+				t.Errorf("exit %d, stdout %q, stderr %q; want 1, nothing, a line naming %s", code, out.String(), errOut.String(), p)
+			}
+		})
+	}
+}
+
+func TestHelpListsReport(t *testing.T) {
+	var out, errOut bytes.Buffer
+	code := run([]string{"help"}, &out, &errOut)
+	line := "  report    <dir>                        rebuild the report from a results folder\n"
+	if code != 0 || !strings.Contains(out.String(), line) {
+		t.Errorf("help: exit %d, no line %q in\n%s", code, line, out.String())
+	}
+}
 
 func TestVersionNamesTargetPlatform(t *testing.T) {
 	var out, errOut bytes.Buffer

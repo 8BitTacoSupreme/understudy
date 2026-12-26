@@ -901,6 +901,7 @@ func TestTailSettings(t *testing.T) {
 			"fetch.max.partition.bytes": "a 32nd of the share, at most 1048576 (FetchMaxPartitionBytes)",
 			"connections.max.idle.ms":   "540000 (ConnIdleTimeout)",
 			"client.rack":               "rack-12 (Rack)",
+			"client.id":                 "understudy-replay-reader",
 			"fetch.cap":                 "20% over each partition's arrival rate, over a trailing 10 s (source.quotaPercent: Understudy's own cap, not a broker quota)",
 		}},
 		{"", 50, map[string]string{
@@ -908,6 +909,7 @@ func TestTailSettings(t *testing.T) {
 			"fetch.max.partition.bytes": "a 32nd of the share, at most 1048576 (FetchMaxPartitionBytes)",
 			"connections.max.idle.ms":   "540000 (ConnIdleTimeout)",
 			"client.rack":               "none (Rack unset: each partition's leader serves the tail)",
+			"client.id":                 "understudy-replay-reader",
 			"fetch.cap":                 "50% over each partition's arrival rate, over a trailing 10 s (source.quotaPercent: Understudy's own cap, not a broker quota)",
 		}},
 	} {

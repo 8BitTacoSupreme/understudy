@@ -112,7 +112,7 @@ internal/run/replaymode.go	t.Before(cmp.Or(cu.Stopped, cu.Ended))	t.Before(cu.St
 internal/run/replaymode.go	!cu.Rejoined.IsZero() && 	true && 	./internal/run/	unit	-run TestStepPhaseLabelsCatchUp
 internal/run/replaymode.go	!t.After(cu.Ended)	t.Before(cu.Ended)	./internal/run/	unit	-run TestStepPhaseLabelsCatchUp
 internal/run/result.go	v = append(v, r.CatchUp.Verdict)	_ = r.CatchUp // no line	./internal/run/	unit	-run TestVerdictsOrder
-internal/run/result.go	const ResultSchemaVersion = 11	const ResultSchemaVersion = 6	./internal/run/	unit	-run TestResultSchemaVersionIs11
+internal/run/result.go	const ResultSchemaVersion = 12	const ResultSchemaVersion = 6	./internal/run/	unit	-run TestResultSchemaVersionIs12
 internal/config/config.go	if *c.Tests.CatchUp.Enabled && c.Source.Mode == "observe" {	if *c.Tests.CatchUp.Enabled {\n\t\tadd("tests.catchUp: not built yet (set enabled: false)")\n\t}\n\tif *c.Tests.CatchUp.Enabled && c.Source.Mode == "observe" {	./internal/config/	unit	-run TestUnsupported
 cmd/understudy/main.go	case r.NoLoss != nil && r.NoLoss.Status == "fail":	case r.CatchUp != nil && r.CatchUp.Status == "fail", r.NoLoss != nil && r.NoLoss.Status == "fail":	./cmd/understudy/	unit	-run TestRunExitsZeroWhenCatchUpFails
 internal/run/catchup.go	case f.Drained && f.Drain <= f.Limit:	case f.Drained:	./internal/run/	unit	-run TestJudgeCatchUp

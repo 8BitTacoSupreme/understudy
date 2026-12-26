@@ -37,8 +37,8 @@ func main() {
 }
 
 // run dispatches a subcommand and returns the process exit code.
-// 0 = success, 1 = failed (bad config, preflight), 2 = usage error, 3 = aborted by a
-// signal (a partial report was still written).
+// 0 = success, 1 = failed (bad config, preflight, a refused or failed report), 2 = usage
+// error, 3 = aborted by a signal (a partial report was still written).
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		usage(stderr)
@@ -57,6 +57,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runCmd(args[1:], stdout, stderr)
 	case "preflight":
 		return preflightCmd(args[1:], stdout, stderr)
+	case "report":
+		return reportCmd(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "understudy: unknown command %q\n\n", args[0])
 		usage(stderr)
@@ -72,6 +74,7 @@ commands:
                                          run the test and write results/<run_id>/
   preflight [-c FILE] [--cluster NAME]   run only the checks, incl. found/missing broker metrics
   validate  [-c FILE] [--cluster NAME]   check the file; print the test hash, and anything this build can't run
+  report    <dir>                        rebuild the report from a results folder
   version   print version, VCS revision, Go version and target platform
 
 -c defaults to understudy.yaml. --cluster runs the same test against another key of the
@@ -213,6 +216,33 @@ func runCmd(args []string, stdout, stderr io.Writer) int {
 		return 3
 	case r.NoLoss != nil && r.NoLoss.Status == "fail":
 		return 1 // records were lost, duplicated or reordered
+	}
+	return 0
+}
+
+// reportCmd is `understudy report <dir>`: it rebuilds dir's derived files from its run.json.
+// 0 rebuilt, 1 refused or a write failed, 2 a usage error.
+func reportCmd(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("report", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() { fmt.Fprintln(stderr, "usage: understudy report <dir>") }
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() != 1 {
+		fmt.Fprintf(stderr, "understudy report: want one results folder, got %d arguments\n", fs.NArg())
+		fs.Usage()
+		return 2
+	}
+	dir := fs.Arg(0)
+	r, states, err := report.Rebuild(dir)
+	if err != nil {
+		fmt.Fprintf(stderr, "understudy report: %v\n", err)
+		return 1
+	}
+	fmt.Fprintf(stdout, "rebuilt %s from run.json (schema %d, %s)\n", filepath.Clean(dir), r.SchemaVersion, r.Status)
+	for _, s := range states {
+		fmt.Fprintf(stdout, "  %-16s%s\n", s.Name, s.State)
 	}
 	return 0
 }

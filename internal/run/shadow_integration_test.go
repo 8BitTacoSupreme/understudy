@@ -391,8 +391,8 @@ func TestLiveShadowKeepsTheLiveRate(t *testing.T) {
 	if r.Status != "complete" {
 		t.Fatalf("status %q (%s), want complete", r.Status, r.Reason)
 	}
-	if r.SchemaVersion != 11 || r.Replay == nil || r.Replay.Mode != "shadow" || r.KeepUp == nil {
-		t.Fatalf("schema %d, replay %+v, keep-up %v; want schema 11, a shadow replay and keep-up's steps", r.SchemaVersion, r.Replay, r.KeepUp != nil)
+	if r.SchemaVersion != 12 || r.Replay == nil || r.Replay.Mode != "shadow" || r.KeepUp == nil {
+		t.Fatalf("schema %d, replay %+v, keep-up %v; want schema 12, a shadow replay and keep-up's steps", r.SchemaVersion, r.Replay, r.KeepUp != nil)
 	}
 	rate := r.Replay.ArrivalPerSec
 	if rate == nil || !(*rate > 0) || r.Replay.WindowRecords != 0 || r.Replay.WindowOffsets != nil {
@@ -472,6 +472,7 @@ func TestLiveShadowKeepsTheLiveRate(t *testing.T) {
 	if len(left) > 0 {
 		t.Errorf("understudy- groups after the run, besides the run's own: %v", left)
 	}
+	rebuildCheck(t, r)
 }
 
 // K3: the tail falls behind. Its memory share is 16 KiB a partition (a 96 KiB budget), and the

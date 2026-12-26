@@ -304,7 +304,7 @@ func (t *Tail) stepUntil(ctx, until context.Context, m float64, step time.Durati
 	t.mu.Unlock()
 	base := t.nextCopies(m)
 	if t.adm == nil {
-		cl, err := kgo.NewClient(slices.Concat(t.Source, []kgo.Opt{kgo.ClientID("understudy-replay-reader"),
+		cl, err := kgo.NewClient(slices.Concat(t.Source, []kgo.Opt{kgo.ClientID(ReaderClientID),
 			kgo.WithHooks(append([]kgo.Hook{countConnects{&t.readerConnects}}, t.hooks...)...)})...)
 		if err != nil {
 			return Ran{}, err
@@ -339,7 +339,7 @@ func (t *Tail) stepUntil(ctx, until context.Context, m float64, step time.Durati
 		}
 	}
 	share, fetch := tailShares(cmp.Or(t.Budget, readAheadBytes), n)
-	opts := slices.Concat(t.Source, []kgo.Opt{kgo.ClientID("understudy-replay-reader"),
+	opts := slices.Concat(t.Source, []kgo.Opt{kgo.ClientID(ReaderClientID),
 		kgo.ConsumePartitions(from), kgo.FetchIsolationLevel(kgo.ReadUncommitted()),
 		kgo.FetchMaxWait(fetchMaxWait), kgo.FetchMaxPartitionBytes(int32(fetch)),
 		kgo.ConnIdleTimeout(connIdleTimeout),
@@ -547,6 +547,7 @@ func TailSettings(rack string, quotaPercent float64) map[string]string {
 		"fetch.max.partition.bytes": "a 32nd of the share, at most 1048576 (FetchMaxPartitionBytes)",
 		"connections.max.idle.ms":   strconv.FormatInt(connIdleTimeout.Milliseconds(), 10) + " (ConnIdleTimeout)",
 		"client.rack":               clientRack,
+		"client.id":                 ReaderClientID,
 		"fetch.cap": fmt.Sprintf("%g%% over each partition's arrival rate, over a trailing 10 s "+
 			"(source.quotaPercent: Understudy's own cap, not a broker quota)", quotaPercent),
 	}

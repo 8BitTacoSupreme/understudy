@@ -94,6 +94,7 @@ func TestLiveObserveSamplesObservedGroups(t *testing.T) {
 	if r.Status != "complete" {
 		t.Fatalf("status %q (%s), want complete", r.Status, r.Reason)
 	}
+	rebuildCheck(t, r)
 	n := 0
 	for _, pt := range r.Series {
 		if pt.Source == "group:"+group && pt.Metric == "lag_records" {
@@ -331,7 +332,7 @@ func TestLiveOwnGroupReadsTheReplayAndIsDeleted(t *testing.T) {
 	if r.Status != "complete" {
 		t.Fatalf("status %q (%s), want complete", r.Status, r.Reason)
 	}
-	if want := (ConsumerInfo{Group: group, Members: 1, CommitIntervalMs: 5000}); r.Consumer == nil || *r.Consumer != want {
+	if want := (ConsumerInfo{Group: group, Members: 1, CommitIntervalMs: 5000, MaxHeld: replay.MaxGroupHeld}); r.Consumer == nil || *r.Consumer != want {
 		t.Errorf("consumer = %+v, want %+v", r.Consumer, want)
 	}
 	if !slices.ContainsFunc(r.Preflight.Checks, func(c Check) bool {

@@ -48,7 +48,9 @@ func sample() *run.Result {
 			{Scope: "broker", Resource: "1", Key: "num.io.threads", Value: "8", Source: "DEFAULT_CONFIG", IsDefault: true},
 			{Scope: "broker", Resource: "1", Key: "min.insync.replicas", Value: "2", Source: "STATIC_BROKER_CONFIG"},
 		},
-		Generator: map[string]string{"max.interval": "10"},
+		Generator:     map[string]string{"max.interval": "10"},
+		GeneratorFile: "../lab/gen.json",
+		Observer:      maps.Clone(consume.Settings),
 	}
 }
 
@@ -237,9 +239,11 @@ func keepUpSample() *run.Result {
 		},
 	}
 	r.Replay = &run.ReplayInfo{SourceCluster: "g", SameCluster: true, WindowRecords: 2000,
-		Routes:   []replay.Route{{Source: "users", Target: "users.replay", SourcePartitions: 3, TargetPartitions: 3, KeepPartition: true}},
-		Producer: map[string]string{"linger.ms": "5 (ProducerLinger)", "acks": "all (RequiredAcks)"},
-		Reader:   map[string]string{"read.ahead.bytes": "268435456 (the whole step)"}}
+		Routes: []replay.Route{{Source: "users", Target: "users.replay", SourcePartitions: 3, TargetPartitions: 3, KeepPartition: true}},
+		Producer: map[string]string{"linger.ms": "5 (ProducerLinger)", "acks": "all (RequiredAcks)",
+			"client.id": "understudy-replay", "max.buffered.records": "50000 (MaxBufferedRecords)", "buffer.memory": "33554432 (MaxBufferedBytes)",
+			"retries": "unlimited (RecordRetries and RecordDeliveryTimeout unset: franz-go's defaults)"},
+		Reader: map[string]string{"read.ahead.bytes": "268435456 (the whole step)", "client.id": "understudy-replay-reader"}}
 	return r
 }
 
@@ -250,9 +254,11 @@ func shadowSample() *run.Result {
 	r.Config.Source.Mode = "shadow"
 	q, rate := 20.0, 812.0
 	r.Replay = &run.ReplayInfo{Mode: "shadow", SourceCluster: "lab", Rack: "rack-12", QuotaPercent: &q, ArrivalPerSec: &rate,
-		Routes:   []replay.Route{{Source: "understudy.m1.datagen", Target: "understudy-it-dst", SourcePartitions: 6, TargetPartitions: 6, KeepPartition: true}},
-		Producer: map[string]string{"linger.ms": "5 (ProducerLinger)"},
-		Reader:   replay.TailSettings("rack-12", q)}
+		Routes: []replay.Route{{Source: "understudy.m1.datagen", Target: "understudy-it-dst", SourcePartitions: 6, TargetPartitions: 6, KeepPartition: true}},
+		Producer: map[string]string{"linger.ms": "5 (ProducerLinger)",
+			"client.id": "understudy-replay", "max.buffered.records": "50000 (MaxBufferedRecords)", "buffer.memory": "33554432 (MaxBufferedBytes)",
+			"retries": "unlimited (RecordRetries and RecordDeliveryTimeout unset: franz-go's defaults)"},
+		Reader: replay.TailSettings("rack-12", q)}
 	return r
 }
 
@@ -1200,6 +1206,7 @@ func TestMarkdownGroupE2ECell(t *testing.T) {
 	}
 	r := keepUpSample()
 	r.KeepUp.Steps[0].GroupE2E = run.GroupE2E{Members: 1, E2E: d}
+	r.Consumer = &run.ConsumerInfo{Group: "understudy-r1", Members: 1, CommitIntervalMs: 5000, MaxHeld: 1_000_000}
 	const note = "Group E2E is Understudy's own consumer group's end-to-end latency, timed as the observer's is: each member takes a record's read time when its fetch is buffered, against the same send times, on the same clock, over the same window. With one member the group fetches as the observer does, so the two should agree; with more, each member has its own fetch per broker. Missed counts records acked during the step that the group had not fetched by the step's end. Cap reached: 1,000,000 records were already waiting for the group, so later ones weren't timed and count as missed. Reported, never judged."
 	if md := Markdown(r); !strings.Contains(md, "\n\n"+note+"\n") {
 		t.Errorf("report.md lacks the group note as its own paragraph")
@@ -1337,6 +1344,168 @@ func TestKeepUpWithoutConditionsIsUnchanged(t *testing.T) {
 		}
 		if md != plain {
 			t.Errorf("%s: report.md differs from the run without a conditions block", c.name)
+		}
+	}
+}
+
+// Schema 12: tunings.csv's observer, generator, producer and reader rows state what the run
+// stored, not what this binary would use.
+func TestTuningsStateTheRunsOwnSettings(t *testing.T) {
+	scope := func(rows [][]string, name string) (out [][]string) {
+		for _, row := range rows {
+			if row[0] == name {
+				out = append(out, row)
+			}
+		}
+		return out
+	}
+
+	r := keepUpSample()
+	r.Observer = map[string]string{"client.id": "bench-observer-7", "fetch.max.wait": "250ms"}
+	r.Replay.Producer["client.id"] = "bench-producer-7"
+	r.Replay.Reader["client.id"] = "bench-reader-7"
+	rows := tunings(r)
+	want := [][]string{
+		{"observer", "consumer", "client.id", "bench-observer-7", "understudy", "", ""},
+		{"observer", "consumer", "fetch.max.wait", "250ms", "understudy", "", ""},
+	}
+	if got := scope(rows, "observer"); !slices.EqualFunc(got, want, slices.Equal[[]string]) {
+		t.Errorf("observer rows = %v, want %v", got, want)
+	}
+	for _, c := range []struct {
+		scope, resource string
+		n               int
+	}{{"producer", "bench-producer-7", 6}, {"replay-reader", "bench-reader-7", 2}} {
+		got := scope(rows, c.scope)
+		if len(got) != c.n {
+			t.Errorf("%d %s rows, want %d: %v", len(got), c.scope, c.n, got)
+		}
+		for _, row := range got {
+			if row[1] != c.resource {
+				t.Errorf("%s row's resource = %q, want %q", c.scope, row[1], c.resource)
+			}
+		}
+	}
+	for _, row := range rows {
+		for _, cell := range row {
+			if cell == "understudy-observer" || cell == "understudy-replay" || cell == "understudy-replay-reader" {
+				t.Errorf("row %v holds the binary's client ID %q", row, cell)
+			}
+		}
+	}
+
+	r = sample()
+	r.GeneratorFile = "gens/peak-2026.json"
+	r.Config.Source.Generator.Config = "elsewhere/other.json"
+	for _, resource := range []string{"peak-2026.json", ""} {
+		if resource == "" {
+			r.GeneratorFile = ""
+		}
+		want := [][]string{{"generator", resource, "max.interval", "10", "archived generator config", "", ""}}
+		if got := scope(tunings(r), "generator"); !slices.EqualFunc(got, want, slices.Equal[[]string]) {
+			t.Errorf("generator rows = %q, want %q", got, want)
+		}
+	}
+}
+
+// report.md's buffer limits, poll interval, retries and group cap are the run's own; a fact
+// the file lacks drops its words.
+func TestMarkdownStatesTheRunsOwnNumbers(t *testing.T) {
+	has := func(name string, r *run.Result, want string) string {
+		t.Helper()
+		md := Markdown(r)
+		if !strings.Contains(md, want) {
+			t.Errorf("%s: report.md lacks %q", name, want)
+		}
+		return md
+	}
+	lacks := func(name, md, not string) {
+		t.Helper()
+		if strings.Contains(md, not) {
+			t.Errorf("%s: report.md contains %q", name, not)
+		}
+	}
+
+	r := conditionsSample(true)
+	r.Replay.Producer["max.buffered.records"] = "20000 (MaxBufferedRecords)"
+	r.Replay.Producer["buffer.memory"] = "16777216 (MaxBufferedBytes)"
+	lacks("buffer", has("buffer", r, "a flush that fills the producer's buffer (20,000 records or 16 MB) shows as send delay"), "50,000")
+	delete(r.Replay.Producer, "max.buffered.records")
+	delete(r.Replay.Producer, "buffer.memory")
+	has("no buffer", r, "a flush that fills the producer's buffer shows as send delay")
+
+	r = keepUpSample()
+	r.BrokerLoss = brokerLossSample()
+	for _, c := range []struct {
+		ms   int
+		want string
+	}{
+		{500, "It reads cluster metadata every 500 ms, uncached,"},
+		{2000, "It reads cluster metadata every 2 s, uncached,"},
+		{1000, "It reads cluster metadata every second, uncached,"},
+		{0, "It reads cluster metadata, uncached,"},
+	} {
+		r.BrokerLoss.PollIntervalMs = c.ms
+		has("poll interval", r, c.want)
+	}
+	r.Replay.Producer["retries"] = "5 (RecordRetries)"
+	lacks("bounded retries", has("bounded retries", r, "Failed sends count only non-retriable errors. Leadership stays off the restarted broker"), "without limit")
+	delete(r.Replay.Producer, "retries")
+	lacks("no retries", has("no retries", r, "Failed sends count only non-retriable errors. Leadership stays off the restarted broker"), "without limit")
+
+	d := consume.Latency{OK: true, N: 3990, P50: 5.1, P90: 6.2, P95: 6.9, P99: 7.6, P999: 10.2, Max: 12.4}
+	r = keepUpSample()
+	r.KeepUp.Steps[0].GroupE2E = run.GroupE2E{Members: 1, E2E: d}
+	r.Consumer = &run.ConsumerInfo{Group: "understudy-r1", Members: 1, CommitIntervalMs: 5000, MaxHeld: 250000}
+	has("cap", r, "Cap reached: 250,000 records were already waiting for the group, so later ones weren't timed and count as missed.")
+	r.Consumer.MaxHeld = 0
+	lacks("no cap", has("no cap", r, "by the step's end. Reported, never judged."), "Cap reached:")
+}
+
+func TestBufferLimits(t *testing.T) {
+	limits := func(records, memory string) *run.ReplayInfo {
+		m := map[string]string{"max.buffered.records": records}
+		if memory != "" {
+			m["buffer.memory"] = memory
+		}
+		return &run.ReplayInfo{Producer: m}
+	}
+	for _, c := range []struct {
+		rp   *run.ReplayInfo
+		want string
+	}{
+		{limits("50000 (MaxBufferedRecords)", "33554432 (MaxBufferedBytes)"), "50,000 records or 32 MB"},
+		{limits("20000", "16777216"), "20,000 records or 16 MB"},
+		{limits("100 (x)", "1000 (y)"), "100 records or 1,000 bytes"},
+		{limits("50000", ""), ""},
+		{limits("many (x)", "33554432"), ""},
+		{limits("0 (x)", "33554432"), ""},
+		{nil, ""},
+	} {
+		if got := bufferLimits(c.rp); got != c.want {
+			var m map[string]string
+			if c.rp != nil {
+				m = c.rp.Producer
+			}
+			t.Errorf("bufferLimits(%q) = %q, want %q", m, got, c.want)
+		}
+	}
+	// What a run stores must parse: a reformatted value would silently drop the sizes.
+	idempotent, linger, batch := true, 5, 1<<20
+	p := config.Producer{Acks: "all", Idempotent: &idempotent, Compression: "none", LingerMs: &linger, BatchBytes: &batch}
+	real := &run.ReplayInfo{Producer: replay.ProducerSettings(p, "send")}
+	if got, want := bufferLimits(real), "50,000 records or 32 MB"; got != want {
+		t.Errorf("bufferLimits(ProducerSettings) = %q, want %q", got, want)
+	}
+}
+
+func TestPollEvery(t *testing.T) {
+	for _, c := range []struct {
+		ms   int
+		want string
+	}{{1000, "every second"}, {2000, "every 2 s"}, {500, "every 500 ms"}, {1500, "every 1500 ms"}, {0, ""}, {-5, ""}} {
+		if got := pollEvery(c.ms); got != c.want {
+			t.Errorf("pollEvery(%d) = %q, want %q", c.ms, got, c.want)
 		}
 	}
 }

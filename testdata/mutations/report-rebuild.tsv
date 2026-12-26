@@ -1,0 +1,93 @@
+# Mutations for understudy report <dir> (M6 6.1): schema 12's facts and their writers, the outputs reading them from the run, the rebuild (derived list, strict decode, schema check, same/updated/written), the CLI and the live golden check.
+# Columns (TAB-separated): file, old, new, package[, tags[, go test args]].
+# Rows tagged integration need the all-in-one lab and UNDERSTUDY_IT_BOOTSTRAP=localhost:9092; run them 3 times.
+
+# Task 1: schema 12, the facts and their writers.
+internal/run/result.go	const ResultSchemaVersion = 12	const ResultSchemaVersion = 11	./internal/run/	unit	-run ^TestResultSchemaVersionIs12$
+internal/run/result.go	Observer  map[string]string `json:"observer"`	Observer  map[string]string `json:"observers"`	./internal/run/	unit	-run ^TestRunJSONNamesTheSchema12Fields$
+internal/run/result.go	`json:"generator_file,omitempty"`	`json:"generator_file"`	./internal/run/	unit	-run ^TestRunJSONNamesTheSchema12Fields$
+internal/run/result.go	`json:"max_held,omitempty"`	`json:"max_held"`	./internal/run/	unit	-run ^TestRunJSONNamesTheSchema12Fields$
+internal/run/engine.go	maps.Clone(consume.Settings)	maps.Clone(map[string]string{})	./internal/run/	unit	-run ^TestExecuteRecordsWhatTheOutputsState$
+internal/run/engine.go	r.GeneratorFile = g.Config	r.GeneratorFile = g.ConfigPath	./internal/run/	unit	-run ^TestExecuteRecordsWhatTheOutputsState$
+internal/run/lag.go	if members > 0 {	if members > 1 {	./internal/run/	unit	-run ^TestGroupCap$
+internal/run/lag.go	return replay.MaxGroupHeld	return replay.MaxGroupHeld / 2	./internal/run/	unit	-run ^TestGroupCap$
+internal/replay/reader.go	const ReaderClientID = "understudy-replay-reader"	const ReaderClientID = "understudy-replay-readers"	./internal/replay/	unit	-run ^TestReaderSettingsNameTheReaderClientID$
+internal/replay/reader.go	"client.id":                 ReaderClientID,	"client.id":                 ClientID,	./internal/replay/	unit	-run ^TestReaderSettingsNameTheReaderClientID$
+internal/replay/tail.go	"client.id":                 ReaderClientID,	"client.id":                 ClientID,	./internal/replay/	unit	-run ^(TestReaderSettingsNameTheReaderClientID|TestTailSettings)$
+internal/replay/reader.go	kgo.ClientID(ReaderClientID),	kgo.ClientID("understudy-mirror-reader"),	./internal/replay/	unit	-run ^TestReaderUsesReaderClientID$
+internal/replay/groupjoin.go	MaxGroupHeld = maxGroupHeld	MaxGroupHeld = maxGroupHeld / 2	./internal/replay/	unit	-run ^TestNewJoinerCapsTheGroupAtMaxGroupHeld$
+internal/replay/producer.go	"unlimited (RecordRetries and RecordDeliveryTimeout unset: franz-go's defaults)"	"5 (RecordRetries)"	./internal/replay/	unit	-run ^TestProducerSettingsStateTheRetries$
+internal/replay/producer.go	kgo.MaxBufferedBytes(maxBufferedBytes),	kgo.MaxBufferedBytes(maxBufferedBytes),\n\t\tkgo.RecordRetries(5),	./internal/replay/	unit	-run ^TestProducerSettingsStateTheRetries$
+internal/replay/producer.go	kgo.MaxBufferedBytes(maxBufferedBytes),	kgo.MaxBufferedBytes(maxBufferedBytes),\n\t\tkgo.RecordDeliveryTimeout(30 * time.Second),	./internal/replay/	unit	-run ^TestProducerSettingsStateTheRetries$
+
+# Task 2: the outputs state the run's facts, not the binary's.
+internal/report/report.go	range sortedKeys(r.Observer) {\n\t\trows = append(rows, []string{"observer", "consumer", k, r.Observer[k]	range sortedKeys(consume.Settings) {\n\t\trows = append(rows, []string{"observer", "consumer", k, consume.Settings[k]	./internal/report/	unit	-run ^TestTuningsStateTheRunsOwnSettings$
+internal/report/report.go	r.Replay.Producer["client.id"], k,	"understudy-replay", k,	./internal/report/	unit	-run ^TestTuningsStateTheRunsOwnSettings$
+internal/report/report.go	r.Replay.Reader["client.id"], k,	"understudy-replay-reader", k,	./internal/report/	unit	-run ^TestTuningsStateTheRunsOwnSettings$
+internal/report/report.go	filepath.Base(r.GeneratorFile)	filepath.Base(func() string {\n\t\t\tif g := r.Config.Source.Generator; g != nil {\n\t\t\t\treturn g.Config\n\t\t\t}\n\t\t\treturn ""\n\t\t}())	./internal/report/	unit	-run ^TestTuningsStateTheRunsOwnSettings$
+internal/report/report.go	if r.GeneratorFile != "" {	if true {	./internal/report/	unit	-run ^TestTuningsStateTheRunsOwnSettings$
+internal/report/markdown.go	leading("max.buffered.records")	leading("buffer.memory")	./internal/report/	unit	-run ^(TestBufferLimits|TestMarkdownStatesTheRunsOwnNumbers)$
+internal/report/markdown.go	if memory%(1<<20) == 0 {	if memory%(1<<20) != 0 {	./internal/report/	unit	-run ^(TestBufferLimits|TestMarkdownStatesTheRunsOwnNumbers)$
+internal/report/markdown.go	return n, err == nil && n > 0	return n, err == nil	./internal/report/	unit	-run ^TestBufferLimits$
+internal/replay/producer.go	strconv.Itoa(maxBufferedRecords) + " (MaxBufferedRecords)"	"50,000 (MaxBufferedRecords)"	./internal/report/	unit	-run ^TestBufferLimits$
+internal/report/markdown.go	return "every second"	return "every 1 s"	./internal/report/	unit	-run ^TestPollEvery$
+internal/report/markdown.go	if c == nil || c.MaxHeld == 0 {	if c == nil || false {	./internal/report/	unit	-run ^TestMarkdownStatesTheRunsOwnNumbers$
+internal/report/markdown.go	run.Thousands(int64(c.MaxHeld))	run.Thousands(1_000_000)	./internal/report/	unit	-run ^TestMarkdownStatesTheRunsOwnNumbers$
+internal/report/markdown.go	!strings.HasPrefix(rp.Producer["retries"], "unlimited ")	!true	./internal/report/	unit	-run ^TestMarkdownStatesTheRunsOwnNumbers$
+
+# Task 3: one derivation path: the derived list, render, writeDerived's states, load's strict decode and schema check, safeRender, and the rebuild's bytes in any zone and from the file.
+internal/report/rebuild.go	return name == "run.json"	return name == "report.md"	./internal/report/	unit	-run ^(TestDerivedIsFilesWithoutRunJSON|TestRenderCoversEveryDerivedFile)$
+internal/report/report.go	out := map[string][]byte{"report.md": []byte(Markdown(r))}	out := map[string][]byte{}	./internal/report/	unit	-run ^(TestRenderCoversEveryDerivedFile|TestRebuildIsByteForByte)$
+internal/report/rebuild.go	if state != Same {	if true {	./internal/report/	unit	-run ^TestRebuildLeavesSameFilesAlone$
+internal/report/rebuild.go	case errors.Is(err, fs.ErrNotExist):\n\t\t\tstate = Written	case false:\n\t\t\tstate = Written	./internal/report/	unit	-run ^TestRebuildStates$
+internal/report/rebuild.go	state := Updated\n\t\tswitch old, err := os.ReadFile(p); {\n\t\tcase errors.Is(err, fs.ErrNotExist):\n\t\t\tstate = Written	state := Written\n\t\tswitch old, err := os.ReadFile(p); {\n\t\tcase errors.Is(err, fs.ErrNotExist):\n\t\t\tstate = Updated	./internal/report/	unit	-run ^TestRebuildStates$
+internal/report/rebuild.go	case err != nil:\n\t\t\treturn states, pathError(p, err)	case err != nil:\n\t\t\treturn nil, pathError(p, err)	./internal/report/	unit	-run ^TestRebuildNamesTheFileItFailedOn$
+internal/report/rebuild.go	err = pe.Err	err = pe	./internal/report/	unit	-run ^TestRebuildNamesTheFileItFailedOn$
+internal/report/rebuild.go	if err := os.WriteFile(p, out[name], 0o644); err != nil {\n\t\t\t\treturn states, pathError(p, err)	if err := os.WriteFile(p, out[name], 0o644); err != nil {\n\t\t\t\t_ = err	./internal/report/	unit	-run ^TestRebuildNamesTheFileItFailedOn$
+internal/report/rebuild.go	case errors.Is(err, fs.ErrNotExist):\n\t\treturn nil, fmt.Errorf("%s: no such folder", dir)	case false:\n\t\treturn nil, fmt.Errorf("%s: no such folder", dir)	./internal/report/	unit	-run ^TestRebuildRefuses$
+internal/report/rebuild.go	case !st.IsDir():	case !st.IsDir() && false:	./internal/report/	unit	-run ^TestRebuildRefuses$
+internal/report/rebuild.go	case errors.Is(err, fs.ErrNotExist):\n\t\treturn nil, fmt.Errorf("%s: not found	case false:\n\t\treturn nil, fmt.Errorf("%s: not found	./internal/report/	unit	-run ^TestRebuildRefuses$
+internal/report/rebuild.go	raw[0] != '{' ||	false ||	./internal/report/	unit	-run ^TestRebuildRefuses$
+internal/report/rebuild.go	|| len(bytes.TrimSpace(b[dec.InputOffset():])) > 0 {	|| false {	./internal/report/	unit	-run ^TestRebuildRefuses$
+internal/report/rebuild.go	if err := json.Unmarshal(raw, &peek); err != nil {	if err := json.Unmarshal(raw, &peek); false {	./internal/report/	unit	-run ^TestRebuildRefuses$
+internal/report/rebuild.go	return nil, fmt.Errorf("%s: has no schema_version: it isn't a run.json Understudy wrote", p)	_ = v // absent: decoded anyway	./internal/report/	unit	-run ^TestRebuildRefuses$
+internal/report/rebuild.go	case *v > run.ResultSchemaVersion:	case *v > run.ResultSchemaVersion+1:	./internal/report/	unit	-run ^TestRebuildRefuses$
+internal/report/rebuild.go	case *v < run.ResultSchemaVersion:	case *v < run.ResultSchemaVersion-1:	./internal/report/	unit	-run ^TestRebuildRefuses$
+internal/report/rebuild.go	case *v < run.ResultSchemaVersion:	case *v < run.ResultSchemaVersion-1:	./internal/report/	unit	-run ^TestLoadRefusesARealSchema11RunJSON$
+internal/report/rebuild.go	strict.DisallowUnknownFields()	// strict.DisallowUnknownFields()	./internal/report/	unit	-run ^TestRebuildRefuses$
+internal/report/rebuild.go	if v := recover(); v != nil {	if v := any(nil); v != nil {	./internal/report/	unit	-run ^TestRebuildRefuses$
+internal/report/markdown.go	r.WindowStart.Format("2006-01-02 15:04:05Z")	r.WindowStart.Local().Format("2006-01-02 15:04:05Z")	./internal/report/	unit	-run ^TestRebuildInAnotherTimeZone$
+internal/report/markdown.go	ev.Start.UTC().Format	ev.Start.Local().Format	./internal/report/	unit	-run ^TestRebuildInAnotherTimeZone$
+internal/report/markdown.go	g.At.UTC().Format("15:04:05Z"), stepOf(lb.label)	g.At.Local().Format("15:04:05Z"), stepOf(lb.label)	./internal/report/	unit	-run ^TestRebuildInAnotherTimeZone$
+internal/run/result.go	`json:"value"`	`json:"-"`	./internal/report/	unit	-run ^TestRebuildIsByteForByte$
+internal/report/report.go	append(b, '\\n')	b	./internal/report/	unit	-run ^TestRunJSONRoundTripsLosslessly$
+internal/report/rebuild_test.go	shadowFailed.Status, shadowFailed.Reason = "failed", "tail: boom"	shadowFailed.Status, shadowFailed.Reason = "aborted", "tail: boom"	./internal/report/	unit	-run ^TestGoldenFixturesCoverEveryModeAndStatus$
+internal/report/rebuild_test.go	{"observe odd values", odd},	{"observe complete", odd},	./internal/report/	unit	-run ^TestGoldenFixturesCoverEveryModeAndStatus$
+internal/report/report.go	range sortedKeys(r.Observer) {\n\t\trows = append(rows, []string{"observer", "consumer", k, r.Observer[k]	range sortedKeys(consume.Settings) {\n\t\trows = append(rows, []string{"observer", "consumer", k, consume.Settings[k]	./internal/report/	unit	-run ^TestRebuildReadsTheFactsFromTheFile$
+internal/report/report.go	filepath.Base(r.GeneratorFile)	filepath.Base(func() string {\n\t\t\tif g := r.Config.Source.Generator; g != nil {\n\t\t\t\treturn g.Config\n\t\t\t}\n\t\t\treturn ""\n\t\t}())	./internal/report/	unit	-run ^TestRebuildReadsTheFactsFromTheFile$
+internal/report/report.go	r.Replay.Producer["client.id"], k,	"understudy-replay", k,	./internal/report/	unit	-run ^TestRebuildReadsTheFactsFromTheFile$
+internal/report/report.go	r.Replay.Reader["client.id"], k,	"understudy-replay-reader", k,	./internal/report/	unit	-run ^TestRebuildReadsTheFactsFromTheFile$
+internal/report/markdown.go	records, haveRecords := leading("max.buffered.records")	records, haveRecords := int64(50000), true	./internal/report/	unit	-run ^TestRebuildReadsTheFactsFromTheFile$
+internal/report/markdown.go	if every := pollEvery(bl.PollIntervalMs); every != "" {	if every := pollEvery(1000); every != "" {	./internal/report/	unit	-run ^TestRebuildReadsTheFactsFromTheFile$
+internal/report/markdown.go	run.Thousands(int64(c.MaxHeld))	run.Thousands(1_000_000)	./internal/report/	unit	-run ^TestRebuildReadsTheFactsFromTheFile$
+internal/report/markdown.go	rp == nil || !strings.HasPrefix(rp.Producer["retries"], "unlimited ")	rp == nil	./internal/report/	unit	-run ^TestRebuildReadsTheFactsFromTheFile$
+# The Task 2 review's bounded-retries case (report_test.go): a weakened prefix check states "without limit" for "5 (RecordRetries)".
+internal/report/markdown.go	!strings.HasPrefix(rp.Producer["retries"], "unlimited ")	rp.Producer["retries"] == ""	./internal/report/	unit	-run ^TestMarkdownStatesTheRunsOwnNumbers$
+
+# Task 4: the command: dispatch, the argument count, the refusal's exit code, the stdout block, the header's clean path and the usage line.
+cmd/understudy/main.go	case "report":	case "reports":	./cmd/understudy/	unit	-run ^TestReportRebuildsAFolder$
+cmd/understudy/main.go	fs.NArg() != 1	fs.NArg() > 1	./cmd/understudy/	unit	-run ^TestReportUsageErrors$
+cmd/understudy/main.go	fmt.Fprintf(stderr, "understudy report: %v\\n", err)\n\t\treturn 1	fmt.Fprintf(stderr, "understudy report: %v\\n", err)\n\t\treturn 0	./cmd/understudy/	unit	-run ^TestReportRefusesAndWritesNothing$
+cmd/understudy/main.go	"  %-16s%s\\n"	"  %-15s%s\\n"	./cmd/understudy/	unit	-run ^TestReportRebuildsAFolder$
+cmd/understudy/main.go	filepath.Clean(dir), r.SchemaVersion	fs.Arg(0), r.SchemaVersion	./cmd/understudy/	unit	-run ^TestReportRebuildsAFolder$
+cmd/understudy/main.go	report    <dir>	reports   <dir>	./cmd/understudy/	unit	-run ^TestHelpListsReport$
+
+# Task 5: real runs rebuild byte for byte (rebuild_integration_test.go's checkRebuild: 3 rows reach it through package run's hook in the shadow test, 4 run the production test, which calls it). Run each 3 times.
+internal/run/result.go	`json:"value"`	`json:"-"`	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
+internal/run/result.go	`json:"value"`	`json:"-"`	./internal/run/	integration	-run ^TestLiveProductionTargetNeedsConfirmation$
+internal/run/replaymode.go	MaxHeld: groupCap(*c.Members)	MaxHeld: 0	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
+internal/report/rebuild.go	return &r, nil	r.RunID += "x"\n\treturn &r, nil	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
+# checkRebuild's other stored facts, each alone: the written and the rebuilt outputs agree on these mutants, so only the fact check kills them.
+internal/run/engine.go	maps.Clone(consume.Settings)	maps.Clone(map[string]string{})	./internal/run/	integration	-run ^TestLiveProductionTargetNeedsConfirmation$
+internal/replay/producer.go	"unlimited (RecordRetries and RecordDeliveryTimeout unset: franz-go's defaults)"	"5 (RecordRetries)"	./internal/run/	integration	-run ^TestLiveProductionTargetNeedsConfirmation$
+internal/replay/reader.go	"client.id":                 ReaderClientID,	"client.id":                 ClientID,	./internal/run/	integration	-run ^TestLiveProductionTargetNeedsConfirmation$

@@ -284,6 +284,31 @@ func TestReaderKeepsItsConnectionsBetweenPasses(t *testing.T) {
 	}
 }
 
+// The reader and the tail state the client ID they connect with, as run.json's replay.reader.
+func TestReaderSettingsNameTheReaderClientID(t *testing.T) {
+	const want = "understudy-replay-reader"
+	for name, got := range map[string]string{
+		"ReaderClientID":              ReaderClientID,
+		"ReaderSettings()[client.id]": ReaderSettings()["client.id"],
+		"TailSettings()[client.id]":   TailSettings("", 20)["client.id"],
+	} {
+		if got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestReaderUsesReaderClientID(t *testing.T) {
+	rd, err := newReader([]kgo.Opt{kgo.SeedBrokers("127.0.0.1:1")}, Ranges{"t": {0: {Start: 0, End: 9}}}, 8<<20, new(atomic.Int64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rd.close()
+	if got := rd.cl.OptValue(kgo.ClientID); got != "understudy-replay-reader" {
+		t.Errorf("client.id = %v, want understudy-replay-reader", got)
+	}
+}
+
 // The budget is split evenly over the partitions and the two passes in flight, and each
 // fetch is a 32nd of a share, at most franz-go's default 1 MiB.
 func TestSharesSplitTheBudget(t *testing.T) {

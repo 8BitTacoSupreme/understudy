@@ -2,6 +2,7 @@ package replay
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -227,6 +228,27 @@ func TestStatsFirstErrorSinceMark(t *testing.T) {
 	}
 	if got := s.LastError(); got != "B" {
 		t.Errorf("LastError = %q; want B (the mark doesn't change it)", got)
+	}
+}
+
+// replay.producer's retries says the client retries without limit, and the client agrees:
+// producerOpts sets neither limit, and franz-go's defaults are unlimited.
+func TestProducerSettingsStateTheRetries(t *testing.T) {
+	p := mirrorConfig(t).Target.Producer
+	const want = "unlimited (RecordRetries and RecordDeliveryTimeout unset: franz-go's defaults)"
+	if got := ProducerSettings(p, "send")["retries"]; got != want {
+		t.Errorf("retries = %q, want %q", got, want)
+	}
+	cl, err := kgo.NewClient(producerOpts(p)...) // never connects: nothing is produced
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	if got := fmt.Sprint(cl.OptValue(kgo.RecordRetries)); got != "9223372036854775807" {
+		t.Errorf("RecordRetries = %s, want 9223372036854775807 (unlimited)", got)
+	}
+	if got := fmt.Sprint(cl.OptValue(kgo.RecordDeliveryTimeout)); got != "0s" {
+		t.Errorf("RecordDeliveryTimeout = %s, want 0s (none)", got)
 	}
 }
 
