@@ -110,3 +110,16 @@ internal/rerun/rerun.go	o.Config, o.ConfigPath = p.Config, p.ConfigPath	o.Config
 internal/rerun/rerun.go	o.Config, o.ConfigPath = p.Config, p.ConfigPath	o.Config, o.ConfigPath, o.ConfirmBrokerLoss = p.Config, p.ConfigPath, r.Replay.ConfirmedBy == "flag"	./internal/rerun/	unit	-run ^TestOptionsCarryNoConfirmation$
 internal/rerun/rerun.go	o.Config, o.ConfigPath = p.Config, p.ConfigPath	o.Config, o.ConfigPath, o.Prompt = p.Config, p.ConfigPath, os.Stdin	./internal/rerun/	unit	-run ^TestOptionsCarryNoConfirmation$
 internal/rerun/rerun.go	o.Config, o.ConfigPath = p.Config, p.ConfigPath	o.Config, o.ConfigPath, o.ConfirmTarget = p.Config, p.ConfigPath, ""	./internal/rerun/	unit	-run ^TestOptionsCarryNoConfirmation$
+
+# Task 5: the command.
+cmd/understudy/main.go	case "rerun":	case "reruns":	./cmd/understudy/	unit	-run ^TestRerunTakesItsFolderBeforeOrAfterItsFlags$
+cmd/understudy/main.go	len(dirs) != 1	len(dirs) != 1 && len(dirs) != 2	./cmd/understudy/	unit	-run ^TestRerunUsageErrors$
+cmd/understudy/main.go	fs.Args()[1:]	nil	./cmd/understudy/	unit	-run ^TestRerunTakesItsFolderBeforeOrAfterItsFlags$
+cmd/understudy/main.go	if !checkConfirm("rerun", confirmTest, stderr) {	if false {	./cmd/understudy/	unit	-run ^TestRerunUsageErrors$
+cmd/understudy/main.go	fmt.Fprintf(stderr, "understudy rerun: %v\\n", err)\n\t\treturn 1	fmt.Fprintf(stderr, "understudy rerun: %v\\n", err)\n\t\treturn 0	./cmd/understudy/	unit	-run ^TestRerunRefusesBeforeExecuting$
+cmd/understudy/main.go	p.Options(zrun.Options{})	zrun.Options{Config: p.Config, ConfigPath: p.ConfigPath}	./cmd/understudy/	unit	-run ^TestRerunTakesItsFolderBeforeOrAfterItsFlags$
+cmd/understudy/main.go	o.Version, o.Out = versionString(), stdout	o.Version, o.Out, o.Seed = versionString(), stdout, 0	./cmd/understudy/	unit	-run ^TestRerunExecutesWithTheRecordedSeedTimingAndWindow$
+cmd/understudy/main.go	p.Of.Replay.WindowRecords	0	./cmd/understudy/	unit	-run ^TestRerunWritesANewFolderAndLeavesTheOriginal$
+cmd/understudy/main.go	launch(p.Options(zrun.Options{}), confirmTarget,	launch(p.Options(zrun.Options{}), "",	./cmd/understudy/	unit	-run ^TestRerunPassesItsConfirmations$
+cmd/understudy/main.go	"understudy %s: --confirm takes only broker-loss\\n", name)	"understudy %s: --confirm takes only broker-loss\\n", "run")	./cmd/understudy/	unit	-run ^TestRerunUsageErrors$
+cmd/understudy/main.go	rerun     <dir>	reruns    <dir>	./cmd/understudy/	unit	-run ^TestHelpListsRerun$
