@@ -131,21 +131,30 @@ func TestReportRefusesAndWritesNothing(t *testing.T) {
 		})
 	}
 
-	t.Run("a write fails", func(t *testing.T) {
-		dir := resultsFolder(t)
-		p := filepath.Join(dir, "tunings.csv")
-		if err := os.Remove(p); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Mkdir(p, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		var out, errOut bytes.Buffer
-		code := run([]string{"report", dir}, &out, &errOut)
-		if code != 1 || out.Len() != 0 || !strings.HasPrefix(errOut.String(), "understudy report: "+p+": ") {
-			t.Errorf("exit %d, stdout %q, stderr %q; want 1, nothing, a line naming %s", code, out.String(), errOut.String(), p)
-		}
-	})
+	for _, c := range []struct {
+		name  string
+		block func(dir, p string) error
+	}{
+		// The read follows the link to not-exist; the write then finds no parent folder.
+		{"a write fails", func(dir, p string) error { return os.Symlink(filepath.Join(dir, "missing", "tunings.csv"), p) }},
+		{"a read fails", func(_, p string) error { return os.Mkdir(p, 0o755) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := resultsFolder(t)
+			p := filepath.Join(dir, "tunings.csv")
+			if err := os.Remove(p); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.block(dir, p); err != nil {
+				t.Fatal(err)
+			}
+			var out, errOut bytes.Buffer
+			code := run([]string{"report", dir}, &out, &errOut)
+			if code != 1 || out.Len() != 0 || !strings.HasPrefix(errOut.String(), "understudy report: "+p+": ") {
+				t.Errorf("exit %d, stdout %q, stderr %q; want 1, nothing, a line naming %s", code, out.String(), errOut.String(), p)
+			}
+		})
+	}
 }
 
 func TestHelpListsReport(t *testing.T) {

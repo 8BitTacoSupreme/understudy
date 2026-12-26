@@ -17,6 +17,8 @@ internal/replay/tail.go	"client.id":                 ReaderClientID,	"client.id"
 internal/replay/reader.go	kgo.ClientID(ReaderClientID),	kgo.ClientID("understudy-mirror-reader"),	./internal/replay/	unit	-run ^TestReaderUsesReaderClientID$
 internal/replay/groupjoin.go	MaxGroupHeld = maxGroupHeld	MaxGroupHeld = maxGroupHeld / 2	./internal/replay/	unit	-run ^TestNewJoinerCapsTheGroupAtMaxGroupHeld$
 internal/replay/producer.go	"unlimited (RecordRetries and RecordDeliveryTimeout unset: franz-go's defaults)"	"5 (RecordRetries)"	./internal/replay/	unit	-run ^TestProducerSettingsStateTheRetries$
+internal/replay/producer.go	kgo.MaxBufferedBytes(maxBufferedBytes),	kgo.MaxBufferedBytes(maxBufferedBytes),\n\t\tkgo.RecordRetries(5),	./internal/replay/	unit	-run ^TestProducerSettingsStateTheRetries$
+internal/replay/producer.go	kgo.MaxBufferedBytes(maxBufferedBytes),	kgo.MaxBufferedBytes(maxBufferedBytes),\n\t\tkgo.RecordDeliveryTimeout(30 * time.Second),	./internal/replay/	unit	-run ^TestProducerSettingsStateTheRetries$
 
 # Task 2: the outputs state the run's facts, not the binary's.
 internal/report/report.go	range sortedKeys(r.Observer) {\n\t\trows = append(rows, []string{"observer", "consumer", k, r.Observer[k]	range sortedKeys(consume.Settings) {\n\t\trows = append(rows, []string{"observer", "consumer", k, consume.Settings[k]	./internal/report/	unit	-run ^TestTuningsStateTheRunsOwnSettings$
@@ -27,6 +29,7 @@ internal/report/report.go	if r.GeneratorFile != "" {	if true {	./internal/report
 internal/report/markdown.go	leading("max.buffered.records")	leading("buffer.memory")	./internal/report/	unit	-run ^(TestBufferLimits|TestMarkdownStatesTheRunsOwnNumbers)$
 internal/report/markdown.go	if memory%(1<<20) == 0 {	if memory%(1<<20) != 0 {	./internal/report/	unit	-run ^(TestBufferLimits|TestMarkdownStatesTheRunsOwnNumbers)$
 internal/report/markdown.go	return n, err == nil && n > 0	return n, err == nil	./internal/report/	unit	-run ^TestBufferLimits$
+internal/replay/producer.go	strconv.Itoa(maxBufferedRecords) + " (MaxBufferedRecords)"	"50,000 (MaxBufferedRecords)"	./internal/report/	unit	-run ^TestBufferLimits$
 internal/report/markdown.go	return "every second"	return "every 1 s"	./internal/report/	unit	-run ^TestPollEvery$
 internal/report/markdown.go	if c == nil || c.MaxHeld == 0 {	if c == nil || false {	./internal/report/	unit	-run ^TestMarkdownStatesTheRunsOwnNumbers$
 internal/report/markdown.go	run.Thousands(int64(c.MaxHeld))	run.Thousands(1_000_000)	./internal/report/	unit	-run ^TestMarkdownStatesTheRunsOwnNumbers$
@@ -40,6 +43,7 @@ internal/report/rebuild.go	case errors.Is(err, fs.ErrNotExist):\n\t\t\tstate = W
 internal/report/rebuild.go	state := Updated\n\t\tswitch old, err := os.ReadFile(p); {\n\t\tcase errors.Is(err, fs.ErrNotExist):\n\t\t\tstate = Written	state := Written\n\t\tswitch old, err := os.ReadFile(p); {\n\t\tcase errors.Is(err, fs.ErrNotExist):\n\t\t\tstate = Updated	./internal/report/	unit	-run ^TestRebuildStates$
 internal/report/rebuild.go	case err != nil:\n\t\t\treturn states, pathError(p, err)	case err != nil:\n\t\t\treturn nil, pathError(p, err)	./internal/report/	unit	-run ^TestRebuildNamesTheFileItFailedOn$
 internal/report/rebuild.go	err = pe.Err	err = pe	./internal/report/	unit	-run ^TestRebuildNamesTheFileItFailedOn$
+internal/report/rebuild.go	if err := os.WriteFile(p, out[name], 0o644); err != nil {\n\t\t\t\treturn states, pathError(p, err)	if err := os.WriteFile(p, out[name], 0o644); err != nil {\n\t\t\t\t_ = err	./internal/report/	unit	-run ^TestRebuildNamesTheFileItFailedOn$
 internal/report/rebuild.go	case errors.Is(err, fs.ErrNotExist):\n\t\treturn nil, fmt.Errorf("%s: no such folder", dir)	case false:\n\t\treturn nil, fmt.Errorf("%s: no such folder", dir)	./internal/report/	unit	-run ^TestRebuildRefuses$
 internal/report/rebuild.go	case !st.IsDir():	case !st.IsDir() && false:	./internal/report/	unit	-run ^TestRebuildRefuses$
 internal/report/rebuild.go	case errors.Is(err, fs.ErrNotExist):\n\t\treturn nil, fmt.Errorf("%s: not found	case false:\n\t\treturn nil, fmt.Errorf("%s: not found	./internal/report/	unit	-run ^TestRebuildRefuses$
@@ -78,7 +82,7 @@ cmd/understudy/main.go	"  %-16s%s\\n"	"  %-15s%s\\n"	./cmd/understudy/	unit	-run
 cmd/understudy/main.go	filepath.Clean(dir), r.SchemaVersion	fs.Arg(0), r.SchemaVersion	./cmd/understudy/	unit	-run ^TestReportRebuildsAFolder$
 cmd/understudy/main.go	report    <dir>	reports   <dir>	./cmd/understudy/	unit	-run ^TestHelpListsReport$
 
-# Task 5: real runs rebuild byte for byte (rebuild_integration_test.go's checkRebuild, through package run's hook in the shadow test). Run each 3 times.
+# Task 5: real runs rebuild byte for byte (rebuild_integration_test.go's checkRebuild: 3 rows reach it through package run's hook in the shadow test, 4 run the production test, which calls it). Run each 3 times.
 internal/run/result.go	`json:"value"`	`json:"-"`	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
 internal/run/result.go	`json:"value"`	`json:"-"`	./internal/run/	integration	-run ^TestLiveProductionTargetNeedsConfirmation$
 internal/run/replaymode.go	MaxHeld: groupCap(*c.Members)	MaxHeld: 0	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$

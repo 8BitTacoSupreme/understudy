@@ -140,7 +140,7 @@ Every run writes `results/<timestamp>-<name>-<cluster>/`:
 | `report.html` | The full report. One file, opens anywhere, no server needed |
 | `report.md` | Paste into a change ticket, email or deck |
 | `run.yaml` | Resolved config, source offsets, realized schedule and cluster fingerprint; `understudy rerun` repeats the exact run |
-| `run.json` | Raw results per test step: every fact the run produced; `understudy report <dir>` rebuilds the report and CSVs from it |
+| `run.json` | Raw results per test step, with every fact the outputs state; `understudy report <dir>` rebuilds the report and CSVs from it |
 | `timeseries.csv` | Per-second metrics for your own analysis |
 | `summary.csv` | One row per run, for spreadsheets: verdict, capacity range, headline numbers |
 | `steps.csv` | One row per keep-up step: offered and achieved rate, latency, broker health, the replay reader's broker connections, the host's load and Understudy's CPU (`host_load1`, `understudy_cores`, `cpus`), the most throttle time any one broker returned to Understudy's producer in the step's window, unknown under `acks: "0"` (`throttled_ms`), pass or fail with reasons |

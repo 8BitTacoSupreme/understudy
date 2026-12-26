@@ -558,35 +558,47 @@ func TestRebuildLeavesSameFilesAlone(t *testing.T) {
 	}
 }
 
-// D4, R7: a failed write stops the rebuild and names its file; run.json is untouched. A
-// directory and not a read-only file, because make test-s390x runs as root.
+// D4, R7: a failed write or read of a derived file stops the rebuild and names it; run.json
+// is untouched. A dangling link and a directory, not a read-only file, because
+// make test-s390x runs as root.
 func TestRebuildNamesTheFileItFailedOn(t *testing.T) {
-	dir := writeFixture(t, fixture(t, "mirror, every test"))
-	before := readFile(t, filepath.Join(dir, "run.json"))
-	removeDerived(t, dir)
-	bad := filepath.Join(dir, "tunings.csv")
-	if err := os.Mkdir(bad, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	for _, c := range []struct {
+		name  string
+		block func(dir, bad string) error
+	}{
+		// The read follows the link to not-exist; the write then finds no parent folder.
+		{"a write fails", func(dir, bad string) error { return os.Symlink(filepath.Join(dir, "missing", "tunings.csv"), bad) }},
+		{"a read fails", func(_, bad string) error { return os.Mkdir(bad, 0o755) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := writeFixture(t, fixture(t, "mirror, every test"))
+			before := readFile(t, filepath.Join(dir, "run.json"))
+			removeDerived(t, dir)
+			bad := filepath.Join(dir, "tunings.csv")
+			if err := c.block(dir, bad); err != nil {
+				t.Fatal(err)
+			}
 
-	got, states, err := Rebuild(dir)
-	if err == nil || !strings.HasPrefix(err.Error(), bad+": ") {
-		t.Fatalf("Rebuild's error = %v, want it to start %q", err, bad+": ")
-	}
-	if n := strings.Count(err.Error(), "tunings.csv"); n != 1 {
-		t.Errorf("the error names tunings.csv %d times, want once: %v", n, err)
-	}
-	if got == nil || got.Status != "complete" {
-		t.Errorf("Rebuild's result = %v, want the loaded run with a failed write", got)
-	}
-	if want := statesOf(Written)[:4]; !slices.Equal(states, want) {
-		t.Errorf("states = %v, want %v", states, want)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "report.md")); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("report.md: stat = %v, want it never written", err)
-	}
-	if !bytes.Equal(readFile(t, filepath.Join(dir, "run.json")), before) {
-		t.Error("run.json changed")
+			got, states, err := Rebuild(dir)
+			if err == nil || !strings.HasPrefix(err.Error(), bad+": ") {
+				t.Fatalf("Rebuild's error = %v, want it to start %q", err, bad+": ")
+			}
+			if n := strings.Count(err.Error(), "tunings.csv"); n != 1 {
+				t.Errorf("the error names tunings.csv %d times, want once: %v", n, err)
+			}
+			if got == nil || got.Status != "complete" {
+				t.Errorf("Rebuild's result = %v, want the loaded run with the failure", got)
+			}
+			if want := statesOf(Written)[:4]; !slices.Equal(states, want) {
+				t.Errorf("states = %v, want %v", states, want)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "report.md")); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("report.md: stat = %v, want it never written", err)
+			}
+			if !bytes.Equal(readFile(t, filepath.Join(dir, "run.json")), before) {
+				t.Error("run.json changed")
+			}
+		})
 	}
 }
 

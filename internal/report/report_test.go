@@ -1490,6 +1490,13 @@ func TestBufferLimits(t *testing.T) {
 			t.Errorf("bufferLimits(%q) = %q, want %q", m, got, c.want)
 		}
 	}
+	// What a run stores must parse: a reformatted value would silently drop the sizes.
+	idempotent, linger, batch := true, 5, 1<<20
+	p := config.Producer{Acks: "all", Idempotent: &idempotent, Compression: "none", LingerMs: &linger, BatchBytes: &batch}
+	real := &run.ReplayInfo{Producer: replay.ProducerSettings(p, "send")}
+	if got, want := bufferLimits(real), "50,000 records or 32 MB"; got != want {
+		t.Errorf("bufferLimits(ProducerSettings) = %q, want %q", got, want)
+	}
 }
 
 func TestPollEvery(t *testing.T) {
