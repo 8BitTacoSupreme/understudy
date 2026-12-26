@@ -52,8 +52,8 @@ func TestLiveConditionsShapeEveryStep(t *testing.T) {
 	if r.Status != "complete" {
 		t.Fatalf("status %q (%s), want complete", r.Status, r.Reason)
 	}
-	if r.SchemaVersion != 11 {
-		t.Errorf("schema_version %d, want 11", r.SchemaVersion)
+	if r.SchemaVersion != 12 {
+		t.Errorf("schema_version %d, want 12", r.SchemaVersion)
 	}
 	switch s := r.KeepUp.Seed; {
 	case s == nil:

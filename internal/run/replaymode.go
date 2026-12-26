@@ -234,7 +234,7 @@ func (e *engine) mirror(ctx context.Context) {
 	tm := e.timing()
 	r.KeepUp = &KeepUp{WarmupSeconds: tm.Warmup.Seconds(), StepSeconds: tm.Step.Seconds()}
 	c := e.cfg.Target.Consumers
-	r.Consumer = &ConsumerInfo{Group: ownGroup(e.cfg, r.RunID), Members: *c.Members, CommitIntervalMs: *c.CommitIntervalMs}
+	r.Consumer = &ConsumerInfo{Group: ownGroup(e.cfg, r.RunID), Members: *c.Members, MaxHeld: groupCap(*c.Members), CommitIntervalMs: *c.CommitIntervalMs}
 	s, err := e.openSession(ctx)
 	if err != nil {
 		r.Status, r.Reason, r.Finished = "failed", err.Error(), time.Now().UTC()

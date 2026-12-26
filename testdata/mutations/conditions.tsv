@@ -191,7 +191,7 @@ internal/run/replaymode.go	serr := keepUpStep(ctx, s.rp, p.shape, &st, m, tm)	se
 # Options.Seed without jitter is no seed: a call with no events is then the zero Conditions, the plain call (S6). It is zeroed before the draw, so the draw's own guard (`seed == 0 && cd.JitterMs > 0`: no draw without jitter) stays observable.
 internal/run/conditions.go	if cd.JitterMs <= 0 {\n\t\tseed = 0	if false {\n\t\tseed = 0	./internal/run/	unit	-run ^TestPreflightConditions$
 # run.json schema 10 (R15, U15). The live row (keepUp storing the run's seed) is Task 8's.
-internal/run/result.go	const ResultSchemaVersion = 11	const ResultSchemaVersion = 9	./internal/run/	unit	-run ^TestResultSchemaVersionIs11$
+internal/run/result.go	const ResultSchemaVersion = 12	const ResultSchemaVersion = 9	./internal/run/	unit	-run ^TestResultSchemaVersionIs12$
 internal/run/keepup.go	`json:"events,omitempty"`	`json:"event,omitempty"`	./internal/run/	unit	-run ^TestConditionsJSON$
 internal/run/keepup.go	`json:"events,omitempty"`	`json:"events"`	./internal/run/	unit	-run ^TestConditionsJSON$
 internal/run/replaymode.go	`json:"seed,omitempty"`	`json:"seed"`	./internal/run/	unit	-run ^TestConditionsJSON$

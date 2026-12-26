@@ -1,0 +1,19 @@
+# Mutations for understudy report <dir> (M6 6.1): schema 12's facts and their writers, the outputs reading them from the run, the rebuild (derived list, strict decode, schema check, same/updated/written), the CLI and the live golden check.
+# Columns (TAB-separated): file, old, new, package[, tags[, go test args]].
+# Rows tagged integration need the all-in-one lab and UNDERSTUDY_IT_BOOTSTRAP=localhost:9092; run them 3 times.
+
+# Task 1: schema 12, the facts and their writers.
+internal/run/result.go	const ResultSchemaVersion = 12	const ResultSchemaVersion = 11	./internal/run/	unit	-run ^TestResultSchemaVersionIs12$
+internal/run/result.go	Observer  map[string]string `json:"observer"`	Observer  map[string]string `json:"observers"`	./internal/run/	unit	-run ^TestRunJSONNamesTheSchema12Fields$
+internal/run/result.go	`json:"generator_file,omitempty"`	`json:"generator_file"`	./internal/run/	unit	-run ^TestRunJSONNamesTheSchema12Fields$
+internal/run/result.go	`json:"max_held,omitempty"`	`json:"max_held"`	./internal/run/	unit	-run ^TestRunJSONNamesTheSchema12Fields$
+internal/run/engine.go	maps.Clone(consume.Settings)	maps.Clone(map[string]string{})	./internal/run/	unit	-run ^TestExecuteRecordsWhatTheOutputsState$
+internal/run/engine.go	r.GeneratorFile = g.Config	r.GeneratorFile = g.ConfigPath	./internal/run/	unit	-run ^TestExecuteRecordsWhatTheOutputsState$
+internal/run/lag.go	if members > 0 {	if members > 1 {	./internal/run/	unit	-run ^TestGroupCap$
+internal/run/lag.go	return replay.MaxGroupHeld	return replay.MaxGroupHeld / 2	./internal/run/	unit	-run ^TestGroupCap$
+internal/replay/reader.go	const ReaderClientID = "understudy-replay-reader"	const ReaderClientID = "understudy-replay-readers"	./internal/replay/	unit	-run ^TestReaderSettingsNameTheReaderClientID$
+internal/replay/reader.go	"client.id":                 ReaderClientID,	"client.id":                 ClientID,	./internal/replay/	unit	-run ^TestReaderSettingsNameTheReaderClientID$
+internal/replay/tail.go	"client.id":                 ReaderClientID,	"client.id":                 ClientID,	./internal/replay/	unit	-run ^(TestReaderSettingsNameTheReaderClientID|TestTailSettings)$
+internal/replay/reader.go	kgo.ClientID(ReaderClientID),	kgo.ClientID("understudy-mirror-reader"),	./internal/replay/	unit	-run ^TestReaderUsesReaderClientID$
+internal/replay/groupjoin.go	MaxGroupHeld = maxGroupHeld	MaxGroupHeld = maxGroupHeld / 2	./internal/replay/	unit	-run ^TestNewJoinerCapsTheGroupAtMaxGroupHeld$
+internal/replay/producer.go	"unlimited (RecordRetries and RecordDeliveryTimeout unset: franz-go's defaults)"	"5 (RecordRetries)"	./internal/replay/	unit	-run ^TestProducerSettingsStateTheRetries$

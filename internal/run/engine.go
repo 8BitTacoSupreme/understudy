@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"net/http"
 	"os"
@@ -89,10 +90,12 @@ func Execute(ctx context.Context, o Options) (*Result, error) {
 		Tool:          Tool{Version: o.Version, Go: runtime.Version(), GOOS: runtime.GOOS, GOARCH: runtime.GOARCH},
 		Config:        cfg, ConfigPath: o.ConfigPath, TestHash: cfg.Hash(),
 		Cluster: cfg.Target.Cluster, ClusterHash: cluster.Hash(),
-		Started: now,
+		Started:  now,
+		Observer: maps.Clone(consume.Settings),
 	}
 	if g := cfg.Source.Generator; g != nil && g.ConfigPath != "" {
 		r.Generator = generatorKeys(g.ConfigPath)
+		r.GeneratorFile = g.Config
 	}
 	e := &engine{o: o, r: r, cfg: cfg, cluster: cluster, http: &http.Client{}}
 	if err := e.preflight(ctx); err != nil {

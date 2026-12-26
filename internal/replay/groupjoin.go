@@ -11,6 +11,9 @@ import (
 // behind a step's acks cannot grow the join without bound.
 const maxGroupHeld = 1_000_000
 
+// MaxGroupHeld is maxGroupHeld for run.json's consumer.max_held.
+const MaxGroupHeld = maxGroupHeld
+
 // groupSide is the group's join (approach A): its own lock and maps, never the observer's.
 type groupSide struct {
 	timed                                 atomic.Bool // the lock-free fast path; under mu, nil maps also mean "not timed"

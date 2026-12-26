@@ -16,6 +16,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/8BitTacoSupreme/understudy/internal/config"
+	"github.com/8BitTacoSupreme/understudy/internal/replay"
 	"github.com/8BitTacoSupreme/understudy/internal/scrape"
 	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
@@ -162,6 +163,15 @@ func ownGroup(cfg *config.Config, runID string) string {
 		return ""
 	}
 	return config.OwnGroupPrefix + runID
+}
+
+// groupCap is the cap the group's join runs with: replay.MaxGroupHeld when the group is on
+// (members > 0), else 0.
+func groupCap(members int) int {
+	if members > 0 {
+		return replay.MaxGroupHeld
+	}
+	return 0
 }
 
 // replays is whether Understudy replays into the target: mirror and shadow do, observe doesn't.

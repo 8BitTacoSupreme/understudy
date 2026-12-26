@@ -49,6 +49,7 @@ func ProducerSettings(p config.Producer, timestamps string) map[string]string {
 		"record.timestamp":     timestamps,
 		"client.id":            ClientID,
 		"client.library":       "franz-go",
+		"retries":              "unlimited (RecordRetries and RecordDeliveryTimeout unset: franz-go's defaults)",
 	}
 }
 

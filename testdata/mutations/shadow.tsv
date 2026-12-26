@@ -129,7 +129,7 @@ internal/run/shadow.go	QuotaPercent, prod, tailBudget)	QuotaPercent, prod, 0)	./
 internal/run/shadow.go	if r.Replay.Mode != "shadow" {	if true {	./internal/run/	unit	-run ^TestCatchUpRate$
 internal/run/shadow.go	secs+z-a	z-a	./internal/run/	unit	-run ^TestCatchUpRate$
 internal/run/shadow.go	if secs == 0 {	if false {	./internal/run/	unit	-run ^TestCatchUpRate$
-internal/run/result.go	const ResultSchemaVersion = 11	const ResultSchemaVersion = 10	./internal/run/	unit	-run ^TestResultSchemaVersionIs11$
+internal/run/result.go	const ResultSchemaVersion = 12	const ResultSchemaVersion = 10	./internal/run/	unit	-run ^TestResultSchemaVersionIs12$
 internal/run/keepup.go	json:"tail,omitempty"	json:"tail_window,omitempty"	./internal/run/	unit	-run ^TestShadowJSON$
 internal/run/keepup.go	json:"tail,omitempty"	json:"tail"	./internal/run/	unit	-run ^TestShadowJSON$
 internal/run/replaymode.go	json:"window_records,omitempty"	json:"window_records"	./internal/run/	unit	-run ^TestShadowJSON$
@@ -249,8 +249,8 @@ internal/run/keepup.go	if heldBack {	if false && heldBack {	./internal/run/	inte
 internal/run/replaymode.go	st.Verdict, st.Tail = unmeasuredTail(st.Verdict, st.Tail)	// st.Verdict, st.Tail = unmeasuredTail(st.Verdict, st.Tail)	./internal/run/	integration	-run ^TestLiveShadowUnmeasuredWindowIsInconclusive$
 # After /falsify M5 (FM5-3), the claims that had no test: F3 the tail reads uncommitted (D1), F4 its two clients' ID, F5 run.json's replay.quota_percent, F6 preflight's shadow estimate. The F3, F4 (reader) and F5 (live) rows are the falsify review's own.
 internal/replay/tail.go	kgo.FetchIsolationLevel(kgo.ReadUncommitted())	kgo.FetchIsolationLevel(kgo.ReadCommitted())	./internal/replay/	integration	-run ^TestLiveTailReplaysAbortedRecords$
-internal/replay/tail.go	opts := slices.Concat(t.Source, []kgo.Opt{kgo.ClientID("understudy-replay-reader"),	opts := slices.Concat(t.Source, []kgo.Opt{kgo.ClientID("understudy-shadow-tail"),	./internal/replay/	integration	-run ^TestLiveTailReplaysAbortedRecords$
-internal/replay/tail.go	cl, err := kgo.NewClient(slices.Concat(t.Source, []kgo.Opt{kgo.ClientID("understudy-replay-reader"),	cl, err := kgo.NewClient(slices.Concat(t.Source, []kgo.Opt{kgo.ClientID("understudy-shadow-tail"),	./internal/replay/	unit	-run ^TestTailAdminClientID$
+internal/replay/tail.go	opts := slices.Concat(t.Source, []kgo.Opt{kgo.ClientID(ReaderClientID),	opts := slices.Concat(t.Source, []kgo.Opt{kgo.ClientID("understudy-shadow-tail"),	./internal/replay/	integration	-run ^TestLiveTailReplaysAbortedRecords$
+internal/replay/tail.go	cl, err := kgo.NewClient(slices.Concat(t.Source, []kgo.Opt{kgo.ClientID(ReaderClientID),	cl, err := kgo.NewClient(slices.Concat(t.Source, []kgo.Opt{kgo.ClientID("understudy-shadow-tail"),	./internal/replay/	unit	-run ^TestTailAdminClientID$
 internal/run/shadow.go	QuotaPercent: &q, ArrivalPerSec: &rate,	ArrivalPerSec: &rate,	./internal/run/	unit	-run ^TestShadowReplay$
 internal/run/shadow.go	QuotaPercent: &q, ArrivalPerSec: &rate,	ArrivalPerSec: &rate,	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
 internal/run/shadow.go	Reader: replay.TailSettings(rack, q)}	Reader: replay.TailSettings(rack, 20)}	./internal/run/	unit	-run ^TestShadowReplay$

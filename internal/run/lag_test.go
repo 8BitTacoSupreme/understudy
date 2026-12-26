@@ -143,6 +143,14 @@ func TestSampleTickRunsTheLagFuncOnlyWhenGiven(t *testing.T) {
 	}
 }
 
+func TestGroupCap(t *testing.T) {
+	for members, want := range map[int]int{1: 1_000_000, 3: 1_000_000, 0: 0} {
+		if got := groupCap(members); got != want {
+			t.Errorf("groupCap(%d) = %d, want %d", members, got, want)
+		}
+	}
+}
+
 func TestOwnGroup(t *testing.T) {
 	cfg := func(mode string, members int) *config.Config {
 		return &config.Config{Source: config.Source{Mode: mode}, Target: config.Target{Consumers: config.Consumers{Members: &members}}}

@@ -36,8 +36,12 @@ import (
 // replay.window_offsets and replay.window_records left out (mirror only); and steps[].tail
 // (shadow: the tail's lag behind the source at the window's start and end, the records that
 // arrived in it, the seconds any partition was paused at its memory share or by its fetch cap,
-// and the throttle time the source's brokers returned to it).
-const ResultSchemaVersion = 11
+// and the throttle time the source's brokers returned to it). 12: observer (the observer
+// consumer's settings as the run used them, client.id included), generator_file
+// (source.generator.config as the file wrote it), replay.reader's client.id, replay.producer's
+// retries and consumer.max_held (the group join's cap, when the group is on): every fact the
+// outputs state is in run.json, so understudy report rebuilds them from it.
+const ResultSchemaVersion = 12
 
 // Result is everything a run produced. It is written as run.json, and every other output
 // file is derived from it.
@@ -64,15 +68,21 @@ type Result struct {
 	WindowEnd   time.Time `json:"window_end"`
 	Finished    time.Time `json:"finished"`
 
-	Preflight Preflight         `json:"preflight"`
-	E2E       E2E               `json:"e2e"`
-	Brokers   []EndpointBroker  `json:"brokers"`
-	Nodes     []EndpointNode    `json:"nodes"`
-	Reconcile Reconciliation    `json:"reconciliation"`
-	Tunings   []kadmin.Tuning   `json:"tunings"`
+	Preflight Preflight        `json:"preflight"`
+	E2E       E2E              `json:"e2e"`
+	Brokers   []EndpointBroker `json:"brokers"`
+	Nodes     []EndpointNode   `json:"nodes"`
+	Reconcile Reconciliation   `json:"reconciliation"`
+	Tunings   []kadmin.Tuning  `json:"tunings"`
+	// Observer is the observer consumer's settings as the run used them: consume.Settings at
+	// run time, client.id included. Every mode and status writes it; tunings.csv reads it.
+	Observer  map[string]string `json:"observer"`
 	Series    []Point           `json:"timeseries"`
 	Notes     []string          `json:"notes"`
 	Generator map[string]string `json:"generator_config,omitempty"`
+	// GeneratorFile is source.generator.config exactly as the config file wrote it (observe
+	// mode). Generator.Config stays json:"-": the path isn't part of the test hash.
+	GeneratorFile string `json:"generator_file,omitempty"`
 	// Mirror mode: the keep-up ladder and what the replay read and wrote. In mirror mode the
 	// run-level window fields above (E2E window, Brokers, Nodes, Reconcile) stay empty; each
 	// step has its own.
@@ -103,6 +113,9 @@ type ConsumerInfo struct {
 	Group            string `json:"group"`
 	Members          int    `json:"members"`
 	CommitIntervalMs int    `json:"commit_interval_ms"`
+	// MaxHeld is the cap on what the group's join holds (replay.MaxGroupHeld) when the group
+	// is on; 0, and omitted, when it is off.
+	MaxHeld int `json:"max_held,omitempty"`
 }
 
 // Verdicts is the README's verdict block: one line per test that ran, in the order

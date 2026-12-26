@@ -3,6 +3,7 @@ package run
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -42,10 +43,42 @@ func TestVerdictsOrder(t *testing.T) {
 	}
 }
 
-// run.json version 11 adds replay.mode, shadow's replay fields and steps[].tail.
-func TestResultSchemaVersionIs11(t *testing.T) {
-	if ResultSchemaVersion != 11 {
-		t.Errorf("ResultSchemaVersion = %d, want 11 (replay.mode, shadow's replay fields, steps[].tail)", ResultSchemaVersion)
+// run.json version 12 holds every fact the outputs state.
+func TestResultSchemaVersionIs12(t *testing.T) {
+	if ResultSchemaVersion != 12 {
+		t.Errorf("ResultSchemaVersion = %d, want 12 (observer, generator_file, replay.reader client.id, replay.producer retries, consumer.max_held)", ResultSchemaVersion)
+	}
+}
+
+// Schema 12's three new fields, under the spec's names: observer is always written, the
+// generator file and the group's cap only when there is one.
+func TestRunJSONNamesTheSchema12Fields(t *testing.T) {
+	marshal := func(r *Result) string {
+		t.Helper()
+		b, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	got := marshal(&Result{
+		Observer:      map[string]string{"client.id": "understudy-observer"},
+		GeneratorFile: "gens/peak.json",
+		Consumer:      &ConsumerInfo{Group: "understudy-x", Members: 1, CommitIntervalMs: 5000, MaxHeld: 1_000_000},
+	})
+	for _, want := range []string{`"observer":{"client.id":"understudy-observer"}`, `"generator_file":"gens/peak.json"`, `"max_held":1000000`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("run.json lacks %s: %s", want, got)
+		}
+	}
+	empty := marshal(&Result{Consumer: &ConsumerInfo{}})
+	if !strings.Contains(empty, `"observer":null`) {
+		t.Errorf("run.json lacks \"observer\":null: %s", empty)
+	}
+	for _, unwanted := range []string{`"generator_file"`, `"max_held"`} {
+		if strings.Contains(empty, unwanted) {
+			t.Errorf("run.json has %s with nothing to say: %s", unwanted, empty)
+		}
 	}
 }
 

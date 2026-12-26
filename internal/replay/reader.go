@@ -38,12 +38,17 @@ const readAheadBytes = 256 << 20
 // broker's 10.
 const connIdleTimeout = 9 * time.Minute
 
+// ReaderClientID is the client ID of the replay reader, mirror's and the shadow tail's
+// alike; ReaderSettings and TailSettings state it as client.id.
+const ReaderClientID = "understudy-replay-reader"
+
 // ReaderSettings are the replay reader's memory and connection settings, for tunings.csv.
 func ReaderSettings() map[string]string {
 	return map[string]string{
 		"read.ahead.bytes":          strconv.Itoa(readAheadBytes) + " (the whole step: an even share per partition for each of two passes)",
 		"fetch.max.partition.bytes": "a 32nd of the share, at most 1048576 (FetchMaxPartitionBytes)",
 		"connections.max.idle.ms":   strconv.FormatInt(connIdleTimeout.Milliseconds(), 10) + " (ConnIdleTimeout: kept through the wait between passes)",
+		"client.id":                 ReaderClientID,
 	}
 }
 
@@ -187,7 +192,7 @@ func newReader(conn []kgo.Opt, rs Ranges, budget int64, connects *atomic.Int64) 
 		}
 	}
 	share, fetch := shares(budget, n)
-	cl, err := kgo.NewClient(slices.Concat(conn, []kgo.Opt{kgo.ClientID("understudy-replay-reader"),
+	cl, err := kgo.NewClient(slices.Concat(conn, []kgo.Opt{kgo.ClientID(ReaderClientID),
 		kgo.ConsumePartitions(start), kgo.FetchIsolationLevel(kgo.ReadUncommitted()),
 		kgo.FetchMaxWait(fetchMaxWait), kgo.FetchMaxPartitionBytes(int32(fetch)),
 		kgo.ConnIdleTimeout(connIdleTimeout), kgo.WithHooks(countConnects{connects})})...)

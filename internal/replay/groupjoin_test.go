@@ -80,6 +80,16 @@ func TestJoinerGroupStartsOnTheWallClock(t *testing.T) {
 	}
 }
 
+// run.json's consumer.max_held states the cap the joiner really has.
+func TestNewJoinerCapsTheGroupAtMaxGroupHeld(t *testing.T) {
+	if MaxGroupHeld != 1_000_000 {
+		t.Errorf("MaxGroupHeld = %d, want 1000000", MaxGroupHeld)
+	}
+	if got := NewJoiner(nil).g.limit; got != MaxGroupHeld {
+		t.Errorf("NewJoiner's group limit = %d, want MaxGroupHeld (%d)", got, MaxGroupHeld)
+	}
+}
+
 func ms(n int) time.Duration { return time.Duration(n) * time.Millisecond }
 
 func wantSamples(t *testing.T, who string, got *[]sample, want []sample) {
