@@ -17,3 +17,17 @@ internal/replay/tail.go	"client.id":                 ReaderClientID,	"client.id"
 internal/replay/reader.go	kgo.ClientID(ReaderClientID),	kgo.ClientID("understudy-mirror-reader"),	./internal/replay/	unit	-run ^TestReaderUsesReaderClientID$
 internal/replay/groupjoin.go	MaxGroupHeld = maxGroupHeld	MaxGroupHeld = maxGroupHeld / 2	./internal/replay/	unit	-run ^TestNewJoinerCapsTheGroupAtMaxGroupHeld$
 internal/replay/producer.go	"unlimited (RecordRetries and RecordDeliveryTimeout unset: franz-go's defaults)"	"5 (RecordRetries)"	./internal/replay/	unit	-run ^TestProducerSettingsStateTheRetries$
+
+# Task 2: the outputs state the run's facts, not the binary's.
+internal/report/report.go	range sortedKeys(r.Observer) {\n\t\trows = append(rows, []string{"observer", "consumer", k, r.Observer[k]	range sortedKeys(consume.Settings) {\n\t\trows = append(rows, []string{"observer", "consumer", k, consume.Settings[k]	./internal/report/	unit	-run ^TestTuningsStateTheRunsOwnSettings$
+internal/report/report.go	r.Replay.Producer["client.id"], k,	"understudy-replay", k,	./internal/report/	unit	-run ^TestTuningsStateTheRunsOwnSettings$
+internal/report/report.go	r.Replay.Reader["client.id"], k,	"understudy-replay-reader", k,	./internal/report/	unit	-run ^TestTuningsStateTheRunsOwnSettings$
+internal/report/report.go	filepath.Base(r.GeneratorFile)	filepath.Base(func() string {\n\t\t\tif g := r.Config.Source.Generator; g != nil {\n\t\t\t\treturn g.Config\n\t\t\t}\n\t\t\treturn ""\n\t\t}())	./internal/report/	unit	-run ^TestTuningsStateTheRunsOwnSettings$
+internal/report/report.go	if r.GeneratorFile != "" {	if true {	./internal/report/	unit	-run ^TestTuningsStateTheRunsOwnSettings$
+internal/report/markdown.go	leading("max.buffered.records")	leading("buffer.memory")	./internal/report/	unit	-run ^(TestBufferLimits|TestMarkdownStatesTheRunsOwnNumbers)$
+internal/report/markdown.go	if memory%(1<<20) == 0 {	if memory%(1<<20) != 0 {	./internal/report/	unit	-run ^(TestBufferLimits|TestMarkdownStatesTheRunsOwnNumbers)$
+internal/report/markdown.go	return n, err == nil && n > 0	return n, err == nil	./internal/report/	unit	-run ^TestBufferLimits$
+internal/report/markdown.go	return "every second"	return "every 1 s"	./internal/report/	unit	-run ^TestPollEvery$
+internal/report/markdown.go	if c == nil || c.MaxHeld == 0 {	if c == nil || false {	./internal/report/	unit	-run ^TestMarkdownStatesTheRunsOwnNumbers$
+internal/report/markdown.go	run.Thousands(int64(c.MaxHeld))	run.Thousands(1_000_000)	./internal/report/	unit	-run ^TestMarkdownStatesTheRunsOwnNumbers$
+internal/report/markdown.go	!strings.HasPrefix(rp.Producer["retries"], "unlimited ")	!true	./internal/report/	unit	-run ^TestMarkdownStatesTheRunsOwnNumbers$

@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
-	"github.com/8BitTacoSupreme/understudy/internal/replay"
 	"github.com/8BitTacoSupreme/understudy/internal/run"
 	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
@@ -316,8 +315,8 @@ func tunings(r *run.Result) [][]string {
 		rows = append(rows, []string{t.Scope, t.Resource, t.Key, t.Value, t.Source, strconv.FormatBool(t.IsDefault), t.Synonyms})
 	}
 	gen := ""
-	if g := r.Config.Source.Generator; g != nil {
-		gen = filepath.Base(g.Config)
+	if r.GeneratorFile != "" {
+		gen = filepath.Base(r.GeneratorFile)
 	}
 	for _, k := range sortedKeys(r.Generator) {
 		rows = append(rows, []string{"generator", gen, k, r.Generator[k], "archived generator config", "", ""})
@@ -335,15 +334,15 @@ func tunings(r *run.Result) [][]string {
 			}
 		}
 	}
-	for _, k := range sortedKeys(consume.Settings) {
-		rows = append(rows, []string{"observer", "consumer", k, consume.Settings[k], "understudy", "", ""})
+	for _, k := range sortedKeys(r.Observer) {
+		rows = append(rows, []string{"observer", "consumer", k, r.Observer[k], "understudy", "", ""})
 	}
 	if r.Replay != nil {
 		for _, k := range sortedKeys(r.Replay.Producer) {
-			rows = append(rows, []string{"producer", replay.ClientID, k, r.Replay.Producer[k], "understudy", "", ""})
+			rows = append(rows, []string{"producer", r.Replay.Producer["client.id"], k, r.Replay.Producer[k], "understudy", "", ""})
 		}
 		for _, k := range sortedKeys(r.Replay.Reader) {
-			rows = append(rows, []string{"replay-reader", "understudy-replay-reader", k, r.Replay.Reader[k], "understudy", "", ""})
+			rows = append(rows, []string{"replay-reader", r.Replay.Reader["client.id"], k, r.Replay.Reader[k], "understudy", "", ""})
 		}
 	}
 	return rows

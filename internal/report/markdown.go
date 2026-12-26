@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -237,6 +238,66 @@ func Markdown(r *run.Result) string {
 	return b.String()
 }
 
+// bufferLimits is the producer's buffer as the run set it, from replay.producer's
+// max.buffered.records and buffer.memory: "50,000 records or 32 MB". Each number is its
+// value's leading integer, before the option-name suffix; bytes are "N MB" when a whole
+// number of MiB, else "N bytes" with separators. "" when either is missing, not a
+// positive integer, or rp is nil.
+func bufferLimits(rp *run.ReplayInfo) string {
+	if rp == nil {
+		return ""
+	}
+	leading := func(key string) (int64, bool) {
+		digits, _, _ := strings.Cut(rp.Producer[key], " ")
+		n, err := strconv.ParseInt(digits, 10, 64)
+		return n, err == nil && n > 0
+	}
+	records, haveRecords := leading("max.buffered.records")
+	memory, haveMemory := leading("buffer.memory")
+	if !haveRecords || !haveMemory {
+		return ""
+	}
+	size := run.Thousands(memory) + " bytes"
+	if memory%(1<<20) == 0 {
+		size = fmt.Sprintf("%d MB", memory>>20)
+	}
+	return run.Thousands(records) + " records or " + size
+}
+
+// pollEvery is broker-loss's metadata poll interval as prose: 1000 → "every second",
+// another whole number of seconds → "every N s", else "every N ms"; "" when ms <= 0.
+func pollEvery(ms int) string {
+	switch {
+	case ms <= 0:
+		return ""
+	case ms == 1000:
+		return "every second"
+	case ms%1000 == 0:
+		return fmt.Sprintf("every %d s", ms/1000)
+	}
+	return fmt.Sprintf("every %d ms", ms)
+}
+
+// capSentence is the group note's sentence on the join's cap, with a leading space:
+// " Cap reached: 1,000,000 records were already waiting for the group, so later ones
+// weren't timed and count as missed." "" when c is nil or MaxHeld is 0.
+func capSentence(c *run.ConsumerInfo) string {
+	if c == nil || c.MaxHeld == 0 {
+		return ""
+	}
+	return " Cap reached: " + run.Thousands(int64(c.MaxHeld)) + " records were already waiting for the group, so later ones weren't timed and count as missed."
+}
+
+// retriesClause is the broker-loss prose's clause on retries: ": the producer retries the
+// rest without limit, so a broker going away delays sends rather than failing them" when
+// replay.producer's retries starts with "unlimited ", else "".
+func retriesClause(rp *run.ReplayInfo) string {
+	if rp == nil || !strings.HasPrefix(rp.Producer["retries"], "unlimited ") {
+		return ""
+	}
+	return ": the producer retries the rest without limit, so a broker going away delays sends rather than failing them"
+}
+
 // labelled is a list of per-endpoint windows with the step they belong to ("" in observe mode).
 type labelled[T any] struct {
 	label string
@@ -326,7 +387,7 @@ func keepUpMarkdown(p func(string, ...any), r *run.Result) {
 	p("")
 	for _, s := range ku.Steps {
 		if s.GroupE2E.Members > 0 {
-			p("Group E2E is Understudy's own consumer group's end-to-end latency, timed as the observer's is: each member takes a record's read time when its fetch is buffered, against the same send times, on the same clock, over the same window. With one member the group fetches as the observer does, so the two should agree; with more, each member has its own fetch per broker. Missed counts records acked during the step that the group had not fetched by the step's end. Cap reached: 1,000,000 records were already waiting for the group, so later ones weren't timed and count as missed. Reported, never judged.")
+			p("Group E2E is Understudy's own consumer group's end-to-end latency, timed as the observer's is: each member takes a record's read time when its fetch is buffered, against the same send times, on the same clock, over the same window. With one member the group fetches as the observer does, so the two should agree; with more, each member has its own fetch per broker. Missed counts records acked during the step that the group had not fetched by the step's end.%s Reported, never judged.", capSentence(r.Consumer))
 			p("")
 			break
 		}
@@ -351,7 +412,11 @@ func keepUpMarkdown(p func(string, ...any), r *run.Result) {
 	}
 	if run.ConditionsSet(cd) {
 		// Its last sentence is C-F14's: R9's same draw holds for looped steps only.
-		note := "Conditions shape keep-up's steps only, timed from the start of each step's window: catch-up, broker-loss and no-loss's drain replay without them. A pause holds the records due during it and sends them at its end, in each partition's order; a burst sends compress of the step's traffic within into and brings the rest forward. Jitter delays each record by up to jitterMs before either, and since a partition never sends a record before the one ahead of it, jitter wider than a partition's gap between records clumps them. Send delay is measured against the shaped schedule. Time to ack and E2E start when a record is handed to Understudy's producer, so a pause's hold is in neither; a flush that fills the producer's buffer (50,000 records or 32 MB) shows as send delay and in the kept schedule, and what waits in the buffer is in time to ack and E2E too. Steps are judged as usual. A record gets the same jitter in every looped step; with loop: false, each window's draws continue from its warmup's passes, so a record's jitter can differ between steps."
+		buffer := ""
+		if limits := bufferLimits(r.Replay); limits != "" {
+			buffer = " (" + limits + ")"
+		}
+		note := "Conditions shape keep-up's steps only, timed from the start of each step's window: catch-up, broker-loss and no-loss's drain replay without them. A pause holds the records due during it and sends them at its end, in each partition's order; a burst sends compress of the step's traffic within into and brings the rest forward. Jitter delays each record by up to jitterMs before either, and since a partition never sends a record before the one ahead of it, jitter wider than a partition's gap between records clumps them. Send delay is measured against the shaped schedule. Time to ack and E2E start when a record is handed to Understudy's producer, so a pause's hold is in neither; a flush that fills the producer's buffer" + buffer + " shows as send delay and in the kept schedule, and what waits in the buffer is in time to ack and E2E too. Steps are judged as usual. A record gets the same jitter in every looped step; with loop: false, each window's draws continue from its warmup's passes, so a record's jitter can differ between steps."
 		if shadow {
 			note = "On a live tail every condition is a delay, timed from the start of each keep-up step's window: catch-up, broker-loss and no-loss's drain tail without them. A pause holds what arrives during it and sends it at its end; a burst holds what arrives during its compress and sends it within that compress's last into, so nothing after it moves. Jitter delays each record by up to jitterMs before either, and each partition still sends in log order. A held record is held once, whatever the multiple: its copies are made as it is sent. A hold that fills the tail's memory share pauses that partition's fetching, so the rest waits on the source and is caught up under source.quotaPercent."
 		}
@@ -583,7 +648,11 @@ func brokerLossMarkdown(p func(string, ...any), r *run.Result) {
 	if len(bl.Reasons) > 0 {
 		p("")
 	}
-	p("Understudy restarted nothing: the operator did, and Understudy watched. It reads cluster metadata every second, uncached, and starts the clock at the first sign of the leave: the broker dropping out of every ISR it replicates, or out of the broker list. Full ISR means every partition of the replayAs topics, not the cluster's other topics; the scraped under-replicated count is beside it. Failed sends count only non-retriable errors: the producer retries the rest without limit, so a broker going away delays sends rather than failing them. Leadership stays off the restarted broker until the cluster's preferred-leader election runs (leader.imbalance.check.interval.seconds, 300 s by default), and no-loss runs through that.")
+	reads := "It reads cluster metadata"
+	if every := pollEvery(bl.PollIntervalMs); every != "" {
+		reads += " " + every
+	}
+	p("Understudy restarted nothing: the operator did, and Understudy watched. %s, uncached, and starts the clock at the first sign of the leave: the broker dropping out of every ISR it replicates, or out of the broker list. Full ISR means every partition of the replayAs topics, not the cluster's other topics; the scraped under-replicated count is beside it. Failed sends count only non-retriable errors%s. Leadership stays off the restarted broker until the cluster's preferred-leader election runs (leader.imbalance.check.interval.seconds, 300 s by default), and no-loss runs through that.", reads, retriesClause(r.Replay))
 	p("")
 }
 
