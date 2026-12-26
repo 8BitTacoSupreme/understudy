@@ -14,3 +14,9 @@ internal/report/rebuild.go	p, err, rd.Verb)	p, err, "rebuild")	./internal/report
 internal/report/rebuild.go	schemaList(rd.Schemas)	"schema 12"	./internal/report/	unit	-run ^TestReaderNamesItsCommandAndSchemas$
 internal/report/rebuild.go	rd.Schemas[0], rd.Older	rd.Schemas[len(rd.Schemas)-1], rd.Older	./internal/report/	unit	-run ^TestRebuildRefuses$
 internal/report/rebuild.go	" and "	", "	./internal/report/	unit	-run ^TestSchemaList$
+
+# Task 2: report.md's "Rerun of" line, and the schema-12 folders 6.1's build wrote.
+internal/report/markdown.go	if o := r.RerunOf; o != nil {	if o := (&run.RerunOf{RunID: "x"}); o != nil {	./internal/report/	unit	-run ^TestMarkdownNamesTheRunARerunRepeats$
+internal/report/markdown.go	, o.RunID)	, r.RunID)	./internal/report/	unit	-run ^TestMarkdownNamesTheRunARerunRepeats$
+internal/run/result.go	`json:"rerun_of,omitempty"`	`json:"rerun_of"`	./internal/report/	unit	-run ^TestRebuildsSchema12FoldersByteForByte$
+internal/run/replaymode.go	`json:"source_topic_ids,omitempty"`	`json:"source_topic_ids"`	./internal/report/	unit	-run ^TestRebuildsSchema12FoldersByteForByte$

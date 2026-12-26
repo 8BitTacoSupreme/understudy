@@ -1,0 +1,5 @@
+unix,phase,source,metric,value
+1795986000.250,window,observer,records,0.3
+1795986001.500,window,broker:1,rh_idle,1e-07
+1795986002.125,window,node:n1,bytes,1e+21
+1795986003.000,window,observer,negatives,-0

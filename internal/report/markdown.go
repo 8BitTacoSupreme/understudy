@@ -58,6 +58,10 @@ func Markdown(r *run.Result) string {
 
 	p("# Understudy run `%s`", r.RunID)
 	p("")
+	if o := r.RerunOf; o != nil {
+		p("Rerun of `%s`.", o.RunID)
+		p("")
+	}
 	p("**Status:** %s · **Window:** %.0f s · **Isolation:** %s · **E2E clock:** %s", r.Status, windowSeconds(r), r.Preflight.Isolation.Tag, r.E2E.Clock.Status)
 	if r.Reason != "" {
 		p("")

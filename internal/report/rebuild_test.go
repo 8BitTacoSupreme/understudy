@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -98,6 +99,11 @@ func goldenFixtures() []struct {
 	odd.Config.Target.ObserveGroups = []string{"orders-<eu>"}
 	odd.ObservedGroups = []run.ObservedGroup{{Group: "orders-<eu>", LagGrowthPerMin: ok(12), LagLast: unknown("no samples")}}
 
+	mirrorRerun := keepUpSample()
+	mirrorRerun.RerunOf = &run.RerunOf{RunID: "20261226T101500Z-m2-keepup-laptop-docker", RunJSONSHA256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"}
+	mirrorRerun.Replay.SourceTopicIDs = map[string]string{"users": "q7Lb3kKZTq2bWlvqVYcWYQ=="}
+	mirrorRerun.Preflight.Checks = []run.Check{{Name: "rerun", Status: "warn", Detail: "the original read and wrote laptop-docker; this rerun reads laptop-docker and writes linode, so the read load is no longer on the target"}}
+
 	return []struct {
 		name string
 		r    *run.Result
@@ -114,6 +120,7 @@ func goldenFixtures() []struct {
 		{"shadow aborted", shadowAborted},
 		{"shadow failed", shadowFailed},
 		{"observe odd values", odd},
+		{"mirror rerun", mirrorRerun},
 	}
 }
 
@@ -357,6 +364,66 @@ func TestRebuildIsByteForByte(t *testing.T) {
 			}
 
 			sameBytes(t, Files, a, b, c)
+		})
+	}
+}
+
+// slug is a fixture's name as a folder name: "mirror, every test" is "mirror-every-test".
+func slug(name string) string {
+	return strings.Trim(regexp.MustCompile(`[^a-z0-9]+`).ReplaceAllString(strings.ToLower(name), "-"), "-")
+}
+
+// 6.2 D2: testdata/schema-12 holds each fixture as 6.1's build (main 7588c38, schema 12)
+// wrote it. This build must rebuild them byte for byte, so these bytes are never regenerated
+// by a later build.
+func TestRebuildsSchema12FoldersByteForByte(t *testing.T) {
+	var want []string
+	for _, fx := range goldenFixtures() {
+		if fx.name != "mirror rerun" { // schema 12 has no rerun_of
+			want = append(want, filepath.Join("testdata", "schema-12", slug(fx.name)))
+		}
+	}
+	slices.Sort(want)
+	dirs, err := filepath.Glob("testdata/schema-12/*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(dirs) != 12 || !slices.Equal(dirs, want) {
+		t.Fatalf("schema-12 folders = %v, want %v", dirs, want)
+	}
+	for _, d := range dirs {
+		t.Run(filepath.Base(d), func(t *testing.T) {
+			c := copyDir(t, d)
+			got, states, err := Rebuild(c)
+			if err != nil || got == nil {
+				t.Fatalf("Rebuild(a copy) = %v, %v", got, err)
+			}
+			if got.SchemaVersion != 12 {
+				t.Errorf("schema_version = %d, want 12", got.SchemaVersion)
+			}
+			if want := statesOf(Same); !slices.Equal(states, want) {
+				t.Errorf("Rebuild(a copy) states = %v, want %v", states, want)
+			}
+			sameBytes(t, Files, d, c)
+
+			c2 := copyDir(t, d)
+			removeDerived(t, c2)
+			if _, states, err := Rebuild(c2); err != nil || !slices.Equal(states, statesOf(Written)) {
+				t.Errorf("Rebuild(run.json alone) = %v, %v; want every file written", states, err)
+			}
+			sameBytes(t, Files, d, c2)
+
+			r, err := reportReader.Load(d)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err := json.MarshalIndent(r, "", "  ")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := readFile(t, filepath.Join(d, "run.json")); !bytes.Equal(append(b, '\n'), want) {
+				t.Errorf("run.json re-encoded differs, at %s", firstDiff(want, append(b, '\n')))
+			}
 		})
 	}
 }

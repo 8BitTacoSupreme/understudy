@@ -475,6 +475,19 @@ func TestMarkdownOpensWithTheVerdicts(t *testing.T) {
 
 // brokerLossSample is a degraded broker-loss: broker 2 dropped out of its ISRs at the clock
 // start, left the broker list 2.4 s later, was back 20 s in and had its full ISR at 31.5 s.
+func TestMarkdownNamesTheRunARerunRepeats(t *testing.T) {
+	r := fixture(t, "mirror rerun")
+	want := "# Understudy run `" + r.RunID + "`\n\nRerun of `20261226T101500Z-m2-keepup-laptop-docker`.\n\n**Status:**"
+	if md := Markdown(r); !strings.Contains(md, want) {
+		t.Errorf("report.md of a rerun is missing %q; it starts %q", want, md[:min(len(md), 120)])
+	}
+	for name, r := range map[string]*run.Result{"keep-up": keepUpSample(), "observe": sample()} {
+		if strings.Contains(Markdown(r), "Rerun of") {
+			t.Errorf("%s: report.md says it is a rerun", name)
+		}
+	}
+}
+
 func brokerLossSample() *run.BrokerLoss {
 	left := t0.Add(10 * time.Minute)
 	at := func(s float64) time.Time { return left.Add(time.Duration(s * float64(time.Second))) }

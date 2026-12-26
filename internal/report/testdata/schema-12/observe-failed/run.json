@@ -1,0 +1,186 @@
+{
+  "schema_version": 12,
+  "run_id": "f",
+  "status": "failed",
+  "reason": "kafka: cannot describe",
+  "tool": {
+    "version": "",
+    "go": "",
+    "goos": "",
+    "goarch": ""
+  },
+  "config": {
+    "version": 0,
+    "name": "t",
+    "source": {
+      "mode": "observe",
+      "topics": null,
+      "generator": {
+        "kind": "datagen",
+        "configSha256": "abcdef0123456789"
+      }
+    },
+    "clusters": {
+      "g": {
+        "bootstrap": "",
+        "security": {
+          "protocol": ""
+        },
+        "metrics": {},
+        "production": null,
+        "environmentTag": "tag",
+        "placement": {
+          "observer": "isolated",
+          "generator": "observer-host"
+        },
+        "ntpServer": ""
+      }
+    },
+    "target": {
+      "producer": {
+        "acks": "",
+        "idempotent": null,
+        "compression": "",
+        "lingerMs": null,
+        "batchBytes": null
+      },
+      "timestamps": "",
+      "consumers": {
+        "members": null,
+        "commitIntervalMs": null
+      }
+    },
+    "tests": {
+      "keepUp": {
+        "enabled": null,
+        "multiples": null,
+        "stepMinutes": null,
+        "warmupMinutes": null,
+        "refineSteps": null
+      },
+      "catchUp": {
+        "enabled": null,
+        "backlogMinutes": null
+      },
+      "brokerLoss": {
+        "enabled": null
+      },
+      "noLoss": {
+        "enabled": null
+      }
+    },
+    "thresholds": {
+      "p99Ms": null,
+      "maxLagGrowthPerMin": null,
+      "recoverySeconds": null
+    },
+    "output": {}
+  },
+  "config_path": "lab/u.yaml",
+  "test_hash": "",
+  "cluster": "g",
+  "cluster_hash": "",
+  "started": "2026-11-29T21:00:00Z",
+  "window_start": "0001-01-01T00:00:00Z",
+  "window_end": "0001-01-01T00:00:00Z",
+  "finished": "2026-11-29T21:00:02Z",
+  "preflight": {
+    "checks": null,
+    "cluster": null,
+    "rtt_floor_ms": null,
+    "ntp": {
+      "server": "",
+      "offset_ms": 0,
+      "error_bound_ms": 0,
+      "rtt_ms": 0,
+      "stratum": 0
+    },
+    "observer": {
+      "hostname": "",
+      "goos": "",
+      "goarch": "",
+      "num_cpu": 0,
+      "gomaxprocs": 0,
+      "go_version": "",
+      "understudy_version": "",
+      "boot_time": 0,
+      "in_container": false
+    },
+    "isolation": {
+      "tag": "",
+      "detail": ""
+    },
+    "jmx_endpoint_broker": null,
+    "clock_preflight": {
+      "status": "",
+      "gateable": false,
+      "detail": ""
+    },
+    "broker_metrics": null
+  },
+  "e2e": {
+    "window": {
+      "records": 0,
+      "log_append_time": 0,
+      "negatives": 0,
+      "overflow": 0,
+      "batches": 0,
+      "wire_bytes": 0,
+      "fetch_errors": 0,
+      "e2e": {
+        "ok": false,
+        "n": 0,
+        "min_ms": 0,
+        "p50_ms": 0,
+        "p90_ms": 0,
+        "p95_ms": 0,
+        "p99_ms": 0,
+        "p999_ms": 0,
+        "max_ms": 0
+      }
+    },
+    "clock": {
+      "status": "",
+      "gateable": false,
+      "detail": ""
+    },
+    "min_rtt_floor_ms": 0,
+    "seconds": 0,
+    "records_per_sec": {
+      "v": 0,
+      "ok": false
+    }
+  },
+  "brokers": null,
+  "nodes": null,
+  "reconciliation": {
+    "observer_bytes_per_sec": {
+      "v": 0,
+      "ok": false
+    },
+    "broker_bytes_per_sec": {
+      "v": 0,
+      "ok": false
+    },
+    "diff_pct": {
+      "v": 0,
+      "ok": false
+    },
+    "ok": false,
+    "detail": ""
+  },
+  "tunings": null,
+  "observer": {
+    "check.crcs": "true",
+    "client.id": "understudy-observer",
+    "client.library": "franz-go",
+    "fetch.max.wait": "500ms",
+    "fetch.min.bytes": "1",
+    "group.id": "(none: direct partition consumption, nothing committed)",
+    "isolation.level": "read_uncommitted",
+    "start.offset": "end of log at assignment"
+  },
+  "timeseries": null,
+  "notes": null,
+  "generator_file": "../lab/gen.json"
+}

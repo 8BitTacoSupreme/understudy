@@ -1,0 +1,9 @@
+entity,key,value,source
+observer,goos/goarch,/,detected
+observer,num_cpu,0,detected
+observer,gomaxprocs,0,detected
+observer,in_container,false,detected
+cluster,environment_tag,tag,declared
+cluster,placement.observer,isolated,declared
+cluster,placement.generator,observer-host,declared
+cluster,isolation,: ,assessed (ADR-0002)
