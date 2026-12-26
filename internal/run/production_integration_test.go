@@ -169,11 +169,13 @@ thresholds:
 	if !errors.Is(err, run.ErrPreflight) || !strings.Contains(r.Reason, "end offsets moved") {
 		t.Errorf("a target being written to: Execute = %v, reason %q; want a preflight refusal naming moving end offsets\n%s", err, r.Reason, out)
 	}
+	checkRebuild(t, r)
 
 	r, out, err = execute(run.Options{ConfirmTarget: "lab"})
 	if err != nil || r.Status != "complete" || len(r.KeepUp.Steps) != 1 {
 		t.Fatalf("with --confirm-target=lab: %v, status %q (%s)\n%s", err, r.Status, r.Reason, out)
 	}
+	checkRebuild(t, r)
 	if rp := r.Replay; !rp.Production || rp.ConfirmedBy != "flag" || r.KeepUp.Steps[0].Send.Acked == 0 {
 		t.Errorf("run.json replay: production %v, confirmed_by %q, acked %d; want true, flag, records sent",
 			rp.Production, rp.ConfirmedBy, r.KeepUp.Steps[0].Send.Acked)

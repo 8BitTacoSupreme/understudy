@@ -219,6 +219,7 @@ func TestLiveSignalDuringNoLossAbortsTheRun(t *testing.T) {
 		r.NoLoss.Status != "inconclusive" || r.NoLoss.Verdict != want {
 		t.Errorf("status %q (%s), no-loss %+v; want aborted during no-loss, verdict %q", r.Status, r.Reason, r.NoLoss, want)
 	}
+	rebuildCheck(t, r)
 }
 
 func noNTPQuery(string) (*ntp.Response, error) { return nil, errors.New("ntp disabled in test") }

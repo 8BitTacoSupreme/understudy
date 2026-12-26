@@ -472,6 +472,7 @@ func TestLiveShadowKeepsTheLiveRate(t *testing.T) {
 	if len(left) > 0 {
 		t.Errorf("understudy- groups after the run, besides the run's own: %v", left)
 	}
+	rebuildCheck(t, r)
 }
 
 // K3: the tail falls behind. Its memory share is 16 KiB a partition (a 96 KiB budget), and the

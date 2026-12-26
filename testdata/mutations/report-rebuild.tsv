@@ -77,3 +77,13 @@ cmd/understudy/main.go	fmt.Fprintf(stderr, "understudy report: %v\\n", err)\n\t\
 cmd/understudy/main.go	"  %-16s%s\\n"	"  %-15s%s\\n"	./cmd/understudy/	unit	-run ^TestReportRebuildsAFolder$
 cmd/understudy/main.go	filepath.Clean(dir), r.SchemaVersion	fs.Arg(0), r.SchemaVersion	./cmd/understudy/	unit	-run ^TestReportRebuildsAFolder$
 cmd/understudy/main.go	report    <dir>	reports   <dir>	./cmd/understudy/	unit	-run ^TestHelpListsReport$
+
+# Task 5: real runs rebuild byte for byte (rebuild_integration_test.go's checkRebuild, through package run's hook in the shadow test). Run each 3 times.
+internal/run/result.go	`json:"value"`	`json:"-"`	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
+internal/run/result.go	`json:"value"`	`json:"-"`	./internal/run/	integration	-run ^TestLiveProductionTargetNeedsConfirmation$
+internal/run/replaymode.go	MaxHeld: groupCap(*c.Members)	MaxHeld: 0	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
+internal/report/rebuild.go	return &r, nil	r.RunID += "x"\n\treturn &r, nil	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
+# checkRebuild's other stored facts, each alone: the written and the rebuilt outputs agree on these mutants, so only the fact check kills them.
+internal/run/engine.go	maps.Clone(consume.Settings)	maps.Clone(map[string]string{})	./internal/run/	integration	-run ^TestLiveProductionTargetNeedsConfirmation$
+internal/replay/producer.go	"unlimited (RecordRetries and RecordDeliveryTimeout unset: franz-go's defaults)"	"5 (RecordRetries)"	./internal/run/	integration	-run ^TestLiveProductionTargetNeedsConfirmation$
+internal/replay/reader.go	"client.id":                 ReaderClientID,	"client.id":                 ClientID,	./internal/run/	integration	-run ^TestLiveProductionTargetNeedsConfirmation$

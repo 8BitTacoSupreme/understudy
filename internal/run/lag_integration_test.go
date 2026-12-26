@@ -94,6 +94,7 @@ func TestLiveObserveSamplesObservedGroups(t *testing.T) {
 	if r.Status != "complete" {
 		t.Fatalf("status %q (%s), want complete", r.Status, r.Reason)
 	}
+	rebuildCheck(t, r)
 	n := 0
 	for _, pt := range r.Series {
 		if pt.Source == "group:"+group && pt.Metric == "lag_records" {
