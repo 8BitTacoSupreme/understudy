@@ -123,3 +123,4 @@ cmd/understudy/main.go	p.Of.Replay.WindowRecords	0	./cmd/understudy/	unit	-run ^
 cmd/understudy/main.go	launch(p.Options(zrun.Options{}), confirmTarget,	launch(p.Options(zrun.Options{}), "",	./cmd/understudy/	unit	-run ^TestRerunPassesItsConfirmations$
 cmd/understudy/main.go	"understudy %s: --confirm takes only broker-loss\\n", name)	"understudy %s: --confirm takes only broker-loss\\n", "run")	./cmd/understudy/	unit	-run ^TestRerunUsageErrors$
 cmd/understudy/main.go	rerun     <dir>	reruns    <dir>	./cmd/understudy/	unit	-run ^TestHelpListsRerun$
+cmd/understudy/main.go	confirmTarget, zrun.Terminal(os.Stdin)	confirmTarget, os.Stdin	./cmd/understudy/	unit	-run ^TestRerunExecutesWithTheRecordedSeedTimingAndWindow$

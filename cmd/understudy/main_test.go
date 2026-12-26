@@ -311,7 +311,7 @@ func TestRerunExecutesWithTheRecordedSeedTimingAndWindow(t *testing.T) {
 	if got.Rerun == nil || got.Rerun.Replay == nil || got.Rerun.Replay.WindowRecords != 130 || got.Rerun.Cluster != "lab" {
 		t.Errorf("Options.Rerun %+v, want lab's 130 records", got.Rerun)
 	}
-	if got.Version != versionString() || got.Out != &out || got.Prompt != zrun.Terminal(os.Stdin) || got.ConfirmTarget != "" || got.ConfirmBrokerLoss {
+	if got.Version != versionString() || got.Out != &out || (got.Prompt == nil) != (zrun.Terminal(os.Stdin) == nil) || got.ConfirmTarget != "" || got.ConfirmBrokerLoss {
 		t.Errorf("Version %q, Out %v, Prompt %v, ConfirmTarget %q, ConfirmBrokerLoss %v; want this build's, stdout, the terminal and no confirmation",
 			got.Version, got.Out, got.Prompt, got.ConfirmTarget, got.ConfirmBrokerLoss)
 	}
