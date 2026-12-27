@@ -102,3 +102,5 @@ internal/run/session.go	if r.KeepUp == nil { // no step swept	if true { // no st
 internal/run/session.go	if r.KeepUp == nil { // no step swept	if false { // no step swept	./internal/run/	unit	-run ^TestSessionCloseSweepsOnlyWithoutALadder$
 internal/run/brokerloss.go	lagRule{On: s.group != nil	lagRule{On: false	./internal/run/	unit	-run ^TestBrokerLossAloneJudgesLagWhenTheGroupIsOn$
 internal/run/brokerloss.go	lagRule{On: s.group != nil	lagRule{On: true	./internal/run/	unit	-run ^TestBrokerLossAloneJudgesLagWhenTheGroupIsOn$
+# Task 4b: WithTests gives the config flags of its own, so a copy made before keeps the file's.
+internal/config/config.go	on := func(name string) *bool { b := slices.Contains(names, name); return &b }\n\tt := &c.Tests\n\tt.KeepUp.Enabled, t.CatchUp.Enabled, t.NoLoss.Enabled, t.BrokerLoss.Enabled = on("keep-up"), on("catch-up"), on("no-loss"), on("broker-loss")	on := func(name string) bool { return slices.Contains(names, name) }\n\tt := &c.Tests\n\t*t.KeepUp.Enabled, *t.CatchUp.Enabled, *t.NoLoss.Enabled, *t.BrokerLoss.Enabled = on("keep-up"), on("catch-up"), on("no-loss"), on("broker-loss")	./internal/config/	unit	-run ^TestWithTests$

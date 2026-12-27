@@ -677,9 +677,13 @@ func TestWithTests(t *testing.T) {
 	} {
 		for file, tests := range files {
 			cfg := mustLoad(t, edit(t, validMirror, "target:\n", tests+"target:\n"), benchEnv)
+			before, was := *cfg, cfg.Tests.Names() // before shares cfg's flag pointers
 			cfg.WithTests(strings.Fields(c.names))
 			if got := strings.Join(cfg.Tests.Names(), " "); got != c.on {
 				t.Errorf("%s named, a file %s: %q are on, want %q", c.names, file, got, c.on)
+			}
+			if got := before.Tests.Names(); !slices.Equal(got, was) {
+				t.Errorf("%s named, a file %s: a copy of the config from before now has %q on, want %q as before", c.names, file, got, was)
 			}
 			if got, want := cfg.KeepUpOn(), strings.HasPrefix(c.on, "keep-up"); got != want {
 				t.Errorf("%s named, a file %s: KeepUpOn() = %v, want %v", c.names, file, got, want)

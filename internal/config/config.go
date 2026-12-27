@@ -1054,7 +1054,7 @@ func (c *Config) WithCluster(name string) error {
 	return nil
 }
 
-// TestNames are the tests understudy run takes by name, in the README's order.
+// TestNames are the tests understudy run takes by name.
 var TestNames = []string{"keep-up", "catch-up", "no-loss", "broker-loss"}
 
 // CheckTestNames refuses the first of names that isn't a test's.
