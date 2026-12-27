@@ -5,11 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -327,6 +330,9 @@ func TestRerunTakesItsFolderBeforeOrAfterItsFlags(t *testing.T) {
 		if got.Rerun == nil || got.Rerun.Of.RunID != "20261226T100500Z-rr-lab" {
 			t.Errorf("run(%q): Options.Rerun %+v, want the folder's run", c.args, got.Rerun)
 		}
+		if head, _, _ := strings.Cut(out.String(), "\n"); !strings.Contains(head, "("+dir+")") {
+			t.Errorf("run(%q): first line %q, want it to name the folder as %s", c.args, head, dir)
+		}
 	}
 }
 
@@ -346,6 +352,43 @@ func TestRerunExecutesWithTheRecordedSeedTimingAndWindow(t *testing.T) {
 	if got.Version != versionString() || got.Out != &out || (got.Prompt == nil) != (zrun.Terminal(os.Stdin) == nil) || got.ConfirmTarget != "" || got.ConfirmBrokerLoss {
 		t.Errorf("Version %q, Out %v, Prompt %v, ConfirmTarget %q, ConfirmBrokerLoss %v; want this build's, stdout, the terminal and no confirmation",
 			got.Version, got.Out, got.Prompt, got.ConfirmTarget, got.ConfirmBrokerLoss)
+	}
+}
+
+// The current file's ${VAR}s come from the environment, as run's do, and --config is -c.
+func TestRerunReadsTheEnvironment(t *testing.T) {
+	dir, cfg := rerunFolder(t)
+	b, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const old = "localhost:19092"
+	if n := strings.Count(string(b), old); n != 1 {
+		t.Fatalf("the config holds %q %d times, want once", old, n)
+	}
+	if err := os.WriteFile(cfg, []byte(strings.Replace(string(b), old, "${UNDERSTUDY_TEST_HOST}:19092", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("UNDERSTUDY_TEST_HOST", "example.test")
+	got, calls := seen(t)
+	var out, errOut bytes.Buffer
+	run([]string{"rerun", dir, "--config", cfg, "--cluster", "lab2"}, &out, &errOut)
+	if *calls != 1 {
+		t.Fatalf("execute was called %d times, stderr %q; want the rerun to reach it", *calls, errOut.String())
+	}
+	if b := got.Config.TargetCluster().Brokers; len(b) != 1 || b[0] != "example.test:19092" {
+		t.Errorf("brokers %v, want [example.test:19092]", b)
+	}
+}
+
+// run's config file reaches the engine: run.json's config_path and report.md's Reproduce line name it.
+func TestRunPassesItsConfigPath(t *testing.T) {
+	_, cfg := rerunFolder(t)
+	got, _ := seen(t)
+	var out, errOut bytes.Buffer
+	run([]string{"run", "-c", cfg}, &out, &errOut)
+	if got.ConfigPath != cfg {
+		t.Errorf("ConfigPath %q, want %q (stderr %q)", got.ConfigPath, cfg, errOut.String())
 	}
 }
 
@@ -433,12 +476,70 @@ func TestRerunWritesANewFolderAndLeavesTheOriginal(t *testing.T) {
 
 func TestRerunPassesItsConfirmations(t *testing.T) {
 	dir, cfg := rerunFolder(t)
-	got, _ := seen(t)
+	for _, args := range [][]string{
+		{"rerun", dir, "-c", cfg, "--confirm-target=lab", "--confirm", "broker-loss"},
+		{"rerun", "--confirm-target=lab", "--confirm", "broker-loss", "-c", cfg, dir},
+	} {
+		got, _ := seen(t)
+		var out, errOut bytes.Buffer
+		code := run(args, &out, &errOut)
+		if code != 1 || got.ConfirmTarget != "lab" || !got.ConfirmBrokerLoss || got.Rerun == nil {
+			t.Errorf("run(%q): exit %d, ConfirmTarget %q, ConfirmBrokerLoss %v, Rerun %+v, stderr %q; want lab, true and the folder's run",
+				args, code, got.ConfirmTarget, got.ConfirmBrokerLoss, got.Rerun, errOut.String())
+		}
+	}
+}
+
+// A rerun ends with run's exit codes: 3 when a signal aborted it, 1 when preflight refused it,
+// as when the source no longer holds the window.
+func TestRerunExitCodes(t *testing.T) {
+	dir, cfg := rerunFolder(t)
+	t.Cleanup(func() { execute = zrun.Execute })
+	refusal := fmt.Errorf("%w: the source no longer holds the window", zrun.ErrPreflight)
+	for _, c := range []struct {
+		status string
+		err    error
+		code   int
+		says   string // on stderr
+	}{
+		{"aborted", nil, 3, ""},
+		{"failed", refusal, 1, refusal.Error() + "\n"},
+	} {
+		execute = func(_ context.Context, o zrun.Options) (*zrun.Result, error) {
+			return &zrun.Result{SchemaVersion: zrun.ResultSchemaVersion, RunID: "r-" + c.status, Status: c.status, Config: o.Config}, c.err
+		}
+		var out, errOut bytes.Buffer
+		code := run([]string{"rerun", dir, "-c", cfg}, &out, &errOut)
+		if code != c.code || errOut.String() != c.says || !strings.Contains(out.String(), "\n"+c.status+": results in ") {
+			t.Errorf("%s: exit %d, stdout %q, stderr %q; want %d, the results folder and %q", c.status, code, out.String(), errOut.String(), c.code, c.says)
+		}
+	}
+}
+
+// Ctrl-C cancels the context the run gets, so it stops sending load and writes what it has.
+func TestRerunSignalReachesTheRun(t *testing.T) {
+	dir, cfg := rerunFolder(t)
+	// This test hears the signal too, so if rerun doesn't, the test fails rather than be killed.
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, os.Interrupt)
+	defer signal.Stop(sigs)
+	ended := false
+	execute = func(ctx context.Context, _ zrun.Options) (*zrun.Result, error) {
+		if err := syscall.Kill(os.Getpid(), syscall.SIGINT); err != nil {
+			t.Error(err)
+		}
+		select {
+		case <-ctx.Done():
+			ended = true
+		case <-time.After(3 * time.Second):
+		}
+		return nil, errors.New("stopped by the test")
+	}
+	t.Cleanup(func() { execute = zrun.Execute })
 	var out, errOut bytes.Buffer
-	code := run([]string{"rerun", dir, "-c", cfg, "--confirm-target=lab", "--confirm", "broker-loss"}, &out, &errOut)
-	if code != 1 || got.ConfirmTarget != "lab" || !got.ConfirmBrokerLoss || got.Rerun == nil {
-		t.Errorf("exit %d, ConfirmTarget %q, ConfirmBrokerLoss %v, Rerun %+v, stderr %q; want lab, true and the folder's run",
-			code, got.ConfirmTarget, got.ConfirmBrokerLoss, got.Rerun, errOut.String())
+	run([]string{"rerun", dir, "-c", cfg}, &out, &errOut)
+	if !ended {
+		t.Errorf("SIGINT didn't end the run's context within 3 s (stderr %q)", errOut.String())
 	}
 }
 

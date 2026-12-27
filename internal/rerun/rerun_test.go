@@ -325,6 +325,7 @@ func TestPrepareHashesToTheRecordedTest(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "out")
 	cur := current(t, recordedWith(t,
 		"name: rr\n", "name: something-else\n",
+		"  mode: mirror\n", "  mode: mirror\n  cluster: lab2\n",
 		"bootstrap: localhost:9092\n", "bootstrap: other-host:9092\n",
 		"target:\n", "  other:\n    bootstrap: other-host:29092\n    security:\n      protocol: PLAINTEXT\ntarget:\n",
 		`allowClusterIds: ["MkU3OEVBNTcwNTJENDM2Qk"]`+"\n", `allowClusterIds: ["other-id"]`+"\n  observeGroups: [orders-app]\n",
@@ -383,9 +384,9 @@ func TestPreparePinsTheSourceUnderCluster(t *testing.T) {
 			t.Fatalf("Load must accept a file that doesn't use lab: %v", err)
 		}
 		p, err := prepare(t, folder(t, recorded(t)), cur, "lab2")
-		const want = "clusters.lab.bootstrap: ${UNDERSTUDY_TEST_UNSET_9} is not set"
-		if p != nil || err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("Prepare = %v, %v; want a refusal containing %q", p, err, want)
+		want := cur + ": --cluster lab2: clusters.lab.bootstrap: ${UNDERSTUDY_TEST_UNSET_9} is not set"
+		if p != nil || err == nil || err.Error() != want {
+			t.Errorf("Prepare = %v, %v; want the refusal %q", p, err, want)
 		}
 	})
 }
@@ -458,6 +459,12 @@ func TestPrepareRefuses(t *testing.T) {
 			`{p}: test_hash is "abc123", not a SHA-256 in lowercase hex: it was likely edited by hand`, false},
 		{"cluster_hash in capitals", from(func(r *run.Result) { r.ClusterHash = capitals }),
 			`{p}: cluster_hash is "` + capitals + `", not a SHA-256 in lowercase hex: it was likely edited by hand`, false},
+
+		// The current file, which must load whole: its own window too, which a rerun doesn't use.
+		{"a current file that doesn't load", func(t *testing.T) (string, string, string) {
+			return folder(t, recorded(t)), current(t, recordedWith(t, "2026-12-26T10:00:10Z", "${UNDERSTUDY_TEST_UNSET_9}")), ""
+		}, "{cfg}:\n  source.window.to: ${UNDERSTUDY_TEST_UNSET_9} is not set\n" +
+			`  source.window.to: "${UNDERSTUDY_TEST_UNSET_9}" is not an RFC 3339 date-time`, false},
 
 		// The clusters.
 		{"unknown --cluster", func(t *testing.T) (string, string, string) {

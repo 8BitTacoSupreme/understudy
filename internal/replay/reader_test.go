@@ -401,14 +401,18 @@ func TestOutsideNamesTheFirstRangeTheLogNoLongerHolds(t *testing.T) {
 		{"a[0]'s start failed to list", func(lo, _ kadm.ListedOffsets) {
 			set(lo, "a", 0, func(o *kadm.ListedOffset) { o.Err = errors.New("boom") })
 		}, "a[0]: boom"},
+		{"a[0]'s end failed to list", func(_, hi kadm.ListedOffsets) {
+			set(hi, "a", 0, func(o *kadm.ListedOffset) { o.Err = errors.New("boom") })
+		}, "a[0]: boom"},
 		{"b[0] missing from the end offsets", func(_, hi kadm.ListedOffsets) { delete(hi["b"], 0) }, "b[0]: not listed"},
+		{"b[0] missing from the start offsets", func(lo, _ kadm.ListedOffsets) { delete(lo["b"], 0) }, "b[0]: not listed"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			// a[1]'s empty range lies below its log start, 9.
 			lo := kadm.ListedOffsets{
 				"a": {0: {Topic: "a", Partition: 0, Offset: 0}, 1: {Topic: "a", Partition: 1, Offset: 9}},
-				"b": {0: {Topic: "b", Partition: 0, Offset: 0}},
+				"b": {0: {Topic: "b", Partition: 0, Offset: 10}}, // where b[0]'s range starts
 			}
 			hi := kadm.ListedOffsets{
 				"a": {0: {Topic: "a", Partition: 0, Offset: 300}, 1: {Topic: "a", Partition: 1, Offset: 50}},

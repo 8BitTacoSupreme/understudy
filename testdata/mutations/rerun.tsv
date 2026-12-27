@@ -54,6 +54,16 @@ internal/replay/reader.go	if r.Start < s.Offset || r.End > e.Offset {	if r.End >
 internal/replay/reader.go	if r.Start < s.Offset || r.End > e.Offset {	if r.Start < s.Offset {	./internal/replay/	unit	-run ^TestOutsideNamesTheFirstRangeTheLogNoLongerHolds$
 internal/replay/reader.go	if !sok || !eok {	if false && (!sok || !eok) {	./internal/replay/	unit	-run ^TestOutsideNamesTheFirstRangeTheLogNoLongerHolds$
 internal/kadmin/kadmin.go	`json:"-"`	`json:"id"`	./internal/kadmin/	unit	-run ^TestTopicIDStaysOutOfRunJSON$
+# Two topics or routes: every one is checked, in any order the config lists them, and the ID before the partitions.
+internal/run/rerun.go	slices.Sort(now)	_ = now	./internal/run/	unit	-run ^TestRecordedSourceChecksEveryTopic$
+internal/run/rerun.go	range src.Topics { // config order	range src.Topics[:1] { // config order	./internal/run/	unit	-run ^TestRecordedSourceChecksEveryTopic$
+internal/run/rerun.go	if id := rp.SourceTopicIDs[t.Name]; t.ID != id {	if id := rp.SourceTopicIDs[t.Name]; t.ID != id && slices.Equal(slices.Sorted(maps.Keys(rp.WindowOffsets[t.Name])), t.Partitions) {	./internal/run/	unit	-run ^TestRecordedSourceChecksEveryTopic$
+internal/run/rerun.go	if old.Source == rt.Source && old.TargetPartitions	if old.TargetPartitions	./internal/run/	unit	-run ^TestRerunNotes$
+internal/run/rerun.go	for _, rt := range routes {	for _, rt := range routes[:1] {	./internal/run/	unit	-run ^TestRerunNotes$
+# A range may start at its log start; an offset that wasn't listed, or whose listing failed, is refused at either end.
+internal/replay/reader.go	r.Start < s.Offset	r.Start <= s.Offset	./internal/replay/	unit	-run ^TestOutsideNamesTheFirstRangeTheLogNoLongerHolds$
+internal/replay/reader.go	if err := errors.Join(s.Err, e.Err); err != nil {	if err := errors.Join(s.Err); err != nil {	./internal/replay/	unit	-run ^TestOutsideNamesTheFirstRangeTheLogNoLongerHolds$
+internal/replay/reader.go	if !sok || !eok {	_ = sok\n\t\t\tif !eok {	./internal/replay/	unit	-run ^TestOutsideNamesTheFirstRangeTheLogNoLongerHolds$
 
 # Task 4: internal/rerun's overlay, Prepare's refusals in R10's order, and Options. The tests call Prepare through
 # their helper prepare, which turns a panic into t.Fatalf: a nil guard taken out (no config, no window, no keep_up, no
@@ -104,6 +114,12 @@ internal/rerun/rerun.go	if err := ov.WithCluster(target); err != nil {	if err :=
 internal/rerun/rerun.go	ov := overlay(r.Config, cur, src, target)	ov := overlay(cur, cur, src, target)	./internal/rerun/	unit	-run ^TestPrepareHashesToTheRecordedTest$
 internal/rerun/rerun.go	ov.Clusters = cur.Clusters	// ov.Clusters = cur.Clusters	./internal/rerun/	unit	-run ^TestPrepareTakesClustersFromTheCurrentConfig$
 internal/rerun/rerun.go	ConfigPath: configPath}	ConfigPath: p}	./internal/rerun/	unit	-run ^TestPrepareTakesClustersFromTheCurrentConfig$
+# The current file: its own source.cluster loses to the recorded one, it must load, and each refusal names it.
+internal/rerun/rerun.go	src := rp.SourceCluster	src := cmp.Or(cur.Source.Cluster, rp.SourceCluster)	./internal/rerun/	unit	-run ^TestPrepareHashesToTheRecordedTest$
+internal/rerun/rerun.go	config.Load(configPath, lookup)\n\tif err != nil {\n\t\treturn nil, err\n	config.Load(configPath, lookup)\n\tif err != nil {\n\t\treturn nil, fmt.Errorf("the config file doesn't load")\n	./internal/rerun/	unit	-run ^TestPrepareRefuses$
+internal/rerun/rerun.go	return nil, fmt.Errorf("%s: %w", configPath, err)	return nil, err	./internal/rerun/	unit	-run ^TestPreparePinsTheSourceUnderCluster$
+# What config.Hash leaves out is what the overlay takes from the current file.
+internal/config/config.go	id.Output = Output{}	_ = Output{}	./internal/rerun/	unit	-run ^TestOverlayTakesEachFieldFromOneSide$
 # An aborted or failed run is accepted: no jitter needs no seed, no conditions are no jitter, and a run that stopped
 # before keep-up keeps the caller's timing and seeds nothing (TestPrepareAcceptsAbortedAndFailedRuns).
 internal/rerun/rerun.go	cd != nil && cd.JitterMs > 0 {	cd != nil && cd.JitterMs >= 0 {	./internal/rerun/	unit	-run ^TestPrepareAcceptsAbortedAndFailedRuns$/^failed_before_keep-up$
@@ -145,14 +161,28 @@ cmd/understudy/main.go	fs.Lookup("cluster").Usage = "key of clusters to run agai
 cmd/understudy/main.go	The test comes from <dir>/run.json, the clusters from the config file (-c).	The clusters come from the config file (-c).	./cmd/understudy/	unit	-run ^TestRerunHelpExplainsItsFlags$
 cmd/understudy/main.go	got %d arguments\\n%s\\n", len(dirs), line)\n	got %d arguments\\n", len(dirs))\n\t\tfs.Usage()\n	./cmd/understudy/	unit	-run ^TestRerunHelpExplainsItsFlags$
 cmd/understudy/main.go	confirmTarget, zrun.Terminal(os.Stdin)	confirmTarget, os.Stdin	./cmd/understudy/	unit	-run ^TestRerunExecutesWithTheRecordedSeedTimingAndWindow$
+# The environment and --config reach Prepare, and run's own config path reaches the engine.
+internal/rerun/rerun.go	config.Load(configPath, lookup)	config.Load(configPath, nil)	./cmd/understudy/	unit	-run ^TestRerunReadsTheEnvironment$
+cmd/understudy/main.go	p, err := rerun.Prepare(dirs[0], path, cluster, os.LookupEnv)	p, err := rerun.Prepare(dirs[0], path, cluster, nil)	./cmd/understudy/	unit	-run ^TestRerunReadsTheEnvironment$
+cmd/understudy/main.go	fs.StringVar(path, "config", 	fs.StringVar(path, "conf", 	./cmd/understudy/	unit	-run ^TestRerunReadsTheEnvironment$
+cmd/understudy/main.go	return launch(zrun.Options{Config: cfg, ConfigPath: path}, confirmTarget	_ = path\n\treturn launch(zrun.Options{Config: cfg}, confirmTarget	./cmd/understudy/	unit	-run ^TestRunPassesItsConfigPath$
+# Flags before the folder are kept, and the first line names the folder cleaned.
+cmd/understudy/main.go	dirs = append(dirs, fs.Arg(0))	dirs, confirmTarget, confirmTest = append(dirs, fs.Arg(0)), "", ""	./cmd/understudy/	unit	-run ^TestRerunPassesItsConfirmations$
+cmd/understudy/main.go	filepath.Clean(dirs[0]), p.Of	dirs[0], p.Of	./cmd/understudy/	unit	-run ^TestRerunTakesItsFolderBeforeOrAfterItsFlags$
+# How a rerun ends: 3 when aborted, 1 when preflight refused it, and a signal reaches the run.
+cmd/understudy/main.go	case r.Status == "aborted":\n\t\treturn 3	case r.Status == "aborted":\n\t\treturn 0	./cmd/understudy/	unit	-run ^TestRerunExitCodes$
+cmd/understudy/main.go	case errors.Is(err, zrun.ErrPreflight):\n\t\tfmt.Fprintln(stderr, err)\n\t\treturn 1	case errors.Is(err, zrun.ErrPreflight):\n\t\tfmt.Fprintln(stderr, err)\n\t\treturn 0	./cmd/understudy/	unit	-run ^TestRerunExitCodes$
+cmd/understudy/main.go	execute(ctx, o)	execute(context.WithoutCancel(ctx), o)	./cmd/understudy/	unit	-run ^TestRerunSignalReachesTheRun$
 
 # Task 6: the live known answers. These rows cover the preflight wiring no unit test reaches: the topic IDs recorded,
-# the recorded source and window checked, the notes printed, and kadmin's ID. On an untouched topic the window's
-# timestamps resolve to the recorded offsets, so the "rr != nil && false" row dies on the missing rerun pass check alone.
+# the recorded source and window checked, the notes printed, and kadmin's ID. TestLiveRerunRepeatsTheRecordedWindow
+# adds a record inside the window after the original run, so timestamps resolve to one record more than was recorded:
+# the "rr != nil && false" row and the "return rs, nil" row, which keeps the pass check, both die on the window.
 internal/run/replaymode.go	SourceTopicIDs: topicIDs(src),	SourceTopicIDs: nil,	./internal/rerun/	integration	-run ^TestLiveRerunRepeatsTheRecordedWindow$
 internal/run/replaymode.go	if err := recordedSource(rr.Replay, srcKey, src); err != nil {	if err := recordedSource(rr.Replay, srcKey, src); false {	./internal/rerun/	integration	-run ^TestLiveRerunRefusesWhatTheSourceNoLongerHolds$
 internal/run/replaymode.go	if err := replay.CheckRanges(ctx, srcAdm, rs); err != nil {	if err := replay.CheckRanges(ctx, srcAdm, rs); false {	./internal/rerun/	integration	-run ^TestLiveRerunRefusesWhatTheSourceNoLongerHolds$
 internal/run/replaymode.go	if rr := e.o.Rerun; rr != nil {	if rr := e.o.Rerun; rr != nil && false {	./internal/rerun/	integration	-run ^TestLiveRerunRepeatsTheRecordedWindow$
+internal/run/replaymode.go	return rs, nil	rs, _, err := replay.WindowOffsets(ctx, srcAdm, names, from, to)\n\t\treturn rs, err	./internal/rerun/	integration	-run ^TestLiveRerunRepeatsTheRecordedWindow$
 internal/run/replaymode.go	rerunNotes(rr, cfg, e.r.ClusterHash, src.ClusterID, dst.ClusterID, a.Routes())	[]string(nil)	./internal/rerun/	integration	-run ^TestLiveRerunOnAnotherClusterKey$
 internal/replay/reader.go	return outside(rs, start, end)	return outside(nil, start, end)	./internal/rerun/	integration	-run ^TestLiveRerunRefusesWhatTheSourceNoLongerHolds$
 internal/kadmin/kadmin.go	ID: td.ID.String()	ID: ""	./internal/kadmin/	integration	-run ^TestLiveDescribeAndTunings$

@@ -28,9 +28,11 @@ import (
 
 	"github.com/beevik/ntp"
 	"github.com/twmb/franz-go/pkg/kadm"
+	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/8BitTacoSupreme/understudy/internal/config"
+	"github.com/8BitTacoSupreme/understudy/internal/replay"
 	"github.com/8BitTacoSupreme/understudy/internal/report"
 	"github.com/8BitTacoSupreme/understudy/internal/run"
 )
@@ -65,16 +67,23 @@ func labMirror(t *testing.T, name, conditions, multiples string) (cfgPath, body,
 	adm = kadm.NewClient(cl)
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 36)
 	src, dst = "understudy-it-rerun-src-"+suffix, "understudy-it-rerun-dst-"+suffix
-	if res, err := adm.CreateTopics(ctx, 3, 1, nil, src, dst); err != nil || res.Error() != nil {
-		t.Fatalf("create topics: %v %v", err, res.Error())
-	}
+	// Before the create, which can fail with one topic made: the other is then unknown here.
 	t.Cleanup(func() {
 		cctx, ccancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer ccancel()
-		if res, err := adm.DeleteTopics(cctx, src, dst); err != nil || res.Error() != nil {
-			t.Errorf("cleanup: deleting topics %s, %s: %v %v", src, dst, err, res.Error())
+		res, err := adm.DeleteTopics(cctx, src, dst)
+		if err != nil {
+			t.Errorf("cleanup: deleting topics %s, %s: %v", src, dst, err)
+		}
+		for _, d := range res.Sorted() {
+			if d.Err != nil && !errors.Is(d.Err, kerr.UnknownTopicOrPartition) {
+				t.Errorf("cleanup: deleting topic %s: %v", d.Topic, d.Err)
+			}
 		}
 	})
+	if res, err := adm.CreateTopics(ctx, 3, 1, nil, src, dst); err != nil || res.Error() != nil {
+		t.Fatalf("create topics: %v %v", err, res.Error())
+	}
 	from := time.Now().Add(-time.Hour).Truncate(time.Second)
 	for i := range seedSeconds * seedRate {
 		v := make([]byte, 100)
@@ -173,6 +182,35 @@ func original(t *testing.T, cfgPath string) (*run.Result, string) {
 	return r, dir
 }
 
+// addToWindow produces one more record to src, stamped inside r's window, and returns how many
+// records the window's timestamps now resolve to.
+func addToWindow(t *testing.T, adm *kadm.Client, r *run.Result, src string) int64 {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	from, err := time.Parse(time.RFC3339, r.Config.Source.Window.From)
+	if err != nil {
+		t.Fatal(err)
+	}
+	to, err := time.Parse(time.RFC3339, r.Config.Source.Window.To)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cl, err := kgo.NewClient(kgo.SeedBrokers(strings.Split(os.Getenv("UNDERSTUDY_IT_BOOTSTRAP"), ",")...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	if err := cl.ProduceSync(ctx, &kgo.Record{Topic: src, Value: []byte("late"), Timestamp: from.Add(to.Sub(from) / 2)}).FirstErr(); err != nil {
+		t.Fatal(err)
+	}
+	now, _, err := replay.WindowOffsets(ctx, adm, []string{src}, from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return now.Offsets()
+}
+
 // endSum is the sum of topic's end offsets: every record ever sent to it.
 func endSum(t *testing.T, adm *kadm.Client, topic string) int64 {
 	t.Helper()
@@ -259,11 +297,12 @@ func stepAt(r *run.Result, m float64) *run.Step {
 }
 
 // Known answer (G1, B1): a run with jitter and a pause, rerun from its folder, replays the same
-// offsets with the same seed and timing, and its pause holds the same records at every
-// multiple both reached. The step totals agree to 2 s of the rate: they are counted by
-// wall-clock second. The original's folder is not touched.
+// offsets with the same seed and timing, although the source has since gained a record in the
+// window, and its pause holds the same records at every multiple both reached. The step totals
+// agree to 2 s of the rate: they are counted by wall-clock second. The original's folder is
+// not touched.
 func TestLiveRerunRepeatsTheRecordedWindow(t *testing.T) {
-	cfgPath, _, src, _, _ := labMirror(t, "it-rerun", "    jitterMs: 20\n    events:\n      - at: 8s\n        pause: 3s\n", "[1, 2]")
+	cfgPath, _, src, _, adm := labMirror(t, "it-rerun", "    jitterMs: 20\n    events:\n      - at: 8s\n        pause: 3s\n", "[1, 2]")
 	orig, dir := original(t, cfgPath)
 	if orig.KeepUp.Seed == nil || *orig.KeepUp.Seed == 0 {
 		t.Fatal("the original recorded no seed, or 0: want the one preflight drew")
@@ -274,6 +313,11 @@ func TestLiveRerunRepeatsTheRecordedWindow(t *testing.T) {
 	before := files(t, dir)
 	if len(before) < 2 {
 		t.Fatalf("the original's folder holds %d files, want run.json and what is derived from it", len(before))
+	}
+	// From here the window's timestamps resolve to one record more than was recorded, so an
+	// equal window below shows that the recorded offsets were used.
+	if n := addToWindow(t, adm, orig, src); n != seedSeconds*seedRate+1 {
+		t.Fatalf("with one record added, the window's timestamps resolve to %d records, want %d", n, seedSeconds*seedRate+1)
 	}
 
 	p, err := Prepare(dir, cfgPath, "", os.LookupEnv)
@@ -318,8 +362,6 @@ func TestLiveRerunRepeatsTheRecordedWindow(t *testing.T) {
 	if r.RerunOf == nil || *r.RerunOf != want {
 		t.Errorf("rerun_of %+v, want %+v", r.RerunOf, want)
 	}
-	// On an untouched topic the window's timestamps resolve to the same offsets, so only this
-	// check says the recorded ones were used.
 	holds := fmt.Sprintf("the source still holds run %s's window: 2000 records at its recorded offsets", orig.RunID)
 	if got := rerunChecks(r, "pass"); len(got) != 1 || !strings.Contains(got[0], holds) {
 		t.Errorf("rerun pass checks %q, want one saying %q", got, holds)

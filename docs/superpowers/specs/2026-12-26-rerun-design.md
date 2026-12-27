@@ -8,7 +8,7 @@ The README promises `understudy rerun results/<run>/`: "Repeats a past run exact
 - after a change to the target cluster (a tuning, a broker upgrade, more partitions);
 - on another cluster in the config (`--cluster`), so two clusters are judged on identical data.
 
-"Exactly" means the same records in the same order, with the same jitter draws and the same configured events. The target's behaviour, and therefore the results, are free to differ. That difference is what the rerun is for.
+"Exactly" means the same records in the same order within each source partition, with the same jitter draws and the same configured events. The target's behaviour, and therefore the results, are free to differ. That difference is what the rerun is for.
 
 ## What exists (recon on main 7588c38)
 
@@ -89,7 +89,7 @@ A run that aborted or failed after preflight can be rerun, because its window an
 - **The source** is pinned to `replay.source_cluster`, the recorded resolved source key. It does not follow `--cluster`. The key must exist in the current config, or the rerun is refused naming it.
 - **Loading.** The current config is loaded with `config.Load`, as `run` loads it, so its own fields must be valid. Then the overlay is applied, `source.cluster` is pinned, and `WithCluster(<target>)` is called. That surfaces the pinned clusters' unset variables and rechecks replay-into-source.
 - **The test hash.** The overlaid config's `Hash()` must equal `test_hash`, or the rerun is refused ("the recorded test hashes to X with this build; the folder says Y"). A panic while hashing a hand-edited config becomes a refusal, as in `report`.
-- **Read load moves.** When the original read and wrote one cluster (the recorded `replay.same_cluster`, under one key or two) and the rerun writes to another, it reports "the original read and wrote <was>; this rerun reads <src> and writes <tgt>, so the read load is no longer on the target"; under a third key for that same cluster it reports that the reads are still load on the target. It is reported, not refused.
+- **Read load moves.** When the original read and wrote one cluster (the recorded `replay.same_cluster`, under one key or two) and the rerun writes to another, it reports "the original read and wrote <was>; this rerun reads <src> and writes <tgt>, so the read load is no longer on the target"; under another key for that same cluster it reports that the reads are still load on the target. It is reported, not refused.
 - **Partition counts.** When the target's partition counts differ from the recorded `routes`, the rerun reports it: records, keyed ones included, can then land on other target partitions than in the original. So "exactly" covers what is sent and its order within each source partition, not which target partition a record lands in.
 - **A pinned broker.** If `tests.brokerLoss.broker` names a broker that isn't on the new target, preflight's broker-loss check fails, as it would for `run`. The id is part of the hash.
 - **Live source check.** At preflight, the source cluster's live ID must equal `replay.source_cluster_id`, or the rerun is refused ("the recorded window belongs to cluster X; source <key> is cluster Y").
