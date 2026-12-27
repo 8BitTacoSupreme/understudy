@@ -82,9 +82,12 @@ type Broker struct {
 	Rack string `json:"rack,omitempty"`
 }
 
-// Topic is one target topic's layout.
+// Topic is one topic's layout.
 type Topic struct {
-	Name              string  `json:"name"`
+	Name string `json:"name"`
+	// ID is the topic's ID (kadm's TopicID.String(), base64), for replay.source_topic_ids;
+	// json:"-" keeps preflight.cluster as schema 12 wrote it. A broker without IDs gives the zero ID.
+	ID                string  `json:"-"`
 	Partitions        []int32 `json:"partitions"`
 	ReplicationFactor int     `json:"replication_factor"`
 	Leaders           []int32 `json:"leaders"` // per partition, same order as Partitions
@@ -122,7 +125,7 @@ func Describe(ctx context.Context, adm *kadm.Client, topics []string) (*Cluster,
 			}
 			return nil, fmt.Errorf("topic %s: %s", name, e)
 		}
-		t := Topic{Name: name}
+		t := Topic{Name: name, ID: td.ID.String()}
 		for _, p := range td.Partitions.Sorted() {
 			t.Partitions = append(t.Partitions, p.Partition)
 			t.Leaders = append(t.Leaders, p.Leader)

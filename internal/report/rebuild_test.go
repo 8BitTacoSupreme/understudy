@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -98,6 +99,11 @@ func goldenFixtures() []struct {
 	odd.Config.Target.ObserveGroups = []string{"orders-<eu>"}
 	odd.ObservedGroups = []run.ObservedGroup{{Group: "orders-<eu>", LagGrowthPerMin: ok(12), LagLast: unknown("no samples")}}
 
+	mirrorRerun := keepUpSample()
+	mirrorRerun.RerunOf = &run.RerunOf{RunID: "20261226T101500Z-m2-keepup-laptop-docker", RunJSONSHA256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"}
+	mirrorRerun.Replay.SourceTopicIDs = map[string]string{"users": "q7Lb3kKZTq2bWlvqVYcWYQ=="}
+	mirrorRerun.Preflight.Checks = []run.Check{{Name: "rerun", Status: "warn", Detail: "the original read and wrote laptop-docker; this rerun reads laptop-docker and writes linode, so the read load is no longer on the target"}}
+
 	return []struct {
 		name string
 		r    *run.Result
@@ -114,6 +120,7 @@ func goldenFixtures() []struct {
 		{"shadow aborted", shadowAborted},
 		{"shadow failed", shadowFailed},
 		{"observe odd values", odd},
+		{"mirror rerun", mirrorRerun},
 	}
 }
 
@@ -177,7 +184,7 @@ func removeDerived(t *testing.T, dir string) {
 // editRunJSON loads dir/run.json, edits it and writes it back as Write would.
 func editRunJSON(t *testing.T, dir string, edit func(*run.Result)) {
 	t.Helper()
-	r, err := load(dir)
+	r, err := reportReader.Load(dir)
 	if err != nil || r == nil {
 		t.Fatalf("load(%s) = %v, %v", dir, r, err)
 	}
@@ -361,13 +368,73 @@ func TestRebuildIsByteForByte(t *testing.T) {
 	}
 }
 
+// slug is a fixture's name as a folder name: "mirror, every test" is "mirror-every-test".
+func slug(name string) string {
+	return strings.Trim(regexp.MustCompile(`[^a-z0-9]+`).ReplaceAllString(strings.ToLower(name), "-"), "-")
+}
+
+// 6.2 D2: testdata/schema-12 holds each fixture as 6.1's build (main 7588c38, schema 12)
+// wrote it. This build must rebuild them byte for byte, so these bytes are never regenerated
+// by a later build.
+func TestRebuildsSchema12FoldersByteForByte(t *testing.T) {
+	var want []string
+	for _, fx := range goldenFixtures() {
+		if fx.name != "mirror rerun" { // schema 12 has no rerun_of
+			want = append(want, filepath.Join("testdata", "schema-12", slug(fx.name)))
+		}
+	}
+	slices.Sort(want)
+	dirs, err := filepath.Glob("testdata/schema-12/*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(dirs) != 12 || !slices.Equal(dirs, want) {
+		t.Fatalf("schema-12 folders = %v, want %v", dirs, want)
+	}
+	for _, d := range dirs {
+		t.Run(filepath.Base(d), func(t *testing.T) {
+			c := copyDir(t, d)
+			got, states, err := Rebuild(c)
+			if err != nil || got == nil {
+				t.Fatalf("Rebuild(a copy) = %v, %v", got, err)
+			}
+			if got.SchemaVersion != 12 {
+				t.Errorf("schema_version = %d, want 12", got.SchemaVersion)
+			}
+			if want := statesOf(Same); !slices.Equal(states, want) {
+				t.Errorf("Rebuild(a copy) states = %v, want %v", states, want)
+			}
+			sameBytes(t, Files, d, c)
+
+			c2 := copyDir(t, d)
+			removeDerived(t, c2)
+			if _, states, err := Rebuild(c2); err != nil || !slices.Equal(states, statesOf(Written)) {
+				t.Errorf("Rebuild(run.json alone) = %v, %v; want every file written", states, err)
+			}
+			sameBytes(t, Files, d, c2)
+
+			r, err := reportReader.Load(d)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err := json.MarshalIndent(r, "", "  ")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := readFile(t, filepath.Join(d, "run.json")); !bytes.Equal(append(b, '\n'), want) {
+				t.Errorf("run.json re-encoded differs, at %s", firstDiff(want, append(b, '\n')))
+			}
+		})
+	}
+}
+
 // D5: decoding the written run.json and encoding it again gives its bytes, so the decode
 // loses nothing that is in the file.
 func TestRunJSONRoundTripsLosslessly(t *testing.T) {
 	for _, fx := range goldenFixtures() {
 		t.Run(fx.name, func(t *testing.T) {
 			a := writeFixture(t, fx.r)
-			r, err := load(a)
+			r, err := reportReader.Load(a)
 			if err != nil || r == nil {
 				t.Fatalf("load = %v, %v", r, err)
 			}
@@ -669,8 +736,8 @@ func TestRebuildRefuses(t *testing.T) {
 		{name: "no version", setup: file(`{"status": "complete"}`),
 			exact: "<p>: has no schema_version: it isn't a run.json Understudy wrote"},
 		{name: "version as a string", setup: file(`{"schema_version": "12"}`), prefix: "<p>: schema_version isn't a number: "},
-		{name: "newer, with a new field", setup: file(`{"schema_version": 13, "observer_v2": {}}`),
-			exact: "<p>: schema_version 13 was written by a newer Understudy: this build rebuilds schema 12 only"},
+		{name: "newer, with a new field", setup: file(`{"schema_version": 14, "observer_v2": {}}`),
+			exact: "<p>: schema_version 14 was written by a newer Understudy: this build rebuilds schemas 12 and 13 only"},
 		{name: "older", setup: file(`{"schema_version": 11}`),
 			exact: "<p>: schema_version 11 predates schema 12, which first holds every fact the outputs state; this build doesn't rebuild it, and its own outputs are still in the folder"},
 		{name: "unknown top-level field", setup: written("observe complete", withField(func(m map[string]any) { m["observer_v2"] = map[string]any{} })),
@@ -720,6 +787,78 @@ func TestRebuildRefuses(t *testing.T) {
 				t.Errorf("%s: existed %v before the rebuild, %v after", dir, statBefore == nil, statAfter == nil)
 			}
 		})
+	}
+}
+
+func TestSchemaList(t *testing.T) {
+	for _, c := range []struct {
+		vs   []int
+		want string
+	}{
+		{[]int{13}, "schema 13"},
+		{[]int{12, 13}, "schemas 12 and 13"},
+		{[]int{11, 12, 13}, "schemas 11, 12 and 13"},
+	} {
+		if got := schemaList(c.vs); got != c.want {
+			t.Errorf("schemaList(%v) = %q, want %q", c.vs, got, c.want)
+		}
+	}
+}
+
+// A Reader's refusals name its own command, verb and accepted schemas: rerun reads 13 only,
+// report 12 and 13.
+func TestReaderNamesItsCommandAndSchemas(t *testing.T) {
+	rr := Reader{Cmd: "rerun", Verb: "rerun", Schemas: []int{13}, Older: "which first records the source topic IDs a rerun checks"}
+	loads := func(name string, rd Reader, dir string, version int) {
+		t.Helper()
+		if r, err := rd.Load(dir); err != nil || r == nil || r.SchemaVersion != version {
+			t.Errorf("%s: Load = %v, %v; want schema %d", name, r, err, version)
+		}
+	}
+	refuses := func(name, dir, want string) {
+		t.Helper()
+		if r, err := rr.Load(dir); r != nil || err == nil || err.Error() != want {
+			t.Errorf("%s: Load = %v, %v\nwant the refusal %q", name, r, err, want)
+		}
+	}
+	runJSON := func(dir string) string { return filepath.Join(dir, "run.json") }
+	holding := func(body string) string {
+		t.Helper()
+		dir := t.TempDir()
+		if err := os.WriteFile(runJSON(dir), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+
+	dir := writeFixture(t, fixture(t, "observe complete"))
+	loads("rerun at 13", rr, dir, 13)
+	loads("report at 13", reportReader, dir, 13)
+
+	old := writeFixture(t, fixture(t, "observe complete"))
+	editRunJSON(t, old, func(r *run.Result) { r.SchemaVersion = 12 })
+	loads("report at 12", reportReader, old, 12)
+	refuses("older", old, runJSON(old)+": schema_version 12 predates schema 13, which first records the source topic IDs a rerun checks")
+
+	newer := holding(`{"schema_version": 14}`)
+	refuses("newer", newer, runJSON(newer)+": schema_version 14 was written by a newer Understudy: this build reruns schema 13 only")
+	refuses("a file for the folder", runJSON(dir), runJSON(dir)+": is a file, not a results folder: give rerun the folder that holds run.json")
+	empty := t.TempDir()
+	refuses("no run.json", empty, runJSON(empty)+": not found: rerun reruns a results folder from the run.json in it")
+
+	var m map[string]any
+	if err := json.Unmarshal(readFile(t, runJSON(dir)), &m); err != nil {
+		t.Fatal(err)
+	}
+	m["observer_v2"] = map[string]any{}
+	edited, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unknown := holding(string(edited))
+	const suffix = ": this build can't decode it faithfully, so it doesn't rerun it"
+	if r, err := rr.Load(unknown); r != nil || err == nil || !strings.HasSuffix(err.Error(), suffix) {
+		t.Errorf("unknown field: Load = %v, %v; want a refusal ending %q", r, err, suffix)
 	}
 }
 

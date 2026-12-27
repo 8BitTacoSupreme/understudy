@@ -22,6 +22,7 @@ import (
 
 	"github.com/8BitTacoSupreme/understudy/internal/config"
 	"github.com/8BitTacoSupreme/understudy/internal/report"
+	"github.com/8BitTacoSupreme/understudy/internal/rerun"
 	zrun "github.com/8BitTacoSupreme/understudy/internal/run"
 )
 
@@ -29,7 +30,7 @@ import (
 // Development builds leave it as "dev" and rely on the VCS stamp from the build info.
 var version = "dev"
 
-// execute is zrun.Execute; tests replace it to see the options run passes.
+// execute is zrun.Execute; tests replace it to see the options run and rerun pass.
 var execute = zrun.Execute
 
 func main() {
@@ -37,8 +38,8 @@ func main() {
 }
 
 // run dispatches a subcommand and returns the process exit code.
-// 0 = success, 1 = failed (bad config, preflight, a refused or failed report), 2 = usage
-// error, 3 = aborted by a signal (a partial report was still written).
+// 0 = success, 1 = failed (bad config, preflight, a refused or failed report or rerun),
+// 2 = usage error, 3 = aborted by a signal (a partial report was still written).
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		usage(stderr)
@@ -59,6 +60,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return preflightCmd(args[1:], stdout, stderr)
 	case "report":
 		return reportCmd(args[1:], stdout, stderr)
+	case "rerun":
+		return rerunCmd(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "understudy: unknown command %q\n\n", args[0])
 		usage(stderr)
@@ -75,6 +78,8 @@ commands:
   preflight [-c FILE] [--cluster NAME]   run only the checks, incl. found/missing broker metrics
   validate  [-c FILE] [--cluster NAME]   check the file; print the test hash, and anything this build can't run
   report    <dir>                        rebuild the report from a results folder
+  rerun     <dir> [-c FILE] [--cluster NAME] [--confirm-target NAME] [--confirm broker-loss]
+                                         repeat a run's recorded window, here or on another cluster
   version   print version, VCS revision, Go version and target platform
 
 -c defaults to understudy.yaml. --cluster runs the same test against another key of the
@@ -86,18 +91,44 @@ gives it ahead, for runs without a terminal; a NAME that isn't the target refuse
 `)
 }
 
+// newFlags is the flag set run, preflight, validate and rerun parse: -c (--config) into path,
+// --cluster into cluster, then own's flags.
+func newFlags(name string, stderr io.Writer, path, cluster *string, own ...func(*flag.FlagSet)) *flag.FlagSet {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.StringVar(path, "c", "understudy.yaml", "config file")
+	fs.StringVar(path, "config", "understudy.yaml", "config file (same as -c)")
+	fs.StringVar(cluster, "cluster", "", "key of clusters to run against, instead of target.cluster")
+	for _, f := range own {
+		f(fs)
+	}
+	return fs
+}
+
+// confirmFlags registers run's and rerun's --confirm-target and --confirm.
+func confirmFlags(confirmTarget, confirmTest *string) func(*flag.FlagSet) {
+	return func(fs *flag.FlagSet) {
+		fs.StringVar(confirmTarget, "confirm-target", "", "the target cluster's key: confirms a production target without the prompt")
+		fs.StringVar(confirmTest, "confirm", "", "broker-loss: confirms the broker-loss event ahead, without the prompt")
+	}
+}
+
+// checkConfirm is run's and rerun's check of --confirm: on a value it doesn't take, it says
+// so and returns false.
+func checkConfirm(name, confirmTest string, stderr io.Writer) bool {
+	if confirmTest != "" && confirmTest != "broker-loss" {
+		fmt.Fprintf(stderr, "understudy %s: --confirm takes only broker-loss\n", name)
+		return false
+	}
+	return true
+}
+
 // loadConfig parses -c, --cluster and the command's own flags, loads the file and points it
 // at the cluster. On failure cfg is nil and code is the exit code: 2 for a usage error, 1
 // for a config error.
 func loadConfig(name string, args []string, stderr io.Writer, own ...func(*flag.FlagSet)) (cfg *config.Config, path string, code int) {
-	fs := flag.NewFlagSet(name, flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	fs.StringVar(&path, "c", "understudy.yaml", "config file")
-	fs.StringVar(&path, "config", "understudy.yaml", "config file (same as -c)")
-	cluster := fs.String("cluster", "", "key of clusters to run against, instead of target.cluster")
-	for _, f := range own {
-		f(fs)
-	}
+	var cluster string
+	fs := newFlags(name, stderr, &path, &cluster, own...)
 	if err := fs.Parse(args); err != nil {
 		return nil, "", 2
 	}
@@ -110,8 +141,8 @@ func loadConfig(name string, args []string, stderr io.Writer, own ...func(*flag.
 		fmt.Fprintln(stderr, err)
 		return nil, "", 1
 	}
-	if *cluster != "" {
-		if err := cfg.WithCluster(*cluster); err != nil {
+	if cluster != "" {
+		if err := cfg.WithCluster(cluster); err != nil {
 			fmt.Fprintf(stderr, "%s: %v\n", path, err)
 			return nil, "", 1
 		}
@@ -177,21 +208,26 @@ func preflightCmd(args []string, stdout, stderr io.Writer) int {
 
 func runCmd(args []string, stdout, stderr io.Writer) int {
 	var confirmTarget, confirmTest string
-	cfg, path, code := loadConfig("run", args, stderr, func(fs *flag.FlagSet) {
-		fs.StringVar(&confirmTarget, "confirm-target", "", "the target cluster's key: confirms a production target without the prompt")
-		fs.StringVar(&confirmTest, "confirm", "", "broker-loss: confirms the broker-loss event ahead, without the prompt")
-	})
+	cfg, path, code := loadConfig("run", args, stderr, confirmFlags(&confirmTarget, &confirmTest))
 	if cfg == nil {
 		return code
 	}
-	if confirmTest != "" && confirmTest != "broker-loss" {
-		fmt.Fprintln(stderr, "understudy run: --confirm takes only broker-loss")
+	if !checkConfirm("run", confirmTest, stderr) {
 		return 2
 	}
+	return launch(zrun.Options{Config: cfg, ConfigPath: path}, confirmTarget, confirmTest, stdout, stderr)
+}
+
+// launch is run's and rerun's last part. It executes o with this build's version, stdout,
+// the terminal and the confirmations, writes the results folder under o's output.dir,
+// prints the verdicts, and returns run's exit code.
+func launch(o zrun.Options, confirmTarget, confirmTest string, stdout, stderr io.Writer) int {
+	o.Version, o.Out = versionString(), stdout
+	o.ConfirmBrokerLoss = confirmTest == "broker-loss"
+	o.ConfirmTarget, o.Prompt = confirmTarget, zrun.Terminal(os.Stdin)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	r, err := execute(ctx, zrun.Options{Config: cfg, ConfigPath: path, Version: versionString(), Out: stdout, ConfirmBrokerLoss: confirmTest == "broker-loss",
-		ConfirmTarget: confirmTarget, Prompt: zrun.Terminal(os.Stdin)})
+	r, err := execute(ctx, o)
 	if r == nil { // this build can't run the config
 		fmt.Fprintln(stderr, err)
 		return 1
@@ -245,6 +281,45 @@ func reportCmd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "  %-16s%s\n", s.Name, s.State)
 	}
 	return 0
+}
+
+// rerunCmd is `understudy rerun <dir>` (D1): run's flags, before or after the one folder.
+func rerunCmd(args []string, stdout, stderr io.Writer) int {
+	const line = "usage: understudy rerun <dir> [-c FILE] [--cluster NAME] [--confirm-target NAME] [--confirm broker-loss]"
+	var path, cluster, confirmTarget, confirmTest string
+	fs := newFlags("rerun", stderr, &path, &cluster, confirmFlags(&confirmTarget, &confirmTest))
+	fs.Lookup("cluster").Usage = "key of clusters to run against, instead of the cluster the original ran against"
+	fs.Usage = func() {
+		fmt.Fprintf(stderr, "%s\nThe test comes from <dir>/run.json, the clusters from the config file (-c).\n", line)
+		fs.PrintDefaults()
+	}
+	// Parse stops at the first argument that isn't a flag: take it as a folder and go on.
+	var dirs []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			return 2
+		}
+		if fs.NArg() == 0 {
+			break
+		}
+		dirs = append(dirs, fs.Arg(0))
+		args = fs.Args()[1:]
+	}
+	if len(dirs) != 1 {
+		fmt.Fprintf(stderr, "understudy rerun: want one results folder, got %d arguments\n%s\n", len(dirs), line)
+		return 2
+	}
+	if !checkConfirm("rerun", confirmTest, stderr) {
+		return 2
+	}
+	p, err := rerun.Prepare(dirs[0], path, cluster, os.LookupEnv)
+	if err != nil {
+		fmt.Fprintf(stderr, "understudy rerun: %v\n", err)
+		return 1
+	}
+	fmt.Fprintf(stdout, "rerun of %s (%s): %d records at their recorded offsets, read from cluster %s and sent to cluster %s\n",
+		p.Of.RunID, filepath.Clean(dirs[0]), p.Of.Replay.WindowRecords, p.Config.SourceCluster(), p.Config.Target.Cluster)
+	return launch(p.Options(zrun.Options{}), confirmTarget, confirmTest, stdout, stderr)
 }
 
 // versionString identifies the exact build that produced a result. Every run report

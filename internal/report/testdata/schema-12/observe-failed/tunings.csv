@@ -1,0 +1,10 @@
+scope,resource,key,value,source,is_default,synonyms
+client,g,security.protocol,,declared,,
+observer,consumer,check.crcs,true,understudy,,
+observer,consumer,client.id,understudy-observer,understudy,,
+observer,consumer,client.library,franz-go,understudy,,
+observer,consumer,fetch.max.wait,500ms,understudy,,
+observer,consumer,fetch.min.bytes,1,understudy,,
+observer,consumer,group.id,"(none: direct partition consumption, nothing committed)",understudy,,
+observer,consumer,isolation.level,read_uncommitted,understudy,,
+observer,consumer,start.offset,end of log at assignment,understudy,,

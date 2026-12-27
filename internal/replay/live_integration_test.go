@@ -1592,6 +1592,51 @@ func TestLiveOnceReplaysTheWindowOnce(t *testing.T) {
 	}
 }
 
+// A source that loses part of the window between two steps (retention, or a delete) fails the
+// next step with an error that says so. franz-go's default resumes at the log's start, and
+// the step would replay what is left as if it were the whole window. The step before the
+// delete sends all of it.
+func TestLiveStepFailsWhenTheSourceLosesTheWindow(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	r := liveShaped(t, ctx)
+	defer r.prod.Close(10 * time.Second)
+	// One pass a step, with room after it: at 3x the last record is due at 1 s of 1.2 s.
+	r.rp.Window = Schedule{From: r.rp.Window.From, Length: 3600 * time.Millisecond}
+	step := func() (sent int64, err error) {
+		before := r.stats.Window(0, 1<<62).Sent
+		err = r.rp.Step(ctx, 3, 1200*time.Millisecond)
+		return r.stats.Window(0, 1<<62).Sent - before, err
+	}
+	if sent, err := step(); err != nil || sent != liveN {
+		t.Fatalf("before the delete, the step sent %d records and returned %v; want the window's %d and no error", sent, err, liveN)
+	}
+
+	src := r.rp.Routes[0].Source
+	rg := r.rp.Ranges[src][1]
+	cut := rg.Start + (rg.End-rg.Start)/2
+	adm := kadm.NewClient(r.cl)
+	var del kadm.Offsets
+	del.AddOffset(src, 1, cut, -1)
+	rs, err := adm.DeleteRecords(ctx, del)
+	if err == nil {
+		err = rs.Error()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sent, err := step()
+	t.Logf("%s[1] lost offsets [%d, %d) of its range [%d, %d): the step sent %d of %d records and returned %v", src, rg.Start, cut, rg.Start, rg.End, sent, liveN, err)
+	if err == nil {
+		t.Fatalf("after the delete, the step returned no error and sent %d of the window's %d records; want an error", sent, liveN)
+	}
+	want := fmt.Sprintf("replay reader: %s[1]: the source no longer holds the window's next record: retention or a delete moved the log past it during the run: %v", src, kerr.OffsetOutOfRange)
+	if err.Error() != want || !errors.Is(err, kerr.OffsetOutOfRange) {
+		t.Errorf("after the delete, the step returned %q\nwant %q, wrapping OFFSET_OUT_OF_RANGE", err, want)
+	}
+}
+
 // L4. Jitter keeps each partition's order. At 1x, up to 200 ms of jitter against each
 // partition's 30 ms gaps: the partition's clock holds a record that drew less than the one
 // ahead of it until that one is due. Removing the clock can't invert sends (one goroutine per

@@ -473,6 +473,34 @@ func TestMarkdownOpensWithTheVerdicts(t *testing.T) {
 	}
 }
 
+func TestMarkdownNamesTheRunARerunRepeats(t *testing.T) {
+	r := fixture(t, "mirror rerun")
+	want := "# Understudy run `" + r.RunID + "`\n\nRerun of `20261226T101500Z-m2-keepup-laptop-docker`.\n\n**Status:**"
+	if md := Markdown(r); !strings.Contains(md, want) {
+		t.Errorf("report.md of a rerun is missing %q; it starts %q", want, md[:min(len(md), 120)])
+	}
+	for name, r := range map[string]*run.Result{"keep-up": keepUpSample(), "observe": sample()} {
+		if strings.Contains(Markdown(r), "Rerun of") {
+			t.Errorf("%s: report.md says it is a rerun", name)
+		}
+	}
+}
+
+// A rerun is reproduced from the folder it repeats: `run -c` with the same file can read
+// another source cluster, or run another test, under the same test hash. A run's line stays.
+func TestMarkdownReproducesARerunFromItsFolder(t *testing.T) {
+	const (
+		rerunLine = "\nReproduce: `understudy rerun <results folder of 20261226T101500Z-m2-keepup-laptop-docker> -c lab/u.yaml --cluster g`. The test and its window come from that run's run.json, the clusters from the config file.\n"
+		runLine   = "\nReproduce: `understudy run -c lab/u.yaml --cluster g`. Two runs ran the same test when their test hashes match.\n"
+	)
+	for name, want := range map[string]string{"mirror rerun": rerunLine, "mirror, every test": runLine, "observe complete": runLine} {
+		md := Markdown(fixture(t, name))
+		if _, after, ok := strings.Cut(md, "\nReproduce: "); !ok || !strings.Contains(md, want) || strings.Contains(after, "Reproduce: ") {
+			t.Errorf("%s: report.md doesn't hold %q once; it has %q", name, want, "Reproduce: "+after[:min(len(after), 220)])
+		}
+	}
+}
+
 // brokerLossSample is a degraded broker-loss: broker 2 dropped out of its ISRs at the clock
 // start, left the broker list 2.4 s later, was back 20 s in and had its full ISR at 31.5 s.
 func brokerLossSample() *run.BrokerLoss {

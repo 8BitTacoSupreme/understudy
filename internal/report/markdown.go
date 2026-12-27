@@ -58,6 +58,10 @@ func Markdown(r *run.Result) string {
 
 	p("# Understudy run `%s`", r.RunID)
 	p("")
+	if o := r.RerunOf; o != nil {
+		p("Rerun of `%s`.", o.RunID)
+		p("")
+	}
 	p("**Status:** %s · **Window:** %.0f s · **Isolation:** %s · **E2E clock:** %s", r.Status, windowSeconds(r), r.Preflight.Isolation.Tag, r.E2E.Clock.Status)
 	if r.Reason != "" {
 		p("")
@@ -94,7 +98,13 @@ func Markdown(r *run.Result) string {
 	}
 	p("| Tool | %s%s |", r.Tool.Version, dirty)
 	p("")
-	p("Reproduce: `understudy run -c %s --cluster %s`. Two runs ran the same test when their test hashes match.", r.ConfigPath, r.Cluster)
+	how, note := "run", "Two runs ran the same test when their test hashes match."
+	if r.RerunOf != nil { // `run -c` can read another source cluster under the same test hash
+		how = fmt.Sprintf("rerun <results folder of %s>", r.RerunOf.RunID)
+		note = "The test and its window come from that run's run.json, the clusters from the config file."
+	}
+	command := fmt.Sprintf("understudy %s -c %s --cluster %s", how, r.ConfigPath, r.Cluster)
+	p("Reproduce: `%s`. %s", command, note)
 	p("")
 
 	if v := r.Verdicts(); len(v) > 0 {

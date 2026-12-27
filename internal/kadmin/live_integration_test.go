@@ -50,6 +50,13 @@ func TestLiveDescribeAndTunings(t *testing.T) {
 	if len(tp.Partitions) != 6 || tp.ReplicationFactor != 1 {
 		t.Errorf("topic = %+v, want 6 partitions RF 1 (lab/aio/up.sh)", tp)
 	}
+	md, err := adm.Metadata(ctx, "understudy.m1.datagen")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := md.Topics["understudy.m1.datagen"].ID.String(); tp.ID != want || tp.ID == (kadm.TopicID{}).String() {
+		t.Errorf("topic ID = %q, want the metadata's %q, and not the zero ID", tp.ID, want)
+	}
 
 	if _, err := Describe(ctx, adm, []string{"understudy.no.such.topic"}); err == nil {
 		t.Error("a missing topic was not an error")

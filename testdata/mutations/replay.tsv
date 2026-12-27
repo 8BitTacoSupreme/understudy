@@ -74,6 +74,13 @@ internal/replay/reader.go	cl.ResumeFetchPartitions(map[string][]int32{pt.topic: 
 internal/replay/reader.go	case wake <- struct{}{}:	case <-make(chan struct{}):	./internal/replay/
 internal/replay/reader.go	case pt.ch <- rec:\n\t\tcase <-ctx.Done():	case pt.ch <- rec:\n\t\tcase <-make(chan struct{}):	./internal/replay/
 internal/replay/reader.go	defer close(pt.ch)	defer func() {}()	./internal/replay/
+# A record of the window the source no longer holds ends the step with an error that says so.
+internal/replay/reader.go	kgo.ConsumeResetOffset(kgo.NoResetOffset()),	// franz-go's default reset	./internal/replay/	unit	-run ^TestReaderNeverSkipsToTheLogStart$
+internal/replay/reader.go	if errors.Is(fe.Err, kerr.OffsetOutOfRange) {	if errors.Is(fe.Err, kerr.OffsetOutOfRange) && false {	./internal/replay/	unit	-run ^TestFetchErrSaysWhatHappened$
+internal/replay/reader.go	past it during the run: %w"	past it during the run: %v"	./internal/replay/	unit	-run ^TestFetchErrSaysWhatHappened$
+internal/replay/reader.go	"replay reader: %s[%d]: %w"	"replay reader: %s[%d]: %v"	./internal/replay/	unit	-run ^TestFetchErrSaysWhatHappened$
+internal/replay/reader.go	kgo.ConsumeResetOffset(kgo.NoResetOffset()),	// franz-go's default reset	./internal/replay/	integration	-run ^TestLiveStepFailsWhenTheSourceLosesTheWindow$
+internal/replay/reader.go	return fetchErr(fe)	return fe.Err	./internal/replay/	integration	-run ^TestLiveStepFailsWhenTheSourceLosesTheWindow$
 # The reader on the lab: one client for the step, each pass from the window's start.
 internal/replay/reader.go	kgo.FetchMaxWait(fetchMaxWait),	kgo.FetchMaxWait(5 * time.Second),	./internal/replay/	integration	-run TestLive
 internal/replay/reader.go	r.cl.SetOffsets(seek)	_ = seek	./internal/replay/	integration	-run TestLive

@@ -1,6 +1,7 @@
 package kadmin
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -75,5 +76,17 @@ func TestTuningsFailOnResourceError(t *testing.T) {
 	_, err := Tunings("topic", kadm.ResourceConfigs{{Name: "nope", Err: errors.New("UNKNOWN_TOPIC_OR_PARTITION")}})
 	if err == nil {
 		t.Fatal("a resource error was swallowed")
+	}
+}
+
+// run.json's preflight.cluster.topics is written as schema 12 wrote it: a topic's ID is
+// recorded only in replay.source_topic_ids.
+func TestTopicIDStaysOutOfRunJSON(t *testing.T) {
+	b, err := json.Marshal(Topic{Name: "orders", ID: "q7Lb3kKZTq2bWlvqVYcWYQ==", Partitions: []int32{0}, Leaders: []int32{1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"name":"orders","partitions":[0],"replication_factor":0,"leaders":[1]}`; string(b) != want {
+		t.Errorf("Topic = %s\nwant    %s", b, want)
 	}
 }

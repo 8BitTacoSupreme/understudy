@@ -3,14 +3,21 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"maps"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/8BitTacoSupreme/understudy/internal/config"
+	"github.com/8BitTacoSupreme/understudy/internal/replay"
 	"github.com/8BitTacoSupreme/understudy/internal/report"
 	zrun "github.com/8BitTacoSupreme/understudy/internal/run"
 )
@@ -63,7 +70,7 @@ func TestReportRebuildsAFolder(t *testing.T) {
 	}
 	var out, errOut bytes.Buffer
 	code := run([]string{"report", dir}, &out, &errOut)
-	want := "rebuilt " + dir + " from run.json (schema 12, complete)\n" +
+	want := "rebuilt " + dir + " from run.json (schema 13, complete)\n" +
 		"  summary.csv     same\n" +
 		"  steps.csv       written\n" +
 		"  timeseries.csv  same\n" +
@@ -76,7 +83,7 @@ func TestReportRebuildsAFolder(t *testing.T) {
 
 	out.Reset()
 	code = run([]string{"report", dir + "/"}, &out, &errOut)
-	if head, _, _ := strings.Cut(out.String(), "\n"); code != 0 || head != "rebuilt "+dir+" from run.json (schema 12, complete)" {
+	if head, _, _ := strings.Cut(out.String(), "\n"); code != 0 || head != "rebuilt "+dir+" from run.json (schema 13, complete)" {
 		t.Errorf("report <dir>/: exit %d, header %q, want the folder's clean path", code, head)
 	}
 }
@@ -97,8 +104,8 @@ func TestReportRefusesAndWritesNothing(t *testing.T) {
 			return dir + "/run.json: not found: report rebuilds a results folder from the run.json in it"
 		}},
 		{"older", `{"schema_version": 11}`, func(dir string) string { return dir + "/run.json: " + predates }},
-		{"newer", `{"schema_version": 13}`, func(dir string) string {
-			return dir + "/run.json: schema_version 13 was written by a newer Understudy: this build rebuilds schema 12 only"
+		{"newer", `{"schema_version": 14}`, func(dir string) string {
+			return dir + "/run.json: schema_version 14 was written by a newer Understudy: this build rebuilds schemas 12 and 13 only"
 		}},
 		{"unknown field", `{"schema_version": 12, "zzz": 1}`, func(dir string) string {
 			return dir + `/run.json: json: unknown field "zzz": this build can't decode it faithfully, so it doesn't rebuild it`
@@ -163,6 +170,386 @@ func TestHelpListsReport(t *testing.T) {
 	line := "  report    <dir>                        rebuild the report from a results folder\n"
 	if code != 0 || !strings.Contains(out.String(), line) {
 		t.Errorf("help: exit %d, no line %q in\n%s", code, line, out.String())
+	}
+}
+
+// rerunFolder writes what a mirror run leaves behind, 130 records on cluster lab, and returns
+// the results folder and the understudy.yaml it ran from. Its output.dir is out, beside the
+// yaml, and its clusters are lab and lab2. edit changes the recorded run before it is written.
+func rerunFolder(t *testing.T, edit ...func(*zrun.Result)) (dir, cfgPath string) {
+	t.Helper()
+	tmp := t.TempDir()
+	cluster := func(key, bootstrap string) string {
+		return "  " + key + ":\n    bootstrap: " + bootstrap + "\n    security:\n      protocol: PLAINTEXT\n" +
+			"    metrics:\n      prometheus: [\"localhost:9404\"]\n    production: false\n    placement:\n      observer: same-host\n"
+	}
+	body := "version: 1\nname: rr\nsource:\n  mode: mirror\n  topics:\n    - name: orders\n      replayAs: orders-replay\n" +
+		"  window:\n    from: \"2026-12-26T10:00:00Z\"\n    to: \"2026-12-26T10:00:10Z\"\n" +
+		"clusters:\n" + cluster("lab", "localhost:9092") + cluster("lab2", "localhost:19092") +
+		"target:\n  cluster: lab\n  allowClusterIds: [\"MkU3OEVBNTcwNTJENDM2Qk\"]\n" +
+		"output:\n  dir: " + filepath.Join(tmp, "out") + "\n"
+	cfgPath = filepath.Join(tmp, "understudy.yaml")
+	if err := os.WriteFile(cfgPath, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(cfgPath, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "MkU3OEVBNTcwNTJENDM2Qk"
+	r := &zrun.Result{
+		SchemaVersion: zrun.ResultSchemaVersion, RunID: "20261226T100500Z-rr-lab", Status: "complete",
+		Config: cfg, ConfigPath: cfgPath, TestHash: cfg.Hash(), Cluster: "lab", ClusterHash: cfg.TargetCluster().Hash(),
+		Replay: &zrun.ReplayInfo{
+			Mode: "mirror", SourceCluster: "lab", SourceClusterID: id, TargetClusterID: id, SameCluster: true,
+			Routes:         []replay.Route{{Source: "orders", Target: "orders-replay", SourcePartitions: 3, TargetPartitions: 3, KeepPartition: true}},
+			WindowOffsets:  replay.Ranges{"orders": {0: {Start: 100, End: 200}, 1: {Start: 40, End: 40}, 2: {Start: 0, End: 30}}},
+			WindowRecords:  130,
+			SourceTopicIDs: map[string]string{"orders": "q7Lb3kKZTq2bWlvqVYcWYQ=="},
+		},
+		KeepUp: &zrun.KeepUp{WarmupSeconds: 5, StepSeconds: 20},
+	}
+	for _, f := range edit {
+		f(r)
+	}
+	b, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir = filepath.Join(tmp, "r1")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string][]byte{"run.json": append(b, '\n'), "report.md": []byte("original\n")} {
+		if err := os.WriteFile(filepath.Join(dir, name), content, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir, cfgPath
+}
+
+// seen replaces execute with one that keeps the options and stops the run there.
+func seen(t *testing.T) (got *zrun.Options, calls *int) {
+	t.Helper()
+	got, calls = new(zrun.Options), new(int)
+	execute = func(_ context.Context, o zrun.Options) (*zrun.Result, error) {
+		*got = o
+		*calls++
+		return nil, errors.New("stopped by the test")
+	}
+	t.Cleanup(func() { execute = zrun.Execute })
+	return got, calls
+}
+
+const rerunUsage = "usage: understudy rerun <dir> [-c FILE] [--cluster NAME] [--confirm-target NAME] [--confirm broker-loss]\n"
+
+func TestRerunUsageErrors(t *testing.T) {
+	dir, cfg := rerunFolder(t)
+	_, calls := seen(t)
+	for _, c := range []struct {
+		args  []string
+		says  string
+		usage bool
+	}{
+		{[]string{"rerun"}, "understudy rerun: want one results folder, got 0 arguments\n", true},
+		{[]string{"rerun", "a", "b"}, "understudy rerun: want one results folder, got 2 arguments\n", true},
+		{[]string{"rerun", "a", "--cluster", "k", "b"}, "understudy rerun: want one results folder, got 2 arguments\n", true},
+		{[]string{"rerun", "--bogus", dir}, "-bogus", true},
+		{[]string{"rerun", dir, "--cluster"}, "flag needs an argument", true},
+		{[]string{"rerun", dir, "-c", cfg, "--confirm", "keep-up"}, "understudy rerun: --confirm takes only broker-loss\n", false},
+		// --confirm is checked before the folder is read.
+		{[]string{"rerun", "no-such-folder", "-c", cfg, "--confirm", "keep-up"}, "understudy rerun: --confirm takes only broker-loss\n", false},
+	} {
+		var out, errOut bytes.Buffer
+		code := run(c.args, &out, &errOut)
+		if code != 2 || out.Len() != 0 || !strings.Contains(errOut.String(), c.says) ||
+			c.usage && !strings.Contains(errOut.String(), rerunUsage) {
+			t.Errorf("run(%q) exit %d, stdout %q, stderr %q; want 2, nothing and %q (usage line: %v)",
+				c.args, code, out.String(), errOut.String(), c.says, c.usage)
+		}
+	}
+	if *calls != 0 {
+		t.Errorf("execute was called %d times, want none", *calls)
+	}
+}
+
+// rerun -h says where the test and the clusters come from and describes each flag, as run -h
+// does; a wrong number of folders gets the usage line alone.
+func TestRerunHelpExplainsItsFlags(t *testing.T) {
+	var out, errOut bytes.Buffer
+	code := run([]string{"rerun", "-h"}, &out, &errOut)
+	want := rerunUsage + `The test comes from <dir>/run.json, the clusters from the config file (-c).
+  -c string
+    	config file (default "understudy.yaml")
+  -cluster string
+    	key of clusters to run against, instead of the cluster the original ran against
+  -config string
+    	config file (same as -c) (default "understudy.yaml")
+  -confirm string
+    	broker-loss: confirms the broker-loss event ahead, without the prompt
+  -confirm-target string
+    	the target cluster's key: confirms a production target without the prompt
+`
+	if code != 2 || out.Len() != 0 || errOut.String() != want {
+		t.Errorf("rerun -h: exit %d, stdout %q, stderr\n%s\nwant 2, nothing and\n%s", code, out.String(), errOut.String(), want)
+	}
+	errOut.Reset()
+	code = run([]string{"rerun"}, &out, &errOut)
+	if want := "understudy rerun: want one results folder, got 0 arguments\n" + rerunUsage; code != 2 || errOut.String() != want {
+		t.Errorf("rerun: exit %d, stderr %q; want 2 and %q", code, errOut.String(), want)
+	}
+	errOut.Reset()
+	run([]string{"run", "-h"}, &out, &errOut)
+	if want := "key of clusters to run against, instead of target.cluster\n"; !strings.Contains(errOut.String(), want) {
+		t.Errorf("run -h: stderr %q; want --cluster's own text, %q", errOut.String(), want)
+	}
+}
+
+func TestRerunTakesItsFolderBeforeOrAfterItsFlags(t *testing.T) {
+	dir, cfg := rerunFolder(t)
+	for _, c := range []struct {
+		args   []string
+		target string
+	}{
+		{[]string{"rerun", dir, "-c", cfg, "--cluster", "lab2"}, "lab2"},
+		{[]string{"rerun", "-c", cfg, "--cluster", "lab2", dir}, "lab2"},
+		{[]string{"rerun", "-c", cfg, dir + "/", "--cluster=lab2"}, "lab2"},
+		{[]string{"rerun", dir, "-c", cfg}, "lab"},
+	} {
+		got, calls := seen(t)
+		var out, errOut bytes.Buffer
+		code := run(c.args, &out, &errOut)
+		if code != 1 || *calls != 1 {
+			t.Errorf("run(%q): exit %d, execute called %d times, stderr %q; want it to reach execute", c.args, code, *calls, errOut.String())
+			continue
+		}
+		if got.Config.Target.Cluster != c.target || got.Config.SourceCluster() != "lab" || got.ConfigPath != cfg {
+			t.Errorf("run(%q): target %q, source %q, config path %q; want %q, lab, %q",
+				c.args, got.Config.Target.Cluster, got.Config.SourceCluster(), got.ConfigPath, c.target, cfg)
+		}
+		if got.Rerun == nil || got.Rerun.Of.RunID != "20261226T100500Z-rr-lab" {
+			t.Errorf("run(%q): Options.Rerun %+v, want the folder's run", c.args, got.Rerun)
+		}
+		if head, _, _ := strings.Cut(out.String(), "\n"); !strings.Contains(head, "("+dir+")") {
+			t.Errorf("run(%q): first line %q, want it to name the folder as %s", c.args, head, dir)
+		}
+	}
+}
+
+// What the plan sets reaches the engine as it is: the recorded seed, timing and window.
+func TestRerunExecutesWithTheRecordedSeedTimingAndWindow(t *testing.T) {
+	seed := uint64(424242)
+	dir, cfg := rerunFolder(t, func(r *zrun.Result) { r.KeepUp.Seed = &seed })
+	got, _ := seen(t)
+	var out, errOut bytes.Buffer
+	run([]string{"rerun", dir, "-c", cfg}, &out, &errOut)
+	if got.Seed != seed || got.Timing.Warmup != 5*time.Second || got.Timing.Step != 20*time.Second {
+		t.Errorf("Seed %d, Timing %+v; want %d, 5s warmup and 20s steps (stderr %q)", got.Seed, got.Timing, seed, errOut.String())
+	}
+	if got.Rerun == nil || got.Rerun.Replay == nil || got.Rerun.Replay.WindowRecords != 130 || got.Rerun.Cluster != "lab" {
+		t.Errorf("Options.Rerun %+v, want lab's 130 records", got.Rerun)
+	}
+	if got.Version != versionString() || got.Out != &out || (got.Prompt == nil) != (zrun.Terminal(os.Stdin) == nil) || got.ConfirmTarget != "" || got.ConfirmBrokerLoss {
+		t.Errorf("Version %q, Out %v, Prompt %v, ConfirmTarget %q, ConfirmBrokerLoss %v; want this build's, stdout, the terminal and no confirmation",
+			got.Version, got.Out, got.Prompt, got.ConfirmTarget, got.ConfirmBrokerLoss)
+	}
+}
+
+// The current file's ${VAR}s come from the environment, as run's do, and --config is -c.
+func TestRerunReadsTheEnvironment(t *testing.T) {
+	dir, cfg := rerunFolder(t)
+	b, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const old = "localhost:19092"
+	if n := strings.Count(string(b), old); n != 1 {
+		t.Fatalf("the config holds %q %d times, want once", old, n)
+	}
+	if err := os.WriteFile(cfg, []byte(strings.Replace(string(b), old, "${UNDERSTUDY_TEST_HOST}:19092", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("UNDERSTUDY_TEST_HOST", "example.test")
+	got, calls := seen(t)
+	var out, errOut bytes.Buffer
+	run([]string{"rerun", dir, "--config", cfg, "--cluster", "lab2"}, &out, &errOut)
+	if *calls != 1 {
+		t.Fatalf("execute was called %d times, stderr %q; want the rerun to reach it", *calls, errOut.String())
+	}
+	if b := got.Config.TargetCluster().Brokers; len(b) != 1 || b[0] != "example.test:19092" {
+		t.Errorf("brokers %v, want [example.test:19092]", b)
+	}
+}
+
+// run's config file reaches the engine: run.json's config_path and report.md's Reproduce line name it.
+func TestRunPassesItsConfigPath(t *testing.T) {
+	_, cfg := rerunFolder(t)
+	got, _ := seen(t)
+	var out, errOut bytes.Buffer
+	run([]string{"run", "-c", cfg}, &out, &errOut)
+	if got.ConfigPath != cfg {
+		t.Errorf("ConfigPath %q, want %q (stderr %q)", got.ConfigPath, cfg, errOut.String())
+	}
+}
+
+func TestRerunRefusesBeforeExecuting(t *testing.T) {
+	dir, cfg := rerunFolder(t)
+	observe := resultsFolder(t)
+	old := filepath.Join(t.TempDir(), "old")
+	b, err := os.ReadFile(filepath.Join(dir, "run.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const now = `"schema_version": 13,`
+	if n := strings.Count(string(b), now); n != 1 {
+		t.Fatalf("run.json holds %q %d times, want once", now, n)
+	}
+	if err := os.Mkdir(old, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(old, "run.json"), []byte(strings.Replace(string(b), now, `"schema_version": 12,`, 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, calls := seen(t)
+	for _, c := range []struct{ dir, says string }{
+		{observe, "understudy rerun: " + observe + "/run.json: an observe run's load came from outside Understudy; there is nothing to repeat\n"},
+		{old, "predates schema 13, which first records the source topic IDs a rerun checks"},
+	} {
+		var out, errOut bytes.Buffer
+		code := run([]string{"rerun", c.dir, "-c", cfg}, &out, &errOut)
+		if code != 1 || out.Len() != 0 || !strings.HasPrefix(errOut.String(), "understudy rerun: ") || !strings.Contains(errOut.String(), c.says) {
+			t.Errorf("rerun %s: exit %d, stdout %q, stderr %q; want 1, nothing and %q", c.dir, code, out.String(), errOut.String(), c.says)
+		}
+	}
+	if *calls != 0 {
+		t.Errorf("execute was called %d times, want none", *calls)
+	}
+}
+
+// folderFiles is each file in dir with its bytes.
+func folderFiles(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{}
+	for _, e := range entries {
+		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[e.Name()] = string(b)
+	}
+	return files
+}
+
+func TestRerunWritesANewFolderAndLeavesTheOriginal(t *testing.T) {
+	dir, cfg := rerunFolder(t)
+	before := folderFiles(t, dir)
+	execute = func(_ context.Context, o zrun.Options) (*zrun.Result, error) {
+		r := &zrun.Result{SchemaVersion: zrun.ResultSchemaVersion, RunID: "20261226T120000Z-rr-lab2", Status: "complete",
+			Config: o.Config, Observer: map[string]string{"client.id": "understudy-observer"}}
+		if o.Rerun != nil {
+			r.RerunOf = &o.Rerun.Of
+		}
+		return r, nil
+	}
+	t.Cleanup(func() { execute = zrun.Execute })
+	var out, errOut bytes.Buffer
+	code := run([]string{"rerun", dir, "-c", cfg, "--cluster", "lab2"}, &out, &errOut)
+	newDir := filepath.Join(filepath.Dir(cfg), "out", "20261226T120000Z-rr-lab2")
+	first := "rerun of 20261226T100500Z-rr-lab (" + dir + "): 130 records at their recorded offsets, read from cluster lab and sent to cluster lab2"
+	if head, _, _ := strings.Cut(out.String(), "\n"); code != 0 || head != first {
+		t.Errorf("exit %d, first line %q, stderr %q; want 0 and %q", code, head, errOut.String(), first)
+	}
+	if done := "complete: results in " + newDir + "/ (7 files)"; !strings.Contains(out.String(), done) {
+		t.Errorf("stdout %q, want %q", out.String(), done)
+	}
+	if _, err := os.Stat(filepath.Join(newDir, "run.json")); err != nil {
+		t.Errorf("the rerun's run.json: %v", err)
+	}
+	if after := folderFiles(t, dir); !maps.Equal(after, before) {
+		t.Errorf("the original folder changed: %d files before, %d after", len(before), len(after))
+	}
+}
+
+func TestRerunPassesItsConfirmations(t *testing.T) {
+	dir, cfg := rerunFolder(t)
+	for _, args := range [][]string{
+		{"rerun", dir, "-c", cfg, "--confirm-target=lab", "--confirm", "broker-loss"},
+		{"rerun", "--confirm-target=lab", "--confirm", "broker-loss", "-c", cfg, dir},
+	} {
+		got, _ := seen(t)
+		var out, errOut bytes.Buffer
+		code := run(args, &out, &errOut)
+		if code != 1 || got.ConfirmTarget != "lab" || !got.ConfirmBrokerLoss || got.Rerun == nil {
+			t.Errorf("run(%q): exit %d, ConfirmTarget %q, ConfirmBrokerLoss %v, Rerun %+v, stderr %q; want lab, true and the folder's run",
+				args, code, got.ConfirmTarget, got.ConfirmBrokerLoss, got.Rerun, errOut.String())
+		}
+	}
+}
+
+// A rerun ends with run's exit codes: 3 when a signal aborted it, 1 when preflight refused it,
+// as when the source no longer holds the window.
+func TestRerunExitCodes(t *testing.T) {
+	dir, cfg := rerunFolder(t)
+	t.Cleanup(func() { execute = zrun.Execute })
+	refusal := fmt.Errorf("%w: the source no longer holds the window", zrun.ErrPreflight)
+	for _, c := range []struct {
+		status string
+		err    error
+		code   int
+		says   string // on stderr
+	}{
+		{"aborted", nil, 3, ""},
+		{"failed", refusal, 1, refusal.Error() + "\n"},
+	} {
+		execute = func(_ context.Context, o zrun.Options) (*zrun.Result, error) {
+			return &zrun.Result{SchemaVersion: zrun.ResultSchemaVersion, RunID: "r-" + c.status, Status: c.status, Config: o.Config}, c.err
+		}
+		var out, errOut bytes.Buffer
+		code := run([]string{"rerun", dir, "-c", cfg}, &out, &errOut)
+		if code != c.code || errOut.String() != c.says || !strings.Contains(out.String(), "\n"+c.status+": results in ") {
+			t.Errorf("%s: exit %d, stdout %q, stderr %q; want %d, the results folder and %q", c.status, code, out.String(), errOut.String(), c.code, c.says)
+		}
+	}
+}
+
+// Ctrl-C cancels the context the run gets, so it stops sending load and writes what it has.
+func TestRerunSignalReachesTheRun(t *testing.T) {
+	dir, cfg := rerunFolder(t)
+	// This test hears the signal too, so if rerun doesn't, the test fails rather than be killed.
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, os.Interrupt)
+	defer signal.Stop(sigs)
+	ended := false
+	execute = func(ctx context.Context, _ zrun.Options) (*zrun.Result, error) {
+		if err := syscall.Kill(os.Getpid(), syscall.SIGINT); err != nil {
+			t.Error(err)
+		}
+		select {
+		case <-ctx.Done():
+			ended = true
+		case <-time.After(3 * time.Second):
+		}
+		return nil, errors.New("stopped by the test")
+	}
+	t.Cleanup(func() { execute = zrun.Execute })
+	var out, errOut bytes.Buffer
+	run([]string{"rerun", dir, "-c", cfg}, &out, &errOut)
+	if !ended {
+		t.Errorf("SIGINT didn't end the run's context within 3 s (stderr %q)", errOut.String())
+	}
+}
+
+func TestHelpListsRerun(t *testing.T) {
+	var out, errOut bytes.Buffer
+	code := run([]string{"help"}, &out, &errOut)
+	lines := "  rerun     <dir> [-c FILE] [--cluster NAME] [--confirm-target NAME] [--confirm broker-loss]\n" +
+		"                                         repeat a run's recorded window, here or on another cluster\n"
+	if code != 0 || !strings.Contains(out.String(), lines) {
+		t.Errorf("help: exit %d, no lines %q in\n%s", code, lines, out.String())
 	}
 }
 

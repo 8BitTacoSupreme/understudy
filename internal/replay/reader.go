@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"slices"
 	"sort"
@@ -14,6 +15,7 @@ import (
 	"unsafe"
 
 	"github.com/twmb/franz-go/pkg/kadm"
+	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 
@@ -151,6 +153,47 @@ func WindowOffsets(ctx context.Context, adm *kadm.Client, topics []string, from,
 	return rs, notes, nil
 }
 
+// CheckRanges is a rerun's check that the source still holds rs (6.2, D5): every non-empty
+// range lies within its partition's log, from the log start offset to the end offset. An
+// empty range is never read, so it is exempt.
+func CheckRanges(ctx context.Context, adm *kadm.Client, rs Ranges) error {
+	topics := slices.Sorted(maps.Keys(rs))
+	start, err := adm.ListStartOffsets(ctx, topics...)
+	if err != nil {
+		return fmt.Errorf("log start offsets: %w", err)
+	}
+	end, err := adm.ListEndOffsets(ctx, topics...)
+	if err != nil {
+		return fmt.Errorf("log end offsets: %w", err)
+	}
+	return outside(rs, start, end)
+}
+
+// outside is CheckRanges' judgement on listed start and end offsets: the first range, by
+// topic name then partition, that the log no longer holds.
+func outside(rs Ranges, start, end kadm.ListedOffsets) error {
+	for _, t := range slices.Sorted(maps.Keys(rs)) {
+		for _, p := range slices.Sorted(maps.Keys(rs[t])) {
+			r := rs[t][p]
+			if r.End <= r.Start {
+				continue // never read
+			}
+			s, sok := start.Lookup(t, p)
+			e, eok := end.Lookup(t, p)
+			if !sok || !eok {
+				return fmt.Errorf("%s[%d]: not listed", t, p)
+			}
+			if err := errors.Join(s.Err, e.Err); err != nil {
+				return fmt.Errorf("%s[%d]: %v", t, p, err)
+			}
+			if r.Start < s.Offset || r.End > e.Offset {
+				return fmt.Errorf("%s[%d]: the recorded window is offsets [%d, %d), but the partition now holds [%d, %d)", t, p, r.Start, r.End, s.Offset, e.Offset)
+			}
+		}
+	}
+	return nil
+}
+
 // pollEvery bounds each wait for a fetch, so a stuck partition is noticed while others
 // are still being read.
 const pollEvery = time.Second
@@ -193,7 +236,11 @@ func newReader(conn []kgo.Opt, rs Ranges, budget int64, connects *atomic.Int64) 
 	}
 	share, fetch := shares(budget, n)
 	cl, err := kgo.NewClient(slices.Concat(conn, []kgo.Opt{kgo.ClientID(ReaderClientID),
-		kgo.ConsumePartitions(start), kgo.FetchIsolationLevel(kgo.ReadUncommitted()),
+		kgo.ConsumePartitions(start),
+		// The default resumes at the log's start when retention or a delete passes the next
+		// record, and the step replays what is left as if it were the window (fetchErr).
+		kgo.ConsumeResetOffset(kgo.NoResetOffset()),
+		kgo.FetchIsolationLevel(kgo.ReadUncommitted()),
 		kgo.FetchMaxWait(fetchMaxWait), kgo.FetchMaxPartitionBytes(int32(fetch)),
 		kgo.ConnIdleTimeout(connIdleTimeout), kgo.WithHooks(countConnects{connects})})...)
 	if err != nil {
@@ -404,7 +451,7 @@ func (r *reader) pass(ctx context.Context, pass int, out map[string]map[int32]ch
 		}
 		for _, fe := range fs.Errors() {
 			if !errors.Is(fe.Err, context.DeadlineExceeded) && !errors.Is(fe.Err, context.Canceled) {
-				return fmt.Errorf("replay reader: %s[%d]: %w", fe.Topic, fe.Partition, fe.Err)
+				return fetchErr(fe)
 			}
 		}
 		fs.EachPartition(func(fp kgo.FetchTopicPartition) {
@@ -413,6 +460,16 @@ func (r *reader) pass(ctx context.Context, pass int, out map[string]map[int32]ch
 			}
 		})
 	}
+}
+
+// fetchErr is the error a failed fetch ends the pass with. OFFSET_OUT_OF_RANGE reaches it
+// from the partition's leader alone: a follower that is behind, or has a later log start, is
+// retried or left for the leader (franz-go).
+func fetchErr(fe kgo.FetchError) error {
+	if errors.Is(fe.Err, kerr.OffsetOutOfRange) {
+		return fmt.Errorf("replay reader: %s[%d]: the source no longer holds the window's next record: retention or a delete moved the log past it during the run: %w", fe.Topic, fe.Partition, fe.Err)
+	}
+	return fmt.Errorf("replay reader: %s[%d]: %w", fe.Topic, fe.Partition, fe.Err)
 }
 
 // countConnects counts the reader's successful broker connections.
