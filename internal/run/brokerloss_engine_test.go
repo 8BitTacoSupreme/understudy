@@ -1149,7 +1149,7 @@ func TestWatchBrokerLossSaysABrokerLeftAtThePrompt(t *testing.T) {
 					polls <- p
 				}
 				bl, f, w := &BrokerLoss{}, blFacts(), newWatch(ptr(12), all3, 240*time.Second)
-				if !e.watchBrokerLoss(t.Context(), nil, polls, bl, f, w) || strings.Contains(out.String(), words) {
+				if !e.watchBrokerLoss(t.Context(), nil, polls, bl, f, w) || strings.Contains(out.String(), "don't restart another") {
 					t.Errorf("recovered %v, output:\n%s\nwant the event to run, and nothing of a leave at a prompt", w.recovered(), out.String())
 				}
 			})
@@ -1162,12 +1162,19 @@ func TestWatchBrokerLossSaysABrokerLeftAtThePrompt(t *testing.T) {
 // the leave's line says instead. And the line never comes before the question, not even with
 // the leave there to read as the prompt starts. So "restart one broker now" is never the last
 // word with a broker already out.
+//
+// The line asks for broker-loss only when that can measure the leave. It can't when the broker
+// was out at the first poll, or isn't the one tests.brokerLoss.broker names: the line says so.
+// Typing broker-loss still runs the event, and its verdict is that it isn't judged.
 func TestWatchBrokerLossNeverAsksAgainAfterALeave(t *testing.T) {
 	const (
-		asksFor = "restart one broker of cluster lab now"
-		line    = "\nbroker-loss: broker 12 has left: don't restart another; type broker-loss if this is the restart to measure\n"
+		asksFor    = "restart one broker of cluster lab now"
+		measure    = "\nbroker-loss: broker 12 has left: don't restart another; type broker-loss if this is the restart to measure\n"
+		alreadyOut = "\nbroker-loss: broker 12 was already out: don't restart another; this run can't measure it\n"
+		another    = "\nbroker-loss: broker 12 has left, not broker 11: don't restart another; this run can't measure it\n"
+		notAsked   = "⚠️ Broker loss: broker 12 left, not broker 11 (tests.brokerLoss.broker); not judged."
 	)
-	check := func(t *testing.T, when, out string, said int) {
+	check := func(t *testing.T, when, out, line string, said int) {
 		t.Helper()
 		if !strings.HasSuffix(out, line) {
 			t.Errorf("%s, the output doesn't end %q:\n%s", when, line, out)
@@ -1176,32 +1183,53 @@ func TestWatchBrokerLossNeverAsksAgainAfterALeave(t *testing.T) {
 			t.Errorf("%s, asked for a restart %d times (%d with its last line), said the leave %d times; want 1, 1, %d:\n%s", when, a, b, n, said, out)
 		}
 	}
-	// To the background at 2.5 s, broker 12 leaves at 10 s, back at 20.5 s, Enter at 25 s.
-	for _, tostop := range []bool{false, true} {
-		t.Run(fmt.Sprintf("background, tostop %v", tostop), func(t *testing.T) {
+	// To the background at 2.5 s, broker 12 leaves at 10 s or was out from the start, back at
+	// 20.75 s, Enter at 25 s. In the background the terminal's reader tries again every second from
+	// 2.5 s on: a return on one of those instants could end its read with EIO, which is no answer.
+	for _, c := range []struct {
+		name    string
+		tostop  bool
+		want    int32 // tests.brokerLoss.broker
+		left    time.Duration
+		line    string
+		verdict string // of a leave that can't be measured
+	}{
+		{"background, tostop false", false, 12, 10 * time.Second, measure, ""},
+		{"background, tostop true", true, 12, 10 * time.Second, measure, ""},
+		{"background, already out", true, 12, 0, alreadyOut,
+			"⚠️ Broker loss: broker 12 was already gone at the first metadata poll, so when it left is unknown; not judged."},
+		{"background, not the broker asked for", true, 11, 10 * time.Second, another, notAsked},
+		{"background, already out and not the broker asked for", true, 11, 0, alreadyOut, notAsked},
+	} {
+		t.Run(c.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				term, f := fakeTTY(true, tostop)
+				term, f := fakeTTY(true, c.tostop)
 				out := &lockedOut{}
 				e := blEngine(out, Options{Prompt: term})
 				go func() {
 					time.Sleep(2500 * time.Millisecond)
 					f.fg.Store(false)
 					time.Sleep(9 * time.Second) // 11.5 s
-					check(t, "in the background after the leave", out.String(), 1)
-					time.Sleep(9 * time.Second) // 20.5 s
+					check(t, "in the background after the leave", out.String(), c.line, 1)
+					time.Sleep(9250 * time.Millisecond) // 20.75 s
 					f.fg.Store(true)
-					time.Sleep(3500 * time.Millisecond) // 24 s
-					check(t, "back in the foreground", out.String(), 2)
+					time.Sleep(3250 * time.Millisecond) // 24 s
+					check(t, "back in the foreground", out.String(), c.line, 2)
 					time.Sleep(time.Second)
 					f.lines <- "\n"
 					time.Sleep(time.Second)
-					check(t, "after an empty line", out.String(), 3)
+					check(t, "after an empty line", out.String(), c.line, 3)
 					f.lines <- "broker-loss\n"
 					f.lines <- "\n" // ends the prompt's reader
 				}()
-				bl, fa, w := &BrokerLoss{}, blFacts(), newWatch(ptr(12), all3, 240*time.Second)
-				if !e.watchBrokerLoss(t.Context(), nil, livePolls(t, 10*time.Second, 40*time.Second), bl, fa, w) || !w.recovered() || bl.ConfirmedBy != "prompt" {
+				bl, fa, w := &BrokerLoss{}, blFacts(), newWatch(&c.want, all3, 240*time.Second)
+				fa.Want = &c.want
+				if !e.watchBrokerLoss(t.Context(), nil, livePolls(t, c.left, 40*time.Second), bl, fa, w) || !w.recovered() || bl.ConfirmedBy != "prompt" {
 					t.Errorf("signal %v, not run %q, recovered %v, confirmed by %q; want the event to its end, confirmed at the prompt", fa.Signal, fa.NotRun, w.recovered(), bl.ConfirmedBy)
+				}
+				fa.fromWatch(w)
+				if _, verdict, _ := judgeBrokerLoss(*fa); c.verdict != "" && verdict != c.verdict {
+					t.Errorf("verdict %q; want %q", verdict, c.verdict)
 				}
 			})
 		})
@@ -1217,7 +1245,7 @@ func TestWatchBrokerLossNeverAsksAgainAfterALeave(t *testing.T) {
 			polls <- p
 			go func() {
 				time.Sleep(time.Second)
-				check(t, "a second after the start", out.String(), 1)
+				check(t, "a second after the start", out.String(), alreadyOut, 1)
 				_ = typed.Close() // no answer
 			}()
 			bl, f, w := &BrokerLoss{}, blFacts(), newWatch(ptr(12), all3, 240*time.Second)

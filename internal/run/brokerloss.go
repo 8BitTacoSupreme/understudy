@@ -349,6 +349,19 @@ func (w *watch) leave(p brokerPoll, gone []int32) {
 	}
 }
 
+// leaveLine is what the prompt says once a broker has left, in place of its question. It asks for
+// broker-loss only when typing it can measure this leave. That a broker was gone at the start, or
+// isn't the one asked for, never changes after the leave, and neither is judged (judgeBrokerLoss).
+func (w *watch) leaveLine() string {
+	switch {
+	case w.GoneAtStart: // first: "has left" isn't known of it
+		return fmt.Sprintf("broker-loss: broker %d was already out: don't restart another; this run can't measure it", w.Watched)
+	case w.WrongBroker:
+		return fmt.Sprintf("broker-loss: broker %d has left, not broker %d: don't restart another; this run can't measure it", w.Watched, *w.want)
+	}
+	return fmt.Sprintf("broker-loss: broker %d has left: don't restart another; type broker-loss if this is the restart to measure", w.Watched)
+}
+
 // recovered: the watched broker left, and one poll since found it listed with full ISR.
 func (w *watch) recovered() bool { return w.Left && !w.IsrFullAt.IsZero() }
 
@@ -436,8 +449,7 @@ func (e *engine) brokerLossPhases(ctx context.Context, s *session, bl *BrokerLos
 
 	// Baseline: 1x from the topics' end; its p99 over the last baseline().
 	length := e.timing().Warmup + e.baseline()
-	bl.BaselineStarted = time.Now().UTC()
-	f.Baseline = window.Value{Why: "stopped during the baseline"}
+	began := time.Now().UTC()
 	s.stats.MarkErrors()
 	if err := s.resetGroup(ctx, e.topics); err != nil && ctx.Err() == nil {
 		if e.r.KeepUp == nil {
@@ -446,6 +458,8 @@ func (e *engine) brokerLossPhases(ctx context.Context, s *session, bl *BrokerLos
 		}
 		f.Err = phaseFailed[phaseReset] + err.Error()
 	}
+	bl.BaselineStarted = began
+	f.Baseline = window.Value{Why: "stopped during the baseline"}
 	until, endStep := context.WithCancel(context.Background())
 	stepDone := make(chan error, 1)
 	start := time.Now()
@@ -508,6 +522,8 @@ func (e *engine) baselineHealth(ctx context.Context, s *session, step chan error
 		return ""
 	case <-time.After(time.Until(end.Add(e.scrapeTimeout() + 200*time.Millisecond))):
 	}
+	// Read before ctx: a step that a signal ended is then always seen with the signal.
+	_, serr := stepEnded(step)
 	if ctx.Err() != nil { // it ends the step too, which would read as a replay error
 		return ""
 	}
@@ -515,7 +531,6 @@ func (e *engine) baselineHealth(ctx context.Context, s *session, step chan error
 	st := Step{Multiple: 1, Started: started.UTC(), WindowStart: end.Add(-e.baseline()).UTC(), WindowEnd: end.UTC()}
 	e.analyzeStep(&st, s.sc.ticks(), s.obs.Seconds(), s.stats, s.group)
 	e.r.measured(st)
-	_, serr := stepEnded(step)
 	v := stepVerdict(serr, nil, judgeBaseline(st, *e.cfg.Thresholds.P99Ms, lagRule{On: s.group != nil, MaxGrowthPerMin: *e.cfg.Thresholds.MaxLagGrowthPerMin}))
 	e.logf("broker-loss: baseline %s, landed %d / sent %d / scheduled %d, ack p99 %.1f ms, E2E p99 %s%s", v.Status,
 		st.Send.Acked, st.Send.Sent, st.Send.Scheduled, st.Send.Ack.P99, p99String(st.E2E.E2E), reasonsString(v.Reasons))
@@ -672,7 +687,7 @@ func (e *engine) watchBrokerLoss(ctx context.Context, step chan error, polls <-c
 		err        error
 	}
 	answered := make(chan answer, 1)
-	left := make(chan int32, 1) // sent once, and never blocks: the prompt may be over
+	left := make(chan string, 1) // sent once, and never blocks: the prompt may be over
 	go func() {
 		by, notRun, err := confirmBrokerLoss(pctx, e.o.Out, e.o.Prompt, e.r.Cluster, f.Want, left, e.o.ConfirmBrokerLoss, brokerLossAnswerWait)
 		answered <- answer{by, notRun, err}
@@ -701,7 +716,7 @@ func (e *engine) watchBrokerLoss(ctx context.Context, step chan error, polls <-c
 		}
 		// The prompt says it, not this loop: written from here, it could come before the question.
 		if w.Left && !said {
-			left <- w.Watched
+			left <- w.leaveLine()
 			said = true
 		}
 	}

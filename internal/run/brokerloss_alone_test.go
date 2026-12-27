@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -16,6 +18,7 @@ import (
 	"github.com/8BitTacoSupreme/understudy/internal/config"
 	"github.com/8BitTacoSupreme/understudy/internal/kadmin"
 	"github.com/8BitTacoSupreme/understudy/internal/replay"
+	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
 
 // aloneEngine is a mirror engine with broker-loss the only test on, a 3-minute warmup, on a
@@ -53,10 +56,14 @@ func judges(t *testing.T, v StepVerdict) {
 	}
 }
 
+// totalTimeNote is the note every run through mirror ends with.
+const totalTimeNote = "Broker TotalTimeMs is rounded to whole ms per request by Kafka (RequestChannel.scala), so sub-ms requests count as 0."
+
 // Broker-loss alone, through mirror: the operator is asked only when the 1x baseline passed
 // keep-up's whole check, its load is still running and no signal came (6.3 D4). The warmup is
 // 3 min and the baseline 1 min, and the last scrape gets 4.2 s to land, so the check comes at
-// 4 min 4.2 s. The clock is synctest's.
+// 4 min 4.2 s. A run that ends before it has measured no baseline, so its notes describe none.
+// The clock is synctest's.
 func TestBrokerLossAloneChecksTheClusterBeforeItAsks(t *testing.T) {
 	const (
 		checked   = 4*time.Minute + 4200*time.Millisecond
@@ -120,9 +127,29 @@ func TestBrokerLossAloneChecksTheClusterBeforeItAsks(t *testing.T) {
 				if asked := strings.Contains(out.String(), asks); asked != c.asked {
 					t.Errorf("the operator was asked: %v, want %v:\n%s", asked, c.asked, out.String())
 				}
+				notes := []string{brokerLossAloneNote, totalTimeNote}
+				if c.took < checked {
+					notes = notes[1:]
+				}
+				if !slices.Equal(r.Notes, notes) {
+					t.Errorf("notes %q; want %q", r.Notes, notes)
+				}
 			})
 		})
 	}
+}
+
+// A broker-loss that a gate stops has no baseline at all, and its run's notes describe none.
+func TestBrokerLossAloneGatedHasNoBaselineNote(t *testing.T) {
+	opens(t, func(e *engine, ctx context.Context) (*session, error) { return loadSession(ctx, e, &loadOnly{}), nil })
+	synctest.Test(t, func(t *testing.T) {
+		e := aloneEngine(io.Discard, Options{ConfirmBrokerLoss: true})
+		e.r.Preflight.Cluster.Brokers = e.r.Preflight.Cluster.Brokers[:1]
+		e.mirror(t.Context())
+		if v, want := e.r.BrokerLoss.Verdict, "⚠️ Broker loss: not run: the cluster has one broker."; v != want || !slices.Equal(e.r.Notes, []string{totalTimeNote}) {
+			t.Errorf("verdict %q, notes %q; want %q and only %q", v, e.r.Notes, want, totalTimeNote)
+		}
+	})
 }
 
 // A signal ends the 1x step too, so once one has come the baseline gets no verdict: it would read
@@ -142,6 +169,100 @@ func TestBrokerLossAloneSignalIsNotAnUnhealthyCluster(t *testing.T) {
 			end := time.Now().Add(-time.Minute)
 			if got := e.baselineHealth(ctx, s, step, end.Add(-4*time.Minute), end); got != "" || out.String() != "" {
 				t.Errorf("not run %q, output %q; want no verdict on the baseline", got, out.String())
+			}
+		})
+	}
+}
+
+// signalAt is a ctx with a signal that comes right after its first Err from at on: that read says
+// no signal has come, and what is read next sees all that the signal did.
+type signalAt struct {
+	context.Context
+	at     time.Time
+	signal func()
+}
+
+func (c *signalAt) Err() error {
+	err := c.Context.Err()
+	if err == nil && !time.Now().Before(c.at) {
+		c.signal()
+	}
+	return err
+}
+
+// The same through mirror, with a signal that comes while the check runs, right after ctx was
+// read: the step it ended is not taken for a cluster that failed at 1x, and the run is aborted.
+// signalAt puts the signal in that gap every time.
+func TestBrokerLossAloneSignalWhileTheCheckRuns(t *testing.T) {
+	judges(t, StepVerdict{Status: "pass"})
+	opens(t, func(e *engine, ctx context.Context) (*session, error) { return loadSession(ctx, e, &loadOnly{}), nil })
+	synctest.Test(t, func(t *testing.T) {
+		terminal, typed := io.Pipe() // nobody types
+		defer typed.Close()
+		out := &lockedOut{}
+		e := aloneEngine(out, Options{Prompt: terminal})
+		parent, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		signalled := 0
+		ctx := &signalAt{Context: parent, at: time.Now().Add(4*time.Minute + 4200*time.Millisecond), signal: func() {
+			signalled++
+			cancel()
+			synctest.Wait() // until the step has ended with it
+		}}
+		e.mirror(ctx)
+		if signalled != 1 {
+			t.Fatalf("the signal came %d times; want once, as the check runs", signalled)
+		}
+		const want = "⚠️ Broker loss: stopped by signal before the event finished."
+		if v := e.r.BrokerLoss.Verdict; e.r.Status != "aborted" || v != want {
+			t.Errorf("status %q, verdict %q; want aborted, %q", e.r.Status, v, want)
+		}
+		if strings.Contains(out.String(), asks) {
+			t.Errorf("the operator was asked after a signal:\n%s", out.String())
+		}
+	})
+}
+
+// idleGroup is a consumer group of Understudy's with no members: starting a real one needs a
+// broker. Its stats, which hold the throttle a step reads, are set the way StartGroup sets them.
+func idleGroup() *replay.Group {
+	g := &replay.Group{}
+	st := reflect.ValueOf(g).Elem().FieldByName("st")
+	*(**replay.Stats)(st.Addr().UnsafePointer()) = replay.NewStats()
+	return g
+}
+
+// The baseline's consumer lag is judged when Understudy's group is on, as keep-up judges a
+// step's, and isn't when it is off (target.consumers.members: 0).
+func TestBrokerLossAloneJudgesLagWhenTheGroupIsOn(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		group *replay.Group
+		on    bool
+	}{
+		{"group on", idleGroup(), true},
+		{"group off", nil, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var got []lagRule
+			old := judgeBaseline
+			defer func() { judgeBaseline = old }()
+			judgeBaseline = func(_ Step, _ float64, lag lagRule) StepVerdict {
+				got = append(got, lag)
+				return StepVerdict{Status: "pass"}
+			}
+			synctest.Test(t, func(t *testing.T) {
+				e := aloneEngine(io.Discard, Options{})
+				s := loadSession(t.Context(), e, &loadOnly{})
+				defer s.sc.stop()
+				s.group = c.group
+				end := time.Now()
+				if notRun := e.baselineHealth(t.Context(), s, make(chan error, 1), end.Add(-4*time.Minute), end); notRun != "" {
+					t.Errorf("not run %q; want a pass", notRun)
+				}
+			})
+			if want := []lagRule{{On: c.on, MaxGrowthPerMin: 7}}; !slices.Equal(got, want) {
+				t.Errorf("the baseline is judged with lag rules %+v; want %+v", got, want)
 			}
 		})
 	}
@@ -177,7 +298,7 @@ func TestBrokerLossAloneMeasuresItsBaselineMinute(t *testing.T) {
 		if r.Reconcile.Detail == "" {
 			t.Error("no reconciliation on the result")
 		}
-		want := []string{brokerLossAloneNote, "Broker TotalTimeMs is rounded to whole ms per request by Kafka (RequestChannel.scala), so sub-ms requests count as 0."}
+		want := []string{brokerLossAloneNote, totalTimeNote}
 		if !slices.Equal(r.Notes, want) || !strings.HasPrefix(want[0], "Broker-loss ran alone, with no keep-up ladder: ") {
 			t.Errorf("notes %q; want %q", r.Notes, want)
 		}
@@ -209,6 +330,45 @@ func TestBrokerLossAloneStopsWhenTheGroupResetFails(t *testing.T) {
 		}
 		if strings.Contains(out.String(), "baseline at 1x") {
 			t.Errorf("the baseline began after a failed reset:\n%s", out.String())
+		}
+		if bl := e.r.BrokerLoss; !bl.BaselineStarted.IsZero() || bl.BaselineP99Ms != (window.Value{}) {
+			t.Errorf("baseline started %v, its p99 %+v; want neither: no baseline began", bl.BaselineStarted, bl.BaselineP99Ms)
+		}
+	})
+}
+
+// After a ladder a failed reset doesn't end broker-loss, as in catch-up: the baseline runs, and
+// the result is inconclusive with the reset's error, never "not run". A signal as the baseline
+// starts ends this one.
+func TestBrokerLossAfterALadderRunsOnWhenTheGroupResetFails(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		e := aloneEngine(&signalOn{line: "baseline at 1x", signal: cancel}, Options{ConfirmBrokerLoss: true})
+		e.r.KeepUp = &KeepUp{CapacityLow: 1}
+		// Every broker refuses, after a second, so the reset fails and takes time.
+		cl, err := kgo.NewClient(append(e.conn, kgo.Dialer(func(context.Context, string, string) (net.Conn, error) {
+			time.Sleep(time.Second)
+			return nil, errors.New("connection refused")
+		}))...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cl.Close()
+		s := loadSession(ctx, e, &loadOnly{})
+		defer s.sc.stop()
+		s.group, s.adm = &replay.Group{}, kadm.NewClient(cl)
+		start := time.Now()
+		if !e.brokerLoss(ctx, s) {
+			t.Error("the signal in the baseline isn't reported")
+		}
+		const verdict, reset = "⚠️ Broker loss: stopped by signal before the event finished.", "Understudy's consumer group couldn't start at the topics' end: "
+		bl := e.r.BrokerLoss
+		if bl.Status != "inconclusive" || bl.Verdict != verdict || len(bl.Reasons) == 0 || !strings.HasPrefix(bl.Reasons[0], reset) {
+			t.Errorf("broker-loss %s: %q, reasons %q; want inconclusive: %q, then %q…", bl.Status, bl.Verdict, bl.Reasons, verdict, reset)
+		}
+		if want := (window.Value{Why: "stopped during the baseline"}); !bl.BaselineStarted.Equal(start) || bl.BaselineP99Ms != want {
+			t.Errorf("baseline started %v, its p99 %+v; want %v, before the reset, and %+v", bl.BaselineStarted, bl.BaselineP99Ms, start, want)
 		}
 	})
 }
@@ -275,4 +435,31 @@ func TestBrokerLossAloneSweepsTheMatcher(t *testing.T) {
 			t.Errorf("foreign %d; want both of the other writer's records", e.r.Replay.Foreign)
 		}
 	})
+}
+
+// The sweep as the session closes is for a run with no ladder. After one it would count as
+// foreign, in run.json, what the last step's sweep left.
+func TestSessionCloseSweepsOnlyWithoutALadder(t *testing.T) {
+	for _, c := range []struct {
+		name             string
+		keepUp           *KeepUp
+		pending, foreign int
+	}{
+		{"no ladder", nil, 0, 1},
+		{"after a ladder", &KeepUp{}, 1, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				e := aloneEngine(io.Discard, Options{})
+				e.r.KeepUp = c.keepUp
+				s := loadSession(t.Context(), e, &loadOnly{})
+				s.j.Read("t", 0, 1, time.Now()) // another writer's
+				time.Sleep(2 * time.Minute)     // past the sweep's one-minute age
+				s.close(e.r)
+				if _, pending := s.j.Pending(); pending != c.pending || e.r.Replay.Foreign != c.foreign {
+					t.Errorf("%d reads pending after the close, foreign %d; want %d and %d", pending, e.r.Replay.Foreign, c.pending, c.foreign)
+				}
+			})
+		})
+	}
 }

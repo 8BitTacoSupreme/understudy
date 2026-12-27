@@ -323,7 +323,10 @@ func (e *engine) mirror(ctx context.Context) {
 	r.Series = series(s.sc.ticks(), e.jmx, e.node, r.Preflight.JMXBroker, s.obs.Seconds(), s.stats.Seconds(), stepPhase(steps, r.CatchUp, r.BrokerLoss), e.topics)
 	const totalTime = "Broker TotalTimeMs is rounded to whole ms per request by Kafka (RequestChannel.scala), so sub-ms requests count as 0."
 	if !ladder {
-		r.Notes = append(r.Notes, brokerLossAloneNote, totalTime)
+		if !r.WindowEnd.IsZero() { // set by measured: the note describes that window
+			r.Notes = append(r.Notes, brokerLossAloneNote)
+		}
+		r.Notes = append(r.Notes, totalTime)
 		return
 	}
 	lagNote := fmt.Sprintf("Consumer lag: Understudy's own consumer group (%s) reads the replayAs topics through every step and drops what it reads, committing every target.consumers.commitIntervalMs, so it measures how well the cluster serves fetches, not how fast an application processes. Each scrape tick samples its committed lag (end offset minus commit, summed over partitions). A step's lag grew when the least-squares slope over the window is above thresholds.maxLagGrowthPerMin (records per minute) and the last sample is above what one commit interval explains (the landed rate times the commit interval). That fails the step when another check failed or a broker throttled Understudy's consumer for at least 5%% of the window; otherwise the step is inconclusive, since Understudy's consumer may be the limit. Each step starts the group at the topics' end; a rebalance in the window makes the lag check inconclusive. Groups in target.observeGroups are sampled the same way and reported, never judged.", r.Consumer.Group)
@@ -338,7 +341,8 @@ func (e *engine) mirror(ctx context.Context) {
 	)
 }
 
-// brokerLossAloneNote is the run's first note when broker-loss ran without a ladder.
+// brokerLossAloneNote is the run's first note when broker-loss ran without a ladder and its
+// baseline minute was measured.
 const brokerLossAloneNote = "Broker-loss ran alone, with no keep-up ladder: Understudy replayed the window at 1× its recorded rate, from its start and looped, for the whole test. This report's measured window is the minute after the warmup, which had to pass the checks keep-up makes of a step before the run asked for the restart. E2E is send to read, matched by partition and offset on Understudy's own clock (ADR-0004), so it includes the producer's linger and batching."
 
 // stepSweep ends a step's matching. With no-loss on it evicts nothing: no-loss decides what
