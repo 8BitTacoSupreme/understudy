@@ -124,3 +124,15 @@ cmd/understudy/main.go	launch(p.Options(zrun.Options{}), confirmTarget,	launch(p
 cmd/understudy/main.go	"understudy %s: --confirm takes only broker-loss\\n", name)	"understudy %s: --confirm takes only broker-loss\\n", "run")	./cmd/understudy/	unit	-run ^TestRerunUsageErrors$
 cmd/understudy/main.go	rerun     <dir>	reruns    <dir>	./cmd/understudy/	unit	-run ^TestHelpListsRerun$
 cmd/understudy/main.go	confirmTarget, zrun.Terminal(os.Stdin)	confirmTarget, os.Stdin	./cmd/understudy/	unit	-run ^TestRerunExecutesWithTheRecordedSeedTimingAndWindow$
+
+# Task 6: the live known answers. These rows cover the preflight wiring no unit test reaches: the topic IDs recorded,
+# the recorded source and window checked, the notes printed, and kadmin's ID. On an untouched topic the window's
+# timestamps resolve to the recorded offsets, so the "rr != nil && false" row dies on the missing rerun pass check alone.
+internal/run/replaymode.go	SourceTopicIDs: topicIDs(src),	SourceTopicIDs: nil,	./internal/rerun/	integration	-run ^TestLiveRerunRepeatsTheRecordedWindow$
+internal/run/replaymode.go	if err := recordedSource(rr.Replay, srcKey, src); err != nil {	if err := recordedSource(rr.Replay, srcKey, src); false {	./internal/rerun/	integration	-run ^TestLiveRerunRefusesWhatTheSourceNoLongerHolds$
+internal/run/replaymode.go	if err := replay.CheckRanges(ctx, srcAdm, rs); err != nil {	if err := replay.CheckRanges(ctx, srcAdm, rs); false {	./internal/rerun/	integration	-run ^TestLiveRerunRefusesWhatTheSourceNoLongerHolds$
+internal/run/replaymode.go	if rr := e.o.Rerun; rr != nil {	if rr := e.o.Rerun; rr != nil && false {	./internal/rerun/	integration	-run ^TestLiveRerunRepeatsTheRecordedWindow$
+internal/run/replaymode.go	rerunNotes(rr, cfg, e.r.ClusterHash, src.ClusterID, dst.ClusterID, a.Routes())	[]string(nil)	./internal/rerun/	integration	-run ^TestLiveRerunOnAnotherClusterKey$
+internal/replay/reader.go	return outside(rs, start, end)	return outside(nil, start, end)	./internal/rerun/	integration	-run ^TestLiveRerunRefusesWhatTheSourceNoLongerHolds$
+internal/kadmin/kadmin.go	ID: td.ID.String()	ID: ""	./internal/kadmin/	integration	-run ^TestLiveDescribeAndTunings$
+internal/kadmin/kadmin.go	ID: td.ID.String()	ID: ""	./internal/rerun/	integration	-run ^TestLiveRerunRepeatsTheRecordedWindow$
