@@ -81,7 +81,7 @@ internal/replay/producer.go	n += b.Failed	n += 0 * b.Failed	./internal/replay/
 internal/run/replaymode.go	if !noLoss {\n\t\tj.Sweep	if true {\n\t\tj.Sweep	./internal/run/
 internal/run/replaymode.go	if !noLoss {\n\t\tj.Sweep	if false {\n\t\tj.Sweep	./internal/run/
 # A mirror run that can't open its session still reports as keep-up.
-internal/run/replaymode.go	r.KeepUp = &KeepUp{WarmupSeconds: tm.Warmup.Seconds(), StepSeconds: tm.Step.Seconds()}\n\tc := e.cfg	_ = tm\n\tc := e.cfg	./internal/run/
+internal/run/replaymode.go	r.KeepUp = &KeepUp{WarmupSeconds: tm.Warmup.Seconds(), StepSeconds: tm.Step.Seconds()}\n\t}	_ = tm\n\t}	./internal/run/
 # A signal during no-loss aborts the run, and its verdict is inconclusive.
 internal/run/replaymode.go	noLossStopped = ctx.Err() != nil	noLossStopped = false	./internal/run/	integration	-run ^TestLiveSignalDuringNoLossAbortsTheRun$
 internal/run/replaymode.go	r.NoLoss.Status, r.NoLoss.Verdict = "inconclusive", "⚠️ No-loss: stopped by signal before the check finished."	// verdict kept	./internal/run/	integration	-run ^TestLiveSignalDuringNoLossAbortsTheRun$

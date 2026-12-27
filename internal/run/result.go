@@ -97,7 +97,8 @@ type Result struct {
 	GeneratorFile string `json:"generator_file,omitempty"`
 	// Mirror mode: the keep-up ladder and what the replay read and wrote. In mirror mode the
 	// run-level window fields above (E2E window, Brokers, Nodes, Reconcile) stay empty; each
-	// step has its own.
+	// step has its own. Broker-loss alone, with no ladder, fills them, and ObservedGroups, with
+	// its baseline minute.
 	KeepUp  *KeepUp  `json:"keep_up,omitempty"`
 	CatchUp *CatchUp `json:"catch_up,omitempty"`
 	// BrokerLoss is the broker-loss test (mirror mode, after catch-up).

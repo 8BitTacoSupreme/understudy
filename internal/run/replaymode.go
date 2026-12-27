@@ -262,26 +262,39 @@ func (m mirrorOrder) abortReason() string {
 }
 
 // mirror runs the replay modes, mirror and shadow: the enabled tests in order on one session,
-// keep-up, catch-up, broker-loss, then no-loss.
+// keep-up, catch-up, broker-loss, then no-loss. With keep-up off there is no ladder, and
+// broker-loss is the only test on (Config.Unsupported).
 func (e *engine) mirror(ctx context.Context) {
 	r := e.r
 	r.E2E.Clock = r.Preflight.Clock
-	// Before the session opens, so a run that can't open one still reports as keep-up.
+	// Before the session opens, so a run that can't open one still reports as keep-up. Without
+	// a ladder it leaves a broker-loss that wasn't run instead.
 	tm := e.timing()
-	r.KeepUp = &KeepUp{WarmupSeconds: tm.Warmup.Seconds(), StepSeconds: tm.Step.Seconds()}
+	ladder := e.cfg.KeepUpOn()
+	if ladder {
+		r.KeepUp = &KeepUp{WarmupSeconds: tm.Warmup.Seconds(), StepSeconds: tm.Step.Seconds()}
+	}
 	c := e.cfg.Target.Consumers
 	r.Consumer = &ConsumerInfo{Group: ownGroup(e.cfg, r.RunID), Members: *c.Members, MaxHeld: groupCap(*c.Members), CommitIntervalMs: *c.CommitIntervalMs}
-	s, err := e.openSession(ctx)
+	s, err := openSession(e, ctx)
 	if err != nil {
 		r.Status, r.Reason, r.Finished = "failed", err.Error(), time.Now().UTC()
 		if ctx.Err() != nil {
 			r.Status, r.Reason = "aborted", "stopped by signal while the session opened: "+err.Error()
 		}
+		if !ladder {
+			bl, f := e.newBrokerLoss()
+			f.NotRun = "the session didn't open: " + err.Error()
+			bl.Status, bl.Verdict, bl.Reasons = judgeBrokerLoss(f)
+			r.BrokerLoss = bl
+		}
 		return
 	}
 	t := e.cfg.Tests
 	m := mirrorOrder{catchUpOn: *t.CatchUp.Enabled, brokerLossOn: *t.BrokerLoss.Enabled, noLossOn: *t.NoLoss.Enabled}
-	m.keepUpStopped = e.keepUp(ctx, s)
+	if ladder {
+		m.keepUpStopped = e.keepUp(ctx, s)
+	}
 	if m.catchUp() {
 		m.catchUpStopped = e.catchUp(ctx, s)
 	}
@@ -303,7 +316,16 @@ func (e *engine) mirror(ctx context.Context) {
 	if m.noLossStopped {
 		r.NoLoss.Status, r.NoLoss.Verdict = "inconclusive", "⚠️ No-loss: stopped by signal before the check finished."
 	}
-	r.Series = series(s.sc.ticks(), e.jmx, e.node, r.Preflight.JMXBroker, s.obs.Seconds(), s.stats.Seconds(), stepPhase(r.KeepUp.Steps, r.CatchUp, r.BrokerLoss), e.topics)
+	var steps []Step
+	if ladder {
+		steps = r.KeepUp.Steps
+	}
+	r.Series = series(s.sc.ticks(), e.jmx, e.node, r.Preflight.JMXBroker, s.obs.Seconds(), s.stats.Seconds(), stepPhase(steps, r.CatchUp, r.BrokerLoss), e.topics)
+	const totalTime = "Broker TotalTimeMs is rounded to whole ms per request by Kafka (RequestChannel.scala), so sub-ms requests count as 0."
+	if !ladder {
+		r.Notes = append(r.Notes, brokerLossAloneNote, totalTime)
+		return
+	}
 	lagNote := fmt.Sprintf("Consumer lag: Understudy's own consumer group (%s) reads the replayAs topics through every step and drops what it reads, committing every target.consumers.commitIntervalMs, so it measures how well the cluster serves fetches, not how fast an application processes. Each scrape tick samples its committed lag (end offset minus commit, summed over partitions). A step's lag grew when the least-squares slope over the window is above thresholds.maxLagGrowthPerMin (records per minute) and the last sample is above what one commit interval explains (the landed rate times the commit interval). That fails the step when another check failed or a broker throttled Understudy's consumer for at least 5%% of the window; otherwise the step is inconclusive, since Understudy's consumer may be the limit. Each step starts the group at the topics' end; a rebalance in the window makes the lag check inconclusive. Groups in target.observeGroups are sampled the same way and reported, never judged.", r.Consumer.Group)
 	if r.Consumer.Group == "" {
 		lagNote = "Understudy's consumer group was off (target.consumers.members: 0): consumer lag was not judged."
@@ -312,9 +334,12 @@ func (e *engine) mirror(ctx context.Context) {
 		modeNote(e.cfg.Source.Mode),
 		"A step passes when Understudy kept the schedule, E2E p99 stayed under the threshold, no produce failed, every broker's request handlers were at least 20% idle, and no partition was under-replicated or shrank its ISR. Host steal over 5%, a missing measurement, or Understudy itself falling behind make a step inconclusive. A step that fell behind while a broker returned throttle time for at least 5% of the window fails instead: a client quota or a cluster limit held it back.",
 		lagNote,
-		"Broker TotalTimeMs is rounded to whole ms per request by Kafka (RequestChannel.scala), so sub-ms requests count as 0.",
+		totalTime,
 	)
 }
+
+// brokerLossAloneNote is the run's first note when broker-loss ran without a ladder.
+const brokerLossAloneNote = "Broker-loss ran alone, with no keep-up ladder: Understudy replayed the window at 1× its recorded rate, from its start and looped, for the whole test. This report's measured window is the minute after the warmup, which had to pass the checks keep-up makes of a step before the run asked for the restart. E2E is send to read, matched by partition and offset on Understudy's own clock (ADR-0004), so it includes the producer's linger and batching."
 
 // stepSweep ends a step's matching. With no-loss on it evicts nothing: no-loss decides what
 // was lost, unread, expired or foreign once the observer has drained, so a record read more

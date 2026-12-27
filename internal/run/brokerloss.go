@@ -3,6 +3,7 @@ package run
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math"
 	"net"
 	"runtime"
@@ -372,16 +373,22 @@ func (e *engine) brokerLossBroker() *int32 {
 	return &id
 }
 
-// brokerLoss runs broker-loss on keep-up's session and fills e.r.BrokerLoss: a 1x baseline,
-// the operator's confirmation, the wait for a broker to leave, the event to full ISR or the
-// limit, and a tail, all on one 1x step; then the verdict. stopped is true when a signal
-// ended it.
-func (e *engine) brokerLoss(ctx context.Context, s *session) (stopped bool) {
-	r, th := e.r, e.cfg.Thresholds
+// newBrokerLoss is a broker-loss with what the config asks for, and the facts to judge it by.
+func (e *engine) newBrokerLoss() (*BrokerLoss, brokerLossFacts) {
+	th := e.cfg.Thresholds
 	k := time.Duration(*th.RecoverySeconds) * time.Second
 	f := brokerLossFacts{Want: e.brokerLossBroker(), Threshold: k, Limit: 2 * k, P99Ms: *th.P99Ms}
-	bl := &BrokerLoss{Broker: f.Want, LimitSeconds: f.Limit.Seconds(), RecoveryThresholdSeconds: k.Seconds(),
-		P99ThresholdMs: f.P99Ms, PollIntervalMs: int(brokerLossPoll.Milliseconds())}
+	return &BrokerLoss{Broker: f.Want, LimitSeconds: f.Limit.Seconds(), RecoveryThresholdSeconds: k.Seconds(),
+		P99ThresholdMs: f.P99Ms, PollIntervalMs: int(brokerLossPoll.Milliseconds())}, f
+}
+
+// brokerLoss runs broker-loss on the run's session, after keep-up's ladder or alone, and fills
+// e.r.BrokerLoss: a 1x baseline, checked when there was no ladder (baselineHealth), the operator's
+// confirmation, the wait for a broker to leave, the event to full ISR or the limit, and a tail,
+// all on one 1x step; then the verdict. stopped is true when a signal ended it.
+func (e *engine) brokerLoss(ctx context.Context, s *session) (stopped bool) {
+	r := e.r
+	bl, f := e.newBrokerLoss()
 	r.BrokerLoss = bl
 	var brokers []int32 // preflight's
 	if c := r.Preflight.Cluster; c != nil {
@@ -390,7 +397,11 @@ func (e *engine) brokerLoss(ctx context.Context, s *session) (stopped bool) {
 		}
 	}
 	w := newWatch(f.Want, brokers, f.Limit)
-	if f.NotRun = brokerLossGate(e.cluster.Brokers, len(brokers), r.KeepUp.CapacityLow); f.NotRun == "" {
+	low := 1.0 // without a ladder, baselineHealth is the check at 1x
+	if r.KeepUp != nil {
+		low = r.KeepUp.CapacityLow
+	}
+	if f.NotRun = brokerLossGate(e.cluster.Brokers, len(brokers), low); f.NotRun == "" {
 		e.brokerLossPhases(ctx, s, bl, &f, w)
 	}
 	f.fromWatch(w)
@@ -411,7 +422,8 @@ func (e *engine) brokerLoss(ctx context.Context, s *session) (stopped bool) {
 }
 
 // brokerLossPhases runs the baseline, then the prompt, wait and event (watchBrokerLoss), then
-// the tail, on one 1x step that it ends and waits for on every way out. A signal before the
+// the tail, on one 1x step that it ends and waits for on every way out. Without a ladder the
+// baseline has to pass keep-up's check first (baselineHealth). A signal before the
 // tail sets f.Signal (brokerLoss reads one in the tail from ctx), a replay error f.Err, and a
 // reason not to run f.NotRun.
 func (e *engine) brokerLossPhases(ctx context.Context, s *session, bl *BrokerLoss, f *brokerLossFacts, w *watch) {
@@ -428,6 +440,10 @@ func (e *engine) brokerLossPhases(ctx context.Context, s *session, bl *BrokerLos
 	f.Baseline = window.Value{Why: "stopped during the baseline"}
 	s.stats.MarkErrors()
 	if err := s.resetGroup(ctx, e.topics); err != nil && ctx.Err() == nil {
+		if e.r.KeepUp == nil {
+			f.NotRun = notHealthy(stepVerdict(nil, err, StepVerdict{}))
+			return
+		}
 		f.Err = phaseFailed[phaseReset] + err.Error()
 	}
 	until, endStep := context.WithCancel(context.Background())
@@ -453,6 +469,11 @@ func (e *engine) brokerLossPhases(ctx context.Context, s *session, bl *BrokerLos
 	case <-time.After(time.Until(end)):
 	}
 	f.Baseline = baselineP99(s.obs.Seconds(), end.Add(-e.baseline()), end)
+	if e.r.KeepUp == nil {
+		if f.NotRun = e.baselineHealth(ctx, s, stepDone, start, end); f.NotRun != "" {
+			return
+		}
+	}
 
 	// Prompt, wait and event, polled from the prompt on.
 	polls, stopPolls := pollEvery(ctx, metadataPoller(cl, e.topics))
@@ -462,6 +483,58 @@ func (e *engine) brokerLossPhases(ctx context.Context, s *session, bl *BrokerLos
 	}
 	stopPolls()
 	e.brokerLossTail(ctx, bl)
+}
+
+// judgeBaseline is judge: a test replaces it to give baselineHealth a verdict.
+var judgeBaseline = judge
+
+// notHealthy is why broker-loss doesn't run when its 1x baseline got v, or "" when v is a pass.
+func notHealthy(v StepVerdict) string {
+	if v.Status == "pass" {
+		return ""
+	}
+	return "the cluster didn't pass the check at 1×: " + v.Reasons[0]
+}
+
+// baselineHealth is the check that stands in for keep-up's 1x step when there is no ladder: the
+// operator isn't asked to restart a broker of a cluster that isn't healthy at 1x. It waits for the
+// baseline minute's last scrape, makes the minute the run's measured window, and judges it as
+// keep-up judges a step, with step, the 1x step's result, as the step's error. It returns why
+// broker-loss doesn't run, or "". A signal ends its wait, with "": watchBrokerLoss reads the
+// signal before it asks.
+func (e *engine) baselineHealth(ctx context.Context, s *session, step chan error, started, end time.Time) (notRun string) {
+	select {
+	case <-ctx.Done():
+		return ""
+	case <-time.After(time.Until(end.Add(e.scrapeTimeout() + 200*time.Millisecond))):
+	}
+	if ctx.Err() != nil { // it ends the step too, which would read as a replay error
+		return ""
+	}
+	stepSweep(s.j, false)
+	st := Step{Multiple: 1, Started: started.UTC(), WindowStart: end.Add(-e.baseline()).UTC(), WindowEnd: end.UTC()}
+	e.analyzeStep(&st, s.sc.ticks(), s.obs.Seconds(), s.stats, s.group)
+	e.r.measured(st)
+	_, serr := stepEnded(step)
+	v := stepVerdict(serr, nil, judgeBaseline(st, *e.cfg.Thresholds.P99Ms, lagRule{On: s.group != nil, MaxGrowthPerMin: *e.cfg.Thresholds.MaxLagGrowthPerMin}))
+	e.logf("broker-loss: baseline %s, landed %d / sent %d / scheduled %d, ack p99 %.1f ms, E2E p99 %s%s", v.Status,
+		st.Send.Acked, st.Send.Sent, st.Send.Scheduled, st.Send.Ack.P99, p99String(st.E2E.E2E), reasonsString(v.Reasons))
+	return notHealthy(v)
+}
+
+// measured makes st's window the run's measured window, as observe's is.
+func (r *Result) measured(st Step) {
+	r.WindowStart, r.WindowEnd = st.WindowStart, st.WindowEnd
+	a, z := fullSeconds(st.WindowStart, st.WindowEnd)
+	r.E2E.Window, r.E2E.Seconds = st.E2E, max(0, z-a)
+	r.E2E.RecordsPerSec = window.Value{Why: "window shorter than one whole second"}
+	if z > a {
+		r.E2E.RecordsPerSec = window.Value{V: float64(st.E2E.Records) / float64(z-a), OK: true}
+	}
+	if len(r.Preflight.RTTFloorMs) > 0 {
+		r.E2E.MinRTTFloorMs = slices.Min(slices.Collect(maps.Values(r.Preflight.RTTFloorMs)))
+	}
+	r.Brokers, r.Nodes, r.ObservedGroups, r.Reconcile = st.Brokers, st.Nodes, st.ObservedGroups, st.Reconcile
 }
 
 // brokerLossTail is the tail: one scrape interval, so the scrape catches the state the event

@@ -33,3 +33,36 @@ internal/config/config.go	return c.Tests.KeepUp.Enabled == nil || *c.Tests.KeepU
 internal/config/config.go	if !slices.Contains(TestNames, n) {	if false {	./internal/config/	unit	-run ^TestCheckTestNames$
 internal/config/config.go	"unknown test %q: the tests are %s", n, strings.Join(TestNames, ", ")	"unknown test %q", n	./internal/config/	unit	-run ^TestCheckTestNames$
 internal/config/config.go	id.Output = Output{}\n\treturn	id.Output, id.Tests.BrokerLoss.Enabled = Output{}, nil\n\treturn	./internal/config/	unit	-run ^TestHashCoversEachTestFlag$
+
+# Task 4: broker-loss alone, and the check at 1x that lets it ask.
+internal/config/config.go	alone := *c.Tests.BrokerLoss.Enabled && !*c.Tests.CatchUp.Enabled && !*c.Tests.NoLoss.Enabled	alone := *c.Tests.BrokerLoss.Enabled && !*c.Tests.CatchUp.Enabled	./internal/config/	unit	-run ^TestUnsupportedSelections$
+internal/config/config.go	alone := *c.Tests.BrokerLoss.Enabled && !*c.Tests.CatchUp.Enabled && !*c.Tests.NoLoss.Enabled	alone := *c.Tests.BrokerLoss.Enabled && !*c.Tests.NoLoss.Enabled	./internal/config/	unit	-run ^TestUnsupportedSelections$
+internal/config/config.go	case alone && c.Source.Mode == "mirror":	case alone:	./internal/config/	unit	-run ^TestUnsupportedSelections$
+internal/run/brokerloss.go	if f.NotRun = e.baselineHealth(ctx, s, stepDone, start, end); f.NotRun != "" {\n\t\t\treturn\n\t\t}	_ = e.baselineHealth(ctx, s, stepDone, start, end)	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
+internal/run/brokerloss.go	var judgeBaseline = judge	var judgeBaseline = func(Step, float64, lagRule) StepVerdict { return StepVerdict{Status: "pass"} }	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
+internal/run/brokerloss.go	if v.Status == "pass" {	if v.Status != "fail" {	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
+internal/run/brokerloss.go	+ v.Reasons[0]	+ v.Reasons[len(v.Reasons)-1]	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
+internal/run/brokerloss.go	stepVerdict(serr, nil, judgeBaseline(	stepVerdict(nil, serr, judgeBaseline(	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
+internal/run/brokerloss.go	end.Add(e.scrapeTimeout() + 200*time.Millisecond)	end	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
+internal/run/brokerloss.go	select {\n\tcase <-ctx.Done():\n\t\treturn ""\n\tcase <-time.After(time.Until(end.Add(	select {\n\tcase <-time.After(time.Until(end.Add(	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
+internal/run/brokerloss.go	// Nothing is asked of the operator once a signal came or the load is gone.\n\tif ctx.Err() != nil {	if false {	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
+internal/run/brokerloss.go	if e.r.KeepUp == nil {\n\t\t\tf.NotRun = notHealthy(	if false {\n\t\t\tf.NotRun = notHealthy(	./internal/run/	unit	-run ^TestBrokerLossAloneStopsWhenTheGroupResetFails$
+internal/run/brokerloss.go	low := 1.0 // without	low := 0.0 // without	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
+internal/run/brokerloss.go	e.r.measured(st)	// nothing	./internal/run/	unit	-run ^TestBrokerLossAloneMeasuresItsBaselineMinute$
+internal/run/brokerloss.go	WindowStart: end.Add(-e.baseline()).UTC()	WindowStart: started.UTC()	./internal/run/	unit	-run ^TestBrokerLossAloneMeasuresItsBaselineMinute$
+internal/run/brokerloss.go	r.E2E.Window, r.E2E.Seconds = st.E2E, max(0, z-a)	r.E2E.Seconds = max(0, z-a)	./internal/run/	unit	-run ^TestBrokerLossAloneMeasuresItsBaselineMinute$
+internal/run/brokerloss.go	slices.Min(slices.Collect(maps.Values(r.Preflight.RTTFloorMs)))	slices.Max(slices.Collect(maps.Values(r.Preflight.RTTFloorMs)))	./internal/run/	unit	-run ^TestBrokerLossAloneMeasuresItsBaselineMinute$
+internal/run/brokerloss.go	r.Brokers, r.Nodes, r.ObservedGroups, r.Reconcile = st.Brokers, st.Nodes, st.ObservedGroups, st.Reconcile	r.Brokers, r.Nodes, r.ObservedGroups = st.Brokers, st.Nodes, st.ObservedGroups	./internal/run/	unit	-run ^TestBrokerLossAloneMeasuresItsBaselineMinute$
+internal/run/replaymode.go	r.Notes = append(r.Notes, brokerLossAloneNote, totalTime)	r.Notes = append(r.Notes, totalTime)	./internal/run/	unit	-run ^TestBrokerLossAloneMeasuresItsBaselineMinute$
+internal/run/replaymode.go	if ladder {\n\t\tr.KeepUp =	if true {\n\t\tr.KeepUp =	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
+internal/run/replaymode.go	if ladder {\n\t\tm.keepUpStopped	if m.keepUpStopped = false; true {\n\t\tm.keepUpStopped	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
+internal/run/replaymode.go	if !ladder {\n\t\t\tbl, f := e.newBrokerLoss()	if false {\n\t\t\tbl, f := e.newBrokerLoss()	./internal/run/	unit	-run ^TestBrokerLossAloneWhenTheSessionDoesNotOpen$
+internal/run/replaymode.go	f.NotRun = "the session didn't open: " + err.Error()	f.NotRun = err.Error()	./internal/run/	unit	-run ^TestBrokerLossAloneWhenTheSessionDoesNotOpen$
+internal/run/brokerloss.go	stepSweep(s.j, false)	// no sweep	./internal/run/	unit	-run ^TestBrokerLossAloneSweepsTheMatcher$
+internal/run/session.go	if r.KeepUp == nil { // no step swept	if false { // no step swept	./internal/run/	unit	-run ^TestBrokerLossAloneSweepsTheMatcher$
+# Task 4: a signal that comes as the check's wait ends is a signal, not a cluster that failed at 1x.
+internal/run/brokerloss.go	if ctx.Err() != nil { // it ends the step too	if false { // it ends the step too	./internal/run/	unit	-run ^TestBrokerLossAloneSignalIsNotAnUnhealthyCluster$
+# Task 4: the baseline is judged by the config's limits, with the lag rule off when the group is, and has a rate.
+internal/run/brokerloss.go	judgeBaseline(st, *e.cfg	judgeBaseline(st, 2**e.cfg	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
+internal/run/brokerloss.go	lagRule{On: s.group != nil	lagRule{On: true	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
+internal/run/brokerloss.go	float64(st.E2E.Records) / float64(z-a)	float64(st.E2E.Records)	./internal/run/	unit	-run ^TestBrokerLossAloneMeasuresItsBaselineMinute$
