@@ -156,3 +156,13 @@ internal/run/engine.go	if slices.Contains(on, "keep-up") && !slices.Contains(nam
 cmd/understudy/main.go	case r.Status == "failed":	case r.Status == "failed" && r.KeepUp != nil:	./cmd/understudy/	unit	-run ^TestRunExitCodes$
 cmd/understudy/main.go	case r.Status == "aborted":	case r.Status == "aborted" && r.KeepUp != nil:	./cmd/understudy/	unit	-run ^TestRunExitCodes$
 cmd/understudy/main.go	cfg := readConfig(path, cluster, stderr)	cfg := readConfig(path, "", stderr)	./cmd/understudy/	unit	-run ^TestRunPassesItsCluster$
+# Task 9: live, on the 3-broker lab.
+internal/run/brokerloss.go	if f.NotRun = e.baselineHealth(ctx, s, stepDone, start, end); f.NotRun != "" {\n\t\t\treturn\n\t\t}	_ = e.baselineHealth(ctx, s, stepDone, start, end)	./internal/run/	integration	-run ^TestLab3BrokerLossAloneNotRunWhenTheBaselineFails$
+internal/run/engine.go	if len(e.o.Tests) > 0 {	if false {	./internal/run/	integration	-run ^TestLab3BrokerLossAlone$
+internal/run/engine.go	e.check("tests", "pass", 	defer e.check("tests", "pass", 	./internal/run/	integration	-run ^TestLab3BrokerLossAlone$
+internal/run/brokerloss.go	r.Brokers, r.Nodes, r.ObservedGroups, r.Reconcile = st.Brokers, 	r.Brokers, r.Nodes, r.ObservedGroups, r.Reconcile = nil, 	./internal/run/	integration	-run ^TestLab3BrokerLossAlone$
+internal/run/engine.go	case alone && len(lack) > 0:	case len(lack) > 99:	./internal/run/	integration	-run ^TestLab3BrokerLossAlonePreflight$
+internal/run/engine.go	case alone && len(lack) > 0:	case len(lack) > 0:	./internal/run/	integration	-run ^TestLab3BrokerLossAlonePreflight$
+internal/run/engine.go	if len(blind) > 0 {	if false {	./internal/run/	integration	-run ^TestLab3BrokerLossAlonePreflight$
+internal/run/replaymode.go	if !cfg.KeepUpOn() {\n\t\terr := e.preflightBaseline(	if false {\n\t\terr := e.preflightBaseline(	./internal/run/	integration	-run ^TestLab3BrokerLossAlonePreflight$
+internal/run/replaymode.go	if !cfg.KeepUpOn() {\n\t\terr := e.preflightBaseline(	if true {\n\t\terr := e.preflightBaseline(	./internal/run/	integration	-run ^TestLab3BrokerLossAlonePreflight$
