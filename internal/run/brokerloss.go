@@ -624,7 +624,8 @@ func pollEvery(ctx context.Context, poll func(context.Context) brokerPoll) (poll
 // time is the wait's and the event's clock: a poll, good or failed, comes every brokerLossPoll.
 // step is the 1x step's result, or nil: until a broker leaves, its end stops broker-loss, with
 // the prompt withdrawn, so nobody is asked to restart a broker while no load is running. It
-// stays in step for awaitStep.
+// stays in step for awaitStep. A leave while the prompt is up is said at once, as the prompt
+// still asks for a restart.
 // It returns true when the event ended (full ISR or the limit); false when a signal stopped it
 // (f.Signal) or there was nothing to watch (f.NotRun).
 func (e *engine) watchBrokerLoss(ctx context.Context, step chan error, polls <-chan brokerPoll, bl *BrokerLoss, f *brokerLossFacts, w *watch) bool {
@@ -676,6 +677,7 @@ func (e *engine) watchBrokerLoss(ctx context.Context, step chan error, polls <-c
 		answered <- answer{by, notRun, err}
 	}()
 	var a answer
+	said := e.o.ConfirmBrokerLoss // confirmed ahead, nobody is asked, so a leave needs no word
 	for asked := true; asked; {
 		select {
 		case p := <-polls:
@@ -695,6 +697,12 @@ func (e *engine) watchBrokerLoss(ctx context.Context, step chan error, polls <-c
 				return false
 			}
 			return lost(err)
+		}
+		// The prompt still says to restart a broker, which would now take a second one down. Its
+		// last line is open, so this starts a new one.
+		if w.Left && !said {
+			e.logf("\nbroker-loss: broker %d has left: don't restart another; type broker-loss if this is the restart to measure", w.Watched)
+			said = true
 		}
 	}
 	if a.err != nil || ctx.Err() != nil {

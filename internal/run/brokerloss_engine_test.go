@@ -418,10 +418,10 @@ func TestWatchBrokerLossEvent(t *testing.T) {
 // it left, so when it left is unknown (PF33: TestWatchBrokerAbsentAtTheFirstPoll).
 func TestWatchBrokerLossLeaveBeforeTheConfirmation(t *testing.T) {
 	ctx, _ := testCtx(t)
-	var out strings.Builder
+	out := &lockedOut{} // the prompt and the leave's line are written from two goroutines
 	pr, pw := io.Pipe()
 	t.Cleanup(func() { _ = pw.Close() })
-	e := blEngine(&out, Options{Prompt: pr})
+	e := blEngine(out, Options{Prompt: pr})
 	base := time.Now()
 	shift := func(p brokerPoll) brokerPoll { p.At = base.Add(p.At.Sub(t0)); return p }
 	ch := make(chan brokerPoll)
@@ -470,10 +470,10 @@ func TestWatchBrokerLossLeaveBeforeTheConfirmation(t *testing.T) {
 // the broker still out.
 func TestWatchBrokerLossLeavesAgainBeforeTheConfirmation(t *testing.T) {
 	ctx, _ := testCtx(t)
-	var out strings.Builder
+	out := &lockedOut{} // the prompt and the leave's line are written from two goroutines
 	pr, pw := io.Pipe()
 	t.Cleanup(func() { _ = pw.Close() })
-	e := blEngine(&out, Options{Prompt: pr})
+	e := blEngine(out, Options{Prompt: pr})
 	base := time.Now()
 	ch := make(chan brokerPoll)
 	done := make(chan struct{})
@@ -1088,6 +1088,71 @@ func TestWatchBrokerLossRunsOnWhenTheLoadEndsAfterTheLeave(t *testing.T) {
 		}
 		if ended, err := stepEnded(step); !ended || err != lost {
 			t.Errorf("the step's end is %v, %v; want it left for awaitStep, with %v", ended, err, lost)
+		}
+	})
+}
+
+// The prompt says to restart a broker, so when one leaves while it is up, the run says at once
+// that one is out: a second restart would take two down. It says so once, on a line of its own,
+// and only while the operator is being asked. The answer comes at 10 s.
+func TestWatchBrokerLossSaysABrokerLeftAtThePrompt(t *testing.T) {
+	const (
+		words = "has left"
+		line  = "broker-loss: broker 12 has left: don't restart another; type broker-loss if this is the restart to measure\n"
+	)
+	for _, c := range []struct {
+		name string
+		left time.Duration
+		said int
+	}{
+		{"a leave during the prompt", 3 * time.Second, 1},
+		{"a leave after the answer", 20 * time.Second, 0},
+		{"no leave", time.Hour, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				terminal, typed := io.Pipe()
+				defer typed.Close()
+				out := &lockedOut{}
+				e := blEngine(out, Options{Prompt: terminal})
+				var at4 string // the output at 4 s
+				go func() {
+					time.Sleep(4 * time.Second)
+					at4 = out.String()
+					time.Sleep(6 * time.Second)
+					_, _ = typed.Write([]byte("broker-loss\n"))
+				}()
+				bl, f, w := &BrokerLoss{}, blFacts(), newWatch(ptr(12), all3, 240*time.Second)
+				ran := e.watchBrokerLoss(t.Context(), nil, livePolls(t, c.left, c.left+10*time.Second), bl, f, w)
+				if want := c.left < time.Hour; ran != want || w.recovered() != want || bl.ConfirmedBy != "prompt" {
+					t.Errorf("ran %v, recovered %v, confirmed by %q; want %v, %v, prompt", ran, w.recovered(), bl.ConfirmedBy, want, want)
+				}
+				if c.said == 1 && !strings.HasSuffix(at4, asks+"\n"+line) {
+					t.Errorf("a second after the leave the output doesn't end with the prompt, then %q:\n%s", line, at4)
+				}
+				if n := strings.Count(out.String(), words); n != c.said {
+					t.Errorf("the output says %q %d times, want %d:\n%s", words, n, c.said, out.String())
+				}
+			})
+		})
+	}
+	// With --confirm broker-loss nobody is asked. The leave is there to read before the answer
+	// is, and either may be read first, so 20 tries.
+	t.Run("confirmed ahead", func(t *testing.T) {
+		for range 20 {
+			synctest.Test(t, func(t *testing.T) {
+				out := &lockedOut{}
+				e := blEngine(out, Options{ConfirmBrokerLoss: true})
+				polls := make(chan brokerPoll, 2)
+				for i, p := range []brokerPoll{poll(0, no12, short12...), poll(1, all3, fullISR...)} {
+					p.At = time.Now().Add(time.Duration(i) * time.Second)
+					polls <- p
+				}
+				bl, f, w := &BrokerLoss{}, blFacts(), newWatch(ptr(12), all3, 240*time.Second)
+				if !e.watchBrokerLoss(t.Context(), nil, polls, bl, f, w) || strings.Contains(out.String(), words) {
+					t.Errorf("recovered %v, output:\n%s\nwant the event to run, and nothing of a leave at a prompt", w.recovered(), out.String())
+				}
+			})
 		}
 	})
 }

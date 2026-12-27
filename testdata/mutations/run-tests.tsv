@@ -66,3 +66,12 @@ internal/run/brokerloss.go	if ctx.Err() != nil { // it ends the step too	if fals
 internal/run/brokerloss.go	judgeBaseline(st, *e.cfg	judgeBaseline(st, 2**e.cfg	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
 internal/run/brokerloss.go	lagRule{On: s.group != nil	lagRule{On: true	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
 internal/run/brokerloss.go	float64(st.E2E.Records) / float64(z-a)	float64(st.E2E.Records)	./internal/run/	unit	-run ^TestBrokerLossAloneMeasuresItsBaselineMinute$
+
+# Task 4: a leave while the prompt is up is said at once, once, and only then. The last row says it in the wait, after the answer.
+internal/run/brokerloss.go	if w.Left && !said {	if false && !said {	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
+internal/run/brokerloss.go	said = true	// say it again	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
+internal/run/brokerloss.go	if w.Left && !said {	if !said {	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
+internal/run/brokerloss.go	said := e.o.ConfirmBrokerLoss	said := false	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
+internal/run/brokerloss.go	e.logf("\\nbroker-loss: broker %d has left	e.logf("broker-loss: broker %d has left	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
+internal/run/brokerloss.go	if this is the restart to measure", w.Watched)	if this is the restart to measure", w.initial[0])	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
+internal/run/brokerloss.go	add(p)\n\t\tcase err := <-step:	add(p)\n\t\t\tif w.Left {\n\t\t\t\te.logf("broker-loss: broker %d has left", w.Watched)\n\t\t\t}\n\t\tcase err := <-step:	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
