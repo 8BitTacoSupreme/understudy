@@ -213,7 +213,7 @@ type Flink struct {
 	TokenEnv string   `yaml:"tokenEnv" json:"tokenEnv,omitempty"`
 }
 
-// Tests configures the four tests.
+// Tests configures the four tests. Names on the command line override every Enabled (WithTests).
 type Tests struct {
 	KeepUp     KeepUp     `yaml:"keepUp" json:"keepUp"`
 	CatchUp    CatchUp    `yaml:"catchUp" json:"catchUp"`
