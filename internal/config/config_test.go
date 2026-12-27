@@ -324,8 +324,6 @@ func TestLoadRejects(t *testing.T) {
 		{"batchBytes", m, "  allowClusterIds", "  producer:\n    batchBytes: 512\n  allowClusterIds", "target.producer.batchBytes: 512 is below the minimum of 1024"},
 		{"timestamps", m, "  allowClusterIds", "  timestamps: broker\n  allowClusterIds", `target.timestamps: "broker" is not one of`},
 		{"members below 0", m, "  allowClusterIds", "  consumers:\n    members: -1\n  allowClusterIds", "target.consumers.members: -1 is below the minimum of 0"},
-		{"catch-up without the group", m, "  allowClusterIds", "  consumers:\n    members: 0\n  allowClusterIds",
-			"tests.catchUp: needs Understudy's own consumer group, which target.consumers.members: 0 turns off: set members to 1 or more, or set tests.catchUp.enabled: false"},
 		{"commit interval", m, "  allowClusterIds", "  consumers:\n    commitIntervalMs: 50\n  allowClusterIds", "target.consumers.commitIntervalMs: 50 is below the minimum of 100"},
 		{"empty group", m, "  allowClusterIds", "  observeGroups: [\"\"]\n  allowClusterIds", "target.observeGroups[0]: empty"},
 		{"duplicate group", m, "  allowClusterIds", "  observeGroups: [a, a]\n  allowClusterIds", `target.observeGroups[1]: "a" is listed twice`},
@@ -336,8 +334,6 @@ func TestLoadRejects(t *testing.T) {
 		{"multiples order", m, "target:\n", "tests:\n  keepUp:\n    multiples: [1, 3, 2]\ntarget:\n", "tests.keepUp.multiples: must increase"},
 		{"multiples positive", m, "target:\n", "tests:\n  keepUp:\n    multiples: [0, 1]\ntarget:\n", "tests.keepUp.multiples[0]: 0 must be greater than 0"},
 		{"observe multiples", o, "    stepMinutes: 5\n", "    stepMinutes: 5\n    multiples: [1, 2]\n", "tests.keepUp.multiples: observe mode can only measure the arriving load ([1])"},
-		{"shadow catch-up without the group", s, "  allowClusterIds", "  consumers:\n    members: 0\n  allowClusterIds",
-			"tests.catchUp: needs Understudy's own consumer group, which target.consumers.members: 0 turns off: set members to 1 or more, or set tests.catchUp.enabled: false"},
 		{"stepMinutes", o, "stepMinutes: 5", "stepMinutes: 0", "tests.keepUp.stepMinutes: 0 is below the minimum of 1"},
 		{"warmupMinutes", o, "warmupMinutes: 1", "warmupMinutes: -1", "tests.keepUp.warmupMinutes: -1 is below the minimum of 0"},
 		{"refineSteps", o, "warmupMinutes: 1", "warmupMinutes: 1\n    refineSteps: -1", "tests.keepUp.refineSteps: -1 is below the minimum of 0"},
@@ -418,9 +414,7 @@ func TestReplayKeepsTheNameAcrossClusters(t *testing.T) {
 
 // members: 0 turns Understudy's own consumer group off: it loads as 0, not the default.
 func TestOwnGroupCanBeTurnedOff(t *testing.T) {
-	noGroup := edit(t, validMirror, "  allowClusterIds", "  consumers:\n    members: 0\n  allowClusterIds")
-	// Catch-up needs the group, so it is turned off here or Load refuses the config.
-	c := mustLoad(t, edit(t, noGroup, "target:\n", "tests:\n  catchUp:\n    enabled: false\ntarget:\n"), benchEnv)
+	c := mustLoad(t, edit(t, validMirror, "  allowClusterIds", "  consumers:\n    members: 0\n  allowClusterIds"), benchEnv)
 	if c.Target.Consumers.Members == nil || *c.Target.Consumers.Members != 0 {
 		t.Errorf("members: 0 did not load as 0: %v", c.Target.Consumers.Members)
 	}
@@ -433,6 +427,9 @@ func TestObserveIgnoresMembersForCatchUp(t *testing.T) {
 	c := mustLoad(t, body, nil)
 	if !*c.Tests.CatchUp.Enabled || *c.Target.Consumers.Members != 0 {
 		t.Errorf("want catch-up on and members 0, got %v and %v", *c.Tests.CatchUp.Enabled, *c.Target.Consumers.Members)
+	}
+	if u := strings.Join(c.Unsupported(), "\n"); strings.Contains(u, "members") {
+		t.Errorf("Unsupported() = %q; want nothing about members", u)
 	}
 }
 
@@ -580,16 +577,16 @@ func TestUnsupported(t *testing.T) {
 		t.Errorf("no-loss is built for mirror mode; got %q", got)
 	}
 	ex.Target.Producer.Acks = "0"
-	if got := strings.Join(ex.Unsupported(), "\n"); !strings.Contains(got, "tests.noLoss: target.producer.acks 0 returns no offsets to count by (set enabled: false)") {
+	if got := strings.Join(ex.Unsupported(), "\n"); !strings.Contains(got, "tests.noLoss: target.producer.acks 0 returns no offsets to count by: leave no-loss out (don't name it, or set enabled: false)") {
 		t.Errorf("no-loss with acks 0 should be unsupported; got %q", got)
 	}
 	obs := edit(t, validObserve, "  noLoss:\n    enabled: false\n", "  noLoss:\n    enabled: true\n")
-	if got := strings.Join(mustLoad(t, obs, nil).Unsupported(), "\n"); !strings.Contains(got, "tests.noLoss: observe mode sends nothing to check (set enabled: false)") {
+	if got := strings.Join(mustLoad(t, obs, nil).Unsupported(), "\n"); !strings.Contains(got, "tests.noLoss: observe mode sends nothing to check: leave no-loss out (don't name it, or set enabled: false)") {
 		t.Errorf("no-loss in observe mode should be unsupported; got %q", got)
 	}
 	// Broker-loss in observe mode has no load of Understudy's to measure during the event.
 	bl := edit(t, validObserve, "  noLoss:\n    enabled: false\n", "  brokerLoss:\n    enabled: true\n  noLoss:\n    enabled: false\n")
-	if got := strings.Join(mustLoad(t, bl, nil).Unsupported(), "\n"); !strings.Contains(got, "tests.brokerLoss: observe mode sends no load of Understudy's to measure during the event (set enabled: false)") {
+	if got := strings.Join(mustLoad(t, bl, nil).Unsupported(), "\n"); !strings.Contains(got, "tests.brokerLoss: observe mode sends no load of Understudy's to measure during the event: leave broker-loss out (don't name it, or set enabled: false)") {
 		t.Errorf("broker-loss in observe mode should be unsupported with the observe text; got %q", got)
 	}
 	// The example's SASL_SSL with SCRAM-SHA-512 and a CA file is built.
@@ -646,7 +643,7 @@ func TestUnsupported(t *testing.T) {
 	// Observe mode has no group of Understudy's to stop.
 	obsCatch := edit(t, validObserve, "  catchUp:\n    enabled: false\n", "  catchUp:\n    enabled: true\n")
 	if got := strings.Join(mustLoad(t, obsCatch, nil).Unsupported(), "\n"); !strings.Contains(got,
-		"tests.catchUp: observe mode has no consumer group of Understudy's to stop (set enabled: false)") {
+		"tests.catchUp: observe mode has no consumer group of Understudy's to stop: leave catch-up out (don't name it, or set enabled: false)") {
 		t.Errorf("catch-up in observe mode should be unsupported; got %q", got)
 	}
 	src := edit(t, validObserve, "  allowClusterIds", "  timestamps: source\n  allowClusterIds")
@@ -656,6 +653,97 @@ func TestUnsupported(t *testing.T) {
 	jolokia := edit(t, validObserve, "      node:", "      jolokia: [\"http://broker:8778/jolokia\"]\n      node:")
 	if got := strings.Join(mustLoad(t, jolokia, nil).Unsupported(), "\n"); !strings.Contains(got, "clusters.laptop-docker.metrics.jolokia: not built yet") {
 		t.Errorf("jolokia should be unsupported; got %q", got)
+	}
+}
+
+// Naming tests turns on those and no others, whatever the file says, and catch-up and no-loss
+// bring keep-up with them (6.3 D2). The names are a set.
+func TestWithTests(t *testing.T) {
+	files := map[string]string{
+		"with the defaults":    "",
+		"with three tests off": "tests:\n  keepUp: {enabled: false}\n  catchUp: {enabled: false}\n  noLoss: {enabled: false}\n",
+		"with broker-loss on":  "tests:\n  brokerLoss: {enabled: true}\n",
+	}
+	for _, c := range []struct {
+		names, on string // on is in the order a run does them
+	}{
+		{"keep-up", "keep-up"},
+		{"catch-up", "keep-up catch-up"},
+		{"no-loss", "keep-up no-loss"},
+		{"broker-loss", "broker-loss"},
+		{"broker-loss keep-up", "keep-up broker-loss"},
+		{"no-loss broker-loss broker-loss", "keep-up broker-loss no-loss"},
+		{"keep-up catch-up no-loss broker-loss", "keep-up catch-up broker-loss no-loss"},
+	} {
+		for file, tests := range files {
+			cfg := mustLoad(t, edit(t, validMirror, "target:\n", tests+"target:\n"), benchEnv)
+			cfg.WithTests(strings.Fields(c.names))
+			if got := strings.Join(cfg.Tests.Names(), " "); got != c.on {
+				t.Errorf("%s named, a file %s: %q are on, want %q", c.names, file, got, c.on)
+			}
+			if got, want := cfg.KeepUpOn(), strings.HasPrefix(c.on, "keep-up"); got != want {
+				t.Errorf("%s named, a file %s: KeepUpOn() = %v, want %v", c.names, file, got, want)
+			}
+		}
+	}
+	// A config without the flags, as no loaded file is: keep-up counts as on, and no test is listed.
+	if none := (&Config{}); !none.KeepUpOn() || none.Tests.Names() != nil {
+		t.Errorf("no flags: KeepUpOn() = %v, Names() = %q; want true and none", none.KeepUpOn(), none.Tests.Names())
+	}
+}
+
+func TestCheckTestNames(t *testing.T) {
+	if err := CheckTestNames([]string{"broker-loss", "keep-up", "catch-up", "no-loss", "keep-up"}); err != nil {
+		t.Errorf("the four names, one of them twice: %v", err)
+	}
+	const want = `unknown test "brokerloss": the tests are keep-up, catch-up, no-loss, broker-loss`
+	if err := CheckTestNames([]string{"keep-up", "brokerloss", "x"}); err == nil || err.Error() != want {
+		t.Errorf("CheckTestNames = %v, want %s", err, want)
+	}
+}
+
+// Each flag is part of the test's identity, so a run of named tests has a hash of its own.
+func TestHashCoversEachTestFlag(t *testing.T) {
+	c := mustLoad(t, validMirror, benchEnv)
+	base := c.Hash()
+	for name, on := range map[string]*bool{
+		"keep-up": c.Tests.KeepUp.Enabled, "catch-up": c.Tests.CatchUp.Enabled,
+		"no-loss": c.Tests.NoLoss.Enabled, "broker-loss": c.Tests.BrokerLoss.Enabled,
+	} {
+		*on = !*on
+		if c.Hash() == base {
+			t.Errorf("flipping %s kept the hash", name)
+		}
+		*on = !*on
+	}
+}
+
+// Rules that depend on which tests are on judge the config a run ends up with, not the file's
+// (6.3 D2): catch-up needs the group, whether the file or a name turned it on.
+func TestUnsupportedSelections(t *testing.T) {
+	mirror := edit(t, validMirror, "  allowClusterIds", "  consumers:\n    members: 0\n  allowClusterIds")
+	shadow := edit(t, edit(t, mirror, "  mode: mirror\n", "  mode: shadow\n  cluster: other\n"),
+		"  window:\n    from: \"2026-10-31T21:00:00Z\"\n    to: \"2026-11-01T01:00:00Z\"\n", "")
+	const members = "tests.catchUp: needs Understudy's own consumer group, which target.consumers.members: 0 turns off: set members to 1 or more, or leave catch-up out (don't name it, or set enabled: false)"
+	named := func(names ...string) func(*Config) { return func(c *Config) { c.WithTests(names) } }
+	for _, c := range []struct {
+		name, body string
+		pick       func(*Config)
+		want       string
+	}{
+		{"mirror, the file's own flags", mirror, func(*Config) {}, members},
+		{"mirror, catch-up named", mirror, named("catch-up"), members},
+		{"mirror, keep-up and no-loss named", mirror, named("keep-up", "no-loss"), ""},
+		{"shadow, catch-up named", shadow, named("catch-up"), members},
+		{"shadow, keep-up and broker-loss named", shadow, named("keep-up", "broker-loss"), ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cfg := mustLoad(t, c.body, benchEnv)
+			c.pick(cfg)
+			if got := strings.Join(cfg.Unsupported(), "\n"); got != c.want {
+				t.Errorf("Unsupported() = %q, want %q", got, c.want)
+			}
+		})
 	}
 }
 

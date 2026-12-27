@@ -1008,9 +1008,6 @@ func (c *Config) checkTests(errs *fieldErrors) {
 	if b := *c.Tests.CatchUp.BacklogMinutes; b < 1 {
 		errs.add("tests.catchUp.backlogMinutes", "%d is below the minimum of 1", b)
 	}
-	if c.replays() && *c.Tests.CatchUp.Enabled && *c.Target.Consumers.Members == 0 {
-		errs.add("tests.catchUp", "needs Understudy's own consumer group, which target.consumers.members: 0 turns off: set members to 1 or more, or set tests.catchUp.enabled: false")
-	}
 	if b := c.Tests.BrokerLoss.Broker; b != nil && *b < 0 {
 		errs.add("tests.brokerLoss.broker", "%d is below the minimum of 0", *b)
 	}
@@ -1057,9 +1054,53 @@ func (c *Config) WithCluster(name string) error {
 	return nil
 }
 
+// TestNames are the tests understudy run takes by name, in the README's order.
+var TestNames = []string{"keep-up", "catch-up", "no-loss", "broker-loss"}
+
+// CheckTestNames refuses the first of names that isn't a test's.
+func CheckTestNames(names []string) error {
+	for _, n := range names {
+		if !slices.Contains(TestNames, n) {
+			return fmt.Errorf("unknown test %q: the tests are %s", n, strings.Join(TestNames, ", "))
+		}
+	}
+	return nil
+}
+
+// WithTests turns on the named tests and the rest off, whatever the file says. Catch-up and
+// no-loss turn keep-up on: they need its ladder. The flags are part of the test identity, so
+// it changes with them. names have passed CheckTestNames.
+func (c *Config) WithTests(names []string) {
+	on := func(name string) *bool { b := slices.Contains(names, name); return &b }
+	t := &c.Tests
+	t.KeepUp.Enabled, t.CatchUp.Enabled, t.NoLoss.Enabled, t.BrokerLoss.Enabled = on("keep-up"), on("catch-up"), on("no-loss"), on("broker-loss")
+	if *t.CatchUp.Enabled || *t.NoLoss.Enabled {
+		*t.KeepUp.Enabled = true
+	}
+}
+
+// Names are the tests that are on, in the order a run does them. A flag that is absent (nil)
+// isn't listed.
+func (t Tests) Names() []string {
+	var names []string
+	for _, x := range []struct {
+		name string
+		on   *bool
+	}{{"keep-up", t.KeepUp.Enabled}, {"catch-up", t.CatchUp.Enabled}, {"broker-loss", t.BrokerLoss.Enabled}, {"no-loss", t.NoLoss.Enabled}} {
+		if x.on != nil && *x.on {
+			names = append(names, x.name)
+		}
+	}
+	return names
+}
+
+// KeepUpOn says whether keep-up runs. A config without the flag (nil) counts as on.
+func (c *Config) KeepUpOn() bool { return c.Tests.KeepUp.Enabled == nil || *c.Tests.KeepUp.Enabled }
+
 // Unsupported lists what the config asks for that this build can't run yet. Load accepts
 // anything the schema allows, so the schema's own example loads; run and preflight refuse
-// a config with anything listed here.
+// a config with anything listed here. Rules that depend on which tests are on belong here,
+// not in Load, because WithTests changes that after it.
 func (c *Config) Unsupported() []string {
 	var u []string
 	add := func(format string, a ...any) { u = append(u, fmt.Sprintf(format, a...)) }
@@ -1069,18 +1110,21 @@ func (c *Config) Unsupported() []string {
 	if !*c.Tests.KeepUp.Enabled {
 		add("tests.keepUp: disabled, and the other built tests need its ladder (no-loss counts what it sends; catch-up builds its backlog at its highest passing multiple), so there is nothing to run")
 	}
+	if c.replays() && *c.Tests.CatchUp.Enabled && *c.Target.Consumers.Members == 0 {
+		add("tests.catchUp: needs Understudy's own consumer group, which target.consumers.members: 0 turns off: set members to 1 or more, or leave catch-up out (don't name it, or set enabled: false)")
+	}
 	if *c.Tests.CatchUp.Enabled && c.Source.Mode == "observe" {
-		add("tests.catchUp: observe mode has no consumer group of Understudy's to stop (set enabled: false)")
+		add("tests.catchUp: observe mode has no consumer group of Understudy's to stop: leave catch-up out (don't name it, or set enabled: false)")
 	}
 	if *c.Tests.BrokerLoss.Enabled && c.Source.Mode == "observe" {
-		add("tests.brokerLoss: observe mode sends no load of Understudy's to measure during the event (set enabled: false)")
+		add("tests.brokerLoss: observe mode sends no load of Understudy's to measure during the event: leave broker-loss out (don't name it, or set enabled: false)")
 	}
 	switch {
 	case !*c.Tests.NoLoss.Enabled:
 	case c.Source.Mode == "observe":
-		add("tests.noLoss: observe mode sends nothing to check (set enabled: false)")
+		add("tests.noLoss: observe mode sends nothing to check: leave no-loss out (don't name it, or set enabled: false)")
 	case c.Target.Producer.Acks == "0":
-		add("tests.noLoss: target.producer.acks 0 returns no offsets to count by (set enabled: false)")
+		add("tests.noLoss: target.producer.acks 0 returns no offsets to count by: leave no-loss out (don't name it, or set enabled: false)")
 	}
 	if c.Target.Timestamps == "source" {
 		add("target.timestamps: source is not built yet")

@@ -21,3 +21,15 @@ internal/run/brokerloss.go	e.watchBrokerLoss(ctx, stepDone, polls, bl, f, w)	e.w
 # Task 2: a signal ends the 1x step too; with the step's end read first, it is still a signal.
 internal/run/brokerloss.go	<-answered // so nothing is asked after lost's line\n\t\t\tif ctx.Err() != nil {	<-answered // so nothing is asked after lost's line\n\t\t\tif false {	./internal/run/	unit	-run ^TestWatchBrokerLossSignalThatEndsTheLoad$
 internal/run/brokerloss.go	step <- err // for awaitStep\n\t\t\tif ctx.Err() != nil {	step <- err // for awaitStep\n\t\t\tif false {	./internal/run/	unit	-run ^TestWatchBrokerLossSignalThatEndsTheLoad$
+
+# Task 3: the names, the flags they set, and what is refused with them.
+internal/config/config.go	on("keep-up"), on("catch-up")	t.KeepUp.Enabled, on("catch-up")	./internal/config/	unit	-run ^TestWithTests$
+internal/config/config.go	if *t.CatchUp.Enabled || *t.NoLoss.Enabled {	if *t.CatchUp.Enabled {	./internal/config/	unit	-run ^TestWithTests$
+internal/config/config.go	if *t.CatchUp.Enabled || *t.NoLoss.Enabled {	if *t.NoLoss.Enabled {	./internal/config/	unit	-run ^TestWithTests$
+internal/config/config.go	on("no-loss"), on("broker-loss")	on("no-loss"), t.BrokerLoss.Enabled	./internal/config/	unit	-run ^TestWithTests$
+internal/config/config.go	{"catch-up", t.CatchUp.Enabled}, {"broker-loss", t.BrokerLoss.Enabled}, 	{"broker-loss", t.BrokerLoss.Enabled}, {"catch-up", t.CatchUp.Enabled}, 	./internal/config/	unit	-run ^TestWithTests$
+internal/config/config.go	if x.on != nil && *x.on {	if x.on == nil || *x.on {	./internal/config/	unit	-run ^TestWithTests$
+internal/config/config.go	return c.Tests.KeepUp.Enabled == nil || *c.Tests.KeepUp.Enabled	return c.Tests.KeepUp.Enabled != nil && *c.Tests.KeepUp.Enabled	./internal/config/	unit	-run ^TestWithTests$
+internal/config/config.go	if !slices.Contains(TestNames, n) {	if false {	./internal/config/	unit	-run ^TestCheckTestNames$
+internal/config/config.go	"unknown test %q: the tests are %s", n, strings.Join(TestNames, ", ")	"unknown test %q", n	./internal/config/	unit	-run ^TestCheckTestNames$
+internal/config/config.go	id.Output = Output{}\n\treturn	id.Output, id.Tests.BrokerLoss.Enabled = Output{}, nil\n\treturn	./internal/config/	unit	-run ^TestHashCoversEachTestFlag$
