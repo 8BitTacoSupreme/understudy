@@ -48,6 +48,9 @@ type Options struct {
 	Seed uint64
 	// Rerun makes this run a rerun of the run it names (6.2). Nil for a run.
 	Rerun *Rerun
+	// Tests are the tests named on the command line; empty when none were. Config already has
+	// them on (WithTests): this only makes preflight say so.
+	Tests []string
 	// PreflightOnly stops after the checks: nothing is consumed or measured.
 	PreflightOnly bool
 	// ConfirmTarget is --confirm-target: the target cluster's key, given ahead for a run
@@ -189,6 +192,10 @@ func (e *engine) preflight(ctx context.Context) error {
 	e.jmx, e.node = cl.Metrics.Prometheus, cl.Metrics.Node
 	e.logf("preflight: test %s (%s…) against cluster %s (%s…)", e.cfg.Name, e.r.TestHash[:12], e.r.Cluster, e.r.ClusterHash[:12])
 	e.logf("  bootstrap %v, jmx %v, node %v", cl.Brokers, e.jmx, e.node)
+
+	if len(e.o.Tests) > 0 {
+		e.check("tests", "pass", "%s", testsDetail(e.cfg.Tests.Names(), e.o.Tests))
+	}
 
 	pf.Observer = fingerprint.Self(e.o.Version)
 	e.check("observer", "pass", "%s %s/%s, %d CPUs, container=%v", pf.Observer.Hostname, pf.Observer.GOOS, pf.Observer.GOARCH, pf.Observer.NumCPU, pf.Observer.InContainer)
@@ -387,6 +394,26 @@ func (e *engine) preflight(ctx context.Context) error {
 		return e.confirmTarget(ctx, cluster.ClusterID)
 	}
 	return nil
+}
+
+// testsDetail is the tests check: the tests that are on, and which of the named ones turned
+// keep-up on.
+func testsDetail(on, named []string) string {
+	d := "this run does " + strings.Join(on, ", ")
+	if slices.Contains(on, "keep-up") && !slices.Contains(named, "keep-up") {
+		var by []string
+		for _, n := range on {
+			if n == "catch-up" || n == "no-loss" {
+				by = append(by, n)
+			}
+		}
+		need := "needs"
+		if len(by) > 1 {
+			need = "need"
+		}
+		d += fmt.Sprintf("; keep-up wasn't named, but %s %s its ladder", strings.Join(by, " and "), need)
+	}
+	return d
 }
 
 func (e *engine) interval() time.Duration { return config.ScrapeInterval }

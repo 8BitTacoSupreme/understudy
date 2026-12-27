@@ -156,7 +156,7 @@ cmd/understudy/main.go	p.Of.Replay.WindowRecords	0	./cmd/understudy/	unit	-run ^
 cmd/understudy/main.go	launch(p.Options(zrun.Options{}), confirmTarget,	launch(p.Options(zrun.Options{}), "",	./cmd/understudy/	unit	-run ^TestRerunPassesItsConfirmations$
 cmd/understudy/main.go	"understudy %s: --confirm takes only broker-loss\\n", name)	"understudy %s: --confirm takes only broker-loss\\n", "run")	./cmd/understudy/	unit	-run ^TestRerunUsageErrors$
 cmd/understudy/main.go	rerun     <dir>	reruns    <dir>	./cmd/understudy/	unit	-run ^TestHelpListsRerun$
-cmd/understudy/main.go	fs.PrintDefaults()	// the usage line and the test's origin only	./cmd/understudy/	unit	-run ^TestRerunHelpExplainsItsFlags$
+cmd/understudy/main.go	the clusters from the config file (-c).\\n", line)\n\t\tfs.PrintDefaults()	the clusters from the config file (-c).\\n", line)	./cmd/understudy/	unit	-run ^TestRerunHelpExplainsItsFlags$
 cmd/understudy/main.go	fs.Lookup("cluster").Usage = "key of clusters to run against, instead of the cluster the original ran against"	// run's own text for --cluster	./cmd/understudy/	unit	-run ^TestRerunHelpExplainsItsFlags$
 cmd/understudy/main.go	The test comes from <dir>/run.json, the clusters from the config file (-c).	The clusters come from the config file (-c).	./cmd/understudy/	unit	-run ^TestRerunHelpExplainsItsFlags$
 cmd/understudy/main.go	got %d arguments\\n%s\\n", len(dirs), line)\n	got %d arguments\\n", len(dirs))\n\t\tfs.Usage()\n	./cmd/understudy/	unit	-run ^TestRerunHelpExplainsItsFlags$
@@ -165,9 +165,9 @@ cmd/understudy/main.go	confirmTarget, zrun.Terminal(os.Stdin)	confirmTarget, os.
 internal/rerun/rerun.go	config.Load(configPath, lookup)	config.Load(configPath, nil)	./cmd/understudy/	unit	-run ^TestRerunReadsTheEnvironment$
 cmd/understudy/main.go	p, err := rerun.Prepare(dirs[0], path, cluster, os.LookupEnv)	p, err := rerun.Prepare(dirs[0], path, cluster, nil)	./cmd/understudy/	unit	-run ^TestRerunReadsTheEnvironment$
 cmd/understudy/main.go	fs.StringVar(path, "config", 	fs.StringVar(path, "conf", 	./cmd/understudy/	unit	-run ^TestRerunReadsTheEnvironment$
-cmd/understudy/main.go	return launch(zrun.Options{Config: cfg, ConfigPath: path}, confirmTarget	_ = path\n\treturn launch(zrun.Options{Config: cfg}, confirmTarget	./cmd/understudy/	unit	-run ^TestRunPassesItsConfigPath$
+cmd/understudy/main.go	return launch(zrun.Options{Config: cfg, ConfigPath: path, Tests: names}, confirmTarget	return launch(zrun.Options{Config: cfg, Tests: names}, confirmTarget	./cmd/understudy/	unit	-run ^TestRunPassesItsConfigPath$
 # Flags before the folder are kept, and the first line names the folder cleaned.
-cmd/understudy/main.go	dirs = append(dirs, fs.Arg(0))	dirs, confirmTarget, confirmTest = append(dirs, fs.Arg(0)), "", ""	./cmd/understudy/	unit	-run ^TestRerunPassesItsConfirmations$
+cmd/understudy/main.go	got = append(got, fs.Arg(0))	got = append(got, fs.Arg(0))\n\t\tfs.VisitAll(func(f *flag.Flag) { _ = f.Value.Set(f.DefValue) })	./cmd/understudy/	unit	-run ^TestRerunPassesItsConfirmations$
 cmd/understudy/main.go	filepath.Clean(dirs[0]), p.Of	dirs[0], p.Of	./cmd/understudy/	unit	-run ^TestRerunTakesItsFolderBeforeOrAfterItsFlags$
 # How a rerun ends: 3 when aborted, 1 when preflight refused it, and a signal reaches the run.
 cmd/understudy/main.go	case r.Status == "aborted":\n\t\treturn 3	case r.Status == "aborted":\n\t\treturn 0	./cmd/understudy/	unit	-run ^TestRerunExitCodes$

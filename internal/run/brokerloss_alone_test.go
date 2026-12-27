@@ -530,3 +530,21 @@ func TestPreflightSkipsConditionsWithoutKeepUp(t *testing.T) {
 		}
 	}
 }
+
+// Preflight's tests row lists what the run does, and names the tests that turned keep-up on
+// when keep-up itself wasn't named (D3).
+func TestTestsDetail(t *testing.T) {
+	for _, c := range []struct{ named, want string }{
+		{"broker-loss", "this run does broker-loss"},
+		{"keep-up catch-up", "this run does keep-up, catch-up"},
+		{"catch-up", "this run does keep-up, catch-up; keep-up wasn't named, but catch-up needs its ladder"},
+		{"broker-loss no-loss", "this run does keep-up, broker-loss, no-loss; keep-up wasn't named, but no-loss needs its ladder"},
+		{"no-loss catch-up", "this run does keep-up, catch-up, no-loss; keep-up wasn't named, but catch-up and no-loss need its ladder"},
+	} {
+		named, cfg := strings.Fields(c.named), &config.Config{}
+		cfg.WithTests(named)
+		if got := testsDetail(cfg.Tests.Names(), named); got != c.want {
+			t.Errorf("%s named: %q, want %q", c.named, got, c.want)
+		}
+	}
+}

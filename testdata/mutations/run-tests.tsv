@@ -134,3 +134,25 @@ internal/report/markdown.go	!r.Config.KeepUpOn() && r.WindowEnd.IsZero()	!r.Conf
 internal/report/markdown.go	!r.Config.KeepUpOn() && r.WindowEnd.IsZero()	r.WindowEnd.IsZero()	./internal/report/	unit	-run ^TestRebuildsSchema12FoldersByteForByte$
 internal/report/markdown.go	if !unmeasured {	if true {	./internal/report/	unit	-run ^TestMarkdownBrokerLossAloneUnmeasured$
 internal/report/markdown.go	win = length\n	_ = length\n	./internal/report/	unit	-run ^TestMarkdownBrokerLossAloneUnmeasured$
+# Task 8: the command.
+cmd/understudy/main.go	args = fs.Args()[1:]	args = nil	./cmd/understudy/	unit	-run ^TestRunTakesTestNames$
+cmd/understudy/main.go	if len(names) > 0 {\n\t\tcfg.WithTests(names)	if false {\n\t\tcfg.WithTests(names)	./cmd/understudy/	unit	-run ^TestRunTakesTestNames$
+cmd/understudy/main.go	if len(names) > 0 {\n\t\tcfg.WithTests(names)	if true {\n\t\tcfg.WithTests(names)	./cmd/understudy/	unit	-run ^TestRunTakesTestNames$
+cmd/understudy/main.go	ConfigPath: path, Tests: names}	ConfigPath: path}	./cmd/understudy/	unit	-run ^TestRunTakesTestNames$
+cmd/understudy/main.go	if err := config.CheckTestNames(names); err != nil {	if err := config.CheckTestNames(names); err != nil && false {	./cmd/understudy/	unit	-run ^(TestRunRefusesAnUnknownTest|TestUsageErrors)$
+cmd/understudy/main.go	o.ConfirmBrokerLoss = confirmTest == "broker-loss"	o.ConfirmBrokerLoss = false && confirmTest == "broker-loss"	./cmd/understudy/	unit	-run ^TestRunPassesConfirmBrokerLoss$
+cmd/understudy/main.go	(tests are named on understudy run)	(naming tests to run is not built yet)	./cmd/understudy/	unit	-run ^TestRunRefusesAnUnknownTest$
+cmd/understudy/main.go	if cfg == nil {\n\t\treturn 1	if cfg == nil {\n\t\treturn 2	./cmd/understudy/	unit	-run ^TestCommandsDefaultToUnderstudyYAML$
+cmd/understudy/main.go	strings.Join(config.TestNames, ", "))\n\t\tfs.PrintDefaults()	strings.Join(config.TestNames, ", "))	./cmd/understudy/	unit	-run ^TestRunHelpSaysWhatNamingATestDoes$
+cmd/understudy/main.go	; catch-up and no-loss bring keep-up with them	; nothing else runs	./cmd/understudy/	unit	-run ^TestRunHelpSaysWhatNamingATestDoes$
+cmd/understudy/main.go	  run       [test…] 	  run       	./cmd/understudy/	unit	-run ^TestRunHelpSaysWhatNamingATestDoes$
+cmd/understudy/main.go	if confirmTest != "" && !*cfg.Tests.BrokerLoss.Enabled {	if false {	./cmd/understudy/	unit	-run ^TestRunRefusesConfirmWithoutBrokerLoss$
+cmd/understudy/main.go	case r.KeepUp == nil && r.BrokerLoss != nil && r.BrokerLoss.Status == "not run":	case r.BrokerLoss != nil && r.BrokerLoss.Status == "not run":	./cmd/understudy/	unit	-run ^TestRunExitCodes$
+cmd/understudy/main.go	r.BrokerLoss.Status == "not run":	r.BrokerLoss.Status == "not started":	./cmd/understudy/	unit	-run ^TestRunExitCodes$
+cmd/understudy/main.go	case r.KeepUp == nil && r.BrokerLoss != nil && r.BrokerLoss.Status == "not run":	case r.KeepUp == nil && r.BrokerLoss != nil && r.BrokerLoss.Status != "pass":	./cmd/understudy/	unit	-run ^TestRunExitCodes$
+internal/run/engine.go	if n == "catch-up" || n == "no-loss" {	if n == "catch-up" {	./internal/run/	unit	-run ^TestTestsDetail$
+internal/run/engine.go	if slices.Contains(on, "keep-up") && !slices.Contains(named, "keep-up") {	if slices.Contains(on, "keep-up") {	./internal/run/	unit	-run ^TestTestsDetail$
+# Task 8: a run that failed with no keep-up section exits 1 too, a broker-loss alone that a signal ended still exits 3, and run's --cluster is its own.
+cmd/understudy/main.go	case r.Status == "failed":	case r.Status == "failed" && r.KeepUp != nil:	./cmd/understudy/	unit	-run ^TestRunExitCodes$
+cmd/understudy/main.go	case r.Status == "aborted":	case r.Status == "aborted" && r.KeepUp != nil:	./cmd/understudy/	unit	-run ^TestRunExitCodes$
+cmd/understudy/main.go	cfg := readConfig(path, cluster, stderr)	cfg := readConfig(path, "", stderr)	./cmd/understudy/	unit	-run ^TestRunPassesItsCluster$

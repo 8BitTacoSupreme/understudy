@@ -571,7 +571,7 @@ func TestVersionNamesTargetPlatform(t *testing.T) {
 }
 
 func TestUsageErrors(t *testing.T) {
-	for _, args := range [][]string{{"run", "--bogus"}, {"run", "keep-up"}, {"validate", "-c"}, {"preflight", "--test", "x.yaml"},
+	for _, args := range [][]string{{"run", "--bogus"}, {"run", "brokerloss"}, {"validate", "-c"}, {"preflight", "--test", "x.yaml"},
 		// Only run sends load, so only run takes --confirm-target.
 		{"run", "--confirm-target"}, {"preflight", "--confirm-target=lab"}, {"validate", "--confirm-target", "lab"}} {
 		var out, errOut bytes.Buffer
@@ -622,7 +622,7 @@ func TestRunPassesConfirmBrokerLoss(t *testing.T) {
 	t.Setenv("UNDERSTUDY_WINDOW_FROM", "2026-12-05T10:00:00Z")
 	t.Setenv("UNDERSTUDY_WINDOW_TO", "2026-12-05T10:03:00Z")
 	var out, errOut bytes.Buffer
-	code := run([]string{"run", "-c", "../../lab/m2-keepup.yaml", "--confirm", "broker-loss"}, &out, &errOut)
+	code := run([]string{"run", "-c", "../../lab/m4-brokerloss.yaml", "--confirm", "broker-loss"}, &out, &errOut)
 	if code != 1 || !got.ConfirmBrokerLoss || !strings.Contains(errOut.String(), "stopped by the test") {
 		t.Errorf("run --confirm broker-loss: exit %d, Options.ConfirmBrokerLoss %v, stderr %q", code, got.ConfirmBrokerLoss, errOut.String())
 	}
@@ -728,8 +728,10 @@ func labWindow(t *testing.T) {
 
 // How a run ends sets its exit code and what stderr says; the results folder is written
 // either way. A run that failed after preflight (its session, or observe's lag sampler,
-// didn't open) returns no error, so only its status can say it measured nothing.
+// didn't open) returns no error, so only its status can say it measured nothing. Broker-loss
+// that didn't run measured nothing when it was the only test: with a ladder there is a result.
 func TestRunExitCodes(t *testing.T) {
+	brokerLoss := func(status string) *zrun.BrokerLoss { return &zrun.BrokerLoss{Status: status, Verdict: "v"} }
 	for _, c := range []struct {
 		name string
 		r    zrun.Result
@@ -738,6 +740,12 @@ func TestRunExitCodes(t *testing.T) {
 	}{
 		{"failed", zrun.Result{Status: "failed", Reason: "end offsets of [t]: refused", KeepUp: &zrun.KeepUp{}}, 1,
 			"understudy: the run failed: end offsets of [t]: refused\n"},
+		{"failed with no keep-up", zrun.Result{Status: "failed", Reason: "lag sampler: refused"}, 1,
+			"understudy: the run failed: lag sampler: refused\n"},
+		{"broker-loss alone, not run", zrun.Result{Status: "complete", BrokerLoss: brokerLoss("not run")}, 1, ""},
+		{"broker-loss alone, failed", zrun.Result{Status: "complete", BrokerLoss: brokerLoss("fail")}, 0, ""},
+		{"broker-loss after a ladder, not run", zrun.Result{Status: "complete", KeepUp: &zrun.KeepUp{Verdict: "k"}, BrokerLoss: brokerLoss("not run")}, 0, ""},
+		{"broker-loss alone, not run for a signal", zrun.Result{Status: "aborted", BrokerLoss: brokerLoss("not run")}, 3, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -757,6 +765,105 @@ func TestRunExitCodes(t *testing.T) {
 				t.Errorf("run.json was not written: %v", err)
 			}
 		})
+	}
+}
+
+const runUsage = "usage: understudy run [test…] [-c FILE] [--cluster NAME] [--confirm-target NAME] [--confirm broker-loss]\n"
+
+// run takes test names before, between and after its flags (D1). The tests named are the only
+// ones on, whatever the file enables; with none named, the file's flags stand (D2).
+func TestRunTakesTestNames(t *testing.T) {
+	labWindow(t)
+	const file = "../../lab/m2-keepup.yaml" // keep-up and no-loss are on in it
+	for _, c := range []struct{ args, named, on string }{
+		{"-c " + file, "", "keep-up no-loss"},
+		{"broker-loss -c " + file, "broker-loss", "broker-loss"},
+		{"-c " + file + " broker-loss", "broker-loss", "broker-loss"},
+		{"no-loss -c " + file + " broker-loss --cluster laptop-docker keep-up", "no-loss broker-loss keep-up", "keep-up broker-loss no-loss"},
+		{"catch-up catch-up --config=" + file, "catch-up catch-up", "keep-up catch-up"},
+		// --confirm takes the word after it, so this names broker-loss once.
+		{"--confirm broker-loss broker-loss -c " + file, "broker-loss", "broker-loss"},
+		{"-c " + file + " -- keep-up", "keep-up", "keep-up"},
+	} {
+		got, calls := seen(t)
+		var out, errOut bytes.Buffer
+		run(append([]string{"run"}, strings.Fields(c.args)...), &out, &errOut)
+		if *calls != 1 {
+			t.Errorf("run %s: execute called %d times, stderr %q; want it to reach execute once", c.args, *calls, errOut.String())
+			continue
+		}
+		named, on := strings.Join(got.Tests, " "), strings.Join(got.Config.Tests.Names(), " ")
+		if named != c.named || on != c.on || got.ConfigPath != file {
+			t.Errorf("run %s: named %q, on %q, config path %q; want %q, %q, %q", c.args, named, on, got.ConfigPath, c.named, c.on, file)
+		}
+	}
+}
+
+// run's --cluster picks the target: dropped, the load would go to the cluster the file names.
+func TestRunPassesItsCluster(t *testing.T) {
+	_, cfg := rerunFolder(t)
+	got, calls := seen(t)
+	var out, errOut bytes.Buffer
+	run([]string{"run", "keep-up", "-c", cfg, "--cluster", "lab2"}, &out, &errOut)
+	if *calls != 1 || got.Config.Target.Cluster != "lab2" {
+		t.Errorf("run keep-up --cluster lab2: execute called %d times, options %+v, stderr %q; want target lab2", *calls, *got, errOut.String())
+	}
+}
+
+// An unknown test is a usage error, found before the config file is read: this one doesn't
+// exist. preflight and validate take no test names.
+func TestRunRefusesAnUnknownTest(t *testing.T) {
+	_, calls := seen(t)
+	for _, c := range []struct {
+		args []string
+		says string
+	}{
+		{[]string{"run", "keep-up", "-c", filepath.Join(t.TempDir(), "gone.yaml"), "brokerloss"},
+			`understudy run: unknown test "brokerloss": the tests are keep-up, catch-up, no-loss, broker-loss` + "\n" + runUsage},
+		{[]string{"preflight", "keep-up"}, `understudy preflight: unexpected argument "keep-up" (tests are named on understudy run)` + "\n"},
+		{[]string{"validate", "keep-up"}, `understudy validate: unexpected argument "keep-up" (tests are named on understudy run)` + "\n"},
+	} {
+		var out, errOut bytes.Buffer
+		if code := run(c.args, &out, &errOut); code != 2 || out.Len() != 0 || errOut.String() != c.says {
+			t.Errorf("run(%q): exit %d, stdout %q, stderr %q; want 2, nothing and %q", c.args, code, out.String(), errOut.String(), c.says)
+		}
+	}
+	if *calls != 0 {
+		t.Errorf("execute was called %d times, want none", *calls)
+	}
+}
+
+func TestRunHelpSaysWhatNamingATestDoes(t *testing.T) {
+	var out, errOut bytes.Buffer
+	code := run([]string{"run", "-h"}, &out, &errOut)
+	want := runUsage + "Naming tests (keep-up, catch-up, no-loss, broker-loss) runs only those, whatever the file enables; catch-up and no-loss bring keep-up with them.\n" +
+		"  -c string\n"
+	if code != 2 || out.Len() != 0 || !strings.HasPrefix(errOut.String(), want) || !strings.Contains(errOut.String(), "\n  -confirm string\n") {
+		t.Errorf("run -h: exit %d, stdout %q, stderr\n%s\nwant 2, nothing, -confirm, and it to start with\n%s", code, out.String(), errOut.String(), want)
+	}
+	out.Reset()
+	run([]string{"help"}, &out, &errOut)
+	if line := "\n  run       [test…] [-c FILE] "; !strings.Contains(out.String(), line) {
+		t.Errorf("help: no %q in\n%s", line, out.String())
+	}
+}
+
+// --confirm broker-loss on a run that won't do broker-loss is refused, and the message shows
+// the command meant (D5). Ignored, it would cost hours of ladder with no broker-loss after it.
+func TestRunRefusesConfirmWithoutBrokerLoss(t *testing.T) {
+	labWindow(t)
+	const want = "understudy run: --confirm broker-loss, but this run won't do broker-loss: name it (understudy run broker-loss --confirm broker-loss), or enable it in the file\n"
+	for _, args := range []string{
+		"-c ../../lab/m2-keepup.yaml",             // off in the file
+		"keep-up -c ../../lab/m4-brokerloss.yaml", // on in the file, but not named
+	} {
+		_, calls := seen(t)
+		var out, errOut bytes.Buffer
+		code := run(append([]string{"run", "--confirm", "broker-loss"}, strings.Fields(args)...), &out, &errOut)
+		if code != 2 || out.Len() != 0 || errOut.String() != want || *calls != 0 {
+			t.Errorf("run --confirm broker-loss %s: exit %d, stdout %q, stderr %q, execute called %d times; want 2, nothing, %q and none",
+				args, code, out.String(), errOut.String(), *calls, want)
+		}
 	}
 }
 

@@ -73,8 +73,9 @@ func usage(w io.Writer) {
 	fmt.Fprint(w, `usage: understudy <command> [flags]
 
 commands:
-  run       [-c FILE] [--cluster NAME] [--confirm-target NAME] [--confirm broker-loss]
-                                         run the test and write results/<run_id>/
+  run       [test…] [-c FILE] [--cluster NAME] [--confirm-target NAME] [--confirm broker-loss]
+                                         run the tests the file enables, or only the ones named (keep-up,
+                                         catch-up, no-loss, broker-loss), and write results/<run_id>/
   preflight [-c FILE] [--cluster NAME]   run only the checks, incl. found/missing broker metrics
   validate  [-c FILE] [--cluster NAME]   check the file; print the test hash, and anything this build can't run
   report    <dir>                        rebuild the report from a results folder
@@ -123,31 +124,57 @@ func checkConfirm(name, confirmTest string, stderr io.Writer) bool {
 	return true
 }
 
-// loadConfig parses -c, --cluster and the command's own flags, loads the file and points it
-// at the cluster. On failure cfg is nil and code is the exit code: 2 for a usage error, 1
-// for a config error.
-func loadConfig(name string, args []string, stderr io.Writer, own ...func(*flag.FlagSet)) (cfg *config.Config, path string, code int) {
+// positionals parses args with fs and returns the arguments that aren't flags, which may come
+// before, between or after them. run and rerun share it.
+func positionals(fs *flag.FlagSet, args []string) ([]string, error) {
+	// Parse stops at the first argument that isn't a flag: take it and go on.
+	var got []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			return nil, err
+		}
+		if fs.NArg() == 0 {
+			return got, nil
+		}
+		got = append(got, fs.Arg(0))
+		args = fs.Args()[1:]
+	}
+}
+
+// loadConfig parses preflight's and validate's flags, loads the file and points it at the
+// cluster. On failure cfg is nil and code is the exit code: 2 for a usage error, 1 for a
+// config error.
+func loadConfig(name string, args []string, stderr io.Writer) (cfg *config.Config, path string, code int) {
 	var cluster string
-	fs := newFlags(name, stderr, &path, &cluster, own...)
+	fs := newFlags(name, stderr, &path, &cluster)
 	if err := fs.Parse(args); err != nil {
 		return nil, "", 2
 	}
 	if fs.NArg() != 0 {
-		fmt.Fprintf(stderr, "understudy %s: unexpected argument %q (naming tests to run is not built yet)\n", name, fs.Arg(0))
+		fmt.Fprintf(stderr, "understudy %s: unexpected argument %q (tests are named on understudy run)\n", name, fs.Arg(0))
 		return nil, "", 2
 	}
+	if cfg = readConfig(path, cluster, stderr); cfg == nil {
+		return nil, "", 1
+	}
+	return cfg, path, 0
+}
+
+// readConfig loads the file and points it at cluster, unless that is "". On an error it says so
+// and returns nil.
+func readConfig(path, cluster string, stderr io.Writer) *config.Config {
 	cfg, err := config.Load(path, os.LookupEnv)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
-		return nil, "", 1
+		return nil
 	}
 	if cluster != "" {
 		if err := cfg.WithCluster(cluster); err != nil {
 			fmt.Fprintf(stderr, "%s: %v\n", path, err)
-			return nil, "", 1
+			return nil
 		}
 	}
-	return cfg, path, 0
+	return cfg
 }
 
 func validate(args []string, stdout, stderr io.Writer) int {
@@ -206,16 +233,40 @@ func preflightCmd(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
+// runCmd is `understudy run [test…]`: the tests named, before or after the flags, or the ones
+// the file enables when none is. Everything it can refuse without the file, it refuses first.
 func runCmd(args []string, stdout, stderr io.Writer) int {
-	var confirmTarget, confirmTest string
-	cfg, path, code := loadConfig("run", args, stderr, confirmFlags(&confirmTarget, &confirmTest))
-	if cfg == nil {
-		return code
+	const line = "usage: understudy run [test…] [-c FILE] [--cluster NAME] [--confirm-target NAME] [--confirm broker-loss]"
+	var path, cluster, confirmTarget, confirmTest string
+	fs := newFlags("run", stderr, &path, &cluster, confirmFlags(&confirmTarget, &confirmTest))
+	fs.Usage = func() {
+		fmt.Fprintf(stderr, "%s\nNaming tests (%s) runs only those, whatever the file enables; catch-up and no-loss bring keep-up with them.\n",
+			line, strings.Join(config.TestNames, ", "))
+		fs.PrintDefaults()
+	}
+	names, err := positionals(fs, args)
+	if err != nil {
+		return 2
+	}
+	if err := config.CheckTestNames(names); err != nil {
+		fmt.Fprintf(stderr, "understudy run: %v\n%s\n", err, line)
+		return 2
 	}
 	if !checkConfirm("run", confirmTest, stderr) {
 		return 2
 	}
-	return launch(zrun.Options{Config: cfg, ConfigPath: path}, confirmTarget, confirmTest, stdout, stderr)
+	cfg := readConfig(path, cluster, stderr)
+	if cfg == nil {
+		return 1
+	}
+	if len(names) > 0 {
+		cfg.WithTests(names)
+	}
+	if confirmTest != "" && !*cfg.Tests.BrokerLoss.Enabled {
+		fmt.Fprintln(stderr, "understudy run: --confirm broker-loss, but this run won't do broker-loss: name it (understudy run broker-loss --confirm broker-loss), or enable it in the file")
+		return 2
+	}
+	return launch(zrun.Options{Config: cfg, ConfigPath: path, Tests: names}, confirmTarget, confirmTest, stdout, stderr)
 }
 
 // launch is run's and rerun's last part. It executes o with this build's version, stdout,
@@ -255,6 +306,8 @@ func launch(o zrun.Options, confirmTarget, confirmTest string, stdout, stderr io
 		return 1
 	case r.NoLoss != nil && r.NoLoss.Status == "fail":
 		return 1 // records were lost, duplicated or reordered
+	case r.KeepUp == nil && r.BrokerLoss != nil && r.BrokerLoss.Status == "not run":
+		return 1 // broker-loss was the only test: nothing was measured
 	}
 	return 0
 }
@@ -296,17 +349,9 @@ func rerunCmd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "%s\nThe test comes from <dir>/run.json, the clusters from the config file (-c).\n", line)
 		fs.PrintDefaults()
 	}
-	// Parse stops at the first argument that isn't a flag: take it as a folder and go on.
-	var dirs []string
-	for {
-		if err := fs.Parse(args); err != nil {
-			return 2
-		}
-		if fs.NArg() == 0 {
-			break
-		}
-		dirs = append(dirs, fs.Arg(0))
-		args = fs.Args()[1:]
+	dirs, err := positionals(fs, args)
+	if err != nil {
+		return 2
 	}
 	if len(dirs) != 1 {
 		fmt.Fprintf(stderr, "understudy rerun: want one results folder, got %d arguments\n%s\n", len(dirs), line)
