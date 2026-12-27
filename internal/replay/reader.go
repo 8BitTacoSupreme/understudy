@@ -15,6 +15,7 @@ import (
 	"unsafe"
 
 	"github.com/twmb/franz-go/pkg/kadm"
+	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 
@@ -235,7 +236,11 @@ func newReader(conn []kgo.Opt, rs Ranges, budget int64, connects *atomic.Int64) 
 	}
 	share, fetch := shares(budget, n)
 	cl, err := kgo.NewClient(slices.Concat(conn, []kgo.Opt{kgo.ClientID(ReaderClientID),
-		kgo.ConsumePartitions(start), kgo.FetchIsolationLevel(kgo.ReadUncommitted()),
+		kgo.ConsumePartitions(start),
+		// The default resumes at the log's start when retention or a delete passes the next
+		// record, and the step replays what is left as if it were the window (fetchErr).
+		kgo.ConsumeResetOffset(kgo.NoResetOffset()),
+		kgo.FetchIsolationLevel(kgo.ReadUncommitted()),
 		kgo.FetchMaxWait(fetchMaxWait), kgo.FetchMaxPartitionBytes(int32(fetch)),
 		kgo.ConnIdleTimeout(connIdleTimeout), kgo.WithHooks(countConnects{connects})})...)
 	if err != nil {
@@ -446,7 +451,7 @@ func (r *reader) pass(ctx context.Context, pass int, out map[string]map[int32]ch
 		}
 		for _, fe := range fs.Errors() {
 			if !errors.Is(fe.Err, context.DeadlineExceeded) && !errors.Is(fe.Err, context.Canceled) {
-				return fmt.Errorf("replay reader: %s[%d]: %w", fe.Topic, fe.Partition, fe.Err)
+				return fetchErr(fe)
 			}
 		}
 		fs.EachPartition(func(fp kgo.FetchTopicPartition) {
@@ -455,6 +460,16 @@ func (r *reader) pass(ctx context.Context, pass int, out map[string]map[int32]ch
 			}
 		})
 	}
+}
+
+// fetchErr is the error a failed fetch ends the pass with. OFFSET_OUT_OF_RANGE reaches it
+// from the partition's leader alone: a follower that is behind, or has a later log start, is
+// retried or left for the leader (franz-go).
+func fetchErr(fe kgo.FetchError) error {
+	if errors.Is(fe.Err, kerr.OffsetOutOfRange) {
+		return fmt.Errorf("replay reader: %s[%d]: the source no longer holds the window's next record: retention or a delete moved the log past it during the run: %w", fe.Topic, fe.Partition, fe.Err)
+	}
+	return fmt.Errorf("replay reader: %s[%d]: %w", fe.Topic, fe.Partition, fe.Err)
 }
 
 // countConnects counts the reader's successful broker connections.

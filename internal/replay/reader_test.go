@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kadm"
+	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 
@@ -70,6 +71,40 @@ func TestReaderStartsAtTheWindowStart(t *testing.T) {
 	got := rd.cl.OptValue(kgo.ConsumePartitions).(map[string]map[int32]kgo.Offset)
 	if o := got["t"][0].EpochOffset().Offset; o != 5 {
 		t.Errorf("starts at offset %d; want the window's start, 5", o)
+	}
+}
+
+// A record of the window that the log no longer holds is an error, never a skip to the log's
+// start: franz-go's default resumes there, and the step replays a fraction of the traffic.
+// TestLiveStepFailsWhenTheSourceLosesTheWindow shows both on a broker.
+func TestReaderNeverSkipsToTheLogStart(t *testing.T) {
+	rd, err := newReader([]kgo.Opt{kgo.SeedBrokers("127.0.0.1:1")}, Ranges{"t": {0: {Start: 5, End: 9}}}, readAheadBytes, new(atomic.Int64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rd.close()
+	if got := rd.cl.OptValue(kgo.ConsumeResetOffset); got != kgo.NoResetOffset() {
+		t.Errorf("ConsumeResetOffset = %+v; want NoResetOffset", got)
+	}
+}
+
+// A fetch error names its partition and keeps its cause; an offset out of range also says
+// what happened to the source.
+func TestFetchErrSaysWhatHappened(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want string
+	}{
+		{kerr.OffsetOutOfRange, "replay reader: orders[3]: the source no longer holds the window's next record: retention or a delete moved the log past it during the run: OFFSET_OUT_OF_RANGE: The requested offset is not within the range of offsets maintained by the server."},
+		{kerr.TopicAuthorizationFailed, "replay reader: orders[3]: TOPIC_AUTHORIZATION_FAILED: Not authorized to access topics: [Topic authorization failed.]"},
+	} {
+		got := fetchErr(kgo.FetchError{Topic: "orders", Partition: 3, Err: c.err})
+		if got.Error() != c.want {
+			t.Errorf("fetchErr = %q\nwant       %q", got, c.want)
+		}
+		if !errors.Is(got, c.err) {
+			t.Errorf("fetchErr(%v) doesn't wrap it", c.err)
+		}
 	}
 }
 
