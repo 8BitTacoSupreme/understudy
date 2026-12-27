@@ -270,6 +270,38 @@ func TestRerunUsageErrors(t *testing.T) {
 	}
 }
 
+// rerun -h says where the test and the clusters come from and describes each flag, as run -h
+// does; a wrong number of folders gets the usage line alone.
+func TestRerunHelpExplainsItsFlags(t *testing.T) {
+	var out, errOut bytes.Buffer
+	code := run([]string{"rerun", "-h"}, &out, &errOut)
+	want := rerunUsage + `The test comes from <dir>/run.json, the clusters from the config file (-c).
+  -c string
+    	config file (default "understudy.yaml")
+  -cluster string
+    	key of clusters to run against, instead of the cluster the original ran against
+  -config string
+    	config file (same as -c) (default "understudy.yaml")
+  -confirm string
+    	broker-loss: confirms the broker-loss event ahead, without the prompt
+  -confirm-target string
+    	the target cluster's key: confirms a production target without the prompt
+`
+	if code != 2 || out.Len() != 0 || errOut.String() != want {
+		t.Errorf("rerun -h: exit %d, stdout %q, stderr\n%s\nwant 2, nothing and\n%s", code, out.String(), errOut.String(), want)
+	}
+	errOut.Reset()
+	code = run([]string{"rerun"}, &out, &errOut)
+	if want := "understudy rerun: want one results folder, got 0 arguments\n" + rerunUsage; code != 2 || errOut.String() != want {
+		t.Errorf("rerun: exit %d, stderr %q; want 2 and %q", code, errOut.String(), want)
+	}
+	errOut.Reset()
+	run([]string{"run", "-h"}, &out, &errOut)
+	if want := "key of clusters to run against, instead of target.cluster\n"; !strings.Contains(errOut.String(), want) {
+		t.Errorf("run -h: stderr %q; want --cluster's own text, %q", errOut.String(), want)
+	}
+}
+
 func TestRerunTakesItsFolderBeforeOrAfterItsFlags(t *testing.T) {
 	dir, cfg := rerunFolder(t)
 	for _, c := range []struct {

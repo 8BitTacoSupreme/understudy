@@ -32,6 +32,12 @@ func TestRecordedSourceRefusesAnotherSource(t *testing.T) {
 		{"another cluster and a topic created again", func(_ *ReplayInfo, src *kadmin.Cluster) {
 			src.ClusterID, src.Topics[0].ID = "c2", "id-2"
 		}, "the recorded window belongs to cluster c1; source lab is cluster c2"},
+		// Kafka before 2.8 has no topic IDs and reports the zero ID.
+		{"no topic IDs then, one now", func(rp *ReplayInfo, _ *kadmin.Cluster) { rp.SourceTopicIDs["orders"] = "AAAAAAAAAAAAAAAAAAAAAA==" },
+			"source topic orders has topic ID id-1; the original's source had no topic IDs (Kafka before 2.8), so whether it is the same topic can't be checked"},
+		{"no topic IDs then or now", func(rp *ReplayInfo, src *kadmin.Cluster) {
+			rp.SourceTopicIDs["orders"], src.Topics[0].ID = "AAAAAAAAAAAAAAAAAAAAAA==", "AAAAAAAAAAAAAAAAAAAAAA=="
+		}, ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -106,6 +112,27 @@ func TestRerunNotes(t *testing.T) {
 				t.Errorf("rerunNotes =\n  %q\nwant\n  %q", got, c.want)
 			}
 		})
+	}
+}
+
+// A source without topic IDs can't show that a topic was created again: the rerun says so,
+// once however many topics it reads, before its other notes.
+func TestRerunNotesSayWhenTheSourceHasNoTopicIDs(t *testing.T) {
+	const zero = "AAAAAAAAAAAAAAAAAAAAAA=="
+	rr := &Rerun{Cluster: "lab", ClusterHash: "aaaaaaaaaaaaZZ", Replay: &ReplayInfo{SourceCluster: "lab",
+		SourceTopicIDs: map[string]string{"orders": zero, "payments": zero}}}
+	cfg := &config.Config{}
+	cfg.Source.Cluster, cfg.Target.Cluster = "lab", "lab"
+	want := []string{
+		"the source has no topic IDs (Kafka before 2.8): a topic deleted and created again since the original can't be noticed",
+		"the target's connection settings differ from the original's: cluster lab hashes to bbbbbbbbbbbb, the original's cluster lab to aaaaaaaaaaaa",
+	}
+	if got := rerunNotes(rr, cfg, "bbbbbbbbbbbbZZ", "c1", "c1", nil); !slices.Equal(got, want) {
+		t.Errorf("rerunNotes =\n  %q\nwant\n  %q", got, want)
+	}
+	rr.Replay.SourceTopicIDs = map[string]string{"orders": "id-1", "payments": "id-2"}
+	if got := rerunNotes(rr, cfg, "bbbbbbbbbbbbZZ", "c1", "c1", nil); !slices.Equal(got, want[1:]) {
+		t.Errorf("with topic IDs, rerunNotes =\n  %q\nwant\n  %q", got, want[1:])
 	}
 }
 

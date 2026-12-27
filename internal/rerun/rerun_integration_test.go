@@ -455,7 +455,7 @@ func TestLiveRerunRefusesWhatTheSourceNoLongerHolds(t *testing.T) {
 	if endSum(t, adm, dst) == 0 {
 		t.Fatalf("%s is empty after the original run: its end offsets can't show that nothing was sent", dst)
 	}
-	const past = 1_000_000
+	const past, anotherID = 1_000_000, "q7Lb3kKZTq2bWlvqVYcWYQ=="
 	first := orig.Replay.WindowOffsets[src][0]
 	replayOf := func(m map[string]any) map[string]any { return m["replay"].(map[string]any) }
 	var facts []string
@@ -479,8 +479,11 @@ func TestLiveRerunRefusesWhatTheSourceNoLongerHolds(t *testing.T) {
 		{"another source cluster", func(m map[string]any) { replayOf(m)["source_cluster_id"] = "not-the-lab" },
 			"the recorded window belongs to cluster not-the-lab; source lab is cluster " + orig.Replay.SourceClusterID},
 		{"a recreated topic", func(m map[string]any) {
+			replayOf(m)["source_topic_ids"].(map[string]any)[src] = anotherID
+		}, fmt.Sprintf("source topic %s has topic ID %s; the recorded window's has %s", src, orig.Replay.SourceTopicIDs[src], anotherID)},
+		{"a source that had no topic IDs", func(m map[string]any) {
 			replayOf(m)["source_topic_ids"].(map[string]any)[src] = zeroTopicID
-		}, fmt.Sprintf("source topic %s has topic ID %s; the recorded window's has %s", src, orig.Replay.SourceTopicIDs[src], zeroTopicID)},
+		}, fmt.Sprintf("source topic %s has topic ID %s; the original's source had no topic IDs (Kafka before 2.8)", src, orig.Replay.SourceTopicIDs[src])},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			before := endSum(t, adm, dst)

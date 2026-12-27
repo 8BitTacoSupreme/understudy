@@ -18,6 +18,10 @@ internal/report/rebuild.go	" and "	", "	./internal/report/	unit	-run ^TestSchema
 # Task 2: report.md's "Rerun of" line, and the schema-12 folders 6.1's build wrote.
 internal/report/markdown.go	if o := r.RerunOf; o != nil {	if o := (&run.RerunOf{RunID: "x"}); o != nil {	./internal/report/	unit	-run ^TestMarkdownNamesTheRunARerunRepeats$
 internal/report/markdown.go	, o.RunID)	, r.RunID)	./internal/report/	unit	-run ^TestMarkdownNamesTheRunARerunRepeats$
+internal/report/markdown.go	if r.RerunOf != nil {	if false {	./internal/report/	unit	-run ^TestMarkdownReproducesARerunFromItsFolder$
+internal/report/markdown.go	how, note := "run", 	how, note := "rerun", 	./internal/report/	unit	-run ^TestMarkdownReproducesARerunFromItsFolder$
+internal/report/markdown.go	r.RerunOf.RunID)	r.RunID)	./internal/report/	unit	-run ^TestMarkdownReproducesARerunFromItsFolder$
+internal/report/markdown.go	The test and its window come from that run's run.json, the clusters from the config file.	Two runs ran the same test when their test hashes match.	./internal/report/	unit	-run ^TestMarkdownReproducesARerunFromItsFolder$
 internal/run/result.go	`json:"rerun_of,omitempty"`	`json:"rerun_of"`	./internal/report/	unit	-run ^TestRebuildsSchema12FoldersByteForByte$
 internal/run/replaymode.go	`json:"source_topic_ids,omitempty"`	`json:"source_topic_ids"`	./internal/report/	unit	-run ^TestRebuildsSchema12FoldersByteForByte$
 
@@ -26,6 +30,11 @@ internal/run/rerun.go	if src.ClusterID != rp.SourceClusterID {	if false {	./inte
 internal/run/rerun.go	if !slices.Equal(rec, now) {	if false {	./internal/run/	unit	-run ^TestRecordedSourceRefusesAnotherSource$
 internal/run/rerun.go	; t.ID != id {	; false {	./internal/run/	unit	-run ^TestRecordedSourceRefusesAnotherSource$
 internal/run/rerun.go	; !slices.Equal(ps, t.Partitions) {	; false {	./internal/run/	unit	-run ^TestRecordedSourceRefusesAnotherSource$
+internal/run/rerun.go	if id == noTopicID {	if false {	./internal/run/	unit	-run ^TestRecordedSourceRefusesAnotherSource$
+internal/run/rerun.go	if id == noTopicID {	if t.ID != noTopicID {	./internal/run/	unit	-run ^TestRecordedSourceRefusesAnotherSource$
+internal/run/rerun.go	), noTopicID) {	), noTopicID) && false {	./internal/run/	unit	-run ^TestRerunNotesSayWhenTheSourceHasNoTopicIDs$
+internal/run/rerun.go	), noTopicID) {	), noTopicID) || true {	./internal/run/	unit	-run ^TestRerunNotesSayWhenTheSourceHasNoTopicIDs$
+internal/run/rerun.go	kadm.TopicID{}.String()	kadm.TopicID{1}.String()	./internal/run/	unit	-run ^TestRecordedSourceRefusesAnotherSource$
 internal/run/rerun.go	if rr.Replay.SameCluster {	if true {	./internal/run/	unit	-run ^TestRerunNotes$
 internal/run/rerun.go	if rr.Replay.SameCluster {	if false {	./internal/run/	unit	-run ^TestRerunNotes$
 internal/run/rerun.go	if rr.Replay.SourceCluster != rr.Cluster {	if false {	./internal/run/	unit	-run ^TestRerunNotes$
@@ -70,6 +79,9 @@ internal/rerun/rerun.go	case m == "shadow":	case m == "shadows":	./internal/reru
 internal/rerun/rerun.go	case m != "mirror":	case false:	./internal/rerun/	unit	-run ^TestPrepareRefuses$/^another_mode$
 internal/rerun/rerun.go	rp == nil || len(	len(	./internal/rerun/	unit	-run ^TestPrepareRefuses$/^no_window$
 internal/rerun/rerun.go	if rp == nil || len(rp.WindowOffsets) == 0 {	if rp == nil {	./internal/rerun/	unit	-run ^TestPrepareRefuses$/^empty_window$
+internal/rerun/rerun.go	rg.Start < 0 || rg.End < rg.Start {	rg.End < rg.Start {	./internal/rerun/	unit	-run ^TestPrepareRefuses$/^a_range_that_starts_below_0$
+internal/rerun/rerun.go	rg.Start < 0 || rg.End < rg.Start {	rg.Start < 0 {	./internal/rerun/	unit	-run ^TestPrepareRefuses$/^a_range_that_ends_before_it_starts$
+internal/rerun/rerun.go	rg.Start < 0 || rg.End < rg.Start {	rg.Start < 0 || rg.End <= rg.Start {	./internal/rerun/	unit	-run ^TestPrepareHashesToTheRecordedTest$
 internal/rerun/rerun.go	if rp.WindowRecords != rp.WindowOffsets.Offsets() {	if false {	./internal/rerun/	unit	-run ^TestPrepareRefuses$/^window_records_off$
 internal/rerun/rerun.go	if rp.SourceTopicIDs[tp.Name] == "" {	if false {	./internal/rerun/	unit	-run ^TestPrepareRefuses$/^no_topic_ID$
 internal/rerun/rerun.go	cd != nil && cd.JitterMs > 0 {	cd != nil && cd.JitterMs < 0 {	./internal/rerun/	unit	-run ^TestPrepareRefuses$/^jitter,_no_keep_up$
@@ -128,6 +140,10 @@ cmd/understudy/main.go	p.Of.Replay.WindowRecords	0	./cmd/understudy/	unit	-run ^
 cmd/understudy/main.go	launch(p.Options(zrun.Options{}), confirmTarget,	launch(p.Options(zrun.Options{}), "",	./cmd/understudy/	unit	-run ^TestRerunPassesItsConfirmations$
 cmd/understudy/main.go	"understudy %s: --confirm takes only broker-loss\\n", name)	"understudy %s: --confirm takes only broker-loss\\n", "run")	./cmd/understudy/	unit	-run ^TestRerunUsageErrors$
 cmd/understudy/main.go	rerun     <dir>	reruns    <dir>	./cmd/understudy/	unit	-run ^TestHelpListsRerun$
+cmd/understudy/main.go	fs.PrintDefaults()	// the usage line and the test's origin only	./cmd/understudy/	unit	-run ^TestRerunHelpExplainsItsFlags$
+cmd/understudy/main.go	fs.Lookup("cluster").Usage = "key of clusters to run against, instead of the cluster the original ran against"	// run's own text for --cluster	./cmd/understudy/	unit	-run ^TestRerunHelpExplainsItsFlags$
+cmd/understudy/main.go	The test comes from <dir>/run.json, the clusters from the config file (-c).	The clusters come from the config file (-c).	./cmd/understudy/	unit	-run ^TestRerunHelpExplainsItsFlags$
+cmd/understudy/main.go	got %d arguments\\n%s\\n", len(dirs), line)\n	got %d arguments\\n", len(dirs))\n\t\tfs.Usage()\n	./cmd/understudy/	unit	-run ^TestRerunHelpExplainsItsFlags$
 cmd/understudy/main.go	confirmTarget, zrun.Terminal(os.Stdin)	confirmTarget, os.Stdin	./cmd/understudy/	unit	-run ^TestRerunExecutesWithTheRecordedSeedTimingAndWindow$
 
 # Task 6: the live known answers. These rows cover the preflight wiring no unit test reaches: the topic IDs recorded,

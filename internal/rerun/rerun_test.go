@@ -441,6 +441,14 @@ func TestPrepareRefuses(t *testing.T) {
 		{"empty window", from(func(r *run.Result) { r.Replay.WindowOffsets = replay.Ranges{} }), noWindow, false},
 		{"window_records off", from(func(r *run.Result) { r.Replay.WindowRecords = 131 }),
 			"{p}: window_records is 131, but window_offsets hold 130: it was likely edited by hand", false},
+		// Both keep the ranges' sum at window_records, 130, so only the range itself is wrong.
+		{"a range that starts below 0", from(func(r *run.Result) {
+			r.Replay.WindowOffsets["orders"][2] = replay.Range{Start: -30, End: 0}
+		}), "{p}: window_offsets hold offsets [-30, 0) for orders[2]: it was likely edited by hand", false},
+		{"a range that ends before it starts", from(func(r *run.Result) {
+			r.Replay.WindowOffsets["orders"][1] = replay.Range{Start: 40, End: 10}
+			r.Replay.WindowOffsets["orders"][2] = replay.Range{Start: 0, End: 60}
+		}), "{p}: window_offsets hold offsets [40, 10) for orders[1]: it was likely edited by hand", false},
 		{"no topic ID", from(func(r *run.Result) { r.Replay.SourceTopicIDs = nil }),
 			"{p}: has no source topic ID for orders (replay.source_topic_ids): it was likely edited by hand", false},
 		{"jitter, no keep_up", from(func(r *run.Result) { r.KeepUp = nil }), jitter, false},

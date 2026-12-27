@@ -30,7 +30,7 @@ import (
 // Development builds leave it as "dev" and rely on the VCS stamp from the build info.
 var version = "dev"
 
-// execute is zrun.Execute; tests replace it to see the options run passes.
+// execute is zrun.Execute; tests replace it to see the options run and rerun pass.
 var execute = zrun.Execute
 
 func main() {
@@ -288,7 +288,11 @@ func rerunCmd(args []string, stdout, stderr io.Writer) int {
 	const line = "usage: understudy rerun <dir> [-c FILE] [--cluster NAME] [--confirm-target NAME] [--confirm broker-loss]"
 	var path, cluster, confirmTarget, confirmTest string
 	fs := newFlags("rerun", stderr, &path, &cluster, confirmFlags(&confirmTarget, &confirmTest))
-	fs.Usage = func() { fmt.Fprintln(stderr, line) }
+	fs.Lookup("cluster").Usage = "key of clusters to run against, instead of the cluster the original ran against"
+	fs.Usage = func() {
+		fmt.Fprintf(stderr, "%s\nThe test comes from <dir>/run.json, the clusters from the config file (-c).\n", line)
+		fs.PrintDefaults()
+	}
 	// Parse stops at the first argument that isn't a flag: take it as a folder and go on.
 	var dirs []string
 	for {
@@ -302,8 +306,7 @@ func rerunCmd(args []string, stdout, stderr io.Writer) int {
 		args = fs.Args()[1:]
 	}
 	if len(dirs) != 1 {
-		fmt.Fprintf(stderr, "understudy rerun: want one results folder, got %d arguments\n", len(dirs))
-		fs.Usage()
+		fmt.Fprintf(stderr, "understudy rerun: want one results folder, got %d arguments\n%s\n", len(dirs), line)
 		return 2
 	}
 	if !checkConfirm("rerun", confirmTest, stderr) {

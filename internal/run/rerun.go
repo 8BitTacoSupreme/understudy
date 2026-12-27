@@ -5,13 +5,19 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/twmb/franz-go/pkg/kadm"
+
 	"github.com/8BitTacoSupreme/understudy/internal/config"
 	"github.com/8BitTacoSupreme/understudy/internal/kadmin"
 	"github.com/8BitTacoSupreme/understudy/internal/replay"
 )
 
+// noTopicID is every topic's ID on a broker without topic IDs, Kafka before 2.8: all zeros.
+var noTopicID = kadm.TopicID{}.String()
+
 // recordedSource checks that src, the source cluster as preflight described it, is the one
 // rp's window belongs to (D4, D5, R5): its cluster ID, topic set, topic IDs and partitions.
+// Without topic IDs then and now, it can't tell a topic created again: rerunNotes says so.
 func recordedSource(rp *ReplayInfo, srcKey string, src *kadmin.Cluster) error {
 	if src.ClusterID != rp.SourceClusterID {
 		return fmt.Errorf("the recorded window belongs to cluster %s; source %s is cluster %s", rp.SourceClusterID, srcKey, src.ClusterID)
@@ -27,6 +33,9 @@ func recordedSource(rp *ReplayInfo, srcKey string, src *kadmin.Cluster) error {
 	}
 	for _, t := range src.Topics { // config order
 		if id := rp.SourceTopicIDs[t.Name]; t.ID != id {
+			if id == noTopicID {
+				return fmt.Errorf("source topic %s has topic ID %s; the original's source had no topic IDs (Kafka before 2.8), so whether it is the same topic can't be checked", t.Name, t.ID)
+			}
 			return fmt.Errorf("source topic %s has topic ID %s; the recorded window's has %s: it was deleted and created again, so its offsets hold other records", t.Name, t.ID, id)
 		}
 		if ps := slices.Sorted(maps.Keys(rp.WindowOffsets[t.Name])); !slices.Equal(ps, t.Partitions) {
@@ -36,11 +45,15 @@ func recordedSource(rp *ReplayInfo, srcKey string, src *kadmin.Cluster) error {
 	return nil
 }
 
-// rerunNotes is what a rerun reports and doesn't refuse (D4, R6, R7), in this order: the
-// read load, the target's connection settings, then each route's target partitions.
+// rerunNotes is what a rerun reports and doesn't refuse (D4, R6, R7), in this order: a source
+// without topic IDs, the read load, the target's connection settings, then each route's
+// target partitions. recordedSource passed, so the recorded topic IDs are the live ones.
 func rerunNotes(rr *Rerun, cfg *config.Config, clusterHash, srcID, dstID string, routes []replay.Route) []string {
 	src, tgt := cfg.SourceCluster(), cfg.Target.Cluster
 	var out []string
+	if slices.Contains(slices.Collect(maps.Values(rr.Replay.SourceTopicIDs)), noTopicID) {
+		out = append(out, "the source has no topic IDs (Kafka before 2.8): a topic deleted and created again since the original can't be noticed")
+	}
 	if rr.Replay.SameCluster {
 		was := rr.Cluster
 		if rr.Replay.SourceCluster != rr.Cluster {

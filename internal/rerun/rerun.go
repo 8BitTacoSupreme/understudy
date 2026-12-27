@@ -1,4 +1,6 @@
-// Package rerun repeats a mirror run's recorded window (understudy rerun <dir>, M6 6.2): it reads the results folder's run.json, refuses what can't be repeated exactly, and overlays the recorded test on the current config for run.Execute.
+// Package rerun repeats a mirror run's recorded window (understudy rerun <dir>, M6 6.2): it
+// reads the results folder's run.json, refuses what can't be repeated exactly, and overlays
+// the recorded test on the current config for run.Execute.
 package rerun
 
 import (
@@ -57,6 +59,14 @@ func Prepare(dir, configPath, cluster string, lookup func(string) (string, bool)
 	rp := r.Replay
 	if rp == nil || len(rp.WindowOffsets) == 0 {
 		return nil, fmt.Errorf("%s: has no recorded window (replay.window_offsets): the run stopped in preflight before reading it", p)
+	}
+	// No run records these, and one that ends before it starts would be skipped without a word.
+	for _, tp := range slices.Sorted(maps.Keys(rp.WindowOffsets)) {
+		for _, n := range slices.Sorted(maps.Keys(rp.WindowOffsets[tp])) {
+			if rg := rp.WindowOffsets[tp][n]; rg.Start < 0 || rg.End < rg.Start {
+				return nil, fmt.Errorf("%s: window_offsets hold offsets [%d, %d) for %s[%d]: it was likely edited by hand", p, rg.Start, rg.End, tp, n)
+			}
+		}
 	}
 	if rp.WindowRecords != rp.WindowOffsets.Offsets() {
 		return nil, fmt.Errorf("%s: window_records is %d, but window_offsets hold %d: it was likely edited by hand", p, rp.WindowRecords, rp.WindowOffsets.Offsets())

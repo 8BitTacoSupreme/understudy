@@ -82,7 +82,7 @@ type Broker struct {
 	Rack string `json:"rack,omitempty"`
 }
 
-// Topic is one target topic's layout.
+// Topic is one topic's layout.
 type Topic struct {
 	Name string `json:"name"`
 	// ID is the topic's ID (kadm's TopicID.String(), base64), for replay.source_topic_ids;
