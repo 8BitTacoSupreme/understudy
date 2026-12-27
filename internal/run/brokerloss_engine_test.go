@@ -11,9 +11,13 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/twmb/franz-go/pkg/kgo"
+
 	"github.com/8BitTacoSupreme/understudy/internal/config"
+	"github.com/8BitTacoSupreme/understudy/internal/consume"
 	"github.com/8BitTacoSupreme/understudy/internal/hdr"
 	"github.com/8BitTacoSupreme/understudy/internal/hostload"
 	"github.com/8BitTacoSupreme/understudy/internal/kadmin"
@@ -186,6 +190,17 @@ func (o *lockedOut) lines() []string {
 		return strings.Split(s, "\n")
 	}
 	return nil
+}
+
+// slowNewline is a lockedOut on which a lone newline, which ends a withdrawn prompt, takes 1 ms:
+// a line written without waiting for the prompt to be gone then always comes first.
+type slowNewline struct{ lockedOut }
+
+func (o *slowNewline) Write(p []byte) (int, error) {
+	if string(p) == "\n" {
+		time.Sleep(time.Millisecond)
+	}
+	return o.lockedOut.Write(p)
 }
 
 // PF24: with the watched broker still out and a partition that can't take writes, the step's
@@ -373,7 +388,7 @@ func TestWatchBrokerLossEvent(t *testing.T) {
 	polls = append(polls, poll(13, all3, short12...), poll(14, all3, fullISR...))
 	base := time.Now()
 	bl, f, w := &BrokerLoss{}, blFacts(), newWatch(ptr(12), all3, 240*time.Second)
-	if !e.watchBrokerLoss(ctx, feedPollsFrom(t, waiting, base, polls...), bl, f, w) {
+	if !e.watchBrokerLoss(ctx, nil, feedPollsFrom(t, waiting, base, polls...), bl, f, w) {
 		t.Fatalf("the event didn't run: signal %v, not run %q", f.Signal, f.NotRun)
 	}
 	if !w.recovered() || !w.LeftAt.Equal(base.Add(time.Second)) || !w.IsrFullAt.Equal(base.Add(14*time.Second)) {
@@ -425,7 +440,7 @@ func TestWatchBrokerLossLeaveBeforeTheConfirmation(t *testing.T) {
 		}
 	}()
 	bl, f, w := &BrokerLoss{}, blFacts(), newWatch(ptr(12), all3, 240*time.Second)
-	if !e.watchBrokerLoss(ctx, ch, bl, f, w) {
+	if !e.watchBrokerLoss(ctx, nil, ch, bl, f, w) {
 		t.Fatalf("the event didn't run: signal %v, not run %q", f.Signal, f.NotRun)
 	}
 	if !w.LeftAt.Equal(base) || !w.DetectedAt.Equal(base) || !w.LeftAt.Before(bl.ConfirmedAt) {
@@ -484,7 +499,7 @@ func TestWatchBrokerLossLeavesAgainBeforeTheConfirmation(t *testing.T) {
 		send(poll(9, all3, short12...), poll(10, all3, fullISR...))
 	}()
 	bl, f, w := &BrokerLoss{}, blFacts(), newWatch(ptr(12), all3, 240*time.Second)
-	if !e.watchBrokerLoss(ctx, ch, bl, f, w) {
+	if !e.watchBrokerLoss(ctx, nil, ch, bl, f, w) {
 		t.Fatalf("the event didn't run: signal %v, not run %q", f.Signal, f.NotRun)
 	}
 	if !w.recovered() || !w.LeftAt.Equal(base.Add(time.Second)) || !w.ReturnedAt.Equal(base.Add(9*time.Second)) || !w.IsrFullAt.Equal(base.Add(10*time.Second)) {
@@ -542,7 +557,7 @@ func TestWatchBrokerLossOperatorAfterAGoodPoll(t *testing.T) {
 		}
 	}()
 	bl, f, w := &BrokerLoss{}, blFacts(), newWatch(ptr(12), all3, 240*time.Second)
-	if !e.watchBrokerLoss(ctx, ch, bl, f, w) {
+	if !e.watchBrokerLoss(ctx, nil, ch, bl, f, w) {
 		t.Fatalf("the event didn't run: signal %v, not run %q", f.Signal, f.NotRun)
 	}
 	if <-early {
@@ -590,7 +605,7 @@ func TestWatchBrokerLossOperatorAfterAGoodPoll(t *testing.T) {
 		}
 	}()
 	bl, f, w = &BrokerLoss{}, blFacts(), newWatch(ptr(12), all3, 240*time.Second)
-	if !e.watchBrokerLoss(ctx, ch2, bl, f, w) {
+	if !e.watchBrokerLoss(ctx, nil, ch2, bl, f, w) {
 		t.Fatalf("good poll at the prompt: the event didn't run (signal %v, not run %q): the operator wasn't called as the wait began", f.Signal, f.NotRun)
 	}
 }
@@ -603,7 +618,7 @@ func TestWatchBrokerLossDeclined(t *testing.T) {
 	var called atomic.Int32
 	e := blEngine(&out, Options{Prompt: strings.NewReader("no\n"), BrokerLossOperator: func(context.Context) { called.Add(1) }})
 	bl, f, w := &BrokerLoss{}, blFacts(), newWatch(ptr(12), all3, 240*time.Second)
-	if e.watchBrokerLoss(ctx, feedPolls(t, time.Now(), span(0, 3, all3, fullISR)...), bl, f, w) {
+	if e.watchBrokerLoss(ctx, nil, feedPolls(t, time.Now(), span(0, 3, all3, fullISR)...), bl, f, w) {
 		t.Fatal("a declined prompt ran the event")
 	}
 	if f.NotRun != "declined at the prompt" || f.Signal {
@@ -629,7 +644,7 @@ func TestWatchBrokerLossNoLeave(t *testing.T) {
 		polls = append(polls, p)
 	}
 	bl, f, w := &BrokerLoss{}, blFacts(), newWatch(ptr(12), all3, 240*time.Second)
-	if e.watchBrokerLoss(ctx, feedPollsFrom(t, waiting, time.Now(), polls...), bl, f, w) {
+	if e.watchBrokerLoss(ctx, nil, feedPollsFrom(t, waiting, time.Now(), polls...), bl, f, w) {
 		t.Fatal("no leave, but the event ran")
 	}
 	if f.NotRun != "no broker left within 1 min 5 s of the confirmation" || f.Signal {
@@ -667,7 +682,7 @@ func TestWatchBrokerLossSignalAtThePrompt(t *testing.T) {
 		}
 	}()
 	bl, f, w := &BrokerLoss{}, blFacts(), newWatch(ptr(12), all3, 240*time.Second)
-	if e.watchBrokerLoss(ctx, ch, bl, f, w) {
+	if e.watchBrokerLoss(ctx, nil, ch, bl, f, w) {
 		t.Fatal("a signal at the prompt ran the event")
 	}
 	if !f.Signal || f.NotRun != "" || !bl.ConfirmedAt.IsZero() || called.Load() != 0 || strings.Contains(out.String(), "waiting") {
@@ -682,7 +697,7 @@ func TestWatchBrokerLossSignalDuringTheWait(t *testing.T) {
 	ctx, cancel := testCtx(t)
 	e := blEngine(io.Discard, Options{ConfirmBrokerLoss: true, BrokerLossOperator: func(context.Context) { cancel() }})
 	bl, f, w := &BrokerLoss{}, blFacts(), newWatch(ptr(12), all3, 240*time.Second)
-	if e.watchBrokerLoss(ctx, feedPolls(t, time.Now(), span(0, 200, all3, fullISR)...), bl, f, w) {
+	if e.watchBrokerLoss(ctx, nil, feedPolls(t, time.Now(), span(0, 200, all3, fullISR)...), bl, f, w) {
 		t.Fatal("a signalled wait ran the event")
 	}
 	if !f.Signal || f.NotRun != "" {
@@ -702,7 +717,7 @@ func TestWatchBrokerLossOverTheLimit(t *testing.T) {
 		polls = append(polls, failedPoll(s))
 	}
 	bl, f, w := &BrokerLoss{}, blFacts(), newWatch(ptr(12), all3, 10*time.Second)
-	if !e.watchBrokerLoss(ctx, feedPolls(t, time.Now(), polls...), bl, f, w) {
+	if !e.watchBrokerLoss(ctx, nil, feedPolls(t, time.Now(), polls...), bl, f, w) {
 		t.Fatalf("the event didn't run: signal %v, not run %q", f.Signal, f.NotRun)
 	}
 	// Left at 1; the limit is reached by the poll at 11; the last good poll was at 5.
@@ -739,7 +754,7 @@ func TestWatchBrokerLossSignalDuringTheEvent(t *testing.T) {
 		}
 	}()
 	bl, f, w := &BrokerLoss{}, blFacts(), newWatch(ptr(12), all3, 240*time.Second)
-	if e.watchBrokerLoss(ctx, ch, bl, f, w) {
+	if e.watchBrokerLoss(ctx, nil, ch, bl, f, w) {
 		t.Fatal("a signalled event says it ran to its end")
 	}
 	if !f.Signal || !w.Left || w.recovered() {
@@ -942,4 +957,210 @@ func TestBrokerLossRecord(t *testing.T) {
 	if f.Left || f.Returned || f.Full || !reflect.DeepEqual(bl, &BrokerLoss{}) {
 		t.Errorf("no leave: facts %+v, result %+v; want nothing set", f, bl)
 	}
+}
+
+// loadOnly is a replayer whose 1x step sends nothing. It runs until it is told to end, or, when
+// dies is set, until then, and returns err.
+type loadOnly struct {
+	replayer
+	dies time.Duration
+	err  error
+}
+
+func (l *loadOnly) StepUntil(ctx, until context.Context, _ float64, _ time.Duration) error {
+	var died <-chan time.Time
+	if l.dies > 0 {
+		died = time.After(l.dies)
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-until.Done():
+		return nil
+	case <-died:
+		return l.err
+	}
+}
+
+// loadSession is a session on rp, with no producer, observer or group.
+func loadSession(ctx context.Context, e *engine, rp replayer) *session {
+	s := &session{rp: rp, obs: consume.NewObserver(), stats: replay.NewStats(), cluster: e.cluster, out: e.o.Out, stopObserver: func() {}}
+	s.j = replay.NewJoiner(s.obs.RecordE2E)
+	s.sc = e.startScraper(ctx, gridStart(time.Now()), nil)
+	return s
+}
+
+// asks is the prompt's last line: with it in the output, the operator was asked.
+const asks = "Type broker-loss when you are about to restart it: "
+
+// livePolls polls every second from now: broker 12 is out of the cluster from left until back.
+func livePolls(t *testing.T, left, back time.Duration) <-chan brokerPoll {
+	start := time.Now()
+	polls, stop := pollEvery(t.Context(), func(context.Context) brokerPoll {
+		p := poll(0, all3, fullISR...)
+		if d := time.Since(start); d >= left && d < back {
+			p = poll(0, no12, short12...)
+		}
+		p.At = time.Now()
+		return p
+	})
+	t.Cleanup(stop)
+	return polls
+}
+
+// D4: when the 1x step ends before a broker has left, the prompt is withdrawn, the operator is
+// told not to restart one, and broker-loss is not run, all in the second the step ends. The
+// step's error stays for awaitStep.
+func TestWatchBrokerLossStopsWhenTheLoadDoes(t *testing.T) {
+	const (
+		stopped = "broker-loss: the 1x load has stopped: don't restart a broker\n"
+		notRun  = "the 1× load stopped before a broker left"
+	)
+	lost := errors.New("the source lost part of the window")
+	for _, c := range []struct {
+		name          string
+		flag          bool
+		dies          time.Duration // 0: before the prompt
+		err           error
+		asked, waited bool
+		notRun        string
+	}{
+		{"before the prompt", false, 0, lost, false, false, notRun + ": the source lost part of the window"},
+		{"before a confirmed wait", true, 0, lost, false, false, notRun + ": the source lost part of the window"},
+		{"at the prompt", false, 10 * time.Second, lost, true, false, notRun + ": the source lost part of the window"},
+		{"in the wait", true, 10 * time.Second, lost, false, true, notRun + ": the source lost part of the window"},
+		{"at its own end", false, 10 * time.Second, nil, true, false, notRun},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				terminal, typed := io.Pipe() // nobody types
+				defer typed.Close()
+				out := &slowNewline{}
+				e := blEngine(out, Options{Prompt: terminal, ConfirmBrokerLoss: c.flag})
+				step := make(chan error, 1)
+				if c.dies == 0 {
+					step <- c.err
+				} else {
+					time.AfterFunc(c.dies, func() { step <- c.err })
+				}
+				start := time.Now()
+				bl, f, w := &BrokerLoss{}, blFacts(), newWatch(ptr(12), all3, 240*time.Second)
+				if e.watchBrokerLoss(t.Context(), step, livePolls(t, time.Hour, time.Hour), bl, f, w) {
+					t.Error("the event ran with no load")
+				}
+				if f.NotRun != c.notRun || f.Signal {
+					t.Errorf("not run %q, signal %v; want %q, false", f.NotRun, f.Signal, c.notRun)
+				}
+				if took := time.Since(start).Truncate(time.Second); took != c.dies {
+					t.Errorf("returned after %v; want %v, as the load stopped", took, c.dies)
+				}
+				if asked, waited := strings.Contains(out.String(), asks), strings.Contains(out.String(), "waiting up to"); asked != c.asked || waited != c.waited {
+					t.Errorf("asked %v, waited %v; want %v, %v", asked, waited, c.asked, c.waited)
+				}
+				want := "\n" + stopped // on a line of its own
+				if c.asked {
+					want = asks + want // right after the withdrawn prompt
+				}
+				if !strings.HasSuffix("\n"+out.String(), want) {
+					t.Errorf("the output doesn't end %q:\n%s", want, out.String())
+				}
+				if ended, err := stepEnded(step); !ended || err != c.err {
+					t.Errorf("the step's end is %v, %v; want it left for awaitStep, with %v", ended, err, c.err)
+				}
+			})
+		})
+	}
+}
+
+// A step that ends once a broker has left stops nothing here: the event runs on to its end, and
+// awaitStep reports the step.
+func TestWatchBrokerLossRunsOnWhenTheLoadEndsAfterTheLeave(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		terminal, typed := io.Pipe()
+		defer typed.Close()
+		e := blEngine(io.Discard, Options{Prompt: terminal})
+		step, lost := make(chan error, 1), errors.New("the source lost part of the window")
+		time.AfterFunc(5*time.Second, func() { step <- lost })
+		time.AfterFunc(10*time.Second, func() { _, _ = typed.Write([]byte("broker-loss\n")) })
+		bl, f, w := &BrokerLoss{}, blFacts(), newWatch(ptr(12), all3, 240*time.Second)
+		if !e.watchBrokerLoss(t.Context(), step, livePolls(t, 3*time.Second, 20*time.Second), bl, f, w) || !w.recovered() {
+			t.Errorf("the event didn't run to its end: signal %v, not run %q, recovered %v", f.Signal, f.NotRun, w.recovered())
+		}
+		if ended, err := stepEnded(step); !ended || err != lost {
+			t.Errorf("the step's end is %v, %v; want it left for awaitStep, with %v", ended, err, lost)
+		}
+	})
+}
+
+// signalOn is a lockedOut that calls signal when line is written.
+type signalOn struct {
+	lockedOut
+	line   string
+	signal func()
+}
+
+func (o *signalOn) Write(p []byte) (int, error) {
+	n, err := o.lockedOut.Write(p)
+	if strings.Contains(string(p), o.line) {
+		o.signal()
+	}
+	return n, err
+}
+
+// A signal ends the 1x step too. When the step's end is read first, it is still a signal, not a
+// load that stopped. In the wait both are ready at once and either may be read, so 20 tries.
+func TestWatchBrokerLossSignalThatEndsTheLoad(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		flag bool
+		line string
+	}{
+		{"at the prompt", false, asks},
+		{"in the wait", true, "waiting up to"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			for range 20 {
+				synctest.Test(t, func(t *testing.T) {
+					terminal, typed := io.Pipe() // nobody types
+					defer typed.Close()
+					ctx, cancel := context.WithCancel(t.Context())
+					defer cancel()
+					step := make(chan error, 1)
+					out := &signalOn{line: c.line, signal: func() { cancel(); step <- ctx.Err() }}
+					e := blEngine(out, Options{Prompt: terminal, ConfirmBrokerLoss: c.flag})
+					bl, f, w := &BrokerLoss{}, blFacts(), newWatch(ptr(12), all3, 240*time.Second)
+					ran := e.watchBrokerLoss(ctx, step, livePolls(t, time.Hour, time.Hour), bl, f, w)
+					if ran || !f.Signal || f.NotRun != "" || strings.Contains(out.String(), "the 1x load has stopped") {
+						t.Errorf("ran %v, signal %v, not run %q, output\n%s\nwant a signal and no word of the load", ran, f.Signal, f.NotRun, out.String())
+					}
+				})
+			}
+		})
+	}
+}
+
+// D4 with a ladder, through brokerLoss: the 1x step dies 30 s into the prompt.
+func TestBrokerLossWithdrawsItsPromptWhenTheLoadStops(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		terminal, typed := io.Pipe() // nobody types
+		defer typed.Close()
+		out := &lockedOut{}
+		e := blEngine(out, Options{Prompt: terminal})
+		recovery, p99 := 120, 100.0
+		e.cfg = &config.Config{}
+		e.cfg.Thresholds.RecoverySeconds, e.cfg.Thresholds.P99Ms = &recovery, &p99
+		e.cluster, e.topics = &config.Cluster{Brokers: []string{"localhost:9092"}}, []string{"t"}
+		e.conn = []kgo.Opt{kgo.SeedBrokers("127.0.0.1:1")} // refuses connections: every poll fails
+		e.r.KeepUp = &KeepUp{CapacityLow: 1}
+		e.r.Preflight.Cluster = &kadmin.Cluster{Brokers: []kadmin.Broker{{ID: 11}, {ID: 12}, {ID: 13}}}
+		s := loadSession(t.Context(), e, &loadOnly{dies: 90 * time.Second, err: errors.New("the source lost part of the window")})
+		defer s.sc.stop()
+		if e.brokerLoss(t.Context(), s) {
+			t.Error("a load that stopped says a signal stopped it")
+		}
+		const want = "⚠️ Broker loss: not run: the 1× load stopped before a broker left: the source lost part of the window."
+		if got := e.r.BrokerLoss.Verdict; got != want || !strings.Contains(out.String(), asks) {
+			t.Errorf("verdict %q, output\n%s\nwant the prompt, then %q", got, out.String(), want)
+		}
+	})
 }

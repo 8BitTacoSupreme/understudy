@@ -457,7 +457,7 @@ func (e *engine) brokerLossPhases(ctx context.Context, s *session, bl *BrokerLos
 	// Prompt, wait and event, polled from the prompt on.
 	polls, stopPolls := pollEvery(ctx, metadataPoller(cl, e.topics))
 	defer stopPolls()
-	if !e.watchBrokerLoss(ctx, polls, bl, f, w) {
+	if !e.watchBrokerLoss(ctx, stepDone, polls, bl, f, w) {
 		return
 	}
 	stopPolls()
@@ -508,6 +508,18 @@ func (e *engine) awaitStep(ctx context.Context, done <-chan error, sends func(fr
 	}
 }
 
+// stepEnded says whether broker-loss's 1x step is over, and its error, which it leaves in step
+// for awaitStep.
+func stepEnded(step chan error) (ended bool, err error) {
+	select {
+	case err = <-step:
+		step <- err
+		return true, err
+	default:
+		return false, nil
+	}
+}
+
 // pollEvery calls poll at once, then every brokerLossPoll, and sends each result on polls.
 // stop cancels a poll in flight and waits for the poller to end; calling it again is a no-op.
 func pollEvery(ctx context.Context, poll func(context.Context) brokerPoll) (polls <-chan brokerPoll, stop func()) {
@@ -537,9 +549,12 @@ func pollEvery(ctx context.Context, poll func(context.Context) brokerPoll) (poll
 // watchBrokerLoss runs broker-loss's prompt, wait and event, folding every poll into w from
 // the prompt on, so a broker gone before the confirmation is seen at its first sign. A poll's
 // time is the wait's and the event's clock: a poll, good or failed, comes every brokerLossPoll.
+// step is the 1x step's result, or nil: until a broker leaves, its end stops broker-loss, with
+// the prompt withdrawn, so nobody is asked to restart a broker while no load is running. It
+// stays in step for awaitStep.
 // It returns true when the event ended (full ISR or the limit); false when a signal stopped it
 // (f.Signal) or there was nothing to watch (f.NotRun).
-func (e *engine) watchBrokerLoss(ctx context.Context, polls <-chan brokerPoll, bl *BrokerLoss, f *brokerLossFacts, w *watch) bool {
+func (e *engine) watchBrokerLoss(ctx context.Context, step chan error, polls <-chan brokerPoll, bl *BrokerLoss, f *brokerLossFacts, w *watch) bool {
 	var last time.Time // the newest poll's
 	good := false      // a good poll was read
 	var op func(context.Context)
@@ -556,15 +571,35 @@ func (e *engine) watchBrokerLoss(ctx context.Context, polls <-chan brokerPoll, b
 		last, good = p.At, good || p.Err == nil
 		operate()
 	}
+	// lost ends broker-loss: the 1x step is over, with err, and no broker has left.
+	lost := func(err error) bool {
+		f.NotRun = "the 1× load stopped before a broker left"
+		if err != nil {
+			f.NotRun += ": " + err.Error()
+		}
+		e.logf("broker-loss: the 1x load has stopped: don't restart a broker")
+		return false
+	}
+
+	// Nothing is asked of the operator once a signal came or the load is gone.
+	if ctx.Err() != nil {
+		f.Signal = true
+		return false
+	}
+	if ended, err := stepEnded(step); ended {
+		return lost(err)
+	}
 
 	// Prompt.
+	pctx, withdraw := context.WithCancel(ctx)
+	defer withdraw()
 	type answer struct {
 		by, notRun string
 		err        error
 	}
 	answered := make(chan answer, 1)
 	go func() {
-		by, notRun, err := confirmBrokerLoss(ctx, e.o.Out, e.o.Prompt, e.r.Cluster, f.Want, e.o.ConfirmBrokerLoss, brokerLossAnswerWait)
+		by, notRun, err := confirmBrokerLoss(pctx, e.o.Out, e.o.Prompt, e.r.Cluster, f.Want, e.o.ConfirmBrokerLoss, brokerLossAnswerWait)
 		answered <- answer{by, notRun, err}
 	}()
 	var a answer
@@ -574,6 +609,19 @@ func (e *engine) watchBrokerLoss(ctx context.Context, polls <-chan brokerPoll, b
 			add(p)
 		case a = <-answered:
 			asked = false
+		case err := <-step:
+			step <- err // for awaitStep
+			if w.Left {
+				step = nil // ended after the leave: awaitStep reports it
+				continue
+			}
+			withdraw()
+			<-answered // so nothing is asked after lost's line
+			if ctx.Err() != nil {
+				f.Signal = true
+				return false
+			}
+			return lost(err)
 		}
 	}
 	if a.err != nil || ctx.Err() != nil {
@@ -598,6 +646,13 @@ func (e *engine) watchBrokerLoss(ctx context.Context, polls <-chan brokerPoll, b
 			return false
 		case p := <-polls:
 			add(p)
+		case err := <-step:
+			step <- err // for awaitStep
+			if ctx.Err() != nil {
+				f.Signal = true
+				return false
+			}
+			return lost(err)
 		}
 		if w.Left {
 			break

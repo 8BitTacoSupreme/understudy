@@ -7,3 +7,17 @@ cmd/understudy/main.go	case r.Status == "failed":	case r.Status == "failed" && r
 cmd/understudy/main.go	the run failed: %s\\n", r.Reason)	the run failed\\n")	./cmd/understudy/	unit	-run ^TestRunExitCodes$
 internal/run/replaymode.go	if ctx.Err() != nil {\n\t\t\tr.Status, r.Reason = "aborted"	if false {\n\t\t\tr.Status, r.Reason = "aborted"	./internal/run/	unit	-run ^TestMirrorAbortsWhenASignalComesAsTheSessionOpens$
 internal/run/replaymode.go	"stopped by signal while the session opened: "+err.Error()	err.Error()	./internal/run/	unit	-run ^TestMirrorAbortsWhenASignalComesAsTheSessionOpens$
+
+# Task 2: broker-loss's 1x step is watched until a broker leaves.
+internal/run/brokerloss.go	if ended, err := stepEnded(step); ended {	if ended, err := stepEnded(step); ended && false {	./internal/run/	unit	-run ^TestWatchBrokerLossStopsWhenTheLoadDoes$
+internal/run/brokerloss.go	withdraw()\n\t\t\t<-answered	withdraw()	./internal/run/	unit	-run ^TestWatchBrokerLossStopsWhenTheLoadDoes$
+internal/run/brokerloss.go	step <- err // for awaitStep\n\t\t\tif w.Left {	if w.Left {	./internal/run/	unit	-run ^TestWatchBrokerLossStopsWhenTheLoadDoes$
+internal/run/brokerloss.go	if w.Left {\n\t\t\t\tstep = nil	if false {\n\t\t\t\tstep = nil	./internal/run/	unit	-run ^TestWatchBrokerLossRunsOnWhenTheLoadEndsAfterTheLeave$
+internal/run/brokerloss.go	step <- err // for awaitStep\n\t\t\tif ctx.Err() != nil {	if ctx.Err() != nil {	./internal/run/	unit	-run ^TestWatchBrokerLossStopsWhenTheLoadDoes$
+internal/run/brokerloss.go	f.NotRun += ": " + err.Error()	_ = err	./internal/run/	unit	-run ^TestWatchBrokerLossStopsWhenTheLoadDoes$
+internal/run/brokerloss.go	e.logf("broker-loss: the 1x load has stopped: don't restart a broker")	// say nothing	./internal/run/	unit	-run ^TestWatchBrokerLossStopsWhenTheLoadDoes$
+internal/run/brokerloss.go	case err = <-step:\n\t\tstep <- err	case err = <-step:	./internal/run/	unit	-run ^TestWatchBrokerLossStopsWhenTheLoadDoes$
+internal/run/brokerloss.go	e.watchBrokerLoss(ctx, stepDone, polls, bl, f, w)	e.watchBrokerLoss(ctx, nil, polls, bl, f, w)	./internal/run/	unit	-run ^TestBrokerLossWithdrawsItsPromptWhenTheLoadStops$
+# Task 2: a signal ends the 1x step too; with the step's end read first, it is still a signal.
+internal/run/brokerloss.go	<-answered // so nothing is asked after lost's line\n\t\t\tif ctx.Err() != nil {	<-answered // so nothing is asked after lost's line\n\t\t\tif false {	./internal/run/	unit	-run ^TestWatchBrokerLossSignalThatEndsTheLoad$
+internal/run/brokerloss.go	step <- err // for awaitStep\n\t\t\tif ctx.Err() != nil {	step <- err // for awaitStep\n\t\t\tif false {	./internal/run/	unit	-run ^TestWatchBrokerLossSignalThatEndsTheLoad$
