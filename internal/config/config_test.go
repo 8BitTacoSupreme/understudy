@@ -731,7 +731,7 @@ func TestUnsupportedSelections(t *testing.T) {
 		"  window:\n    from: \"2026-10-31T21:00:00Z\"\n    to: \"2026-11-01T01:00:00Z\"\n", "")
 	const members = "tests.catchUp: needs Understudy's own consumer group, which target.consumers.members: 0 turns off: set members to 1 or more, or leave catch-up out (don't name it, or set enabled: false)"
 	const ladder = "tests.keepUp: disabled, and only broker-loss runs without its ladder, alone and in mirror mode (no-loss counts what it sends; catch-up builds its backlog at its highest passing multiple)"
-	const shadowed = "tests.keepUp: disabled, and in shadow mode broker-loss needs its ladder: name keep-up too, or set enabled: true"
+	const shadowed = "tests.keepUp: disabled, and in shadow mode broker-loss needs its ladder: name keep-up too, or, with no test named, set enabled: true"
 	named := func(names ...string) func(*Config) { return func(c *Config) { c.WithTests(names) } }
 	flags := func(keepUp, catchUp, brokerLoss, noLoss bool) func(*Config) {
 		return func(c *Config) {

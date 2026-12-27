@@ -214,6 +214,22 @@ internal/run/brokerloss.go	r.Reconcile = st.Brokers, st.Nodes, st.ObservedGroups
 internal/run/brokerloss.go	r.Reconcile = st.Brokers, st.Nodes, st.ObservedGroups, 	r.Reconcile = st.Brokers, nil, st.ObservedGroups, 	./internal/run/	unit	-run ^TestMeasuredPutsTheWholeStepOnTheResult$
 internal/run/brokerloss.go	r.Reconcile = st.Brokers, st.Nodes, st.ObservedGroups, 	r.Reconcile = st.Brokers, st.Nodes, nil, 	./internal/run/	unit	-run ^TestMeasuredPutsTheWholeStepOnTheResult$
 internal/run/replaymode.go	return int64(dur / length), parts	if rest > 0 {\n\t\treturn 0, parts\n\t}\n\treturn int64(dur / length), parts	./internal/run/	unit	-run ^TestPreflightBaseline$
+# Fix wave: validate says when broker-loss runs alone, in place of the ladder and of the events at its multiples, and only then.
+cmd/understudy/main.go	if alone { // no ladder	if false { // no ladder	./cmd/understudy/	unit	-run ^TestValidateSaysWhenBrokerLossRunsAlone$
+cmd/understudy/main.go	!alone && cd != nil	cd != nil	./cmd/understudy/	unit	-run ^TestValidateSaysWhenBrokerLossRunsAlone$
+cmd/understudy/main.go	alone := !cfg.KeepUpOn() && *cfg.Tests.BrokerLoss.Enabled	alone := *cfg.Tests.BrokerLoss.Enabled	./cmd/understudy/	unit	-run ^TestValidateSaysWhenBrokerLossRunsAlone$
+cmd/understudy/main.go	alone := !cfg.KeepUpOn() && *cfg.Tests.BrokerLoss.Enabled	alone := !cfg.KeepUpOn()	./cmd/understudy/	unit	-run ^TestValidateSaysWhenBrokerLossRunsAlone$
+# Fix wave: the refusals' advice also works once a test is named, and --confirm's value is checked before the file is read.
+cmd/understudy/main.go	name broker-loss too, or, with no test named, enable it in the file	name it (understudy run broker-loss --confirm broker-loss), or enable it in the file	./cmd/understudy/	unit	-run ^TestRunRefusesConfirmWithoutBrokerLoss$
+internal/config/config.go	name keep-up too, or, with no test named, set enabled: true	name keep-up too, or set enabled: true	./internal/config/	unit	-run ^TestUnsupportedSelections$
+cmd/understudy/main.go	if !checkConfirm("run", confirmTest, stderr) {\n\t\treturn 2\n\t}\n\tcfg := readConfig(path, cluster, stderr)\n\tif cfg == nil {\n\t\treturn 1\n\t}	cfg := readConfig(path, cluster, stderr)\n\tif cfg == nil {\n\t\treturn 1\n\t}\n\tif !checkConfirm("run", confirmTest, stderr) {\n\t\treturn 2\n\t}	./cmd/understudy/	unit	-run ^TestRunChecksConfirmBeforeItReadsTheFile$
+# Fix wave: the report's no-loss clause follows no-loss's own flag, an unmeasured run says so under Gaps, only broker-loss alone does, and with no broker gone nobody is said to have restarted one.
+internal/report/markdown.go	on != nil && !*on {	on != nil {	./internal/report/	unit	-run ^TestMarkdownBrokerLossNoLossClause$
+internal/report/markdown.go	if on := r.Config.Tests.NoLoss.Enabled; on	if on := r.Config.Tests.KeepUp.Enabled; on	./internal/report/	unit	-run ^TestMarkdownBrokerLossNoLossClause$
+internal/report/markdown.go	case unmeasured:	case false:	./internal/report/	unit	-run ^TestMarkdownBrokerLossAloneUnmeasured$
+internal/report/markdown.go	case unmeasured:	case r.WindowEnd.IsZero():	./internal/report/	unit	-run ^TestRebuildsSchema12FoldersByteForByte$
+internal/report/markdown.go	if bl.LeftBroker == nil {	if false {	./internal/report/	unit	-run ^TestMarkdownBrokerLoss$
+internal/report/markdown.go	if bl.LeftBroker == nil {	if true {	./internal/report/	unit	-run ^TestMarkdownBrokerLoss$
 # Task 9: live, on the 3-broker lab.
 internal/run/brokerloss.go	if f.NotRun = e.baselineHealth(ctx, s, stepDone, start, end); f.NotRun != "" {\n\t\t\treturn\n\t\t}	_ = e.baselineHealth(ctx, s, stepDone, start, end)	./internal/run/	integration	-run ^TestLab3BrokerLossAloneNotRunWhenTheBaselineFails$
 internal/run/engine.go	if len(e.o.Tests) > 0 {	if false {	./internal/run/	integration	-run ^TestLab3BrokerLossAlone$

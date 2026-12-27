@@ -38,8 +38,9 @@ func main() {
 }
 
 // run dispatches a subcommand and returns the process exit code.
-// 0 = success, 1 = failed (bad config, preflight, a failed run, a refused or failed report or rerun),
-// 2 = usage error, 3 = aborted by a signal (a partial report was still written).
+// 0 = success, 1 = failed (bad config, preflight, a failed run, a no-loss fail, broker-loss alone
+// that wasn't run, a refused or failed report or rerun), 2 = usage error, 3 = aborted by a signal
+// (a partial report was still written).
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		usage(stderr)
@@ -187,13 +188,17 @@ func validate(args []string, stdout, stderr io.Writer) int {
 		topics = append(topics, t.Name)
 	}
 	ku, cl := cfg.Tests.KeepUp, cfg.TargetCluster()
-	fmt.Fprintf(stdout, "test     %s  %s (%s, topics %v, keep-up %v × %d min after %d min warmup)\n",
-		cfg.Hash(), cfg.Name, cfg.Source.Mode, topics, ku.Multiples, *ku.StepMinutes, *ku.WarmupMinutes)
+	plan := fmt.Sprintf("keep-up %v × %d min after %d min warmup", ku.Multiples, *ku.StepMinutes, *ku.WarmupMinutes)
+	alone := !cfg.KeepUpOn() && *cfg.Tests.BrokerLoss.Enabled
+	if alone { // no ladder, so no multiples for the events to be read at either
+		plan = fmt.Sprintf("broker-loss alone at 1×, after %d min warmup", *ku.WarmupMinutes)
+	}
+	fmt.Fprintf(stdout, "test     %s  %s (%s, topics %v, %s)\n", cfg.Hash(), cfg.Name, cfg.Source.Mode, topics, plan)
 	fmt.Fprintf(stdout, "cluster  %s  %s (bootstrap %v, prometheus %v, node %v, observer %s, generator %s)\n",
 		cl.Hash(), cfg.Target.Cluster, cl.Brokers, cl.Metrics.Prometheus, cl.Metrics.Node, cl.Placement.Observer, cl.Placement.Generator)
 	// S8: each event in step time. validate reads no records, so in recorded time: mirror only,
 	// as shadow's reading in recorded time would be wrong (preflight prints it in records).
-	if cd := cfg.Source.Conditions; cd != nil && cfg.Source.Mode == "mirror" {
+	if cd := cfg.Source.Conditions; !alone && cd != nil && cfg.Source.Mode == "mirror" {
 		for _, line := range cd.Readings(ku.Multiples, 0) {
 			fmt.Fprintf(stdout, "event    %s\n", line)
 		}
@@ -263,7 +268,7 @@ func runCmd(args []string, stdout, stderr io.Writer) int {
 		cfg.WithTests(names)
 	}
 	if confirmTest != "" && !*cfg.Tests.BrokerLoss.Enabled {
-		fmt.Fprintln(stderr, "understudy run: --confirm broker-loss, but this run won't do broker-loss: name it (understudy run broker-loss --confirm broker-loss), or enable it in the file")
+		fmt.Fprintln(stderr, "understudy run: --confirm broker-loss, but this run won't do broker-loss: name broker-loss too, or, with no test named, enable it in the file")
 		return 2
 	}
 	return launch(zrun.Options{Config: cfg, ConfigPath: path, Tests: names}, confirmTarget, confirmTest, stdout, stderr)

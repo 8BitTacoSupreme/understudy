@@ -1112,7 +1112,7 @@ func (c *Config) Unsupported() []string {
 		switch {
 		case alone && c.Source.Mode == "mirror": // broker-loss checks the cluster at 1x itself
 		case alone && c.Source.Mode == "shadow":
-			add("tests.keepUp: disabled, and in shadow mode broker-loss needs its ladder: name keep-up too, or set enabled: true")
+			add("tests.keepUp: disabled, and in shadow mode broker-loss needs its ladder: name keep-up too, or, with no test named, set enabled: true")
 		default:
 			add("tests.keepUp: disabled, and only broker-loss runs without its ladder, alone and in mirror mode (no-loss counts what it sends; catch-up builds its backlog at its highest passing multiple)")
 		}

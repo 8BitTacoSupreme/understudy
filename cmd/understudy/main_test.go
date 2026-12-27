@@ -644,6 +644,16 @@ func TestRunConfirmTakesOnlyBrokerLoss(t *testing.T) {
 	}
 }
 
+// --confirm's value is checked before the config file is read: this one doesn't exist, and
+// reading it first would exit 1 for the file.
+func TestRunChecksConfirmBeforeItReadsTheFile(t *testing.T) {
+	var out, errOut bytes.Buffer
+	code := run([]string{"run", "--confirm", "keep-up", "-c", filepath.Join(t.TempDir(), "gone.yaml")}, &out, &errOut)
+	if want := "understudy run: --confirm takes only broker-loss\n"; code != 2 || out.Len() != 0 || errOut.String() != want {
+		t.Errorf("run --confirm keep-up on a missing file: exit %d, stdout %q, stderr %q; want 2, nothing and %q", code, out.String(), errOut.String(), want)
+	}
+}
+
 // A run ends with its verdict on the terminal, not only in the results folder.
 func TestRunPrintsTheVerdicts(t *testing.T) {
 	const verdict = "✅ Sustains at least 5x the recorded window's rate: every step passed. p99 7.1 ms at 5x."
@@ -848,11 +858,12 @@ func TestRunHelpSaysWhatNamingATestDoes(t *testing.T) {
 	}
 }
 
-// --confirm broker-loss on a run that won't do broker-loss is refused, and the message shows
-// the command meant (D5). Ignored, it would cost hours of ladder with no broker-loss after it.
+// --confirm broker-loss on a run that won't do broker-loss is refused (D5). Ignored, it would
+// cost hours of ladder with no broker-loss after it. The advice fits both runs below: a name
+// wins over the file, so enabling broker-loss there helps only a run that names no test.
 func TestRunRefusesConfirmWithoutBrokerLoss(t *testing.T) {
 	labWindow(t)
-	const want = "understudy run: --confirm broker-loss, but this run won't do broker-loss: name it (understudy run broker-loss --confirm broker-loss), or enable it in the file\n"
+	const want = "understudy run: --confirm broker-loss, but this run won't do broker-loss: name broker-loss too, or, with no test named, enable it in the file\n"
 	for _, args := range []string{
 		"-c ../../lab/m2-keepup.yaml",             // off in the file
 		"keep-up -c ../../lab/m4-brokerloss.yaml", // on in the file, but not named
@@ -922,6 +933,53 @@ func TestValidatePrintsEachEventInStepTime(t *testing.T) {
 	const want = "event    events[0]: pause at 30s for 10s of step time: holds 10s of the recorded window at 1x, 20s at 2x, 30s at 3x, 50s at 5x"
 	if !strings.Contains(out.String(), "\n"+want+"\n") {
 		t.Errorf("validate (exit %d): stdout\n%s\nwant the line\n%s\nstderr %q", code, out.String(), want, errOut.String())
+	}
+}
+
+// With keep-up off and broker-loss on there is no ladder: validate says so in its place, and
+// prints nothing about the events at each multiple. Any other file prints both, also one with
+// neither test on, which no run takes.
+func TestValidateSaysWhenBrokerLossRunsAlone(t *testing.T) {
+	labWindow(t)
+	b, err := os.ReadFile("../../lab/m2-keepup.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const ladder = "keep-up [1 2 3 5] × 5 min after 1 min warmup"
+	for _, c := range []struct {
+		keepUp, brokerLoss string
+		plan               string
+		events, code       int
+	}{
+		{"false", "true", "broker-loss alone at 1×, after 1 min warmup", 0, 0},
+		{"true", "true", ladder, 1, 0},
+		{"false", "false", ladder, 1, 1},
+	} {
+		body := string(b)
+		for _, r := range [][2]string{
+			{"    loop: true\n", "    loop: true\n    events:\n      - at: 30s\n        pause: 10s\n"},
+			{"  keepUp:\n", "  keepUp:\n    enabled: " + c.keepUp + "\n"},
+			{"  noLoss:\n    enabled: true\n", "  noLoss:\n    enabled: false\n  brokerLoss:\n    enabled: " + c.brokerLoss + "\n"},
+		} {
+			if n := strings.Count(body, r[0]); n != 1 {
+				t.Fatalf("fixture edit: %q occurs %d times in lab/m2-keepup.yaml, need exactly 1", r[0], n)
+			}
+			body = strings.Replace(body, r[0], r[1], 1)
+		}
+		path := filepath.Join(t.TempDir(), "alone.yaml")
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var out, errOut bytes.Buffer
+		code := run([]string{"validate", "-c", path}, &out, &errOut)
+		test, rest, _ := strings.Cut(out.String(), "\n")
+		if want := "  m2-keepup (mirror, topics [understudy.m1.datagen], " + c.plan + ")"; code != c.code || !strings.HasSuffix(test, want) {
+			t.Errorf("keep-up %s, broker-loss %s: validate exits %d, stderr %q, and its test line is\n%s\nwant %d, and it to end\n%s",
+				c.keepUp, c.brokerLoss, code, errOut.String(), test, c.code, want)
+		}
+		if n := strings.Count(rest, "\nevent "); n != c.events {
+			t.Errorf("keep-up %s, broker-loss %s: validate prints %d event lines, want %d:\n%s", c.keepUp, c.brokerLoss, n, c.events, out.String())
+		}
 	}
 }
 

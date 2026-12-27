@@ -571,19 +571,38 @@ func TestMarkdownBrokerLossAloneUnmeasured(t *testing.T) {
 		" · **Window:** not measured · ",
 		"\n| Window | not measured |\n",
 		"## Broker loss\n\n**" + r.BrokerLoss.Verdict + "**\n",
+		"## Gaps\n\nNo window was measured.\n\n## Notes\n",
 	} {
 		if !strings.Contains(md, want) {
 			t.Errorf("report.md is missing %q:\n%s", want, clip(md))
 		}
 	}
-	for _, not := range []string{"0001-01-01", "00:00:00Z", "## Headline"} {
+	for _, not := range []string{"0001-01-01", "00:00:00Z", "## Headline", "every window scrape succeeded"} {
 		if strings.Contains(md, not) {
 			t.Errorf("report.md of an unmeasured run says %q", not)
 		}
 	}
 }
 
-// brokerLossSample is a degraded broker-loss:broker 2 dropped out of its ISRs at the clock
+// The broker-loss note says that no-loss runs through the leader imbalance only when no-loss was on.
+func TestMarkdownBrokerLossNoLossClause(t *testing.T) {
+	for _, c := range []struct {
+		named []string
+		end   string
+	}{
+		{[]string{"broker-loss", "no-loss"}, " (leader.imbalance.check.interval.seconds, 300 s by default), and no-loss runs through that.\n"},
+		{[]string{"keep-up", "broker-loss"}, " (leader.imbalance.check.interval.seconds, 300 s by default).\n"},
+	} {
+		r := keepUpSample()
+		r.Config.WithTests(c.named)
+		r.BrokerLoss = brokerLossSample()
+		if md := Markdown(r); !strings.Contains(md, c.end) {
+			t.Errorf("%q named: report.md's broker-loss note doesn't end %q:\n%s", c.named, c.end, clip(md))
+		}
+	}
+}
+
+// brokerLossSample is a degraded broker-loss: broker 2 dropped out of its ISRs at the clock
 // start, left the broker list 2.4 s later, was back 20 s in and had its full ISR at 31.5 s.
 func brokerLossSample() *run.BrokerLoss {
 	left := t0.Add(10 * time.Minute)
@@ -678,9 +697,19 @@ func TestMarkdownBrokerLoss(t *testing.T) {
 		t.Errorf("no full ISR time: the row should be omitted:\n%s", clip(md))
 	}
 
+	// No broker left, so nobody is said to have restarted one.
 	r.BrokerLoss.LeftBroker = nil
-	if md = Markdown(r); !strings.Contains(md, "| Broker | n/a (no broker left) (asked: the first to leave) |") {
-		t.Errorf("no broker left:\n%s", clip(md))
+	md = Markdown(r)
+	for _, want := range []string{
+		"| Broker | n/a (no broker left) (asked: the first to leave) |",
+		"\nUnderstudy restarts nothing; no broker left while it watched. It reads cluster metadata every second, uncached, ",
+	} {
+		if !strings.Contains(md, want) {
+			t.Errorf("no broker left: report.md is missing %q:\n%s", want, clip(md))
+		}
+	}
+	if not := "the operator did"; strings.Contains(md, not) {
+		t.Errorf("no broker left: report.md says %q:\n%s", not, clip(md))
 	}
 
 	// Unknown p99 values say why, never 0.
