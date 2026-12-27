@@ -101,14 +101,15 @@ type Result struct {
 	// its baseline minute.
 	KeepUp  *KeepUp  `json:"keep_up,omitempty"`
 	CatchUp *CatchUp `json:"catch_up,omitempty"`
-	// BrokerLoss is the broker-loss test (mirror mode, after catch-up).
+	// BrokerLoss is the broker-loss test (mirror mode, after catch-up, or alone with no ladder).
 	BrokerLoss *BrokerLoss `json:"broker_loss,omitempty"`
 	NoLoss     *NoLoss     `json:"no_loss,omitempty"`
 	Replay     *ReplayInfo `json:"replay,omitempty"`
 	// Consumer is Understudy's own consumer group (mirror mode).
 	Consumer *ConsumerInfo `json:"consumer,omitempty"`
-	// ObservedGroups are the groups in target.observeGroups over the window phase (observe
-	// mode; mirror mode reports them per step), reported, never judged.
+	// ObservedGroups are the groups in target.observeGroups over the window phase (observe mode)
+	// or broker-loss alone's baseline minute (a keep-up ladder reports them per step), reported,
+	// never judged.
 	ObservedGroups []ObservedGroup `json:"observed_groups,omitempty"`
 }
 

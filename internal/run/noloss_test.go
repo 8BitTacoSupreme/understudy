@@ -230,4 +230,9 @@ func TestEndsMoved(t *testing.T) {
 	if m := endsMoved(a, b); !slices.Equal(m, []string{"t[1] 5 -> 7"}) {
 		t.Errorf("endsMoved = %q; want [t[1] 5 -> 7]", m)
 	}
+	// Tests named on the command line are on whatever the config says, so a flag alone won't do.
+	const want = "no-loss: the replayAs end offsets moved in 3s (t[1] 5 -> 7, u[0] 1 -> 2): something else writes to them; stop it, or, on a run, leave no-loss out (don't name it, or set enabled: false)"
+	if got := targetMoved([]string{"t[1] 5 -> 7", "u[0] 1 -> 2"}).Error(); got != want {
+		t.Errorf("refused with %q; want %q", got, want)
+	}
 }

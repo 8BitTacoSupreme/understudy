@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -94,12 +95,12 @@ func TestLab3BrokerLossAlone(t *testing.T) {
 	if want := "broker-loss: baseline pass, landed "; !strings.Contains(out.String(), want) {
 		t.Errorf("the output has no %q", want)
 	}
-	// The run says first what it does.
+	// The run says first which tests are on.
 	if cs := r.Preflight.Checks; len(cs) == 0 || cs[0].Name != "tests" {
 		t.Errorf("preflight's checks are %+v, want tests first", cs)
 	}
-	if cs := checksNamed(r, "tests"); len(cs) != 1 || cs[0].Status != "pass" || cs[0].Detail != "this run does broker-loss" {
-		t.Errorf("preflight's tests check is %+v, want one pass: this run does broker-loss", cs)
+	if cs := checksNamed(r, "tests"); len(cs) != 1 || cs[0].Status != "pass" || cs[0].Detail != "tests on: broker-loss" {
+		t.Errorf("preflight's tests check is %+v, want one pass: tests on: broker-loss", cs)
 	}
 	// 200 records/s are seeded; the 20 s after the warmup wrap the 6 s window.
 	if want, cs := "200.0 records/s in the 20 s after the 5 s warmup", checksNamed(r, "baseline"); len(cs) != 1 || cs[0].Status != "pass" || !strings.HasPrefix(cs[0].Detail, want) {
@@ -111,6 +112,9 @@ func TestLab3BrokerLossAlone(t *testing.T) {
 	}
 	if r.E2E.Window.E2E.N == 0 {
 		t.Errorf("the measured window's E2E is %+v, want records", r.E2E.Window.E2E)
+	}
+	if rate := r.E2E.RecordsPerSec; !rate.OK || math.Abs(rate.V-seedRate) > 0.1*seedRate {
+		t.Errorf("the measured window's rate is %+v, want the recorded %d records/s, within 10%%: the load is 1x", rate, seedRate)
 	}
 	if len(r.Brokers) != 3 || slices.ContainsFunc(r.Brokers, func(b EndpointBroker) bool { return !b.Window.RequestHandlerIdle.OK }) {
 		t.Errorf("brokers %+v, want three, each with a request-handler idle", r.Brokers)
@@ -146,6 +150,7 @@ func TestLab3BrokerLossAloneNotRunWhenTheBaselineFails(t *testing.T) {
 	if r.Status != "complete" {
 		t.Errorf("status %q (%s), want complete", r.Status, r.Reason)
 	}
+	// Only a fail says that the cluster didn't pass: an inconclusive check says that it couldn't judge.
 	want := "⚠️ Broker loss: not run: the cluster didn't pass the check at 1×: "
 	if bl := r.BrokerLoss; bl == nil || bl.Status != "not run" || !strings.HasPrefix(bl.Verdict, want) {
 		t.Errorf("broker_loss %+v, want not run, with a verdict that starts %q", bl, want)

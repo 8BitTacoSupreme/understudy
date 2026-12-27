@@ -193,6 +193,27 @@ internal/run/brokerloss.go	length+brokerLossAnswerWait+e.leaveWait()+	length+e.l
 internal/run/brokerloss.go	length+brokerLossAnswerWait+e.leaveWait()+	length+brokerLossAnswerWait+	./internal/run/	unit	-run ^TestBrokerLossAloneLoadIsSteadyAndLongEnough$
 internal/run/brokerloss.go	length+brokerLossAnswerWait+e.leaveWait()+	brokerLossAnswerWait+e.leaveWait()+	./internal/run/	unit	-run ^TestBrokerLossAloneLoadIsSteadyAndLongEnough$
 internal/run/brokerloss.go	+f.Limit+e.interval()+	+e.interval()+	./internal/run/	unit	-run ^TestBrokerLossAloneLoadIsSteadyAndLongEnough$
+# Fix wave: what the check, the refusals, preflight and the note say.
+internal/run/brokerloss.go	if v.Status == "fail" {	if v.Status != "" {	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
+internal/run/brokerloss.go	if v.Status == "fail" {	if false {	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
+internal/run/brokerloss.go	or, on a run, leave broker-loss out (don't name it, or set enabled: false)	or set tests.brokerLoss.enabled: false	./internal/run/	unit	-run ^TestBrokerLossCheck$
+internal/run/noloss.go	stop it, or, on a run, leave no-loss out (don't name it, or set enabled: false)	stop it, or set tests.noLoss.enabled: false to run anyway	./internal/run/	unit	-run ^TestEndsMoved$
+internal/run/replaymode.go	(a new run can start its window at the peak)	(start the window at the peak)	./internal/run/	unit	-run ^TestPreflightBaseline$
+internal/run/replaymode.go	"Broker-loss was the only test on, so there was no keep-up ladder: 	"Broker-loss ran alone, with no keep-up ladder: 	./internal/run/	unit	-run ^TestBrokerLossAloneNote$
+internal/run/replaymode.go	the run asks for the restart only if that minute passes the checks	it had to pass the checks	./internal/run/	unit	-run ^TestBrokerLossAloneNote$
+internal/run/replaymode.go	 Where the Broker loss section has a table, its baseline and peak are the worst single second's p99, so they differ from the whole minute's p99. E2E is	 E2E is	./internal/run/	unit	-run ^TestBrokerLossAloneNote$
+internal/run/engine.go	"tests on: "	"this run does "	./internal/run/	unit	-run ^TestTestsDetail$
+internal/run/replaymode.go	which the check at 1× judges: no run could pass it	which broker-loss is judged on: no run could pass its check at 1×	./internal/run/	unit	-run ^TestPreflightBaseline$
+internal/run/replaymode.go	which the check at 1× judges; the window averages	which broker-loss is judged on; the window averages	./internal/run/	unit	-run ^TestPreflightBaseline$
+internal/run/replaymode.go	if r > 0 && r < 0.05 {	if false {	./internal/run/	unit	-run ^TestPreflightBaseline$
+internal/run/replaymode.go	if r > 0 && r < 0.05 {	if r < 0.05 {	./internal/run/	unit	-run ^TestRecordRate$
+internal/run/replaymode.go	if r > 0 && r < 0.05 {	if r > 0 && r <= 0.05 {	./internal/run/	unit	-run ^TestRecordRate$
+internal/run/engine.go	if id != "" {	if true {	./internal/run/	unit	-run ^TestLackDetail$
+# Fix wave: the measured minute has its brokers, nodes and observed groups, and preflight counts a window's whole passes and the remainder.
+internal/run/brokerloss.go	r.Reconcile = st.Brokers, st.Nodes, st.ObservedGroups, 	r.Reconcile = nil, st.Nodes, st.ObservedGroups, 	./internal/run/	unit	-run ^TestMeasuredPutsTheWholeStepOnTheResult$
+internal/run/brokerloss.go	r.Reconcile = st.Brokers, st.Nodes, st.ObservedGroups, 	r.Reconcile = st.Brokers, nil, st.ObservedGroups, 	./internal/run/	unit	-run ^TestMeasuredPutsTheWholeStepOnTheResult$
+internal/run/brokerloss.go	r.Reconcile = st.Brokers, st.Nodes, st.ObservedGroups, 	r.Reconcile = st.Brokers, st.Nodes, nil, 	./internal/run/	unit	-run ^TestMeasuredPutsTheWholeStepOnTheResult$
+internal/run/replaymode.go	return int64(dur / length), parts	if rest > 0 {\n\t\treturn 0, parts\n\t}\n\treturn int64(dur / length), parts	./internal/run/	unit	-run ^TestPreflightBaseline$
 # Task 9: live, on the 3-broker lab.
 internal/run/brokerloss.go	if f.NotRun = e.baselineHealth(ctx, s, stepDone, start, end); f.NotRun != "" {\n\t\t\treturn\n\t\t}	_ = e.baselineHealth(ctx, s, stepDone, start, end)	./internal/run/	integration	-run ^TestLab3BrokerLossAloneNotRunWhenTheBaselineFails$
 internal/run/engine.go	if len(e.o.Tests) > 0 {	if false {	./internal/run/	integration	-run ^TestLab3BrokerLossAlone$
@@ -203,3 +224,6 @@ internal/run/engine.go	case alone && len(lack) > 0:	case len(lack) > 0:	./intern
 internal/run/engine.go	if len(blind) > 0 {	if false {	./internal/run/	integration	-run ^TestLab3BrokerLossAlonePreflight$
 internal/run/replaymode.go	if !cfg.KeepUpOn() {\n\t\terr := e.preflightBaseline(	if false {\n\t\terr := e.preflightBaseline(	./internal/run/	integration	-run ^TestLab3BrokerLossAlonePreflight$
 internal/run/replaymode.go	if !cfg.KeepUpOn() {\n\t\terr := e.preflightBaseline(	if true {\n\t\terr := e.preflightBaseline(	./internal/run/	integration	-run ^TestLab3BrokerLossAlonePreflight$
+# Fix wave: live, the load is 1x, and the quota's verdict is a real fail.
+internal/run/brokerloss.go	s.rp.StepUntil(ctx, until, 1, length+	s.rp.StepUntil(ctx, until, 2, length+	./internal/run/	integration	-run ^TestLab3BrokerLossAlone$
+internal/run/brokerloss.go	if v.Status == "fail" {	if false {	./internal/run/	integration	-run ^TestLab3BrokerLossAloneNotRunWhenTheBaselineFails$

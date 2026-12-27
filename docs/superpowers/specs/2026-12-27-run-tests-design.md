@@ -66,7 +66,7 @@ Every decision here is the controller's call under the roadmap's standing approv
 
 ### D3. What the run says
 
-- When tests are named, preflight has one check row, `tests`, status pass. It lists the tests that will run, and says which named test pulled keep-up in. A preflight row is printed, stored in `run.json` and shown in `report.md` with no new field.
+- When tests are named, preflight has one check row, `tests`, status pass. Its text starts `tests on: ` and lists the tests that are on, which isn't a promise that each will run (a cluster of one broker gets no broker-loss). It also says which named test pulled keep-up in. A preflight row is printed, stored in `run.json` and shown in `report.md` with no new field.
 
 ### D4. Broker-loss alone
 

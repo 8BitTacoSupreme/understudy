@@ -323,8 +323,7 @@ func (e *engine) preflight(ctx context.Context) error {
 		switch {
 		case alone && len(lack) > 0:
 			blind = append(blind, ep)
-			e.check("jmx "+ep, "fail", "broker %s doesn't export %s: broker-loss alone checks the cluster by them before it asks for the restart (export them with telemetry/kafka-broker-rules.yaml)",
-				w.ID, strings.Join(lack, "; "))
+			e.check("jmx "+ep, "fail", "%s", lackDetail(w.ID, lack))
 		case len(missing) == 0:
 			e.check("jmx "+ep, "pass", "broker %s, all %d broker metrics found, %s", w.ID, len(found), w.JVM)
 		case len(found) == 0:
@@ -396,10 +395,21 @@ func (e *engine) preflight(ctx context.Context) error {
 	return nil
 }
 
+// lackDetail refuses broker-loss alone on a broker that doesn't export the metrics in lack. id is
+// "" when the endpoint doesn't say which broker it is.
+func lackDetail(id string, lack []string) string {
+	broker := "the broker"
+	if id != "" {
+		broker = "broker " + id
+	}
+	return fmt.Sprintf("%s doesn't export %s: broker-loss alone checks the cluster by them before it asks for the restart (export them with telemetry/kafka-broker-rules.yaml)",
+		broker, strings.Join(lack, "; "))
+}
+
 // testsDetail is the tests check: the tests that are on, and which of the named ones turned
 // keep-up on.
 func testsDetail(on, named []string) string {
-	d := "this run does " + strings.Join(on, ", ")
+	d := "tests on: " + strings.Join(on, ", ")
 	if slices.Contains(on, "keep-up") && !slices.Contains(named, "keep-up") {
 		var by []string
 		for _, n := range on {

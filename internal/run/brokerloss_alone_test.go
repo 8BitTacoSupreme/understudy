@@ -90,6 +90,7 @@ func TestBrokerLossAloneChecksTheClusterBeforeItAsks(t *testing.T) {
 		checked   = 4*time.Minute + 4200*time.Millisecond
 		notRun    = "⚠️ Broker loss: not run: "
 		unhealthy = notRun + "the cluster didn't pass the check at 1×: "
+		unjudged  = notRun + "the check at 1× couldn't judge the cluster: " // nothing is said against the cluster
 		signalled = "⚠️ Broker loss: stopped by signal before the event finished."
 	)
 	pass := &StepVerdict{Status: "pass"}
@@ -104,12 +105,12 @@ func TestBrokerLossAloneChecksTheClusterBeforeItAsks(t *testing.T) {
 		verdict      string
 	}{
 		{"pass", pass, 0, 0, true, checked + 5*time.Minute, "complete", notRun + "no answer at the prompt."},
-		{"nothing read", nil, 0, 0, false, checked, "complete", unhealthy + "no E2E was measured."},
+		{"nothing read", nil, 0, 0, false, checked, "complete", unjudged + "no E2E was measured."},
 		{"fail", &StepVerdict{Status: "fail", Reasons: []string{"E2E p99 400.0 ms is over the 100 ms threshold", "second"}}, 0, 0, false, checked, "complete",
 			unhealthy + "E2E p99 400.0 ms is over the 100 ms threshold."},
 		{"inconclusive", &StepVerdict{Status: "inconclusive", Reasons: []string{"broker 12: request-handler idle is unknown"}}, 0, 0, false, checked, "complete",
-			unhealthy + "broker 12: request-handler idle is unknown."},
-		{"dead step", pass, 90 * time.Second, 0, false, checked, "complete", unhealthy + "replay error: the source lost part of the window."},
+			unjudged + "broker 12: request-handler idle is unknown."},
+		{"dead step", pass, 90 * time.Second, 0, false, checked, "complete", unjudged + "replay error: the source lost part of the window."},
 		{"dead step at the prompt", pass, 5 * time.Minute, 0, true, 5 * time.Minute, "complete",
 			notRun + "the 1× load stopped before a broker left: the source lost part of the window."},
 		{"signal in the baseline", pass, 0, 90 * time.Second, false, 90 * time.Second, "aborted", signalled},
@@ -574,14 +575,41 @@ func TestBrokerLossAloneMeasuresItsBaselineMinute(t *testing.T) {
 		if r.Reconcile.Detail == "" {
 			t.Error("no reconciliation on the result")
 		}
-		want := []string{brokerLossAloneNote, totalTimeNote}
-		if !slices.Equal(r.Notes, want) || !strings.HasPrefix(want[0], "Broker-loss ran alone, with no keep-up ladder: ") {
+		if want := []string{brokerLossAloneNote, totalTimeNote}; !slices.Equal(r.Notes, want) {
 			t.Errorf("notes %q; want %q", r.Notes, want)
 		}
 		if !slices.ContainsFunc(r.Series, func(p Point) bool { return p.Phase == "broker-loss:baseline" }) {
 			t.Error("the time series has no broker-loss:baseline point")
 		}
 	})
+}
+
+// The note is on every run whose baseline was measured, so it can't say that the run asked for the
+// restart. And a run that did shows two p99s of that minute, which the note tells apart.
+func TestBrokerLossAloneNote(t *testing.T) {
+	const starts = "Broker-loss was the only test on, so there was no keep-up ladder: "
+	if !strings.HasPrefix(brokerLossAloneNote, starts) {
+		t.Errorf("the note doesn't start %q: %s", starts, brokerLossAloneNote)
+	}
+	for _, want := range []string{
+		"the run asks for the restart only if that minute passes the checks keep-up makes of a step",
+		"Where the Broker loss section has a table, its baseline and peak are the worst single second's p99, so they differ from the whole minute's p99.",
+	} {
+		if !strings.Contains(brokerLossAloneNote, want) {
+			t.Errorf("the note lacks %q: %s", want, brokerLossAloneNote)
+		}
+	}
+}
+
+// A minute the check at 1x judges gets the step's own measurements on the Result, whole.
+func TestMeasuredPutsTheWholeStepOnTheResult(t *testing.T) {
+	r := &Result{}
+	st := Step{Brokers: []EndpointBroker{{Endpoint: "b"}}, Nodes: []EndpointNode{{Endpoint: "n"}}, ObservedGroups: []ObservedGroup{{Group: "g"}}}
+	r.measured(st)
+	if !reflect.DeepEqual(r.Brokers, st.Brokers) || !reflect.DeepEqual(r.Nodes, st.Nodes) || !reflect.DeepEqual(r.ObservedGroups, st.ObservedGroups) {
+		t.Errorf("brokers %+v, nodes %+v, observed groups %+v; want the step's, %+v, %+v, %+v",
+			r.Brokers, r.Nodes, r.ObservedGroups, st.Brokers, st.Nodes, st.ObservedGroups)
+	}
 }
 
 // A group that can't be moved to the topics' end ends broker-loss before any load is sent.
@@ -600,7 +628,7 @@ func TestBrokerLossAloneStopsWhenTheGroupResetFails(t *testing.T) {
 		if e.brokerLoss(t.Context(), s) {
 			t.Error("a failed reset says a signal stopped it")
 		}
-		const want = "⚠️ Broker loss: not run: the cluster didn't pass the check at 1×: Understudy's consumer group couldn't start the step at the topics' end: "
+		const want = "⚠️ Broker loss: not run: the check at 1× couldn't judge the cluster: Understudy's consumer group couldn't start the step at the topics' end: "
 		if bl := e.r.BrokerLoss; bl.Status != "not run" || !strings.HasPrefix(bl.Verdict, want) {
 			t.Errorf("broker-loss %s: %q; want not run: %q…", bl.Status, bl.Verdict, want)
 		}
@@ -741,16 +769,17 @@ func TestSessionCloseSweepsOnlyWithoutALadder(t *testing.T) {
 	}
 }
 
-// Broker-loss alone is judged on the minute after the warmup, which is always the same recorded
-// one: preflight refuses a window with nothing in it, and says when the window is longer than what
-// is certain to be replayed. The window has one record a second from quiet on, at offset = its second.
+// Broker-loss alone checks the cluster by the minute after the warmup, which is always the same
+// recorded one: preflight refuses a window with nothing in it, and says when the window is longer
+// than what is certain to be replayed. The window has one record a second from quiet on, at offset =
+// its second. A few records in the minute aren't a rate of 0.0.
 func TestPreflightBaseline(t *testing.T) {
 	const (
-		longer = "warn window length: the window is 1 h long, and broker-loss alone replays it from its start: only its first 4 min is certain to be replayed, so a later peak may never be sent (start the window at the peak)"
-		none   = "fail baseline: the window has no records in the 1 min after the 3 min warmup, which broker-loss is judged on: no run could pass its check at 1×"
+		longer = "warn window length: the window is 1 h long, and broker-loss alone replays it from its start: only its first 4 min is certain to be replayed, so a later peak may never be sent (a new run can start its window at the peak)"
+		none   = "fail baseline: the window has no records in the 1 min after the 3 min warmup, which the check at 1× judges: no run could pass it"
 	)
 	rates := func(minute, window string) string {
-		return "pass baseline: " + minute + " records/s in the 1 min after the 3 min warmup, which broker-loss is judged on; the window averages " + window + " records/s"
+		return "pass baseline: " + minute + " records/s in the 1 min after the 3 min warmup, which the check at 1× judges; the window averages " + window + " records/s"
 	}
 	for _, c := range []struct {
 		name          string
@@ -765,7 +794,11 @@ func TestPreflightBaseline(t *testing.T) {
 		{"the peak comes later", time.Hour, 30 * time.Minute, replay.Range{}, nil, []string{longer, none}, true},
 		{"loops inside the baseline", 100 * time.Second, 10 * time.Second, replay.Range{}, nil, []string{rates("0.8", "0.9")}, false}, // [80, 100), then [0, 40)
 		{"shorter than the baseline", 6 * time.Second, 3 * time.Second, replay.Range{}, nil, []string{rates("0.5", "0.5")}, false},    // ten passes
+		// Two passes of 15 records, then [5, 15) with 5.
+		{"whole passes and a remainder", 25 * time.Second, 10 * time.Second, replay.Range{}, nil, []string{rates("0.6", "0.6")}, false},
 		// The minute is [180, 240) by the timestamps, whatever a rerun recorded.
+		{"one record in the minute", 4 * time.Minute, 0, replay.Range{Start: 239, End: 240}, nil, []string{rates("under 0.1", "under 0.1")}, false},
+		{"three records in the minute", 4 * time.Minute, 0, replay.Range{Start: 237, End: 240}, nil, []string{rates("0.1", "under 0.1")}, false}, // 0.05 rounds up
 		{"recorded offsets", 4 * time.Minute, 0, replay.Range{Start: 0, End: 210}, nil, []string{rates("0.5", "0.9")}, false},
 		{"recorded offsets from inside the minute", 4 * time.Minute, 0, replay.Range{Start: 190, End: 230}, nil, []string{rates("0.7", "0.2")}, false},
 		{"recorded offsets before the minute", 4 * time.Minute, 0, replay.Range{Start: 0, End: 150}, nil, []string{none}, true},
@@ -808,15 +841,35 @@ func TestPreflightSkipsConditionsWithoutKeepUp(t *testing.T) {
 	}
 }
 
-// Preflight's tests row lists what the run does, and names the tests that turned keep-up on
-// when keep-up itself wasn't named (D3).
+// Only no records at all are 0.0.
+func TestRecordRate(t *testing.T) {
+	for n, want := range map[int64]string{0: "0.0 records/s", 1: "under 0.1 records/s", 2: "under 0.1 records/s", 3: "0.1 records/s", 120: "2.0 records/s"} {
+		if got := recordRate(n, time.Minute); got != want {
+			t.Errorf("%d records in a minute: %q, want %q", n, got, want)
+		}
+	}
+}
+
+// The refusal names the broker, unless the endpoint didn't give its ID.
+func TestLackDetail(t *testing.T) {
+	const rest = " doesn't export request-handler idle; offline partitions: broker-loss alone checks the cluster by them before it asks for the restart (export them with telemetry/kafka-broker-rules.yaml)"
+	for id, want := range map[string]string{"12": "broker 12" + rest, "": "the broker" + rest} {
+		if got := lackDetail(id, []string{"request-handler idle", "offline partitions"}); got != want {
+			t.Errorf("broker ID %q: %q; want %q", id, got, want)
+		}
+	}
+}
+
+// Preflight's tests row lists the tests that are on, and names the ones that turned keep-up on when
+// keep-up itself wasn't named (D3). It doesn't say that the run does them: on a cluster of one
+// broker it won't do broker-loss.
 func TestTestsDetail(t *testing.T) {
 	for _, c := range []struct{ named, want string }{
-		{"broker-loss", "this run does broker-loss"},
-		{"keep-up catch-up", "this run does keep-up, catch-up"},
-		{"catch-up", "this run does keep-up, catch-up; keep-up wasn't named, but catch-up needs its ladder"},
-		{"broker-loss no-loss", "this run does keep-up, broker-loss, no-loss; keep-up wasn't named, but no-loss needs its ladder"},
-		{"no-loss catch-up", "this run does keep-up, catch-up, no-loss; keep-up wasn't named, but catch-up and no-loss need its ladder"},
+		{"broker-loss", "tests on: broker-loss"},
+		{"keep-up catch-up", "tests on: keep-up, catch-up"},
+		{"catch-up", "tests on: keep-up, catch-up; keep-up wasn't named, but catch-up needs its ladder"},
+		{"broker-loss no-loss", "tests on: keep-up, broker-loss, no-loss; keep-up wasn't named, but no-loss needs its ladder"},
+		{"no-loss catch-up", "tests on: keep-up, catch-up, no-loss; keep-up wasn't named, but catch-up and no-loss need its ladder"},
 	} {
 		named, cfg := strings.Fields(c.named), &config.Config{}
 		cfg.WithTests(named)

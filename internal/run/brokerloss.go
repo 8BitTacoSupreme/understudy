@@ -57,7 +57,7 @@ func brokerLossCheck(c brokerLossPre) (status, detail string) {
 		return "warn", "a run won't do broker-loss: " + r
 	}
 	if !c.Terminal && !c.Flag && !c.PreflightOnly {
-		return "fail", "there is no terminal to ask on: pass --confirm broker-loss to confirm the event ahead, or set tests.brokerLoss.enabled: false"
+		return "fail", "there is no terminal to ask on: pass --confirm broker-loss to confirm the event ahead, or, on a run, leave broker-loss out (don't name it, or set enabled: false)"
 	}
 	if c.Broker != nil && !slices.Contains(c.Brokers, *c.Broker) {
 		ids := make([]string, len(c.Brokers))
@@ -543,11 +543,16 @@ var brokerLossPoller = metadataPoller
 var judgeBaseline = judge
 
 // notHealthy is why broker-loss doesn't run when its 1x baseline got v, or "" when v is a pass.
+// Only a fail says something about the cluster.
 func notHealthy(v StepVerdict) string {
 	if v.Status == "pass" {
 		return ""
 	}
-	return "the cluster didn't pass the check at 1×: " + v.Reasons[0]
+	why := "the check at 1× couldn't judge the cluster: "
+	if v.Status == "fail" {
+		why = "the cluster didn't pass the check at 1×: "
+	}
+	return why + v.Reasons[0]
 }
 
 // baselineHealth is the check that stands in for keep-up's 1x step when there is no ladder: the

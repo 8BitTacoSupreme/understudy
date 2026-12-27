@@ -97,7 +97,7 @@ func missingTopics(ctx context.Context, adm *kadm.Client, topics []string) []str
 // preflightReplay runs the replay's own checks: the source topics, the guards
 // (ADR-0004), the window's offsets, whether every step fits in the window, and
 // source.conditions against the run's timing. Without keep-up the last two give way to the
-// minute broker-loss is judged on (preflightBaseline).
+// minute the check at 1x judges (preflightBaseline).
 func (e *engine) preflightReplay(ctx context.Context, adm *kadm.Client, dst *kadmin.Cluster) error {
 	cfg := e.cfg
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -205,13 +205,13 @@ func (e *engine) preflightReplay(ctx context.Context, adm *kadm.Client, dst *kad
 }
 
 // preflightBaseline checks what broker-loss's 1x step sends when there is no ladder: how much of
-// the window w is certain to be replayed, and the records in the minute the run is judged on. That
-// is always the same recorded minute, the one after the warmup in the looped window. ranges are the
-// window's offsets, and offsets resolves a part of it.
+// the window w is certain to be replayed, and the records in the minute that the check at 1x judges
+// (baselineHealth). That is always the same recorded minute, the one after the warmup in the looped
+// window. ranges are the window's offsets, and offsets resolves a part of it.
 func (e *engine) preflightBaseline(ranges replay.Ranges, w replay.Schedule, offsets func(from, to time.Time) (replay.Ranges, error)) error {
 	warmup, base := e.timing().Warmup, e.baseline()
 	if sure := warmup + base; w.Length > sure {
-		e.check("window length", "warn", "the window is %s long, and broker-loss alone replays it from its start: only its first %s is certain to be replayed, so a later peak may never be sent (start the window at the peak)", Span(w.Length), Span(sure))
+		e.check("window length", "warn", "the window is %s long, and broker-loss alone replays it from its start: only its first %s is certain to be replayed, so a later peak may never be sent (a new run can start its window at the peak)", Span(w.Length), Span(sure))
 	}
 	passes, parts := loopedParts(warmup, base, w.Length)
 	n := passes * ranges.Offsets()
@@ -224,13 +224,22 @@ func (e *engine) preflightBaseline(ranges replay.Ranges, w replay.Schedule, offs
 		n += within(rs, ranges)
 	}
 	if n == 0 {
-		err := fmt.Errorf("the window has no records in the %s after the %s warmup, which broker-loss is judged on: no run could pass its check at 1×", Span(base), Span(warmup))
+		err := fmt.Errorf("the window has no records in the %s after the %s warmup, which the check at 1× judges: no run could pass it", Span(base), Span(warmup))
 		e.check("baseline", "fail", "%v", err)
 		return err
 	}
-	e.check("baseline", "pass", "%.1f records/s in the %s after the %s warmup, which broker-loss is judged on; the window averages %.1f records/s",
-		float64(n)/base.Seconds(), Span(base), Span(warmup), float64(ranges.Offsets())/w.Length.Seconds())
+	e.check("baseline", "pass", "%s in the %s after the %s warmup, which the check at 1× judges; the window averages %s",
+		recordRate(n, base), Span(base), Span(warmup), recordRate(ranges.Offsets(), w.Length))
 	return nil
+}
+
+// recordRate is n records over d. A few in a long time aren't 0.0, which would read as none.
+func recordRate(n int64, d time.Duration) string {
+	r := float64(n) / d.Seconds()
+	if r > 0 && r < 0.05 {
+		return "under 0.1 records/s"
+	}
+	return fmt.Sprintf("%.1f records/s", r)
 }
 
 // loopPart is a part of the window, from its start.
@@ -408,7 +417,7 @@ func (e *engine) mirror(ctx context.Context) {
 
 // brokerLossAloneNote is the run's first note when broker-loss ran without a ladder and its
 // baseline minute was measured.
-const brokerLossAloneNote = "Broker-loss ran alone, with no keep-up ladder: Understudy replayed the window at 1× its recorded rate, from its start and looped, for the whole test. This report's measured window is the minute after the warmup, which had to pass the checks keep-up makes of a step before the run asked for the restart. E2E is send to read, matched by partition and offset on Understudy's own clock (ADR-0004), so it includes the producer's linger and batching."
+const brokerLossAloneNote = "Broker-loss was the only test on, so there was no keep-up ladder: Understudy replayed the window at 1× its recorded rate, from its start and looped, for the whole test. This report's measured window is the minute after the warmup: the run asks for the restart only if that minute passes the checks keep-up makes of a step. Where the Broker loss section has a table, its baseline and peak are the worst single second's p99, so they differ from the whole minute's p99. E2E is send to read, matched by partition and offset on Understudy's own clock (ADR-0004), so it includes the producer's linger and batching."
 
 // stepSweep ends a step's matching. With no-loss on it evicts nothing: no-loss decides what
 // was lost, unread, expired or foreign once the observer has drained, so a record read more

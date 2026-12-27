@@ -72,8 +72,7 @@ func (e *engine) checkTargetStill(ctx context.Context, adm *kadm.Client) error {
 	}
 	if err == nil {
 		if moved := endsMoved(a, b); len(moved) > 0 {
-			err = fmt.Errorf("no-loss: the replayAs end offsets moved in %v (%s): something else writes to them; stop it, or set tests.noLoss.enabled: false to run anyway",
-				noLossStill, strings.Join(moved, ", "))
+			err = targetMoved(moved)
 		}
 	}
 	if err != nil {
@@ -211,6 +210,12 @@ func maxEnds(a, b map[string]map[int32]int64) map[string]map[int32]int64 {
 		}
 	}
 	return out
+}
+
+// targetMoved refuses no-loss, whose replayAs partitions moved.
+func targetMoved(moved []string) error {
+	return fmt.Errorf("no-loss: the replayAs end offsets moved in %v (%s): something else writes to them; stop it, or, on a run, leave no-loss out (don't name it, or set enabled: false)",
+		noLossStill, strings.Join(moved, ", "))
 }
 
 // endsMoved lists the partitions whose end offset differs from a to b.

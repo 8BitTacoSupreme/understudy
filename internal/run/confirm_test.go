@@ -450,7 +450,7 @@ func TestBrokerLossCheck(t *testing.T) {
 			[]string{"broker-loss is the only test on, and a run can't do it: the cluster has one broker"}},
 		{"three brokers, alone", with(func(c *brokerLossPre) { c.Alone = true }), "pass", nil},
 		{"no terminal, no flag", with(func(c *brokerLossPre) { c.Terminal = false }), "fail",
-			[]string{"there is no terminal to ask on: pass --confirm broker-loss to confirm the event ahead, or set tests.brokerLoss.enabled: false"}},
+			[]string{"there is no terminal to ask on: pass --confirm broker-loss to confirm the event ahead, or, on a run, leave broker-loss out (don't name it, or set enabled: false)"}},
 		{"broker not listed", with(func(c *brokerLossPre) { c.Broker = b(14) }), "fail",
 			[]string{"tests.brokerLoss.broker 14 isn't in the cluster's broker list (11, 12, 13)"}},
 		{"RF 3 min ISR 3", with(func(c *brokerLossPre) {
