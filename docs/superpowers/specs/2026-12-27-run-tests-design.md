@@ -35,7 +35,7 @@ Success: `understudy run broker-loss` on a 3-broker cluster replays a steady 1×
 
 - **Asking the operator to restart a broker** when the cluster isn't healthy at 1×, or when no load is running.
 - **A run that measured nothing and looks like a success.**
-- **A plain `understudy run` that changes** what it runs, its test hash, or its verdicts. Three deliberate exceptions: D5's refusal, D7's exit code, and D4's watch on the load.
+- **A plain `understudy run` that changes** what it runs, its test hash, or its verdicts. Five deliberate exceptions: D5's refusal, D7's exit code, D4's watch on the load, a `not run` that names a broker that left while nobody had confirmed, and Ctrl-C while the run waits on stuck sends, which now ends it as aborted (exit 3).
 - **A "Reproduce" line that runs a different test.**
 
 ## Approaches
@@ -72,6 +72,8 @@ Every decision here is the controller's call under the roadmap's standing approv
 
 - **No ladder.** `r.KeepUp` is nil, as the other tests are nil when they are off.
 - **The health check before the prompt.** After the baseline minute, the run waits for that minute's last scrape, then judges the minute with keep-up's whole verdict chain: `stepVerdict` over the step's error, the group reset's error and `judge`. Anything but a pass ends broker-loss as `not run`, with the first reason, and the operator is not asked. A failed group reset ends it before the baseline. This replaces the gate, for this case only.
+  - The verdict says that the cluster didn't pass the check at 1× only when the minute failed. For a minute that can't be judged, it says that the check couldn't judge the cluster.
+  - **Then one read of the cluster's metadata, right before the prompt,** also when the restart was confirmed ahead. The scrape that the minute was judged by is seconds old by then, and with a broker already out a restart takes a second one down. A broker that preflight listed and that is missing, a partition with a short ISR, or no good read in 5 s ends broker-loss as `not run`, and nobody is asked. After a ladder the request still goes up without this read, as before. An ISR that goes short while the prompt stands changes nothing, because it can be the operator's restart starting.
   - A signal ends the scrape wait at once, and the run checks for one again right before it asks.
   - Cost: a noisy minute, or a target without the broker metrics, gives `not run` after the warmup and a minute.
   - The build measures how often a healthy lab gives a false `not run`: 5 baselines at product timing (a 60 s minute) on the 3-broker lab, as soon as the check exists. More than one false `not run` stops the slice for a new ruling; the judge isn't loosened to pass. The PR states the count, not a rate: 0 of 5 still fits a true rate of up to 45%.
@@ -90,7 +92,7 @@ Every decision here is the controller's call under the roadmap's standing approv
 
 ### D5. `--confirm broker-loss` when broker-loss won't run
 
-`run` refuses it with exit 2, and the message shows `understudy run broker-loss --confirm broker-loss`. Today the flag is silently ignored, and with names that is an easy slip: hours of ladder and no broker-loss. `rerun` is unchanged. Cost: a script that always passes the flag has to drop it.
+`run` refuses it with exit 2, and the message says to name broker-loss too, or, with no test named, to enable it in the file. Today the flag is silently ignored, and with names that is an easy slip: hours of ladder and no broker-loss. `rerun` is unchanged. Cost: a script that always passes the flag has to drop it.
 
 ### D6. The report and the rerun
 
