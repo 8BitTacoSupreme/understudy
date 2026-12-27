@@ -122,3 +122,15 @@ internal/run/brokerloss.go	if r := brokerLossTargetReason(c.Bootstrap, len(c.Bro
 internal/run/replaymode.go	max(r.Start, w.Start)	(r.Start + 0*w.Start)	./internal/run/	unit	-run ^TestPreflightBaseline$
 internal/run/replaymode.go	n += max(0, min(r.End, w.End)-max(r.Start, w.Start))	n += min(r.End, w.End) - max(r.Start, w.Start)	./internal/run/	unit	-run ^TestPreflightBaseline$
 internal/run/replaymode.go	e.check("baseline", "fail", "%v", err)\n\t\t\treturn err	e.check("baseline", "fail", "%v", err)\n\t\t\treturn nil	./internal/run/	unit	-run ^TestPreflightBaseline$
+# Task 7: the report and the rerun.
+internal/report/markdown.go	r.Config.Tests.Names()...	nil...	./internal/report/	unit	-run ^TestMarkdownReproducesTheTestsThatWereOn$
+internal/report/markdown.go	headline(p, r)\n\t\t}\n\t\tbrokerLossMarkdown(p, r)	headline(p, r)\n\t\t}	./internal/report/	unit	-run ^TestMarkdownBrokerLossAlone$
+internal/report/markdown.go	on != nil && !*on {	on != nil && !*on && false {	./internal/report/	unit	-run ^TestMarkdownBrokerLossAlone$
+internal/report/markdown.go	on != nil && !*on {	on == nil {	./internal/report/	unit	-run ^TestMarkdownBrokerLoss$
+internal/rerun/rerun.go	if cd := r.Config.KeepUpConditions(); r.Config.KeepUpOn() && cd	if cd := r.Config.KeepUpConditions(); cd	./internal/rerun/	unit	-run ^TestPrepareAcceptsAbortedAndFailedRuns$
+# A broker-loss alone with no measured minute has no window to describe; a run with keep-up on, and a measured one, keep theirs.
+internal/report/markdown.go	!r.Config.KeepUpOn() && r.WindowEnd.IsZero()	!r.Config.KeepUpOn() && r.WindowEnd.IsZero() && false	./internal/report/	unit	-run ^TestMarkdownBrokerLossAloneUnmeasured$
+internal/report/markdown.go	!r.Config.KeepUpOn() && r.WindowEnd.IsZero()	!r.Config.KeepUpOn()	./internal/report/	unit	-run ^TestMarkdownBrokerLossAlone$
+internal/report/markdown.go	!r.Config.KeepUpOn() && r.WindowEnd.IsZero()	r.WindowEnd.IsZero()	./internal/report/	unit	-run ^TestRebuildsSchema12FoldersByteForByte$
+internal/report/markdown.go	if !unmeasured {	if true {	./internal/report/	unit	-run ^TestMarkdownBrokerLossAloneUnmeasured$
+internal/report/markdown.go	win = length\n	_ = length\n	./internal/report/	unit	-run ^TestMarkdownBrokerLossAloneUnmeasured$

@@ -501,7 +501,89 @@ func TestMarkdownReproducesARerunFromItsFolder(t *testing.T) {
 	}
 }
 
-// brokerLossSample is a degraded broker-loss: broker 2 dropped out of its ISRs at the clock
+// The Reproduce line names the tests that were on, in the order a run does them, so it runs
+// the same test. A rerun's line names none: it takes them from the recorded run.
+func TestMarkdownReproducesTheTestsThatWereOn(t *testing.T) {
+	for _, c := range []struct {
+		named []string
+		how   string
+	}{
+		{[]string{"broker-loss"}, "run broker-loss"},
+		{[]string{"catch-up"}, "run keep-up catch-up"},
+		{[]string{"broker-loss", "no-loss", "catch-up"}, "run keep-up catch-up broker-loss no-loss"},
+	} {
+		r := keepUpSample()
+		r.Config.WithTests(c.named)
+		want := "\nReproduce: `understudy " + c.how + " -c lab/u.yaml --cluster g`. "
+		if md := Markdown(r); !strings.Contains(md, want) {
+			t.Errorf("%q named: report.md lacks %q; it has %q", c.named, want, reproduce(md))
+		}
+		r.RerunOf = &run.RerunOf{RunID: "o"}
+		want = "\nReproduce: `understudy rerun <results folder of o> -c lab/u.yaml --cluster g`. "
+		if md := Markdown(r); !strings.Contains(md, want) {
+			t.Errorf("%q named, a rerun: report.md lacks %q; it has %q", c.named, want, reproduce(md))
+		}
+	}
+}
+
+// reproduce is md from its Reproduce line, cut short.
+func reproduce(md string) string {
+	_, after, _ := strings.Cut(md, "\nReproduce: ")
+	return after[:min(len(after), 160)]
+}
+
+// Broker-loss alone has no keep-up section: the baseline minute's headline, then the event.
+func TestMarkdownBrokerLossAlone(t *testing.T) {
+	r := fixture(t, "mirror, broker-loss alone")
+	md := Markdown(r)
+	for _, want := range []string{
+		"| Observer throughput | 100.0 records/s, ",
+		"## Broker loss\n\n**" + r.BrokerLoss.Verdict + "**\n",
+		"| Recovery | 32 s (",
+	} {
+		if n := strings.Count(md, want); n != 1 {
+			t.Errorf("report.md holds %q %d times, want once:\n%s", want, n, clip(md))
+		}
+	}
+	// no-loss is off, so the note can't say that it runs through the leader imbalance.
+	for _, not := range []string{"## Keep-up", "no-loss runs through that"} {
+		if strings.Contains(md, not) {
+			t.Errorf("report.md of broker-loss alone says %q", not)
+		}
+	}
+	if want := "300 s by default).\n"; !strings.Contains(md, want) {
+		t.Errorf("report.md's broker-loss note doesn't end %q:\n%s", want, clip(md))
+	}
+	if i, j, k := strings.Index(md, "## Headline"), strings.Index(md, "## Broker loss"), strings.Index(md, "## Preflight"); !(i >= 0 && i < j && j < k) {
+		t.Errorf("section order: headline %d, broker loss %d, preflight %d", i, j, k)
+	}
+}
+
+// A broker-loss alone that ended before its baseline minute was measured has a zero window:
+// the report describes none.
+func TestMarkdownBrokerLossAloneUnmeasured(t *testing.T) {
+	r := fixture(t, "mirror, broker-loss alone")
+	r.WindowStart, r.WindowEnd, r.E2E = time.Time{}, time.Time{}, run.E2E{}
+	r.Brokers, r.Nodes = nil, nil
+	r.BrokerLoss = &run.BrokerLoss{Status: "not run", Verdict: "⚠️ Broker loss: not run: the session didn't open."}
+	md := Markdown(r)
+	for _, want := range []string{
+		" · **Window:** not measured · ",
+		"\n| Window | not measured |\n",
+		"## Broker loss\n\n**" + r.BrokerLoss.Verdict + "**\n",
+	} {
+		if !strings.Contains(md, want) {
+			t.Errorf("report.md is missing %q:\n%s", want, clip(md))
+		}
+	}
+	for _, not := range []string{"0001-01-01", "00:00:00Z", "## Headline"} {
+		if strings.Contains(md, not) {
+			t.Errorf("report.md of an unmeasured run says %q", not)
+		}
+	}
+}
+
+// brokerLossSample is a degraded broker-loss:broker 2 dropped out of its ISRs at the clock
 // start, left the broker list 2.4 s later, was back 20 s in and had its full ISR at 31.5 s.
 func brokerLossSample() *run.BrokerLoss {
 	left := t0.Add(10 * time.Minute)

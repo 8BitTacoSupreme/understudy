@@ -104,6 +104,13 @@ func goldenFixtures() []struct {
 	mirrorRerun.Replay.SourceTopicIDs = map[string]string{"users": "q7Lb3kKZTq2bWlvqVYcWYQ=="}
 	mirrorRerun.Preflight.Checks = []run.Check{{Name: "rerun", Status: "warn", Detail: "the original read and wrote laptop-docker; this rerun reads laptop-docker and writes linode, so the read load is no longer on the target"}}
 
+	// Broker-loss named alone: no keep-up, and the baseline minute is the measured window.
+	alone := sample()
+	ku := keepUpSample()
+	alone.Config, alone.Replay = ku.Config, ku.Replay
+	alone.Config.WithTests([]string{"broker-loss"})
+	alone.Consumer, alone.BrokerLoss = group(), brokerLossSample()
+
 	return []struct {
 		name string
 		r    *run.Result
@@ -121,6 +128,7 @@ func goldenFixtures() []struct {
 		{"shadow failed", shadowFailed},
 		{"observe odd values", odd},
 		{"mirror rerun", mirrorRerun},
+		{"mirror, broker-loss alone", alone},
 	}
 }
 
@@ -379,7 +387,8 @@ func slug(name string) string {
 func TestRebuildsSchema12FoldersByteForByte(t *testing.T) {
 	var want []string
 	for _, fx := range goldenFixtures() {
-		if fx.name != "mirror rerun" { // schema 12 has no rerun_of
+		// Schema 12 has no rerun_of, and 6.1's build couldn't run broker-loss alone.
+		if fx.name != "mirror rerun" && fx.name != "mirror, broker-loss alone" {
 			want = append(want, filepath.Join("testdata", "schema-12", slug(fx.name)))
 		}
 	}

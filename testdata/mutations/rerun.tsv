@@ -19,7 +19,7 @@ internal/report/rebuild.go	" and "	", "	./internal/report/	unit	-run ^TestSchema
 internal/report/markdown.go	if o := r.RerunOf; o != nil {	if o := (&run.RerunOf{RunID: "x"}); o != nil {	./internal/report/	unit	-run ^TestMarkdownNamesTheRunARerunRepeats$
 internal/report/markdown.go	, o.RunID)	, r.RunID)	./internal/report/	unit	-run ^TestMarkdownNamesTheRunARerunRepeats$
 internal/report/markdown.go	if r.RerunOf != nil {	if false {	./internal/report/	unit	-run ^TestMarkdownReproducesARerunFromItsFolder$
-internal/report/markdown.go	how, note := "run", 	how, note := "rerun", 	./internal/report/	unit	-run ^TestMarkdownReproducesARerunFromItsFolder$
+internal/report/markdown.go	append([]string{"run"}, 	append([]string{"rerun"}, 	./internal/report/	unit	-run ^TestMarkdownReproducesARerunFromItsFolder$
 internal/report/markdown.go	r.RerunOf.RunID)	r.RunID)	./internal/report/	unit	-run ^TestMarkdownReproducesARerunFromItsFolder$
 internal/report/markdown.go	The test and its window come from that run's run.json, the clusters from the config file.	Two runs ran the same test when their test hashes match.	./internal/report/	unit	-run ^TestMarkdownReproducesARerunFromItsFolder$
 internal/run/result.go	`json:"rerun_of,omitempty"`	`json:"rerun_of"`	./internal/report/	unit	-run ^TestRebuildsSchema12FoldersByteForByte$
