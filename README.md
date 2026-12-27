@@ -8,7 +8,7 @@
 - **No loss:** checks every acknowledged record by topic, partition and offset: each is read back once and in its source partition's order.
 - **One binary:** a self-contained Go build for Linux (amd64, arm64, s390x; statically linked) and macOS (Apple silicon, Intel; linked only to macOS's own system libraries); connects over PLAINTEXT, TLS or SASL (PLAIN, SCRAM-SHA-256/512).
 
-What is built and what isn't is in [STATUS.md](STATUS.md). The rest of this README also describes parts that aren't built yet: `understudy init` and `rerun`, and naming tests on `understudy run`; the TUI and `run --headless`; the HTML report (a run writes `report.md`, `run.json` and CSVs to `results/<run_id>/`, with no `report.html` or `run.yaml`, and there is no `results/latest`); Flink (its REST metrics, and any `flink:` in the config); and testing Confluent Cloud, or any target cluster whose brokers don't serve Understudy's exporter metric names to Prometheus (details below).
+What is built and what isn't is in [STATUS.md](STATUS.md). The rest of this README also describes parts that aren't built yet: `understudy init`, and naming tests on `understudy run`; the TUI and `run --headless`; the HTML report (a run writes `report.md`, `run.json` and CSVs to `results/<run_id>/`, with no `report.html`, and there is no `results/latest`); Flink (its REST metrics, and any `flink:` in the config); and testing Confluent Cloud, or any target cluster whose brokers don't serve Understudy's exporter metric names to Prometheus (details below).
 
 Understudy is a single binary that replays or observes your real production traffic against a Confluent Platform cluster, runs four plain-English tests, and gives you a verdict you can take to a change board.
 
@@ -95,7 +95,7 @@ In `observe` mode, whoever produces controls these conditions, so set them in yo
 
 ## Same data, same conditions, different platform
 
-In mirror mode, every results bundle records the exact source offsets and the conditions as they actually ran (in `run.json`: the jitter seed and each step's events; never the payloads). `understudy rerun results/<run>/` replays the same records with the same timing, against the same cluster or a different one. Use it to compare x86 and LinuxONE, two Confluent Platform versions, or a cluster before and after a config change.
+In mirror mode, every results bundle records the exact source offsets, the source topics' IDs and the conditions as they actually ran (in `run.json`: the jitter seed and each step's events; never the payloads). `understudy rerun results/<run>/` sends the same records again in the same order, with the same jitter draws and events, against the same cluster or, with `--cluster`, another one in your config. Use it to compare x86 and LinuxONE, two Confluent Platform versions, or a cluster before and after a config change. Every rerun reads the records from the recorded source cluster, so an even comparison of two clusters needs an original recorded with a source cluster separate from its target. When the original's source and target were one cluster, a rerun against another cluster warns, and its numbers favour the new cluster, which doesn't carry the read load. It repeats `mirror` runs whose `run.json` is schema 13; `observe` and `shadow` runs have no recorded window. Before sending anything, it refuses a test that hashes differently with this build, and a source that no longer holds the recorded records: another cluster, a topic deleted and created again, or offsets past its log's start or end. Compaction inside the window isn't detected, and on a source older than Kafka 2.8, which has no topic IDs, neither is a recreated topic. The ladder follows the rerun's own results, so its steps can differ, and when the target's partition counts differ from the original's, a record with no key can land on another partition.
 
 ## Quick start
 
@@ -139,8 +139,7 @@ Every run writes `results/<timestamp>-<name>-<cluster>/`:
 | --- | --- |
 | `report.html` | The full report. One file, opens anywhere, no server needed |
 | `report.md` | Paste into a change ticket, email or deck |
-| `run.yaml` | Resolved config, source offsets, realized schedule and cluster fingerprint; `understudy rerun` repeats the exact run |
-| `run.json` | Raw results per test step, with every fact the outputs state; `understudy report <dir>` rebuilds the report and CSVs from it |
+| `run.json` | Raw results per test step, with every fact the outputs state and the recorded window, topic IDs and seed `understudy rerun` repeats; `understudy report <dir>` rebuilds the report and CSVs from it |
 | `timeseries.csv` | Per-second metrics for your own analysis |
 | `summary.csv` | One row per run, for spreadsheets: verdict, capacity range, headline numbers |
 | `steps.csv` | One row per keep-up step: offered and achieved rate, latency, broker health, the replay reader's broker connections, the host's load and Understudy's CPU (`host_load1`, `understudy_cores`, `cpus`), the most throttle time any one broker returned to Understudy's producer in the step's window, unknown under `acks: "0"` (`throttled_ms`), pass or fail with reasons |

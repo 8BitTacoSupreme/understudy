@@ -29,7 +29,16 @@ Early (0.x). The config format may change before 1.0.
 - Broker and node metrics come from the Prometheus JMX exporter (with [these rules](telemetry/kafka-broker-rules.yaml)) and node_exporter.
 - Effective broker and topic configs come from the Admin API, with where each value came from.
 - Output is `report.md`, `run.json` and CSVs for the summary, keep-up steps, time series, hardware and tunings.
-- `understudy report <dir>` rebuilds a results folder's `report.md` and CSVs from its `run.json` alone (no config, cluster or network), byte for byte for the build that wrote it (except that a string with invalid UTF-8 can rebuild as `updated`), and says of each file whether it was the same, updated or written. It refuses, writing nothing, a folder with no `run.json`, one that isn't one JSON object, one with a field this build doesn't know, or a `schema_version` other than 12; a folder from before schema 12 keeps its own outputs. Schema 12 stores what the outputs took from outside `run.json` (the binary, or for `generator_file` the config, whose JSON round trip lost it): `observer`, `generator_file`, `replay.reader`'s `client.id`, `replay.producer`'s `retries` and `consumer.max_held`.
+- `understudy report <dir>` rebuilds a results folder's `report.md` and CSVs from its `run.json` alone (no config, cluster or network), byte for byte for the build that wrote it (except that a string with invalid UTF-8 can rebuild as `updated`), and says of each file whether it was the same, updated or written. It refuses, writing nothing, a folder with no `run.json`, one that isn't one JSON object, one with a field this build doesn't know, or a `schema_version` other than 12 or 13; a folder from before schema 12 keeps its own outputs. Schema 12 stores what the outputs took from outside `run.json` (the binary, or for `generator_file` the config, whose JSON round trip lost it): `observer`, `generator_file`, `replay.reader`'s `client.id`, `replay.producer`'s `retries` and `consumer.max_held`.
+- `understudy rerun <dir>` repeats a `mirror` run from its results folder. It reads `run.json` (schema 13; older folders, and `observe` and `shadow` runs, can't be rerun) and sends the recorded offsets again in the same order, with the recorded jitter seed, events and step timing.
+  - **Where:** against the run's own target cluster or, with `--cluster`, another key of the current config's clusters.
+  - **What comes from where:** the test comes from `run.json`, and must hash to its `test_hash` with this build. The clusters, `target.allowClusterIds`, `target.observeGroups` and `output` come from the current config (`-c`). Every rerun reads from the recorded source cluster, so an even comparison of two clusters needs an original recorded with a source cluster separate from its target.
+  - **Refused:** before anything is sent, preflight refuses a source whose cluster ID, topic IDs or partitions differ from the record's, or whose log no longer holds a recorded range. Compaction inside a range isn't detected, nor, on a source older than Kafka 2.8 (no topic IDs), is a topic deleted and created again.
+  - **Gates:** every gate of `run` applies again, the production confirmation included, and nothing confirmed earlier carries over.
+  - **Reported, not refused**, as preflight warnings: a changed cluster hash; a read load that moved off the target under `--cluster` (the original's source and target were one cluster, so a rerun against another cluster has numbers that favour the new one, which doesn't carry the read load); and target partition counts that differ, when a record with no key can land on another partition.
+  - **The steps:** the ladder follows the rerun's own results, so its steps can differ from the original's.
+  - **The output:** the new folder goes under the current `output.dir`. Its `run.json` names the run it repeats (`rerun_of`, with the original `run.json`'s SHA-256), and `report.md` says so under its title. The original folder isn't written to.
+  - **Schema 13** also records `replay.source_topic_ids` on every mirror run.
 - Linux (amd64, arm64, s390x) and macOS (Apple silicon and Intel) builds, with unit tests also run under s390x emulation and, for Intel Macs, under Rosetta. Each `v*` tag publishes the five binaries and their `SHA256SUMS` as a GitHub release (`make release TAG=vX.Y.Z` builds the same locally).
 - Two local labs ([`lab/`](lab/README.md)): cp-all-in-one 8.4.1 with Datagen, or ShadowTraffic with your own licence, and a 3-broker cluster for the integration tests; plus scripts for a Linode cluster.
 
@@ -43,7 +52,7 @@ that isn't built yet, and a target cluster that has no `metrics.prometheus`, and
   `validate` and `run` refuse a target with no endpoint; with other names (Confluent for Kubernetes', CP Ansible's or your own
   rules) keep-up can't judge request-handler idle, under-replicated partitions or ISR shrinks, so every step is inconclusive at
   best, and catch-up and broker-loss don't run. So **Confluent Cloud can't be tested yet**: it has no JMX exporter;
-- `init` and `rerun`, and naming tests on `understudy run`;
+- `init`, and naming tests on `understudy run`;
 - the HTML report and the TUI;
 - Flink and Jolokia, and the OAUTHBEARER and GSSAPI (Kerberos) SASL mechanisms.
 
