@@ -719,6 +719,47 @@ func TestRunExitsZeroWhenBrokerLossFails(t *testing.T) {
 	}
 }
 
+// labWindow sets the two variables lab/m2-keepup.yaml reads its window from.
+func labWindow(t *testing.T) {
+	t.Helper()
+	t.Setenv("UNDERSTUDY_WINDOW_FROM", "2026-12-05T10:00:00Z")
+	t.Setenv("UNDERSTUDY_WINDOW_TO", "2026-12-05T10:03:00Z")
+}
+
+// How a run ends sets its exit code and what stderr says; the results folder is written
+// either way. A run that failed after preflight (its session, or observe's lag sampler,
+// didn't open) returns no error, so only its status can say it measured nothing.
+func TestRunExitCodes(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		r    zrun.Result
+		code int
+		says string
+	}{
+		{"failed", zrun.Result{Status: "failed", Reason: "end offsets of [t]: refused", KeepUp: &zrun.KeepUp{}}, 1,
+			"understudy: the run failed: end offsets of [t]: refused\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			execute = func(_ context.Context, o zrun.Options) (*zrun.Result, error) {
+				o.Config.Output.Dir = dir
+				r := c.r
+				r.RunID, r.Config = "r1", o.Config
+				return &r, nil
+			}
+			t.Cleanup(func() { execute = zrun.Execute })
+			labWindow(t)
+			var out, errOut bytes.Buffer
+			if code := run([]string{"run", "-c", "../../lab/m2-keepup.yaml"}, &out, &errOut); code != c.code || errOut.String() != c.says {
+				t.Errorf("exit %d, stderr %q; want %d, stderr %q", code, errOut.String(), c.code, c.says)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "r1", "run.json")); err != nil {
+				t.Errorf("run.json was not written: %v", err)
+			}
+		})
+	}
+}
+
 // validate prints one line for the test and one for the cluster, each with its hash.
 func validateLines(t *testing.T, args ...string) (test, cluster string) {
 	t.Helper()

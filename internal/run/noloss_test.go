@@ -161,6 +161,25 @@ func TestMirrorReportsKeepUpWhenTheSessionFails(t *testing.T) {
 	}
 }
 
+// A signal that comes while the session opens is an abort (exit 3), not a failed run.
+func TestMirrorAbortsWhenASignalComesAsTheSessionOpens(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	r := &Result{}
+	members, commitMs := 1, 5000 // the config defaults: mirror reads them before the session opens
+	cfg := &config.Config{Target: config.Target{Consumers: config.Consumers{Members: &members, CommitIntervalMs: &commitMs}}}
+	e := &engine{o: Options{Timing: Timing{Warmup: 2 * time.Second, Step: 5 * time.Second}}, r: r, cfg: cfg,
+		conn: []kgo.Opt{kgo.SeedBrokers("127.0.0.1:1")}, topics: []string{"t"}}
+	e.mirror(ctx)
+	const prefix = "stopped by signal while the session opened: "
+	if r.Status != "aborted" || !strings.HasPrefix(r.Reason, prefix) || r.Reason == prefix {
+		t.Errorf("status %q (%s); want aborted, with a reason that starts %q and says what was stopped", r.Status, r.Reason, prefix)
+	}
+	if r.Finished.IsZero() || r.KeepUp == nil {
+		t.Errorf("finished %v, keep-up %+v; want a finish time and a keep-up section", r.Finished, r.KeepUp)
+	}
+}
+
 // run.json names the count for what it holds: records a step's senders took but never
 // sent, due after the step ended or still waiting when it ended, not only those due past it.
 func TestNoLossJSONNamesTheUnsentCount(t *testing.T) {

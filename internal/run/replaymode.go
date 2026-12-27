@@ -274,6 +274,9 @@ func (e *engine) mirror(ctx context.Context) {
 	s, err := e.openSession(ctx)
 	if err != nil {
 		r.Status, r.Reason, r.Finished = "failed", err.Error(), time.Now().UTC()
+		if ctx.Err() != nil {
+			r.Status, r.Reason = "aborted", "stopped by signal while the session opened: "+err.Error()
+		}
 		return
 	}
 	t := e.cfg.Tests

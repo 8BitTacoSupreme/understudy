@@ -38,7 +38,7 @@ func main() {
 }
 
 // run dispatches a subcommand and returns the process exit code.
-// 0 = success, 1 = failed (bad config, preflight, a refused or failed report or rerun),
+// 0 = success, 1 = failed (bad config, preflight, a failed run, a refused or failed report or rerun),
 // 2 = usage error, 3 = aborted by a signal (a partial report was still written).
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
@@ -250,6 +250,9 @@ func launch(o zrun.Options, confirmTarget, confirmTest string, stdout, stderr io
 		return 1
 	case r.Status == "aborted":
 		return 3
+	case r.Status == "failed": // after preflight: the session, or observe's lag sampler, didn't open
+		fmt.Fprintf(stderr, "understudy: the run failed: %s\n", r.Reason)
+		return 1
 	case r.NoLoss != nil && r.NoLoss.Status == "fail":
 		return 1 // records were lost, duplicated or reordered
 	}

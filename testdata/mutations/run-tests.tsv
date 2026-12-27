@@ -1,0 +1,9 @@
+# Mutations for understudy run [test...] (M6 6.3): a failed session's exit code, the watch on broker-loss's 1x step, test names and the flags they set, broker-loss alone with its health check, its preflight, report and rerun, the CLI and the live known answers.
+# Columns (TAB-separated): file, old, new, package[, tags[, go test args]].
+# Rows tagged integration need the 3-broker lab, UNDERSTUDY_IT_LAB3=1 and UNDERSTUDY_IT_BOOTSTRAP as make it-lab3 sets it; run them 3 times.
+
+# Task 1: a run that failed after preflight exits 1; a signal while the session opens aborts it.
+cmd/understudy/main.go	case r.Status == "failed":	case r.Status == "failed" && r.Reason == "":	./cmd/understudy/	unit	-run ^TestRunExitCodes$
+cmd/understudy/main.go	the run failed: %s\\n", r.Reason)	the run failed\\n")	./cmd/understudy/	unit	-run ^TestRunExitCodes$
+internal/run/replaymode.go	if ctx.Err() != nil {\n\t\t\tr.Status, r.Reason = "aborted"	if false {\n\t\t\tr.Status, r.Reason = "aborted"	./internal/run/	unit	-run ^TestMirrorAbortsWhenASignalComesAsTheSessionOpens$
+internal/run/replaymode.go	"stopped by signal while the session opened: "+err.Error()	err.Error()	./internal/run/	unit	-run ^TestMirrorAbortsWhenASignalComesAsTheSessionOpens$
