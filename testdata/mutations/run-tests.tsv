@@ -69,9 +69,14 @@ internal/run/brokerloss.go	float64(st.E2E.Records) / float64(z-a)	float64(st.E2E
 
 # Task 4: a leave while the prompt is up is said at once, once, and only then. The last row says it in the wait, after the answer.
 internal/run/brokerloss.go	if w.Left && !said {	if false && !said {	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
-internal/run/brokerloss.go	said = true	// say it again	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
+internal/run/brokerloss.go	left <- w.Watched\n\t\t\tsaid = true	select {\n\t\t\tcase left <- w.Watched: // again\n\t\t\tdefault:\n\t\t\t}	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
 internal/run/brokerloss.go	if w.Left && !said {	if !said {	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
-internal/run/brokerloss.go	said := e.o.ConfirmBrokerLoss	said := false	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
-internal/run/brokerloss.go	e.logf("\\nbroker-loss: broker %d has left	e.logf("broker-loss: broker %d has left	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
-internal/run/brokerloss.go	if this is the restart to measure", w.Watched)	if this is the restart to measure", w.initial[0])	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
+internal/run/brokerloss.go	left <- w.Watched	e.logf("\\nbroker-loss: broker %d has left: don't restart another; type broker-loss if this is the restart to measure", w.Watched)	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
+internal/run/confirm.go	question = "\\n" + ask	question = ask	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
+internal/run/brokerloss.go	left <- w.Watched	left <- w.initial[0]	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
 internal/run/brokerloss.go	add(p)\n\t\tcase err := <-step:	add(p)\n\t\t\tif w.Left {\n\t\t\t\te.logf("broker-loss: broker %d has left", w.Watched)\n\t\t\t}\n\t\tcase err := <-step:	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
+# Task 4: after a leave the prompt never asks for a restart again: back from the background, after an empty line, and with the leave there to read as it starts. The last row waits for the foreground to say it.
+internal/run/confirm.go	question = "\\n" + ask // the last line written may still be open\n\t\t\tfmt.Fprint(out, question)	fmt.Fprint(out, "\\n"+ask)	./internal/run/	unit	-run ^TestWatchBrokerLossNeverAsksAgainAfterALeave$
+internal/run/confirm.go	ask = fmt.Sprintf("broker-loss: 	ask := fmt.Sprintf("broker-loss: 	./internal/run/	unit	-run ^TestWatchBrokerLossNeverAsksAgainAfterALeave$
+internal/run/brokerloss.go	left <- w.Watched	e.logf("\\nbroker-loss: broker %d has left: don't restart another; type broker-loss if this is the restart to measure", w.Watched)	./internal/run/	unit	-run ^TestWatchBrokerLossNeverAsksAgainAfterALeave$/a_leave_to_read
+internal/run/confirm.go	fmt.Fprint(out, question)\n\t\tcase a := <-answer:	if foreground() {\n\t\t\t\tfmt.Fprint(out, question)\n\t\t\t}\n\t\tcase a := <-answer:	./internal/run/	unit	-run ^TestWatchBrokerLossNeverAsksAgainAfterALeave$

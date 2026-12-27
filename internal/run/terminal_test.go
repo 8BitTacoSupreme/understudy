@@ -313,7 +313,7 @@ func promptChild() {
 	if job == "progress" {
 		(&engine{o: Options{Out: w}}).logf("%s", progressLine)
 	} else {
-		by, notRun, err := confirmBrokerLoss(context.Background(), w, term, "lab", nil, false, 2*time.Second)
+		by, notRun, err := confirmBrokerLoss(context.Background(), w, term, "lab", nil, nil, false, 2*time.Second)
 		fmt.Fprintf(os.Stderr, "%s: by %q, not run %q, err %v\n", job, by, notRun, err)
 	}
 	fmt.Fprintf(os.Stderr, "%s: %d bytes written in the background, err %v\n", job, w.n, w.err)

@@ -151,7 +151,7 @@ func TestConfirmBrokerLoss(t *testing.T) {
 	run := func(in io.Reader, b *int32, flag bool, wait time.Duration, ctx context.Context) (string, string, error, string, time.Duration) {
 		var out bytes.Buffer
 		start := time.Now()
-		by, notRun, err := confirmBrokerLoss(ctx, &out, in, "lab", b, flag, wait)
+		by, notRun, err := confirmBrokerLoss(ctx, &out, in, "lab", b, nil, flag, wait)
 		return by, notRun, err, out.String(), time.Since(start)
 	}
 	bg := context.Background()
@@ -286,7 +286,7 @@ func TestConfirmBrokerLossInTheBackground(t *testing.T) {
 		done := make(chan result, 1)
 		go func() {
 			t0 := time.Now()
-			by, notRun, err := confirmBrokerLoss(ctx, out, term, "lab", nil, false, wait)
+			by, notRun, err := confirmBrokerLoss(ctx, out, term, "lab", nil, nil, false, wait)
 			done <- result{by, notRun, err, time.Since(t0)}
 		}()
 		return out, done

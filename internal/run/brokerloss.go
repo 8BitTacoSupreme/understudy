@@ -624,8 +624,8 @@ func pollEvery(ctx context.Context, poll func(context.Context) brokerPoll) (poll
 // time is the wait's and the event's clock: a poll, good or failed, comes every brokerLossPoll.
 // step is the 1x step's result, or nil: until a broker leaves, its end stops broker-loss, with
 // the prompt withdrawn, so nobody is asked to restart a broker while no load is running. It
-// stays in step for awaitStep. A leave while the prompt is up is said at once, as the prompt
-// still asks for a restart.
+// stays in step for awaitStep. A leave while the prompt is up goes to the prompt, which says so
+// at once, as it still asks for a restart.
 // It returns true when the event ended (full ISR or the limit); false when a signal stopped it
 // (f.Signal) or there was nothing to watch (f.NotRun).
 func (e *engine) watchBrokerLoss(ctx context.Context, step chan error, polls <-chan brokerPoll, bl *BrokerLoss, f *brokerLossFacts, w *watch) bool {
@@ -672,12 +672,13 @@ func (e *engine) watchBrokerLoss(ctx context.Context, step chan error, polls <-c
 		err        error
 	}
 	answered := make(chan answer, 1)
+	left := make(chan int32, 1) // sent once, and never blocks: the prompt may be over
 	go func() {
-		by, notRun, err := confirmBrokerLoss(pctx, e.o.Out, e.o.Prompt, e.r.Cluster, f.Want, e.o.ConfirmBrokerLoss, brokerLossAnswerWait)
+		by, notRun, err := confirmBrokerLoss(pctx, e.o.Out, e.o.Prompt, e.r.Cluster, f.Want, left, e.o.ConfirmBrokerLoss, brokerLossAnswerWait)
 		answered <- answer{by, notRun, err}
 	}()
 	var a answer
-	said := e.o.ConfirmBrokerLoss // confirmed ahead, nobody is asked, so a leave needs no word
+	said := false
 	for asked := true; asked; {
 		select {
 		case p := <-polls:
@@ -698,10 +699,9 @@ func (e *engine) watchBrokerLoss(ctx context.Context, step chan error, polls <-c
 			}
 			return lost(err)
 		}
-		// The prompt still says to restart a broker, which would now take a second one down. Its
-		// last line is open, so this starts a new one.
+		// The prompt says it, not this loop: written from here, it could come before the question.
 		if w.Left && !said {
-			e.logf("\nbroker-loss: broker %d has left: don't restart another; type broker-loss if this is the restart to measure", w.Watched)
+			left <- w.Watched
 			said = true
 		}
 	}
