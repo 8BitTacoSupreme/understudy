@@ -38,6 +38,7 @@ const (
 type brokerLossPre struct {
 	Terminal, Flag bool
 	PreflightOnly  bool // a preflight alone never prompts: it reports what a run would do
+	Alone          bool // keep-up is off, so broker-loss is all the run does
 	Broker         *int32
 	Brokers        []int32 // preflight's broker list
 	Bootstrap      []string
@@ -46,9 +47,13 @@ type brokerLossPre struct {
 }
 
 // brokerLossCheck is preflight's broker-loss check: the first outcome that applies. A run
-// that won't do broker-loss has nothing to confirm, so its warn comes before the fails.
+// that won't do broker-loss has nothing to confirm, so its warn comes before the fails. When
+// broker-loss is all the run does, that is a fail too: nothing would run.
 func brokerLossCheck(c brokerLossPre) (status, detail string) {
 	if r := brokerLossTargetReason(c.Bootstrap, len(c.Brokers)); r != "" {
+		if c.Alone {
+			return "fail", "broker-loss is the only test on, and a run can't do it: " + r
+		}
 		return "warn", "a run won't do broker-loss: " + r
 	}
 	if !c.Terminal && !c.Flag && !c.PreflightOnly {

@@ -1,6 +1,7 @@
 package window
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -44,5 +45,19 @@ func TestBrokerCoverageReportsWhatIsMissing(t *testing.T) {
 		if strings.HasPrefix(m, "bytes in (") || strings.HasPrefix(m, "request-handler idle") {
 			t.Errorf("%q reported missing but is present", m)
 		}
+	}
+}
+
+// The series a 1x step is judged by are among those BrokerCoverage names, so broker-loss alone can
+// refuse an exporter that lacks one before it sends anything.
+func TestJudgedIsWhatAStepCantPassWithout(t *testing.T) {
+	want := []string{"request-handler idle (RequestHandlerAvgIdlePercent)", "under-replicated partitions", "ISR shrinks (IsrShrinksPerSec)"}
+	_, missing := BrokerCoverage(snap(t, "up 1\n", 0), []string{"t"})
+	if got := Judged(missing); !slices.Equal(got, want) {
+		t.Errorf("with every series missing: %q, want %q", got, want)
+	}
+	_, missing = BrokerCoverage(fixture(t, "aio-broker-arm64-b.prom", 0), []string{"no-such-topic"})
+	if got := Judged(missing); len(missing) != 1 || got != nil {
+		t.Errorf("with %q missing: %q, want nothing: only the topic's bytes are missing", missing, got)
 	}
 }

@@ -123,10 +123,13 @@ func sessionWindow(from, to time.Time) replay.Schedule {
 
 // preflightConditions checks source.conditions against the run's own timing, whose answer
 // wins over Load's (S5), and builds keep-up's shape: the seed, the readings in records, and
-// S3's warnings. Without conditions it records and logs nothing.
+// S3's warnings. Without conditions, or without keep-up, it records and logs nothing.
 func (e *engine) preflightConditions(windowRecords int64, windowLength time.Duration) (shape, error) {
 	cd, ku, tm := e.cfg.KeepUpConditions(), e.cfg.Tests.KeepUp, e.timing()
 	if !ConditionsSet(cd) {
+		return shape{}, nil
+	}
+	if !e.cfg.KeepUpOn() { // they shape keep-up's steps only
 		return shape{}, nil
 	}
 	fit := config.Fit{Step: tm.Step, Window: windowLength, Warmup: tm.Warmup, Multiples: ku.Multiples, Scrape: e.interval(),

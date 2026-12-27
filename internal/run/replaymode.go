@@ -96,7 +96,8 @@ func missingTopics(ctx context.Context, adm *kadm.Client, topics []string) []str
 
 // preflightReplay runs the replay's own checks: the source topics, the guards
 // (ADR-0004), the window's offsets, whether every step fits in the window, and
-// source.conditions against the run's timing.
+// source.conditions against the run's timing. Without keep-up the last two give way to the
+// minute broker-loss is judged on (preflightBaseline).
 func (e *engine) preflightReplay(ctx context.Context, adm *kadm.Client, dst *kadmin.Cluster) error {
 	cfg := e.cfg
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -169,8 +170,16 @@ func (e *engine) preflightReplay(ctx context.Context, adm *kadm.Client, dst *kad
 	sched := sessionWindow(from, to)
 	tm := e.timing()
 	// Every step must replay the whole window at least once, so each multiple sees the same
-	// traffic.
-	if err := sched.CheckSameTraffic(tm.Step, slices.Min(cfg.Tests.KeepUp.Multiples)); err != nil {
+	// traffic. Broker-loss alone has no steps to compare: its baseline minute must hold records.
+	if !cfg.KeepUpOn() {
+		err := e.preflightBaseline(ranges, sched, func(from, to time.Time) (replay.Ranges, error) {
+			rs, _, err := replay.WindowOffsets(ctx, srcAdm, names, from, to) // retention's notes are windowRanges' to give
+			return rs, err
+		})
+		if err != nil {
+			return err
+		}
+	} else if err := sched.CheckSameTraffic(tm.Step, slices.Min(cfg.Tests.KeepUp.Multiples)); err != nil {
 		e.check("window length", "fail", "%v", err)
 		return err
 	}
@@ -193,6 +202,62 @@ func (e *engine) preflightReplay(ctx context.Context, adm *kadm.Client, dst *kad
 		SameCluster:    same, Routes: a.Routes(), WindowOffsets: ranges, WindowRecords: ranges.Offsets(),
 		Producer: replay.ProducerSettings(cfg.Target.Producer, cfg.Target.Timestamps), Reader: replay.ReaderSettings()}
 	return nil
+}
+
+// preflightBaseline checks what broker-loss's 1x step sends when there is no ladder: how much of
+// the window w is certain to be replayed, and the records in the minute the run is judged on. That
+// is always the same recorded minute, the one after the warmup in the looped window. ranges are the
+// window's offsets, and offsets resolves a part of it.
+func (e *engine) preflightBaseline(ranges replay.Ranges, w replay.Schedule, offsets func(from, to time.Time) (replay.Ranges, error)) error {
+	warmup, base := e.timing().Warmup, e.baseline()
+	if sure := warmup + base; w.Length > sure {
+		e.check("window length", "warn", "the window is %s long, and broker-loss alone replays it from its start: only its first %s is certain to be replayed, so a later peak may never be sent (start the window at the peak)", Span(w.Length), Span(sure))
+	}
+	passes, parts := loopedParts(warmup, base, w.Length)
+	n := passes * ranges.Offsets()
+	for _, p := range parts {
+		rs, err := offsets(w.From.Add(p.from), w.From.Add(p.to))
+		if err != nil {
+			e.check("baseline", "fail", "%v", err)
+			return err
+		}
+		n += within(rs, ranges)
+	}
+	if n == 0 {
+		err := fmt.Errorf("the window has no records in the %s after the %s warmup, which broker-loss is judged on: no run could pass its check at 1×", Span(base), Span(warmup))
+		e.check("baseline", "fail", "%v", err)
+		return err
+	}
+	e.check("baseline", "pass", "%.1f records/s in the %s after the %s warmup, which broker-loss is judged on; the window averages %.1f records/s",
+		float64(n)/base.Seconds(), Span(base), Span(warmup), float64(ranges.Offsets())/w.Length.Seconds())
+	return nil
+}
+
+// loopPart is a part of the window, from its start.
+type loopPart struct{ from, to time.Duration }
+
+// loopedParts is what a window of length, replayed at 1x and looped, sends in [after, after+dur)
+// of its replay: whole passes, and the parts of the window that make up the rest.
+func loopedParts(after, dur, length time.Duration) (passes int64, parts []loopPart) {
+	at, rest := after%length, dur%length
+	if end := at + rest; end > length {
+		parts = []loopPart{{at, length}, {0, end - length}}
+	} else if rest > 0 {
+		parts = []loopPart{{at, end}}
+	}
+	return int64(dur / length), parts
+}
+
+// within counts the offsets of rs that are in window: a rerun's window is the recorded one, and
+// the topic's timestamps may resolve to other offsets now.
+func within(rs, window replay.Ranges) (n int64) {
+	for t, ps := range rs {
+		for p, r := range ps {
+			w := window[t][p]
+			n += max(0, min(r.End, w.End)-max(r.Start, w.Start))
+		}
+	}
+	return n
 }
 
 // windowRanges is the window's offsets: on a run, resolved from source.window's timestamps,

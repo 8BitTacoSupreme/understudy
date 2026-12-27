@@ -266,8 +266,9 @@ func (e *engine) preflight(ctx context.Context) error {
 		st, d := catchUpRetention(e.r.Tunings, e.topics, *e.cfg.Tests.CatchUp.BacklogMinutes, err == nil)
 		e.check("catch-up retention", st, "%s", d)
 	}
+	alone := mirror && !e.cfg.KeepUpOn() // broker-loss is the only test on (Config.Unsupported)
 	if mirror && *e.cfg.Tests.BrokerLoss.Enabled {
-		st, d := brokerLossCheck(brokerLossPre{Terminal: e.o.Prompt != nil, PreflightOnly: e.o.PreflightOnly, Flag: e.o.ConfirmBrokerLoss, Broker: e.brokerLossBroker(),
+		st, d := brokerLossCheck(brokerLossPre{Terminal: e.o.Prompt != nil, PreflightOnly: e.o.PreflightOnly, Alone: alone, Flag: e.o.ConfirmBrokerLoss, Broker: e.brokerLossBroker(),
 			Brokers: ids, Bootstrap: e.cluster.Brokers, Topics: cluster.Topics, Tunings: e.r.Tunings})
 		e.check("broker-loss", st, "%s", d)
 		// A fail refuses the run here, before anything is sent: with no terminal and no flag,
@@ -296,7 +297,7 @@ func (e *engine) preflight(ctx context.Context) error {
 	// Every endpoint must answer now: a run that starts blind can't be trusted to notice.
 	pf.JMXBroker = map[string]string{}
 	var nodes []window.Node
-	var failed []string
+	var failed, blind []string
 	for _, ep := range e.jmx {
 		s := scrape.Fetch(ctx, e.http, ep, e.scrapeTimeout(), maxScrapeBytes)
 		if s.Err != "" {
@@ -306,11 +307,17 @@ func (e *engine) preflight(ctx context.Context) error {
 		}
 		w := window.BrokerWindow([]*scrape.Snapshot{s}, nil)
 		pf.JMXBroker[ep] = w.ID
-		// Missing metrics never fail a run: their panels are empty and say why. The
-		// endpoint answering at all is what this check requires.
+		// Missing metrics don't fail a run with a ladder: their panels are empty and say why.
+		// The endpoint answering at all is what this check requires. Broker-loss alone also
+		// needs the metrics its check at 1x judges, since without them it never asks.
 		found, missing := window.BrokerCoverage(s, e.topics)
 		pf.BrokerMetrics = append(pf.BrokerMetrics, MetricCoverage{Endpoint: ep, Found: found, Missing: missing})
+		lack := window.Judged(missing)
 		switch {
+		case alone && len(lack) > 0:
+			blind = append(blind, ep)
+			e.check("jmx "+ep, "fail", "broker %s doesn't export %s: broker-loss alone checks the cluster by them before it asks for the restart (export them with telemetry/kafka-broker-rules.yaml)",
+				w.ID, strings.Join(lack, "; "))
 		case len(missing) == 0:
 			e.check("jmx "+ep, "pass", "broker %s, all %d broker metrics found, %s", w.ID, len(found), w.JVM)
 		case len(found) == 0:
@@ -343,6 +350,9 @@ func (e *engine) preflight(ctx context.Context) error {
 	}
 	if len(failed) > 0 {
 		return fmt.Errorf("endpoints not answering: %v", failed)
+	}
+	if len(blind) > 0 {
+		return fmt.Errorf("endpoints without the broker metrics broker-loss's check needs: %v", blind)
 	}
 
 	pf.NTP = clock.MeasureNTP(cl.NTPServer, 5, e.o.NTPQuery)

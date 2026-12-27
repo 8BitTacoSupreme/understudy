@@ -463,3 +463,70 @@ func TestSessionCloseSweepsOnlyWithoutALadder(t *testing.T) {
 		})
 	}
 }
+
+// Broker-loss alone is judged on the minute after the warmup, which is always the same recorded
+// one: preflight refuses a window with nothing in it, and says when the window is longer than what
+// is certain to be replayed. The window has one record a second from quiet on, at offset = its second.
+func TestPreflightBaseline(t *testing.T) {
+	const (
+		longer = "warn window length: the window is 1 h long, and broker-loss alone replays it from its start: only its first 4 min is certain to be replayed, so a later peak may never be sent (start the window at the peak)"
+		none   = "fail baseline: the window has no records in the 1 min after the 3 min warmup, which broker-loss is judged on: no run could pass its check at 1×"
+	)
+	rates := func(minute, window string) string {
+		return "pass baseline: " + minute + " records/s in the 1 min after the 3 min warmup, which broker-loss is judged on; the window averages " + window + " records/s"
+	}
+	for _, c := range []struct {
+		name          string
+		length, quiet time.Duration
+		recorded      replay.Range // a rerun's window; a run's is what the timestamps resolve to
+		refused       error        // from offsets
+		want          []string     // the checks, "status name: detail"
+		err           bool
+	}{
+		{"the warmup and the baseline", 4 * time.Minute, 0, replay.Range{}, nil, []string{rates("1.0", "1.0")}, false},
+		{"longer", time.Hour, 0, replay.Range{}, nil, []string{longer, rates("1.0", "1.0")}, false},
+		{"the peak comes later", time.Hour, 30 * time.Minute, replay.Range{}, nil, []string{longer, none}, true},
+		{"loops inside the baseline", 100 * time.Second, 10 * time.Second, replay.Range{}, nil, []string{rates("0.8", "0.9")}, false}, // [80, 100), then [0, 40)
+		{"shorter than the baseline", 6 * time.Second, 3 * time.Second, replay.Range{}, nil, []string{rates("0.5", "0.5")}, false},    // ten passes
+		// The minute is [180, 240) by the timestamps, whatever a rerun recorded.
+		{"recorded offsets", 4 * time.Minute, 0, replay.Range{Start: 0, End: 210}, nil, []string{rates("0.5", "0.9")}, false},
+		{"recorded offsets from inside the minute", 4 * time.Minute, 0, replay.Range{Start: 190, End: 230}, nil, []string{rates("0.7", "0.2")}, false},
+		{"recorded offsets before the minute", 4 * time.Minute, 0, replay.Range{Start: 0, End: 150}, nil, []string{none}, true},
+		{"offsets refused", 4 * time.Minute, 0, replay.Range{}, errors.New("offsets at window start: refused"),
+			[]string{"fail baseline: offsets at window start: refused"}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			second := func(at time.Time) int64 { return int64(max(at.Sub(t0), c.quiet).Seconds()) }
+			offsets := func(from, to time.Time) (replay.Ranges, error) {
+				return replay.Ranges{"t": {0: {Start: second(from), End: second(to)}}}, c.refused
+			}
+			w := sessionWindow(t0, t0.Add(c.length))
+			ranges, _ := offsets(w.From, w.From.Add(w.Length))
+			if c.recorded.End > 0 {
+				ranges["t"][0] = c.recorded
+			}
+			e := aloneEngine(io.Discard, Options{})
+			err := e.preflightBaseline(ranges, w, offsets)
+			var got []string
+			for _, k := range e.r.Preflight.Checks {
+				got = append(got, k.Status+" "+k.Name+": "+k.Detail)
+			}
+			if !slices.Equal(got, c.want) || (err != nil) != c.err {
+				t.Errorf("checks %q, error %v; want %q, an error: %v", got, err, c.want, c.err)
+			}
+		})
+	}
+}
+
+// Conditions shape keep-up's steps only, so without keep-up preflight neither checks nor lists them.
+func TestPreflightSkipsConditionsWithoutKeepUp(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		e := aloneEngine(io.Discard, Options{})
+		e.cfg.Tests.KeepUp.Enabled, e.cfg.Tests.KeepUp.Multiples = &on, []float64{1}
+		e.cfg.Source.Conditions = &config.Conditions{Events: []config.Event{{At: "2h", Pause: "10s"}}} // past any step
+		_, err := e.preflightConditions(1000, 4*time.Minute)
+		if n := len(e.r.Preflight.Checks); (err != nil) != on || (n > 0) != on {
+			t.Errorf("keep-up on %v: %d checks, error %v; want the event refused only with keep-up on", on, n, err)
+		}
+	}
+}

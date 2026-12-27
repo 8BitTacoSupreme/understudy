@@ -104,3 +104,21 @@ internal/run/brokerloss.go	lagRule{On: s.group != nil	lagRule{On: false	./intern
 internal/run/brokerloss.go	lagRule{On: s.group != nil	lagRule{On: true	./internal/run/	unit	-run ^TestBrokerLossAloneJudgesLagWhenTheGroupIsOn$
 # Task 4b: WithTests gives the config flags of its own, so a copy made before keeps the file's.
 internal/config/config.go	on := func(name string) *bool { b := slices.Contains(names, name); return &b }\n\tt := &c.Tests\n\tt.KeepUp.Enabled, t.CatchUp.Enabled, t.NoLoss.Enabled, t.BrokerLoss.Enabled = on("keep-up"), on("catch-up"), on("no-loss"), on("broker-loss")	on := func(name string) bool { return slices.Contains(names, name) }\n\tt := &c.Tests\n\t*t.KeepUp.Enabled, *t.CatchUp.Enabled, *t.NoLoss.Enabled, *t.BrokerLoss.Enabled = on("keep-up"), on("catch-up"), on("no-loss"), on("broker-loss")	./internal/config/	unit	-run ^TestWithTests$
+
+# Task 6: preflight for broker-loss alone.
+internal/run/replaymode.go	w.Length > sure {	w.Length < sure {	./internal/run/	unit	-run ^TestPreflightBaseline$
+internal/run/replaymode.go	n := passes * ranges.Offsets()	n := 0 * passes	./internal/run/	unit	-run ^TestPreflightBaseline$
+internal/run/replaymode.go	at, rest := after%length, dur%length	at, rest := 0*after, dur%length	./internal/run/	unit	-run ^TestPreflightBaseline$
+internal/run/replaymode.go	parts = []loopPart{{at, length}, {0, end - length}}	parts = []loopPart{{at, length}}	./internal/run/	unit	-run ^TestPreflightBaseline$
+internal/run/replaymode.go	if n == 0 {\n\t\terr :=	if n < 0 {\n\t\terr :=	./internal/run/	unit	-run ^TestPreflightBaseline$
+internal/run/replaymode.go	min(r.End, w.End)-max(r.Start, w.Start)	r.End-r.Start+0*w.End	./internal/run/	unit	-run ^TestPreflightBaseline$
+internal/run/conditions.go	if !e.cfg.KeepUpOn() {	if false {	./internal/run/	unit	-run ^TestPreflightSkipsConditionsWithoutKeepUp$
+internal/run/brokerloss.go	if c.Alone {\n\t\t\treturn "fail"	if c.Alone {\n\t\t\treturn "warn"	./internal/run/	unit	-run ^TestBrokerLossCheck$
+internal/run/brokerloss.go	if c.Alone {	if true {	./internal/run/	unit	-run ^TestBrokerLossCheck$
+internal/window/coverage.go	"under-replicated partitions", "ISR shrinks (IsrShrinksPerSec)"}	"ISR shrinks (IsrShrinksPerSec)"}	./internal/window/	unit	-run ^TestJudgedIsWhatAStepCantPassWithout$
+internal/window/coverage.go	if slices.Contains(judged, m) {	if slices.Contains(judged, m) || true {	./internal/window/	unit	-run ^TestJudgedIsWhatAStepCantPassWithout$
+# Task 6: broker-loss alone on three brokers passes; a rerun's minute is cut to the recorded offsets at both ends and never counts below none; offsets that can't be read are an error.
+internal/run/brokerloss.go	if r := brokerLossTargetReason(c.Bootstrap, len(c.Brokers)); r != "" {	if r := brokerLossTargetReason(c.Bootstrap, len(c.Brokers)); r != "" || c.Alone {	./internal/run/	unit	-run ^TestBrokerLossCheck$
+internal/run/replaymode.go	max(r.Start, w.Start)	(r.Start + 0*w.Start)	./internal/run/	unit	-run ^TestPreflightBaseline$
+internal/run/replaymode.go	n += max(0, min(r.End, w.End)-max(r.Start, w.Start))	n += min(r.End, w.End) - max(r.Start, w.Start)	./internal/run/	unit	-run ^TestPreflightBaseline$
+internal/run/replaymode.go	e.check("baseline", "fail", "%v", err)\n\t\t\treturn err	e.check("baseline", "fail", "%v", err)\n\t\t\treturn nil	./internal/run/	unit	-run ^TestPreflightBaseline$

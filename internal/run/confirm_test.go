@@ -446,6 +446,9 @@ func TestBrokerLossCheck(t *testing.T) {
 			c.Bootstrap = []string{"pkc-ab12.us-east-1.aws.confluent.cloud:9092"}
 		}), "warn", []string{"a run won't do broker-loss: the target is Confluent Cloud"}},
 		{"one broker", with(func(c *brokerLossPre) { c.Brokers = []int32{11} }), "warn", []string{"a run won't do broker-loss: the cluster has one broker"}},
+		{"one broker, alone", with(func(c *brokerLossPre) { c.Brokers, c.Alone = []int32{11}, true }), "fail",
+			[]string{"broker-loss is the only test on, and a run can't do it: the cluster has one broker"}},
+		{"three brokers, alone", with(func(c *brokerLossPre) { c.Alone = true }), "pass", nil},
 		{"no terminal, no flag", with(func(c *brokerLossPre) { c.Terminal = false }), "fail",
 			[]string{"there is no terminal to ask on: pass --confirm broker-loss to confirm the event ahead, or set tests.brokerLoss.enabled: false"}},
 		{"broker not listed", with(func(c *brokerLossPre) { c.Broker = b(14) }), "fail",
