@@ -67,10 +67,10 @@ func confirm(ctx context.Context, out io.Writer, in io.Reader, key, id string, p
 // as soon as the run is back (fg), within the same wait, and asks again if it is moved there
 // while it waits. A wait that ends in the background is no answer, and says so.
 //
-// left brings the line that says a broker has left while the prompt is up (watch.leaveLine). A
-// second restart would then take two down, so it says so at once, in the background too, as the
-// run's progress lines are, and from then on that line is the question: it never asks for a
-// restart again.
+// left brings the line that says a broker has left while the prompt is up (watch.leaveLine), and
+// each line that takes its place. A second restart would then take two down, so it says so at once,
+// in the background too, as the run's progress lines are, and from then on the newest line is the
+// question: it never asks for a restart again.
 func confirmBrokerLoss(ctx context.Context, out io.Writer, in io.Reader, key string, broker *int32, left <-chan string, flag bool, wait time.Duration) (by, notRun string, err error) {
 	if flag {
 		return "flag", "", nil

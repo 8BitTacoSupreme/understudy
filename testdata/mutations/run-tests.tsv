@@ -9,7 +9,7 @@ internal/run/replaymode.go	if ctx.Err() != nil {\n\t\t\tr.Status, r.Reason = "ab
 internal/run/replaymode.go	"stopped by signal while the session opened: "+err.Error()	err.Error()	./internal/run/	unit	-run ^TestMirrorAbortsWhenASignalComesAsTheSessionOpens$
 
 # Task 2: broker-loss's 1x step is watched until a broker leaves.
-internal/run/brokerloss.go	if ended, err := stepEnded(step); ended {	if ended, err := stepEnded(step); ended && false {	./internal/run/	unit	-run ^TestWatchBrokerLossStopsWhenTheLoadDoes$
+internal/run/brokerloss.go	if ended {\n\t\treturn e.loadLost(f, err)	if ended && false {\n\t\treturn e.loadLost(f, err)	./internal/run/	unit	-run ^TestWatchBrokerLossStopsWhenTheLoadDoes$
 internal/run/brokerloss.go	withdraw()\n\t\t\t<-answered	withdraw()	./internal/run/	unit	-run ^TestWatchBrokerLossStopsWhenTheLoadDoes$
 internal/run/brokerloss.go	step <- err // for awaitStep\n\t\t\tif w.Left {	if w.Left {	./internal/run/	unit	-run ^TestWatchBrokerLossStopsWhenTheLoadDoes$
 internal/run/brokerloss.go	if w.Left {\n\t\t\t\tstep = nil	if false {\n\t\t\t\tstep = nil	./internal/run/	unit	-run ^TestWatchBrokerLossRunsOnWhenTheLoadEndsAfterTheLeave$
@@ -19,7 +19,7 @@ internal/run/brokerloss.go	e.logf("broker-loss: the 1x load has stopped: don't r
 internal/run/brokerloss.go	case err = <-step:\n\t\tstep <- err	case err = <-step:	./internal/run/	unit	-run ^TestWatchBrokerLossStopsWhenTheLoadDoes$
 internal/run/brokerloss.go	e.watchBrokerLoss(ctx, stepDone, polls, bl, f, w)	e.watchBrokerLoss(ctx, nil, polls, bl, f, w)	./internal/run/	unit	-run ^TestBrokerLossWithdrawsItsPromptWhenTheLoadStops$
 # Task 2: a signal ends the 1x step too; with the step's end read first, it is still a signal.
-internal/run/brokerloss.go	<-answered // so nothing is asked after lost's line\n\t\t\tif ctx.Err() != nil {	<-answered // so nothing is asked after lost's line\n\t\t\tif false {	./internal/run/	unit	-run ^TestWatchBrokerLossSignalThatEndsTheLoad$
+internal/run/brokerloss.go	<-answered // so nothing is asked after loadLost's line\n\t\t\tif ctx.Err() != nil {	<-answered // so nothing is asked after loadLost's line\n\t\t\tif false {	./internal/run/	unit	-run ^TestWatchBrokerLossSignalThatEndsTheLoad$
 internal/run/brokerloss.go	step <- err // for awaitStep\n\t\t\tif ctx.Err() != nil {	step <- err // for awaitStep\n\t\t\tif false {	./internal/run/	unit	-run ^TestWatchBrokerLossSignalThatEndsTheLoad$
 
 # Task 3: the names, the flags they set, and what is refused with them.
@@ -45,7 +45,7 @@ internal/run/brokerloss.go	+ v.Reasons[0]	+ v.Reasons[len(v.Reasons)-1]	./intern
 internal/run/brokerloss.go	stepVerdict(serr, nil, judgeBaseline(	stepVerdict(nil, serr, judgeBaseline(	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
 internal/run/brokerloss.go	end.Add(e.scrapeTimeout() + 200*time.Millisecond)	end	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
 internal/run/brokerloss.go	select {\n\tcase <-ctx.Done():\n\t\treturn ""\n\tcase <-time.After(time.Until(end.Add(	select {\n\tcase <-time.After(time.Until(end.Add(	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
-internal/run/brokerloss.go	// Nothing is asked of the operator once a signal came or the load is gone.\n\tif ctx.Err() != nil {	if false {	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
+internal/run/brokerloss.go	ended, err := stepEnded(step)\n\tif ctx.Err() != nil {	ended, err := stepEnded(step)\n\tif false {	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
 internal/run/brokerloss.go	if e.r.KeepUp == nil {\n\t\t\tf.NotRun = notHealthy(	if false {\n\t\t\tf.NotRun = notHealthy(	./internal/run/	unit	-run ^TestBrokerLossAloneStopsWhenTheGroupResetFails$
 internal/run/brokerloss.go	low := 1.0 // without	low := 0.0 // without	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
 internal/run/brokerloss.go	e.r.measured(st)	// nothing	./internal/run/	unit	-run ^TestBrokerLossAloneMeasuresItsBaselineMinute$
@@ -68,17 +68,17 @@ internal/run/brokerloss.go	lagRule{On: s.group != nil	lagRule{On: true	./interna
 internal/run/brokerloss.go	float64(st.E2E.Records) / float64(z-a)	float64(st.E2E.Records)	./internal/run/	unit	-run ^TestBrokerLossAloneMeasuresItsBaselineMinute$
 
 # Task 4: a leave while the prompt is up is said at once, once, and only then. The last row says it in the wait, after the answer.
-internal/run/brokerloss.go	if w.Left && !said {	if false && !said {	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
-internal/run/brokerloss.go	left <- w.leaveLine()\n\t\t\tsaid = true	select {\n\t\t\tcase left <- w.leaveLine(): // again\n\t\t\tdefault:\n\t\t\t}	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
-internal/run/brokerloss.go	if w.Left && !said {	if !said {	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
-internal/run/brokerloss.go	left <- w.leaveLine()	e.logf("\\n%s", w.leaveLine())	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
+internal/run/brokerloss.go	if w.Left {\n\t\t\tif line := w.leaveLine(last)	if false {\n\t\t\tif line := w.leaveLine(last)	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
+internal/run/brokerloss.go	if line := w.leaveLine(last); line != said {	if line := w.leaveLine(last); line != said || true {	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
+internal/run/brokerloss.go	if w.Left {\n\t\t\tif line := w.leaveLine(last)	if true {\n\t\t\tif line := w.leaveLine(last)	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
+internal/run/brokerloss.go	left <- line	e.logf("\\n%s", line)	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
 internal/run/confirm.go	question = "\\n" + ask	question = ask	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
 internal/run/brokerloss.go	type broker-loss if this is the restart to measure", w.Watched)	type broker-loss if this is the restart to measure", w.initial[0])	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
 internal/run/brokerloss.go	add(p)\n\t\tcase err := <-step:	add(p)\n\t\t\tif w.Left {\n\t\t\t\te.logf("broker-loss: broker %d has left", w.Watched)\n\t\t\t}\n\t\tcase err := <-step:	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
 # Task 4: after a leave the prompt never asks for a restart again: back from the background, after an empty line, and with the leave there to read as it starts. The last row waits for the foreground to say it.
 internal/run/confirm.go	question = "\\n" + ask // the last line written may still be open\n\t\t\tfmt.Fprint(out, question)	fmt.Fprint(out, "\\n"+ask)	./internal/run/	unit	-run ^TestWatchBrokerLossNeverAsksAgainAfterALeave$
 internal/run/confirm.go	ask = line + "\\n"	ask := line + "\\n"	./internal/run/	unit	-run ^TestWatchBrokerLossNeverAsksAgainAfterALeave$
-internal/run/brokerloss.go	left <- w.leaveLine()	e.logf("\\n%s", w.leaveLine())	./internal/run/	unit	-run ^TestWatchBrokerLossNeverAsksAgainAfterALeave$/a_leave_to_read
+internal/run/brokerloss.go	left <- line	e.logf("\\n%s", line)	./internal/run/	unit	-run ^TestWatchBrokerLossNeverAsksAgainAfterALeave$/a_leave_to_read
 internal/run/confirm.go	fmt.Fprint(out, question)\n\t\tcase a := <-answer:	if foreground() {\n\t\t\t\tfmt.Fprint(out, question)\n\t\t\t}\n\t\tcase a := <-answer:	./internal/run/	unit	-run ^TestWatchBrokerLossNeverAsksAgainAfterALeave$
 
 # Task 4b: a signal that comes while the baseline is checked is a signal, whatever is read first.
@@ -156,6 +156,43 @@ internal/run/engine.go	if slices.Contains(on, "keep-up") && !slices.Contains(nam
 cmd/understudy/main.go	case r.Status == "failed":	case r.Status == "failed" && r.KeepUp != nil:	./cmd/understudy/	unit	-run ^TestRunExitCodes$
 cmd/understudy/main.go	case r.Status == "aborted":	case r.Status == "aborted" && r.KeepUp != nil:	./cmd/understudy/	unit	-run ^TestRunExitCodes$
 cmd/understudy/main.go	cfg := readConfig(path, cluster, stderr)	cfg := readConfig(path, "", stderr)	./cmd/understudy/	unit	-run ^TestRunPassesItsCluster$
+# Fix wave: broker-loss alone reads the cluster's metadata right before it asks: only a whole cluster is asked about, the reason says what isn't whole, and after a ladder nothing changes. The good poll is the watch's first, and failed ones are counted.
+internal/run/brokerloss.go	if e.r.KeepUp == nil && !e.clusterWhole(	if false && !e.clusterWhole(	./internal/run/	unit	-run ^TestBrokerLossAloneAsksOnlyAWholeCluster$
+internal/run/brokerloss.go	if e.r.KeepUp == nil && !e.clusterWhole(	if !e.clusterWhole(	./internal/run/	unit	-run ^TestBrokerLossWithdrawsItsPromptWhenTheLoadStops$
+internal/run/brokerloss.go	case len(gone) == 1:	case false:	./internal/run/	unit	-run ^TestBrokerLossAloneAsksOnlyAWholeCluster$
+internal/run/brokerloss.go	case len(gone) > 1:	case false:	./internal/run/	unit	-run ^TestBrokerLossAloneAsksOnlyAWholeCluster$
+internal/run/brokerloss.go	return "broker " + ids[0] + " is out of the cluster"	return "a broker is out of the cluster"	./internal/run/	unit	-run ^TestBrokerLossAloneAsksOnlyAWholeCluster$
+internal/run/brokerloss.go	case short == 1:	case false:	./internal/run/	unit	-run ^TestBrokerLossAloneAsksOnlyAWholeCluster$
+internal/run/brokerloss.go	case short > 1:	case false:	./internal/run/	unit	-run ^TestBrokerLossAloneAsksOnlyAWholeCluster$
+internal/run/brokerloss.go	if p.Err == nil {\n\t\t\tif f.NotRun = w.notWhole(p)	if true {\n\t\t\tif f.NotRun = w.notWhole(p)	./internal/run/	unit	-run ^TestBrokerLossAloneAsksOnlyAWholeCluster$
+internal/run/brokerloss.go	if p.At.Sub(began) >= maxPollGap {	if p.At.Sub(began) >= 2*maxPollGap {	./internal/run/	unit	-run ^TestBrokerLossAloneAsksOnlyAWholeCluster$
+internal/run/brokerloss.go	succeeded in %s: %v", Span(maxPollGap), p.Err)	succeeded in %s: %v", Span(maxPollGap), "unknown")	./internal/run/	unit	-run ^TestBrokerLossAloneAsksOnlyAWholeCluster$
+internal/run/brokerloss.go	w.add(p) // only counted	// not counted	./internal/run/	unit	-run ^TestBrokerLossAloneAsksOnlyAWholeCluster$
+internal/run/brokerloss.go	w.add(p)\n\t\t\treturn true	return true	./internal/run/	unit	-run ^TestBrokerLossAloneThroughARestart$
+internal/run/brokerloss.go	case <-ctx.Done():\n\t\tcase err := <-step:\n\t\t\tstep <- err // for mayAsk	case err := <-step:\n\t\t\tstep <- err // for mayAsk	./internal/run/	unit	-run ^TestClusterWholeEndsOnASignal$
+internal/run/brokerloss.go	case err := <-step:\n\t\t\tstep <- err // for mayAsk\n	// the step isn't read\n	./internal/run/	unit	-run ^TestBrokerLossAloneAsksOnlyAWholeCluster$
+internal/run/brokerloss.go	step <- err // for mayAsk	_ = err	./internal/run/	unit	-run ^TestClusterWholePutsTheStepsEndBack$
+# Fix wave: a signal between the reads of ctx and of the step's end, right before anything is asked, is a signal.
+internal/run/brokerloss.go	ended, err := stepEnded(step)\n\tif ctx.Err() != nil {\n\t\tf.Signal = true\n\t\treturn false\n\t}\n	if ctx.Err() != nil {\n\t\tf.Signal = true\n\t\treturn false\n\t}\n\tended, err := stepEnded(step)\n	./internal/run/	unit	-run ^TestWatchBrokerLossSignalBetweenItsReads$
+# Fix wave: the leave's line is worked out on every poll and said again when it changes. A line not read yet is replaced. Two brokers out, and a metadata gap, open or over, can't be measured.
+internal/run/brokerloss.go	line != said {	said == "" {	./internal/run/	unit	-run ^TestWatchBrokerLossSaysWhenALeaveCantBeMeasured$
+internal/run/brokerloss.go	case len(w.OtherLeft) > 0, max(w.LongestGap, last.Sub(w.lastGood)) > maxPollGap:	case max(w.LongestGap, last.Sub(w.lastGood)) > maxPollGap:	./internal/run/	unit	-run ^TestWatchBrokerLossSaysWhenALeaveCantBeMeasured$
+internal/run/brokerloss.go	case len(w.OtherLeft) > 0, max(w.LongestGap, last.Sub(w.lastGood)) > maxPollGap:	case len(w.OtherLeft) > 0, w.LongestGap > maxPollGap:	./internal/run/	unit	-run ^TestWatchBrokerLossSaysWhenALeaveCantBeMeasured$
+internal/run/brokerloss.go	case len(w.OtherLeft) > 0, max(w.LongestGap, last.Sub(w.lastGood)) > maxPollGap:	case len(w.OtherLeft) > 0, last.Sub(w.lastGood) > maxPollGap:	./internal/run/	unit	-run ^TestWatchBrokerLossSaysWhenALeaveCantBeMeasured$
+internal/run/brokerloss.go	select {\n\t\t\t\tcase <-left: // not read yet, and no longer true\n\t\t\t\tdefault:\n\t\t\t\t}\n\t\t\t\tleft <- line // never blocks: only this loop sends	select {\n\t\t\t\tcase left <- line:\n\t\t\t\tdefault:\n\t\t\t\t}	./internal/run/	unit	-run ^TestWatchBrokerLossSaysWhenALeaveCantBeMeasured$
+# Fix wave: a prompt that ends unconfirmed says that a broker was out, only when one was; with one out, the run doesn't say that it waits for one to leave; and a signal while a not-run broker-loss waits for stuck sends is a signal.
+internal/run/brokerloss.go	if w.Left {\n\t\t\tf.NotRun += 	if false {\n\t\t\tf.NotRun += 	./internal/run/	unit	-run ^TestWatchBrokerLossSaysWhenALeaveCantBeMeasured$
+internal/run/brokerloss.go	if w.Left {\n\t\t\tf.NotRun += 	if true {\n\t\t\tf.NotRun += 	./internal/run/	unit	-run ^TestWatchBrokerLossDeclined$
+internal/run/brokerloss.go	if !w.Left {\n\t\te.logf("broker-loss: waiting up to	if true {\n\t\te.logf("broker-loss: waiting up to	./internal/run/	unit	-run ^TestWatchBrokerLossLeaveBeforeTheConfirmation$
+internal/run/brokerloss.go	if !w.Left {\n\t\te.logf("broker-loss: waiting up to	if false {\n\t\te.logf("broker-loss: waiting up to	./internal/run/	unit	-run ^TestBrokerLossAloneAsksOnlyAWholeCluster$
+internal/run/brokerloss.go	return f.Signal || ctx.Err() != nil	return f.Signal	./internal/run/	unit	-run ^TestBrokerLossSignalWhileStuckSendsHoldANotRun$
+# Fix wave: a load that dies after the leave is no pass, and the load is a steady 1x that is planned to outlast every wait.
+internal/run/brokerloss.go	f.Err = "replay error during broker-loss: " + err.Error()	_ = err	./internal/run/	unit	-run ^TestBrokerLossAloneThroughARestart$
+internal/run/brokerloss.go	s.rp.StepUntil(ctx, until, 1, length+	s.rp.StepUntil(ctx, until, 2, length+	./internal/run/	unit	-run ^TestBrokerLossAloneLoadIsSteadyAndLongEnough$
+internal/run/brokerloss.go	length+brokerLossAnswerWait+e.leaveWait()+	length+e.leaveWait()+	./internal/run/	unit	-run ^TestBrokerLossAloneLoadIsSteadyAndLongEnough$
+internal/run/brokerloss.go	length+brokerLossAnswerWait+e.leaveWait()+	length+brokerLossAnswerWait+	./internal/run/	unit	-run ^TestBrokerLossAloneLoadIsSteadyAndLongEnough$
+internal/run/brokerloss.go	length+brokerLossAnswerWait+e.leaveWait()+	brokerLossAnswerWait+e.leaveWait()+	./internal/run/	unit	-run ^TestBrokerLossAloneLoadIsSteadyAndLongEnough$
+internal/run/brokerloss.go	+f.Limit+e.interval()+	+e.interval()+	./internal/run/	unit	-run ^TestBrokerLossAloneLoadIsSteadyAndLongEnough$
 # Task 9: live, on the 3-broker lab.
 internal/run/brokerloss.go	if f.NotRun = e.baselineHealth(ctx, s, stepDone, start, end); f.NotRun != "" {\n\t\t\treturn\n\t\t}	_ = e.baselineHealth(ctx, s, stepDone, start, end)	./internal/run/	integration	-run ^TestLab3BrokerLossAloneNotRunWhenTheBaselineFails$
 internal/run/engine.go	if len(e.o.Tests) > 0 {	if false {	./internal/run/	integration	-run ^TestLab3BrokerLossAlone$

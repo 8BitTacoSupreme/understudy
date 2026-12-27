@@ -3,6 +3,7 @@ package run
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"reflect"
@@ -56,6 +57,26 @@ func judges(t *testing.T, v StepVerdict) {
 	}
 }
 
+// clusterShows makes each of broker-loss's metadata polls read what at gives for the time since the
+// first one, until the test ends.
+func clusterShows(t *testing.T, at func(time.Duration) brokerPoll) {
+	old := brokerLossPoller
+	t.Cleanup(func() { brokerLossPoller = old })
+	brokerLossPoller = func(*kgo.Client, []string) func(context.Context) brokerPoll {
+		start := time.Now()
+		return func(context.Context) brokerPoll {
+			p := at(time.Since(start))
+			p.At = time.Now()
+			return p
+		}
+	}
+}
+
+// always is a cluster whose every poll reads p.
+func always(p brokerPoll) func(time.Duration) brokerPoll {
+	return func(time.Duration) brokerPoll { return p }
+}
+
 // totalTimeNote is the note every run through mirror ends with.
 const totalTimeNote = "Broker TotalTimeMs is rounded to whole ms per request by Kafka (RequestChannel.scala), so sub-ms requests count as 0."
 
@@ -99,6 +120,7 @@ func TestBrokerLossAloneChecksTheClusterBeforeItAsks(t *testing.T) {
 			if c.judged != nil {
 				judges(t, *c.judged)
 			}
+			clusterShows(t, always(poll(0, all3, fullISR...)))
 			opens(t, func(e *engine, ctx context.Context) (*session, error) {
 				return loadSession(ctx, e, &loadOnly{dies: c.dies, err: lost}), nil
 			})
@@ -137,6 +159,260 @@ func TestBrokerLossAloneChecksTheClusterBeforeItAsks(t *testing.T) {
 			})
 		})
 	}
+}
+
+// The check at 1x reads scrapes that end before the prompt, so broker-loss alone also reads the
+// cluster's metadata right before it asks, until one good poll: with a broker out, an ISR short or
+// no good poll in 5 s, nobody is asked, and a run confirmed ahead isn't told to go ahead either. A
+// signal, or a load that stops, while it reads ends it as at the prompt. The check at 1x ends at
+// 4 min 4.2 s, and the polls start there.
+func TestBrokerLossAloneAsksOnlyAWholeCluster(t *testing.T) {
+	const (
+		checked   = 4*time.Minute + 4200*time.Millisecond
+		notRun    = "⚠️ Broker loss: not run: "
+		signalled = "⚠️ Broker loss: stopped by signal before the event finished."
+	)
+	whole := poll(0, all3, fullISR...)
+	unreadable := func(d time.Duration) brokerPoll { return brokerPoll{Err: fmt.Errorf("metadata: refused at %v", d)} }
+	oneShort := slices.Clone(fullISR)
+	oneShort[1].ISR = []int32{11, 13}
+	for _, c := range []struct {
+		name         string
+		at           func(time.Duration) brokerPoll
+		dies, signal time.Duration
+		asked        bool
+		took         time.Duration
+		failed       int    // polls, as recorded
+		status       string // the run's
+		verdict      string // when nobody is asked
+	}{
+		{"whole", always(whole), 0, 0, true, checked + 5*time.Minute, 0, "complete", ""},
+		{"unreadable, then whole", func(d time.Duration) brokerPoll {
+			if d < 5*time.Second {
+				return unreadable(d)
+			}
+			return whole
+		}, 0, 0, true, checked + 5*time.Second + 5*time.Minute, 5, "complete", ""},
+		{"a broker out", always(poll(0, no12, short12...)), 0, 0, false, checked, 0, "complete", notRun + "broker 12 is out of the cluster."},
+		{"a broker out, still in its ISRs", always(poll(0, no12, fullISR...)), 0, 0, false, checked, 0, "complete", notRun + "broker 12 is out of the cluster."},
+		{"two brokers out", always(poll(0, []int32{12}, short12...)), 0, 0, false, checked, 0, "complete", notRun + "brokers 11, 13 are out of the cluster."},
+		{"every ISR short", always(poll(0, all3, short12...)), 0, 0, false, checked, 0, "complete", notRun + "the ISR is short on 3 replayAs partitions."},
+		{"one ISR short", always(poll(0, all3, oneShort...)), 0, 0, false, checked, 0, "complete", notRun + "the ISR is short on 1 replayAs partition."},
+		{"unreadable", unreadable, 0, 0, false, checked + 5*time.Second, 6, "complete", notRun + "no metadata read succeeded in 5 s: metadata: refused at 5s."},
+		{"unreadable, then a broker out", func(d time.Duration) brokerPoll {
+			if d < 2*time.Second {
+				return unreadable(d)
+			}
+			return poll(0, no12, short12...)
+		}, 0, 0, false, checked + 2*time.Second, 2, "complete", notRun + "broker 12 is out of the cluster."},
+		{"a signal while it reads", unreadable, 0, checked + 2500*time.Millisecond, false, checked + 2500*time.Millisecond, 3, "aborted", signalled},
+		{"the load stops while it reads", unreadable, checked + 2500*time.Millisecond, 0, false, checked + 2500*time.Millisecond, 3, "complete",
+			notRun + "the 1× load stopped before a broker left: the source lost part of the window."},
+	} {
+		for _, flag := range []bool{false, true} {
+			t.Run(c.name+map[bool]string{false: "", true: ", confirmed ahead"}[flag], func(t *testing.T) {
+				judges(t, StepVerdict{Status: "pass"})
+				clusterShows(t, c.at)
+				opens(t, func(e *engine, ctx context.Context) (*session, error) {
+					return loadSession(ctx, e, &loadOnly{dies: c.dies, err: errors.New("the source lost part of the window")}), nil
+				})
+				synctest.Test(t, func(t *testing.T) {
+					terminal, typed := io.Pipe() // nobody types
+					defer typed.Close()
+					out := &lockedOut{}
+					e := aloneEngine(out, Options{Prompt: terminal, ConfirmBrokerLoss: flag})
+					ctx, cancel := context.WithCancel(t.Context())
+					defer cancel()
+					if c.signal > 0 {
+						time.AfterFunc(c.signal, cancel)
+					}
+					start := time.Now()
+					e.mirror(ctx)
+					if took := time.Since(start); took != c.took {
+						t.Errorf("ended after %v, want %v", took, c.took)
+					}
+					verdict := c.verdict
+					if c.asked {
+						verdict = notRun + map[bool]string{false: "no answer at the prompt.", true: "no broker left within 5 min of the confirmation."}[flag]
+					}
+					if r := e.r; r.Status != c.status || r.BrokerLoss.Verdict != verdict {
+						t.Errorf("status %q, verdict %q; want %q, %q", r.Status, r.BrokerLoss.Verdict, c.status, verdict)
+					}
+					if n := e.r.BrokerLoss.PollErrors; n != c.failed {
+						t.Errorf("%d failed polls recorded, want %d", n, c.failed)
+					}
+					asked, waited := strings.Contains(out.String(), asks), strings.Contains(out.String(), "waiting up to")
+					if asked != (c.asked && !flag) || waited != (c.asked && flag) {
+						t.Errorf("the operator was asked: %v, was told that the run waits: %v; want %v, %v:\n%s", asked, waited, c.asked && !flag, c.asked && flag, out.String())
+					}
+					if c.dies > 0 && !strings.Contains(out.String(), "the 1x load has stopped: don't restart a broker") {
+						t.Errorf("the load stopped, and nobody is told:\n%s", out.String())
+					}
+				})
+			})
+		}
+	}
+}
+
+// reader is a loadOnly session whose observer reads a record a second, 5 ms after its send, until
+// the load dies or stop is closed.
+func reader(ctx context.Context, e *engine, dies time.Duration, stop <-chan struct{}) *session {
+	s := loadSession(ctx, e, &loadOnly{dies: dies, err: errors.New("the source lost part of the window")})
+	start := time.Now()
+	go func() {
+		for dies == 0 || time.Since(start) < dies {
+			s.obs.OnFetchRecordBuffered(&kgo.Record{Timestamp: time.Now().Add(-5 * time.Millisecond)})
+			select {
+			case <-stop:
+				return
+			case <-time.After(time.Second):
+			}
+		}
+	}()
+	return s
+}
+
+// A broker's restart, start to end, with broker-loss alone: broker 12 leaves a second after the
+// poll that found the cluster whole, and is back, every ISR full, 20 s later. That poll is the
+// watch's first, so the broker isn't taken for one that was out already. A load that dies after the
+// leave can't pass: the event wasn't measured under load to its end.
+func TestBrokerLossAloneThroughARestart(t *testing.T) {
+	const leave = 4*time.Minute + 5200*time.Millisecond
+	for _, c := range []struct {
+		name            string
+		dies            time.Duration
+		status, verdict string
+	}{
+		{"healthy", 0, "pass", "✅ Broker loss: broker 12 recovered in 20 s; p99 stayed under 100 ms (peak 5 ms)."},
+		{"the load dies after the leave", leave + 10*time.Second, "inconclusive",
+			"⚠️ Broker loss: replay error during broker-loss: the source lost part of the window."},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			judges(t, StepVerdict{Status: "pass"})
+			clusterShows(t, func(d time.Duration) brokerPoll {
+				if d >= time.Second && d < 21*time.Second {
+					return poll(0, no12, short12...)
+				}
+				return poll(0, all3, fullISR...)
+			})
+			var stop chan struct{}
+			opens(t, func(e *engine, ctx context.Context) (*session, error) { return reader(ctx, e, c.dies, stop), nil })
+			synctest.Test(t, func(t *testing.T) {
+				stop = make(chan struct{})
+				defer close(stop)
+				e := aloneEngine(io.Discard, Options{ConfirmBrokerLoss: true})
+				start := time.Now()
+				e.mirror(t.Context())
+				bl := e.r.BrokerLoss
+				if e.r.Status != "complete" || bl.Status != c.status || bl.Verdict != c.verdict {
+					t.Errorf("status %q, broker-loss %s %q; want complete, %s %q", e.r.Status, bl.Status, bl.Verdict, c.status, c.verdict)
+				}
+				if at := bl.LeftAt.Sub(start); at != leave {
+					t.Errorf("broker 12 left at %v, want %v", at, leave)
+				}
+			})
+		})
+	}
+}
+
+// A signal while the metadata is read ends it at once, not when a read or the step's end comes. Here
+// the step has yet to end, and the next poll comes 10 s later.
+func TestClusterWholeEndsOnASignal(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		time.AfterFunc(time.Second, cancel)
+		polls := make(chan brokerPoll, 1)
+		time.AfterFunc(11*time.Second, func() { polls <- poll(0, all3, fullISR...) })
+		e, f, start := blEngine(io.Discard, Options{}), blFacts(), time.Now()
+		if e.clusterWhole(ctx, make(chan error, 1), polls, f, newWatch(nil, all3, time.Minute)) || !f.Signal || f.NotRun != "" || time.Since(start) != time.Second {
+			t.Errorf("ended after %v, signal %v, not run %q; want a signal alone, after 1 s", time.Since(start), f.Signal, f.NotRun)
+		}
+	})
+}
+
+// The step's end, read while the metadata is, is put back for awaitStep, which would wait for it for
+// good. The channel holds one, as brokerLossPhases's does.
+func TestClusterWholePutsTheStepsEndBack(t *testing.T) {
+	step := make(chan error, 1)
+	step <- errors.New("the source lost part of the window")
+	e, f := blEngine(io.Discard, Options{}), blFacts()
+	const want = "the 1× load stopped before a broker left: the source lost part of the window"
+	if e.clusterWhole(t.Context(), step, nil, f, newWatch(nil, all3, time.Minute)) || f.Signal || f.NotRun != want || len(step) != 1 {
+		t.Errorf("signal %v, not run %q, %d ends left to read; want false, %q, 1", f.Signal, f.NotRun, len(step), want)
+	}
+}
+
+// steady is a loadOnly that keeps what its step was asked for.
+type steady struct {
+	loadOnly
+	multiple float64
+	length   time.Duration
+}
+
+func (s *steady) StepUntil(ctx, until context.Context, multiple float64, length time.Duration) error {
+	s.multiple, s.length = multiple, length
+	return s.loadOnly.StepUntil(ctx, until, multiple, length)
+}
+
+// Broker-loss's load is a steady 1x, planned to outlast the slowest operator: the warmup and the
+// baseline, the wait for an answer, the wait for a broker to leave, and the event's limit. A
+// shorter one would end under the restart.
+func TestBrokerLossAloneLoadIsSteadyAndLongEnough(t *testing.T) {
+	judges(t, StepVerdict{Status: "pass"})
+	clusterShows(t, always(poll(0, all3, fullISR...)))
+	rp := &steady{}
+	opens(t, func(e *engine, ctx context.Context) (*session, error) { return loadSession(ctx, e, rp), nil })
+	synctest.Test(t, func(t *testing.T) {
+		aloneEngine(io.Discard, Options{ConfirmBrokerLoss: true}).mirror(t.Context())
+		if least := (4 + 5 + 5 + 4) * time.Minute; rp.multiple != 1 || rp.length < least {
+			t.Errorf("the step runs at %gx for up to %v; want 1x, at least %v", rp.multiple, rp.length, least)
+		}
+	})
+}
+
+// stuck is a replayer whose step ends only with ctx, as one whose sends wait for acks that don't
+// come.
+type stuck struct{ replayer }
+
+func (stuck) StepUntil(ctx, _ context.Context, _ float64, _ time.Duration) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// Ctrl-C while a broker-loss that is already not run waits for stuck sends aborts the run, alone
+// and after a ladder, and the verdict keeps its reason.
+func TestBrokerLossSignalWhileStuckSendsHoldANotRun(t *testing.T) {
+	judges(t, StepVerdict{Status: "fail", Reasons: []string{"3 under-replicated partitions on broker 11"}})
+	opens(t, func(e *engine, ctx context.Context) (*session, error) { return loadSession(ctx, e, stuck{}), nil })
+	signalAt6 := func(t *testing.T) context.Context {
+		ctx, cancel := context.WithCancel(t.Context())
+		time.AfterFunc(6*time.Minute, cancel)
+		return ctx
+	}
+	t.Run("alone", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			e, start := aloneEngine(io.Discard, Options{ConfirmBrokerLoss: true}), time.Now()
+			e.mirror(signalAt6(t))
+			const reason, verdict = "stopped by signal during broker-loss; its verdict is not judged",
+				"⚠️ Broker loss: not run: the cluster didn't pass the check at 1×: 3 under-replicated partitions on broker 11."
+			if r, took := e.r, time.Since(start); r.Status != "aborted" || r.Reason != reason || r.BrokerLoss.Verdict != verdict || took != 6*time.Minute {
+				t.Errorf("status %q (%s), verdict %q after %v; want aborted (%s), %q after 6 min", r.Status, r.Reason, r.BrokerLoss.Verdict, took, reason, verdict)
+			}
+		})
+	})
+	t.Run("after a ladder", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx := signalAt6(t)
+			e := aloneEngine(io.Discard, Options{Prompt: strings.NewReader("no\n")})
+			e.r.KeepUp = &KeepUp{CapacityLow: 1}
+			s := loadSession(ctx, e, stuck{})
+			defer s.sc.stop()
+			const verdict = "⚠️ Broker loss: not run: declined at the prompt."
+			if stopped := e.brokerLoss(ctx, s); !stopped || e.r.BrokerLoss.Verdict != verdict {
+				t.Errorf("stopped by a signal: %v, verdict %q; want true, %q", stopped, e.r.BrokerLoss.Verdict, verdict)
+			}
+		})
+	})
 }
 
 // A broker-loss that a gate stops has no baseline at all, and its run's notes describe none.
@@ -414,6 +690,7 @@ func TestBrokerLossAloneWhenTheSessionDoesNotOpen(t *testing.T) {
 // the session closes: another writer's records don't pile up, and are counted as foreign.
 func TestBrokerLossAloneSweepsTheMatcher(t *testing.T) {
 	judges(t, StepVerdict{Status: "pass"})
+	clusterShows(t, always(poll(0, all3, fullISR...)))
 	var s *session
 	pending := -1
 	opens(t, func(e *engine, ctx context.Context) (*session, error) {

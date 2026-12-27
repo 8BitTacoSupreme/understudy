@@ -7,6 +7,7 @@ import (
 	"io"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -452,7 +453,6 @@ func TestWatchBrokerLossLeaveBeforeTheConfirmation(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Type broker-loss when you are about to restart it: ",
-		"broker-loss: waiting up to 5 min for a broker to leave\n",
 		"broker-loss: broker 12 left (clock from the broker list, detected 0.0 s later)\n",
 		"broker-loss: broker 12 back after 6.0 s\n",
 		"broker-loss: every replayAs partition has its full ISR, 7.0 s after the leave\n",
@@ -460,6 +460,10 @@ func TestWatchBrokerLossLeaveBeforeTheConfirmation(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("output %q lacks %q", out.String(), want)
 		}
+	}
+	// That line is the cue to restart a broker, and one is out already.
+	if strings.Contains(out.String(), "waiting up to") {
+		t.Errorf("output %q waits for a broker that has left", out.String())
 	}
 }
 
@@ -995,12 +999,19 @@ const asks = "Type broker-loss when you are about to restart it: "
 
 // livePolls polls every second from now: broker 12 is out of the cluster from left until back.
 func livePolls(t *testing.T, left, back time.Duration) <-chan brokerPoll {
+	return livePollsOf(t, func(d time.Duration) brokerPoll {
+		if d >= left && d < back {
+			return poll(0, no12, short12...)
+		}
+		return poll(0, all3, fullISR...)
+	})
+}
+
+// livePollsOf polls every second from now, and reads what at gives for the time since.
+func livePollsOf(t *testing.T, at func(time.Duration) brokerPoll) <-chan brokerPoll {
 	start := time.Now()
 	polls, stop := pollEvery(t.Context(), func(context.Context) brokerPoll {
-		p := poll(0, all3, fullISR...)
-		if d := time.Since(start); d >= left && d < back {
-			p = poll(0, no12, short12...)
-		}
+		p := at(time.Since(start))
 		p.At = time.Now()
 		return p
 	})
@@ -1249,10 +1260,104 @@ func TestWatchBrokerLossNeverAsksAgainAfterALeave(t *testing.T) {
 				_ = typed.Close() // no answer
 			}()
 			bl, f, w := &BrokerLoss{}, blFacts(), newWatch(ptr(12), all3, 240*time.Second)
-			if e.watchBrokerLoss(t.Context(), nil, polls, bl, f, w) || f.NotRun != "no answer at the prompt" {
-				t.Errorf("not run %q; want no answer at the prompt", f.NotRun)
+			if want := "no answer at the prompt; broker 12 was out of the cluster"; e.watchBrokerLoss(t.Context(), nil, polls, bl, f, w) || f.NotRun != want {
+				t.Errorf("not run %q; want %q", f.NotRun, want)
 			}
 		})
+	})
+}
+
+// stamped keeps each write, after the second it came in. The prompt's question takes slow to write,
+// as on a terminal that is held up.
+type stamped struct {
+	mu     sync.Mutex
+	start  time.Time
+	slow   time.Duration
+	writes []string
+}
+
+func (o *stamped) Write(p []byte) (int, error) {
+	if strings.Contains(string(p), asks) {
+		time.Sleep(o.slow)
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.writes = append(o.writes, fmt.Sprintf("%v %s", time.Since(o.start), p))
+	return len(p), nil
+}
+
+// The line that says a broker has left is worked out on every poll, and said again when it changes:
+// once the watch knows that the leave can't be judged, the line no longer asks for broker-loss. It
+// says so in the second the poll shows it. A line the prompt hasn't read yet is replaced, never
+// waited for. Nobody types, and the input closes at 20 s.
+func TestWatchBrokerLossSaysWhenALeaveCantBeMeasured(t *testing.T) {
+	const (
+		measure = " \nbroker-loss: broker 12 has left: don't restart another; type broker-loss if this is the restart to measure\n"
+		cant    = " \nbroker-loss: broker 12 has left: don't restart another; this run can't measure it\n"
+	)
+	whole, one, two := poll(0, all3, fullISR...), poll(0, no12, short12...), poll(0, []int32{11}, short12...)
+	then := func(p brokerPoll, from time.Duration, q brokerPoll, from2 time.Duration, r brokerPoll) func(time.Duration) brokerPoll {
+		return func(d time.Duration) brokerPoll {
+			switch {
+			case d < from:
+				return p
+			case d < from2:
+				return q
+			}
+			return r
+		}
+	}
+	for _, c := range []struct {
+		name string
+		at   func(time.Duration) brokerPoll
+		slow time.Duration
+		said []string
+	}{
+		{"one broker leaves", then(whole, 3*time.Second, one, time.Hour, one), 0, []string{"3s" + measure}},
+		{"a second leaves later", then(whole, 3*time.Second, one, 6*time.Second, two), 0, []string{"3s" + measure, "6s" + cant}},
+		{"two leave at once", then(whole, 3*time.Second, two, time.Hour, two), 0, []string{"3s" + cant}},
+		// The last good poll is at 4 s, so the gap is over 5 s at the poll at 10 s.
+		{"no good poll for over 5 s after the leave", then(whole, 3*time.Second, one, 5*time.Second, failedPoll(0)), 0, []string{"3s" + measure, "10s" + cant}},
+		{"no good poll for 9 s before the leave", then(whole, time.Second, failedPoll(0), 9*time.Second, one), 0, []string{"9s" + cant}},
+		{"a second leaves before the first line is read", then(whole, 3*time.Second, one, 6*time.Second, two), 8 * time.Second, []string{"8s" + cant}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				terminal, typed := io.Pipe()
+				time.AfterFunc(20*time.Second, func() { _ = typed.Close() })
+				out := &stamped{start: time.Now(), slow: c.slow}
+				e := blEngine(out, Options{Prompt: terminal})
+				bl, f, w := &BrokerLoss{}, blFacts(), newWatch(ptr(12), all3, 240*time.Second)
+				if want := "no answer at the prompt; broker 12 was out of the cluster"; e.watchBrokerLoss(t.Context(), nil, livePollsOf(t, c.at), bl, f, w) || f.NotRun != want {
+					t.Errorf("not run %q; want %q", f.NotRun, want)
+				}
+				// Between the question and the newline that ends the prompt.
+				if n := len(out.writes); n < 2 || !slices.Equal(out.writes[1:n-1], c.said) {
+					t.Errorf("the prompt wrote %q; want the question, then %q", out.writes, c.said)
+				}
+			})
+		})
+	}
+}
+
+// A signal ends the 1x step too, so one that comes right after ctx was read, before anything is
+// asked, is still a signal and not a load that stopped. signalAt puts it in that gap.
+func TestWatchBrokerLossSignalBetweenItsReads(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		parent, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		step := make(chan error, 1)
+		signalled := 0
+		ctx := &signalAt{Context: parent, at: time.Now(), signal: func() {
+			signalled++
+			cancel()
+			step <- parent.Err()
+		}}
+		e := blEngine(io.Discard, Options{ConfirmBrokerLoss: true})
+		bl, f, w := &BrokerLoss{}, blFacts(), newWatch(ptr(12), all3, 240*time.Second)
+		if ran := e.watchBrokerLoss(ctx, step, livePolls(t, time.Hour, time.Hour), bl, f, w); ran || signalled != 1 || !f.Signal || f.NotRun != "" {
+			t.Errorf("ran %v, signalled %d times, signal %v, not run %q; want one signal, and only that", ran, signalled, f.Signal, f.NotRun)
+		}
 	})
 }
 

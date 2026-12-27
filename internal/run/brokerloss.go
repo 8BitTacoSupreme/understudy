@@ -355,16 +355,43 @@ func (w *watch) leave(p brokerPoll, gone []int32) {
 }
 
 // leaveLine is what the prompt says once a broker has left, in place of its question. It asks for
-// broker-loss only when typing it can measure this leave. That a broker was gone at the start, or
-// isn't the one asked for, never changes after the leave, and neither is judged (judgeBrokerLoss).
-func (w *watch) leaveLine() string {
+// broker-loss only when typing it can still measure this leave, as of the newest poll, at last: not
+// when the broker was gone at the start or isn't the one asked for, and not once another broker is
+// out too or there was no good poll for over maxPollGap, which can come later. judgeBrokerLoss
+// judges none of the four, and none of them is ever undone.
+func (w *watch) leaveLine(last time.Time) string {
 	switch {
 	case w.GoneAtStart: // first: "has left" isn't known of it
 		return fmt.Sprintf("broker-loss: broker %d was already out: don't restart another; this run can't measure it", w.Watched)
 	case w.WrongBroker:
 		return fmt.Sprintf("broker-loss: broker %d has left, not broker %d: don't restart another; this run can't measure it", w.Watched, *w.want)
+	case len(w.OtherLeft) > 0, max(w.LongestGap, last.Sub(w.lastGood)) > maxPollGap:
+		return fmt.Sprintf("broker-loss: broker %d has left: don't restart another; this run can't measure it", w.Watched)
 	}
 	return fmt.Sprintf("broker-loss: broker %d has left: don't restart another; type broker-loss if this is the restart to measure", w.Watched)
+}
+
+// notWhole is why p, a good poll before any leave, isn't of a whole cluster, or "". Every broker
+// preflight listed has to be in it: the watch counts a leave against that list, so one of them out
+// would be the leave at once. One that was out before preflight isn't on that list: the ISRs of the
+// partitions it holds are short.
+func (w *watch) notWhole(p brokerPoll) string {
+	gone, short := w.absent(p), p.short()
+	ids := make([]string, len(gone))
+	for i, id := range gone {
+		ids[i] = fmt.Sprint(id)
+	}
+	switch {
+	case len(gone) == 1:
+		return "broker " + ids[0] + " is out of the cluster"
+	case len(gone) > 1:
+		return "brokers " + strings.Join(ids, ", ") + " are out of the cluster"
+	case short == 1:
+		return "the ISR is short on 1 replayAs partition"
+	case short > 1:
+		return "the ISR is short on " + Thousands(int64(short)) + " replayAs partitions"
+	}
+	return ""
 }
 
 // recovered: the watched broker left, and one poll since found it listed with full ISR.
@@ -403,7 +430,8 @@ func (e *engine) newBrokerLoss() (*BrokerLoss, brokerLossFacts) {
 // brokerLoss runs broker-loss on the run's session, after keep-up's ladder or alone, and fills
 // e.r.BrokerLoss: a 1x baseline, checked when there was no ladder (baselineHealth), the operator's
 // confirmation, the wait for a broker to leave, the event to full ISR or the limit, and a tail,
-// all on one 1x step; then the verdict. stopped is true when a signal ended it.
+// all on one 1x step; then the verdict. stopped is true when a signal came before it was over: it
+// may have ended only the wait for the step's sends, and then a not-run verdict keeps its reason.
 func (e *engine) brokerLoss(ctx context.Context, s *session) (stopped bool) {
 	r := e.r
 	bl, f := e.newBrokerLoss()
@@ -436,12 +464,13 @@ func (e *engine) brokerLoss(ctx context.Context, s *session) (stopped bool) {
 	bl.Status, bl.Verdict, bl.Reasons = judgeBrokerLoss(f)
 	bl.record(f, w)
 	e.logf("broker-loss: %s", bl.Verdict)
-	return f.Signal
+	return f.Signal || ctx.Err() != nil
 }
 
 // brokerLossPhases runs the baseline, then the prompt, wait and event (watchBrokerLoss), then
 // the tail, on one 1x step that it ends and waits for on every way out. Without a ladder the
-// baseline has to pass keep-up's check first (baselineHealth). A signal before the
+// baseline has to pass keep-up's check first (baselineHealth), and the cluster has to be whole
+// right before the prompt (clusterWhole). A signal before the
 // tail sets f.Signal (brokerLoss reads one in the tail from ctx), a replay error f.Err, and a
 // reason not to run f.NotRun.
 func (e *engine) brokerLossPhases(ctx context.Context, s *session, bl *BrokerLoss, f *brokerLossFacts, w *watch) {
@@ -494,15 +523,21 @@ func (e *engine) brokerLossPhases(ctx context.Context, s *session, bl *BrokerLos
 		}
 	}
 
-	// Prompt, wait and event, polled from the prompt on.
-	polls, stopPolls := pollEvery(ctx, metadataPoller(cl, e.topics))
+	// Prompt, wait and event, polled from the prompt on, or from the last check before it.
+	polls, stopPolls := pollEvery(ctx, brokerLossPoller(cl, e.topics))
 	defer stopPolls()
+	if e.r.KeepUp == nil && !e.clusterWhole(ctx, stepDone, polls, f, w) {
+		return
+	}
 	if !e.watchBrokerLoss(ctx, stepDone, polls, bl, f, w) {
 		return
 	}
 	stopPolls()
 	e.brokerLossTail(ctx, bl)
 }
+
+// brokerLossPoller is metadataPoller: a test replaces it to say what broker-loss's polls read.
+var brokerLossPoller = metadataPoller
 
 // judgeBaseline is judge: a test replaces it to give baselineHealth a verdict.
 var judgeBaseline = judge
@@ -519,8 +554,8 @@ func notHealthy(v StepVerdict) string {
 // operator isn't asked to restart a broker of a cluster that isn't healthy at 1x. It waits for the
 // baseline minute's last scrape, makes the minute the run's measured window, and judges it as
 // keep-up judges a step, with step, the 1x step's result, as the step's error. It returns why
-// broker-loss doesn't run, or "". A signal ends its wait, with "": watchBrokerLoss reads the
-// signal before it asks.
+// broker-loss doesn't run, or "". A signal ends its wait, with "": clusterWhole reads the signal
+// before anything is asked.
 func (e *engine) baselineHealth(ctx context.Context, s *session, step chan error, started, end time.Time) (notRun string) {
 	select {
 	case <-ctx.Done():
@@ -540,6 +575,63 @@ func (e *engine) baselineHealth(ctx context.Context, s *session, step chan error
 	e.logf("broker-loss: baseline %s, landed %d / sent %d / scheduled %d, ack p99 %.1f ms, E2E p99 %s%s", v.Status,
 		st.Send.Acked, st.Send.Sent, st.Send.Scheduled, st.Send.Ack.P99, p99String(st.E2E.E2E), reasonsString(v.Reasons))
 	return notHealthy(v)
+}
+
+// clusterWhole is the last check before broker-loss alone asks for a restart, or waits for one that
+// was confirmed ahead: the last scrape the baseline was judged by is seconds old by then, and with a
+// broker out already a restart takes a second one down. It reads polls until a good one, which has
+// to be of a whole cluster (notWhole) and is then the watch's first. If it isn't, or none comes
+// within maxPollGap, it returns false with f.NotRun; also when mayAsk says that broker-loss is over.
+func (e *engine) clusterWhole(ctx context.Context, step chan error, polls <-chan brokerPoll, f *brokerLossFacts, w *watch) bool {
+	for began := time.Now(); ; {
+		var p brokerPoll
+		select {
+		case <-ctx.Done():
+		case err := <-step:
+			step <- err // for mayAsk
+		case p = <-polls:
+		}
+		if !e.mayAsk(ctx, step, f) {
+			return false
+		}
+		if p.Err == nil {
+			if f.NotRun = w.notWhole(p); f.NotRun != "" {
+				return false
+			}
+			w.add(p)
+			return true
+		}
+		w.add(p) // only counted
+		if p.At.Sub(began) >= maxPollGap {
+			f.NotRun = fmt.Sprintf("no metadata read succeeded in %s: %v", Span(maxPollGap), p.Err)
+			return false
+		}
+	}
+}
+
+// mayAsk is false, and broker-loss is over, once a signal came (f.Signal) or the 1x load is gone
+// (f.NotRun): nothing is asked of the operator then. It reads step before ctx, as baselineHealth
+// does: a step that a signal ended is then always seen with the signal.
+func (e *engine) mayAsk(ctx context.Context, step chan error, f *brokerLossFacts) bool {
+	ended, err := stepEnded(step)
+	if ctx.Err() != nil {
+		f.Signal = true
+		return false
+	}
+	if ended {
+		return e.loadLost(f, err)
+	}
+	return true
+}
+
+// loadLost ends broker-loss, with false: the 1x step is over, with err, and no broker has left.
+func (e *engine) loadLost(f *brokerLossFacts, err error) bool {
+	f.NotRun = "the 1× load stopped before a broker left"
+	if err != nil {
+		f.NotRun += ": " + err.Error()
+	}
+	e.logf("broker-loss: the 1x load has stopped: don't restart a broker")
+	return false
 }
 
 // measured makes st's window the run's measured window, as observe's is.
@@ -645,7 +737,7 @@ func pollEvery(ctx context.Context, poll func(context.Context) brokerPoll) (poll
 // step is the 1x step's result, or nil: until a broker leaves, its end stops broker-loss, with
 // the prompt withdrawn, so nobody is asked to restart a broker while no load is running. It
 // stays in step for awaitStep. A leave while the prompt is up goes to the prompt, which says so
-// at once, as it still asks for a restart.
+// at once, as it still asks for a restart, and again when what it says of the leave changes.
 // It returns true when the event ended (full ISR or the limit); false when a signal stopped it
 // (f.Signal) or there was nothing to watch (f.NotRun).
 func (e *engine) watchBrokerLoss(ctx context.Context, step chan error, polls <-chan brokerPoll, bl *BrokerLoss, f *brokerLossFacts, w *watch) bool {
@@ -665,23 +757,9 @@ func (e *engine) watchBrokerLoss(ctx context.Context, step chan error, polls <-c
 		last, good = p.At, good || p.Err == nil
 		operate()
 	}
-	// lost ends broker-loss: the 1x step is over, with err, and no broker has left.
-	lost := func(err error) bool {
-		f.NotRun = "the 1× load stopped before a broker left"
-		if err != nil {
-			f.NotRun += ": " + err.Error()
-		}
-		e.logf("broker-loss: the 1x load has stopped: don't restart a broker")
-		return false
-	}
 
-	// Nothing is asked of the operator once a signal came or the load is gone.
-	if ctx.Err() != nil {
-		f.Signal = true
+	if !e.mayAsk(ctx, step, f) {
 		return false
-	}
-	if ended, err := stepEnded(step); ended {
-		return lost(err)
 	}
 
 	// Prompt.
@@ -692,13 +770,13 @@ func (e *engine) watchBrokerLoss(ctx context.Context, step chan error, polls <-c
 		err        error
 	}
 	answered := make(chan answer, 1)
-	left := make(chan string, 1) // sent once, and never blocks: the prompt may be over
+	left := make(chan string, 1) // one line, the newest: the prompt may be busy, or over
 	go func() {
 		by, notRun, err := confirmBrokerLoss(pctx, e.o.Out, e.o.Prompt, e.r.Cluster, f.Want, left, e.o.ConfirmBrokerLoss, brokerLossAnswerWait)
 		answered <- answer{by, notRun, err}
 	}()
 	var a answer
-	said := false
+	said := "" // the last line sent on left
 	for asked := true; asked; {
 		select {
 		case p := <-polls:
@@ -712,17 +790,23 @@ func (e *engine) watchBrokerLoss(ctx context.Context, step chan error, polls <-c
 				continue
 			}
 			withdraw()
-			<-answered // so nothing is asked after lost's line
+			<-answered // so nothing is asked after loadLost's line
 			if ctx.Err() != nil {
 				f.Signal = true
 				return false
 			}
-			return lost(err)
+			return e.loadLost(f, err)
 		}
 		// The prompt says it, not this loop: written from here, it could come before the question.
-		if w.Left && !said {
-			left <- w.leaveLine()
-			said = true
+		if w.Left {
+			if line := w.leaveLine(last); line != said {
+				select {
+				case <-left: // not read yet, and no longer true
+				default:
+				}
+				left <- line // never blocks: only this loop sends
+				said = line
+			}
 		}
 	}
 	if a.err != nil || ctx.Err() != nil {
@@ -731,13 +815,19 @@ func (e *engine) watchBrokerLoss(ctx context.Context, step chan error, polls <-c
 	}
 	if a.notRun != "" {
 		f.NotRun = a.notRun
+		if w.Left {
+			f.NotRun += fmt.Sprintf("; broker %d was out of the cluster", w.Watched)
+		}
 		return false
 	}
 	bl.ConfirmedAt, bl.ConfirmedBy = time.Now().UTC(), a.by
 
-	// Wait: a leave read before the confirmation counts.
+	// Wait: a leave read before the confirmation counts. The line is the cue to restart a broker,
+	// so it isn't printed with one out.
 	wait := e.leaveWait()
-	e.logf("broker-loss: waiting up to %s for a broker to leave", Span(wait))
+	if !w.Left {
+		e.logf("broker-loss: waiting up to %s for a broker to leave", Span(wait))
+	}
 	op = e.o.BrokerLossOperator
 	operate()
 	for logged := bl.ConfirmedAt; !w.Left; {
@@ -753,7 +843,7 @@ func (e *engine) watchBrokerLoss(ctx context.Context, step chan error, polls <-c
 				f.Signal = true
 				return false
 			}
-			return lost(err)
+			return e.loadLost(f, err)
 		}
 		if w.Left {
 			break
