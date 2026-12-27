@@ -51,15 +51,19 @@ func TestRecordedSourceRefusesAnotherSource(t *testing.T) {
 }
 
 // What a rerun reports and doesn't refuse: the read load moving off the target (or, under
-// two keys for one cluster, staying on it), other connection settings, and other target
+// another key for one cluster, staying on it), other connection settings, and other target
 // partition counts, in that order.
 func TestRerunNotes(t *testing.T) {
 	const (
 		readLoadGone  = "the original read and wrote lab; this rerun reads lab and writes lab2, so the read load is no longer on the target"
 		readLoadStays = "the original read and wrote lab; this rerun reads lab and writes lab2; both keys reach cluster c1, so the reads are still load on the target"
+		twoKeysGone   = "the original read and wrote one cluster, src-cl and lab; this rerun reads src-cl and writes lab2, so the read load is no longer on the target"
+		twoKeysStays  = "the original read and wrote one cluster, src-cl and lab; this rerun reads src-cl and writes lab2; both keys reach cluster c1, so the reads are still load on the target"
+		repointed     = "the original read and wrote lab; this rerun reads lab and writes lab, so the read load is no longer on the target"
 		hashLab       = "the target's connection settings differ from the original's: cluster lab hashes to bbbbbbbbbbbb, the original's cluster lab to aaaaaaaaaaaa"
 		hashLab2      = "the target's connection settings differ from the original's: cluster lab2 hashes to bbbbbbbbbbbb, the original's cluster lab to aaaaaaaaaaaa"
-		partitions    = "replayAs topic orders-replay has 6 partitions; the original's had 3: the same records go in the same order, but a record with no key lands where the sticky partitioner puts it"
+		partitions    = "replayAs topic orders-replay has 6 partitions; the original's had 3: the same records go in the same order within each source partition, but can land on other target partitions than in the original, keyed ones included"
+		fewer         = "replayAs topic orders-replay has 3 partitions; the original's had 6: the same records go in the same order within each source partition, but can land on other target partitions than in the original, keyed ones included"
 		same, other   = "aaaaaaaaaaaaZZ", "bbbbbbbbbbbbZZ"
 	)
 	recorded := []replay.Route{{Source: "orders", Target: "orders-replay", SourcePartitions: 3, TargetPartitions: 3, KeepPartition: true}}
@@ -67,6 +71,8 @@ func TestRerunNotes(t *testing.T) {
 	cases := []struct {
 		name         string
 		origSource   string // the original's replay.source_cluster; the original wrote lab
+		origSame     bool   // the original's replay.same_cluster
+		origRoutes   []replay.Route
 		source       string // this rerun's source.cluster, pinned to origSource
 		target       string
 		hash         string
@@ -74,17 +80,25 @@ func TestRerunNotes(t *testing.T) {
 		routes       []replay.Route
 		want         []string
 	}{
-		{"the same target, hash and routes", "lab", "lab", "lab", same, "c1", "c1", recorded, nil},
-		{"another target cluster", "lab", "lab", "lab2", same, "c1", "c2", recorded, []string{readLoadGone}},
-		{"another key for the same cluster", "lab", "lab", "lab2", same, "c1", "c1", recorded, []string{readLoadStays}},
-		{"an original that read another cluster", "src-cl", "src-cl", "lab2", same, "c0", "c2", recorded, nil},
-		{"other connection settings", "lab", "lab", "lab", other, "c1", "c1", recorded, []string{hashLab}},
-		{"other target partitions", "lab", "lab", "lab", same, "c1", "c1", six, []string{partitions}},
-		{"all three", "lab", "lab", "lab2", other, "c1", "c2", six, []string{readLoadGone, hashLab2, partitions}},
+		{"the same target, hash and routes", "lab", true, recorded, "lab", "lab", same, "c1", "c1", recorded, nil},
+		{"another target cluster", "lab", true, recorded, "lab", "lab2", same, "c1", "c2", recorded, []string{readLoadGone}},
+		{"another key for the same cluster", "lab", true, recorded, "lab", "lab2", same, "c1", "c1", recorded, []string{readLoadStays}},
+		{"the original's key now names another cluster", "lab", true, recorded, "lab", "lab", same, "c1", "c2", recorded, []string{repointed}},
+		{"two keys for one cluster, rerun on another cluster", "src-cl", true, recorded, "src-cl", "lab2", same, "c1", "c2", recorded, []string{twoKeysGone}},
+		{"two keys for one cluster, rerun on a third key for it", "src-cl", true, recorded, "src-cl", "lab2", same, "c1", "c1", recorded, []string{twoKeysStays}},
+		{"two keys for one cluster, rerun on its own keys", "src-cl", true, recorded, "src-cl", "lab", same, "c1", "c1", recorded, nil},
+		{"two keys for one cluster, rerun onto its source key", "src-cl", true, recorded, "src-cl", "src-cl", same, "c1", "c1", recorded, nil},
+		{"an original that read another cluster", "src-cl", false, recorded, "src-cl", "lab2", same, "c0", "c2", recorded, nil},
+		{"two clusters under one key", "lab", false, recorded, "lab", "lab2", same, "c0", "c2", recorded, nil},
+		{"two clusters, rerun on a third key for the source's", "src-cl", false, recorded, "src-cl", "lab2", same, "c0", "c0", recorded, nil},
+		{"other connection settings", "lab", true, recorded, "lab", "lab", other, "c1", "c1", recorded, []string{hashLab}},
+		{"other target partitions", "lab", true, recorded, "lab", "lab", same, "c1", "c1", six, []string{partitions}},
+		{"a target count now equal to the source's", "lab", true, six, "lab", "lab", same, "c1", "c1", recorded, []string{fewer}},
+		{"all three", "lab", true, recorded, "lab", "lab2", other, "c1", "c2", six, []string{readLoadGone, hashLab2, partitions}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			rr := &Rerun{Cluster: "lab", ClusterHash: same, Replay: &ReplayInfo{SourceCluster: c.origSource, Routes: recorded}}
+			rr := &Rerun{Cluster: "lab", ClusterHash: same, Replay: &ReplayInfo{SourceCluster: c.origSource, SameCluster: c.origSame, Routes: c.origRoutes}}
 			cfg := &config.Config{}
 			cfg.Source.Cluster, cfg.Target.Cluster = c.source, c.target
 			got := rerunNotes(rr, cfg, c.hash, c.srcID, c.dstID, c.routes)

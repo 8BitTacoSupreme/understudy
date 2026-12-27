@@ -89,8 +89,8 @@ A run that aborted or failed after preflight can be rerun, because its window an
 - **The source** is pinned to `replay.source_cluster`, the recorded resolved source key. It does not follow `--cluster`. The key must exist in the current config, or the rerun is refused naming it.
 - **Loading.** The current config is loaded with `config.Load`, as `run` loads it, so its own fields must be valid. Then the overlay is applied, `source.cluster` is pinned, and `WithCluster(<target>)` is called. That surfaces the pinned clusters' unset variables and rechecks replay-into-source.
 - **The test hash.** The overlaid config's `Hash()` must equal `test_hash`, or the rerun is refused ("the recorded test hashes to X with this build; the folder says Y"). A panic while hashing a hand-edited config becomes a refusal, as in `report`.
-- **Read load moves.** When the original read and wrote the same cluster and `--cluster` names another, the rerun reports: "the original read and wrote <src>; this rerun reads <src> and writes <tgt>, so the read load is no longer on the target." It is reported, not refused.
-- **Partition counts.** When the target's partition counts differ from the recorded `routes`, the rerun reports it. Null-key records then land by the sticky partitioner. So "exactly" covers what is sent and in what order, not which target partition a null-key record lands in.
+- **Read load moves.** When the original read and wrote one cluster (the recorded `replay.same_cluster`, under one key or two) and the rerun writes to another, it reports "the original read and wrote <was>; this rerun reads <src> and writes <tgt>, so the read load is no longer on the target"; under a third key for that same cluster it reports that the reads are still load on the target. It is reported, not refused.
+- **Partition counts.** When the target's partition counts differ from the recorded `routes`, the rerun reports it: records, keyed ones included, can then land on other target partitions than in the original. So "exactly" covers what is sent and its order within each source partition, not which target partition a record lands in.
 - **A pinned broker.** If `tests.brokerLoss.broker` names a broker that isn't on the new target, preflight's broker-loss check fails, as it would for `run`. The id is part of the hash.
 - **Live source check.** At preflight, the source cluster's live ID must equal `replay.source_cluster_id`, or the rerun is refused ("the recorded window belongs to cluster X; source <key> is cluster Y").
 - **Cluster hash.** The target's `cluster_hash` may differ, and that is reported, not refused. It's how `--cluster` and a changed connection show up.
@@ -182,7 +182,7 @@ Nothing is skipped, and nothing confirmed earlier carries over.
 
 - **B1.** The known answer asserts each event's `records` equal. The step totals are only held to a band, because the per-second buckets aren't deterministic.
 - **B2.** Jitter on with no recorded seed is refused (D3).
-- **B3.** A change in target partition counts is reported, not refused. "Exactly" covers what is sent, not the target partition of a null-key record (D4).
+- **B3.** A change in target partition counts is reported, not refused. "Exactly" covers what is sent, not the target partition a record lands in, keyed or not (D4).
 - **B4.** A read load that moves off the target under `--cluster` is reported (D4).
 - **B5.** Loading order: `Load` the current config, overlay, pin the source, then `WithCluster` (D4).
 - **B6.** Schema 13 records source topic IDs and checks them. Compaction inside a range is a stated limit (D5).

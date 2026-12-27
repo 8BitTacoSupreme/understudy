@@ -26,9 +26,14 @@ internal/run/rerun.go	if src.ClusterID != rp.SourceClusterID {	if false {	./inte
 internal/run/rerun.go	if !slices.Equal(rec, now) {	if false {	./internal/run/	unit	-run ^TestRecordedSourceRefusesAnotherSource$
 internal/run/rerun.go	; t.ID != id {	; false {	./internal/run/	unit	-run ^TestRecordedSourceRefusesAnotherSource$
 internal/run/rerun.go	; !slices.Equal(ps, t.Partitions) {	; false {	./internal/run/	unit	-run ^TestRecordedSourceRefusesAnotherSource$
-internal/run/rerun.go	rr.Replay.SourceCluster == rr.Cluster &&	true &&	./internal/run/	unit	-run ^TestRerunNotes$
-internal/run/rerun.go	&& tgt != rr.Cluster {	&& true {	./internal/run/	unit	-run ^TestRerunNotes$
+internal/run/rerun.go	if rr.Replay.SameCluster {	if true {	./internal/run/	unit	-run ^TestRerunNotes$
+internal/run/rerun.go	if rr.Replay.SameCluster {	if false {	./internal/run/	unit	-run ^TestRerunNotes$
+internal/run/rerun.go	if rr.Replay.SourceCluster != rr.Cluster {	if false {	./internal/run/	unit	-run ^TestRerunNotes$
+internal/run/rerun.go	if rr.Replay.SourceCluster != rr.Cluster {	if true {	./internal/run/	unit	-run ^TestRerunNotes$
+internal/run/rerun.go	rr.Replay.SourceCluster, rr.Cluster)	rr.Cluster, rr.Replay.SourceCluster)	./internal/run/	unit	-run ^TestRerunNotes$
 internal/run/rerun.go	if srcID != dstID {	if srcID == dstID {	./internal/run/	unit	-run ^TestRerunNotes$
+internal/run/rerun.go	tgt != rr.Cluster && tgt != src {	tgt != src {	./internal/run/	unit	-run ^TestRerunNotes$
+internal/run/rerun.go	tgt != rr.Cluster && tgt != src {	tgt != rr.Cluster {	./internal/run/	unit	-run ^TestRerunNotes$
 internal/run/rerun.go	if clusterHash != rr.ClusterHash {	if false {	./internal/run/	unit	-run ^TestRerunNotes$
 internal/run/rerun.go	if old.Source == rt.Source && old.TargetPartitions != rt.TargetPartitions {	if false {	./internal/run/	unit	-run ^TestRerunNotes$
 internal/run/rerun.go	tgt, clusterHash[:12], rr.Cluster	tgt, clusterHash, rr.Cluster	./internal/run/	unit	-run ^TestRerunNotes$

@@ -41,11 +41,15 @@ func recordedSource(rp *ReplayInfo, srcKey string, src *kadmin.Cluster) error {
 func rerunNotes(rr *Rerun, cfg *config.Config, clusterHash, srcID, dstID string, routes []replay.Route) []string {
 	src, tgt := cfg.SourceCluster(), cfg.Target.Cluster
 	var out []string
-	if rr.Replay.SourceCluster == rr.Cluster && tgt != rr.Cluster {
+	if rr.Replay.SameCluster {
+		was := rr.Cluster
+		if rr.Replay.SourceCluster != rr.Cluster {
+			was = fmt.Sprintf("one cluster, %s and %s", rr.Replay.SourceCluster, rr.Cluster)
+		}
 		if srcID != dstID {
-			out = append(out, fmt.Sprintf("the original read and wrote %s; this rerun reads %s and writes %s, so the read load is no longer on the target", rr.Cluster, src, tgt))
-		} else {
-			out = append(out, fmt.Sprintf("the original read and wrote %s; this rerun reads %s and writes %s; both keys reach cluster %s, so the reads are still load on the target", rr.Cluster, src, tgt, dstID))
+			out = append(out, fmt.Sprintf("the original read and wrote %s; this rerun reads %s and writes %s, so the read load is no longer on the target", was, src, tgt))
+		} else if tgt != rr.Cluster && tgt != src {
+			out = append(out, fmt.Sprintf("the original read and wrote %s; this rerun reads %s and writes %s; both keys reach cluster %s, so the reads are still load on the target", was, src, tgt, dstID))
 		}
 	}
 	if clusterHash != rr.ClusterHash {
@@ -54,7 +58,7 @@ func rerunNotes(rr *Rerun, cfg *config.Config, clusterHash, srcID, dstID string,
 	for _, rt := range routes {
 		for _, old := range rr.Replay.Routes {
 			if old.Source == rt.Source && old.TargetPartitions != rt.TargetPartitions {
-				out = append(out, fmt.Sprintf("replayAs topic %s has %d partitions; the original's had %d: the same records go in the same order, but a record with no key lands where the sticky partitioner puts it", rt.Target, rt.TargetPartitions, old.TargetPartitions))
+				out = append(out, fmt.Sprintf("replayAs topic %s has %d partitions; the original's had %d: the same records go in the same order within each source partition, but can land on other target partitions than in the original, keyed ones included", rt.Target, rt.TargetPartitions, old.TargetPartitions))
 			}
 		}
 	}
