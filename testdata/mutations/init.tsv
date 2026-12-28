@@ -394,9 +394,10 @@ internal/wizard/finish.go	run.Thousands(int64(done)), run.Thousands(int64(calls)
 internal/wizard/finish.go	CheckSameTraffic(windowLength, 1)	CheckSameTraffic(windowLength-1, 1)	./internal/wizard/	unit	-run ^TestThePeakIsFound$
 internal/wizard/finish.go	w.page.From, w.page.To = stamp(p.from), stamp(p.to)	w.page.From, w.page.To = stamp(p.to), stamp(p.from)	./internal/wizard/	unit	-run ^TestThePeakIsFound$
 internal/wizard/finish.go	fmt.Fprintln(w.o.Out, note)	_ = note	./internal/wizard/	unit	-run ^TestThePeakIsFound$
-internal/wizard/finish.go	p.lines(rs), notes, warnings)	p.lines(rs), notes[:0], warnings)	./internal/wizard/	unit	-run ^TestSearchWarnings$
-internal/wizard/finish.go	p.lines(rs), notes, warnings)	p.lines(rs), notes, warnings[:0])	./internal/wizard/	unit	-run ^TestSearchWarnings$
-internal/wizard/finish.go	p.lines(rs), notes, warnings)	warnings, p.lines(rs), notes)	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	p.lines(rs), unchecked, notes, warnings)	p.lines(rs), unchecked, notes[:0], warnings)	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	p.lines(rs), unchecked, notes, warnings)	p.lines(rs), unchecked, notes, warnings[:0])	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	p.lines(rs), unchecked, notes, warnings)	warnings, p.lines(rs), unchecked, notes)	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	p.lines(rs), unchecked, notes, warnings)	unchecked, p.lines(rs), notes, warnings)	./internal/wizard/	unit	-run ^TestWithoutREAD$
 internal/wizard/finish.go	.Offsets() == 0 {	.Offsets() < 0 {	./internal/wizard/	unit	-run ^TestSearchWarnings$
 internal/wizard/finish.go	["cleanup.policy"], "compact")	["cleanup.policy"], "compacted")	./internal/wizard/	unit	-run ^TestSearchWarnings$
 internal/wizard/finish.go	mirrored && configs[name]	(mirrored || true) && configs[name]	./internal/wizard/	unit	-run ^TestSearchWarnings$
@@ -416,10 +417,16 @@ internal/wizard/finish.go	searched := l.start.IsZero()	searched := true	./intern
 internal/wizard/finish.go	if len(w.unread) > 0 {\n\t\tvar names	if false {\n\t\tvar names	./internal/wizard/	unit	-run ^TestWithoutREAD$
 internal/wizard/finish.go	strings.Join(names, " and ")	strings.Join(names, ", ")	./internal/wizard/	unit	-run ^TestWithoutREAD$
 internal/wizard/finish.go	w.unread = append(w.unread, name)\n\t\t}\n	_ = name\n\t\t}\n	./internal/wizard/	unit	-run ^TestWithoutREAD$
-internal/wizard/finish.go	if len(w.unread) > 0 {\n\t\treturn nil, nil\n\t}\n\tfirst	if false {\n\t\treturn nil, nil\n\t}\n\tfirst	./internal/wizard/	unit	-run ^TestWithoutREAD$
+internal/wizard/finish.go	rs = maps.Clone(rs)\n	if len(w.unread) > 0 {\n\t\treturn nil, nil\n\t}\n\trs = maps.Clone(rs)\n	./internal/wizard/	unit	-run ^TestWithoutREAD$
+internal/wizard/finish.go	rs = maps.Clone(rs)\n	_ = maps.Clone(rs)\n	./internal/wizard/	unit	-run ^TestAGivenStart$
+internal/wizard/finish.go	delete(rs, name)\n\t}\n\tfor	_ = name\n\t}\n\tfor	./internal/wizard/	unit	-run ^TestWithoutREAD$
+internal/wizard/finish.go	for len(rs) > 0 {	for {	./internal/wizard/	unit	-run ^TestWithoutREAD$
+internal/wizard/finish.go	if !left {	if !left && false {	./internal/wizard/	unit	-run ^TestWithoutREAD$
+internal/wizard/finish.go	delete(rs, name)\n\t\t\t}\n	_ = name\n\t\t\t}\n	./internal/wizard/	unit	-run ^TestWithoutREAD$
+internal/wizard/finish.go	if len(rs) == asked {	if len(rs) < asked {\n\t\t\treturn nil, nil\n\t\t}\n\t\tif len(rs) == asked {	./internal/wizard/	unit	-run ^TestWithoutREAD$
 internal/wizard/finish.go	if !errors.Is(err, kerr.TopicAuthorizationFailed) {	if !errors.Is(err, kerr.TopicAuthorizationFailed) || true {	./internal/wizard/	unit	-run ^TestWithoutREAD$
 internal/wizard/finish.go	w.lacks(kadm.OpRead, name)\n	// nothing to do\n	./internal/wizard/	unit	-run ^TestWithoutREAD$
-internal/wizard/finish.go	w.c.firstRecords(ctx, replay.Ranges{name: rs[name]})	w.c.firstRecords(ctx, rs)	./internal/wizard/	unit	-run ^TestWithoutREAD$
+internal/wizard/finish.go	w.c.firstRecords(ctx, replay.Ranges{name: r})	w.c.firstRecords(ctx, func() replay.Ranges { _ = r; return rs }())	./internal/wizard/	unit	-run ^TestWithoutREAD$
 internal/wizard/finish.go	return true\n\t}\n\tall := true	return false\n\t}\n\tall := true	./internal/wizard/	unit	-run ^TestWithoutREAD$
 internal/wizard/finish.go	.Truncate(time.Second) // the same	.Truncate(time.Millisecond) // the same	./internal/wizard/	unit	-run ^TestAFailedSearch$
 internal/wizard/finish.go	err = fatal{err}	_ = fatal{err}	./internal/wizard/	unit	-run ^TestAFailedSearch$
@@ -432,7 +439,8 @@ internal/wizard/finish.go	case rs.Offsets() == 0:	case rs.Offsets() < 0:	./inter
 internal/wizard/finish.go	if !errors.Is(err, errNoRecords) {	if false {	./internal/wizard/	unit	-run ^TestAFailedSearch$
 internal/wizard/finish.go	newest = max(newest, o.Timestamp)	newest = min(newest, o.Timestamp)	./internal/wizard/	unit	-run ^TestAFailedSearch$
 internal/wizard/finish.go	if newest < 0 {	if false {	./internal/wizard/	unit	-run ^TestAFailedSearch$
-internal/wizard/finish.go	return nil, nil\n\t}\n\treturn nil, err\n	return nil, nil\n\t}\n\treturn nil, nil\n	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/finish.go	return nil, err // no topic is refused	return nil, nil // no topic is refused	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/finish.go	if len(rs) == asked {	if len(rs) == asked && false {	./internal/wizard/	unit	-run ^TestAFailedSearch$
 internal/wizard/finish.go	c = nil // unknown	_ = c // unknown	./internal/wizard/	unit	-run ^TestUnreadableConfigs$
 internal/wizard/finish.go	fmt.Fprintf(w.o.Err, "The configs	fmt.Fprintf(w.o.Out, "The configs	./internal/wizard/	unit	-run ^TestUnreadableConfigs$
 internal/wizard/peak.go	count(int(rs.Offsets()), "record"), rate(	run.Thousands(rs.Offsets())+" records", rate(	./internal/wizard/	unit	-run ^TestPeakLines$

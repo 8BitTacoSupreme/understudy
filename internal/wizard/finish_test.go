@@ -484,21 +484,21 @@ func TestAGivenStart(t *testing.T) {
 	log := aheadLog()
 	log[0][len(log[0])-1] = noon.Add(2 * time.Hour) // the search's warning, which nothing says here
 	for _, tc := range []struct {
-		name, start   string
-		change        func(*cluster)
-		warnings      []string
-		said, errored string
+		name, start string
+		change      func(*cluster)
+		warnings    []string
+		errored     string
 	}{
-		{"at a record stamped ahead", "2026-12-01T11:20:00Z", nil, []string{line}, "", ""},
-		{"in another zone", "2026-12-01T12:20:00+01:00", nil, []string{line}, "", ""},
+		{"at a record stamped ahead", "2026-12-01T11:20:00Z", nil, []string{line}, ""},
+		{"in another zone", "2026-12-01T12:20:00+01:00", nil, []string{line}, ""},
 		{"and the check fails", "2026-12-01T11:20:00Z", func(c *cluster) {
 			c.firstRecords = func(context.Context, replay.Ranges) (map[part][]time.Time, error) { return nil, errors.New("boom") }
-		}, nil, "", unchecked},
+		}, nil, unchecked},
 		{"without READ", "2026-12-01T11:20:00Z", func(c *cluster) {
 			c.rights = func(context.Context, string) ([]kadm.ACLOperation, error) {
 				return []kadm.ACLOperation{kadm.OpWrite}, nil
 			}
-		}, nil, `without READ on "orders", init can't check for records stamped ahead` + "\n", ""},
+		}, []string{`without READ on "orders", init can't check for records stamped ahead`}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := clusterOf(map[string]fakeLog{"orders": log})
@@ -516,68 +516,94 @@ func TestAGivenStart(t *testing.T) {
 				t.Errorf("warnings %q, want %q", got, tc.warnings)
 			}
 			_, said, _ := strings.Cut(out.String(), askPeak+": \n")
-			if want := tc.said + strings.Join(w.page.WindowNotes, "\n") + "\n"; said != want {
+			if want := strings.Join(w.page.WindowNotes, "\n") + "\n"; said != want {
 				t.Errorf("says %q, want %q: nothing is searched", said, want)
 			}
 		})
 	}
 }
 
+// Without READ on a topic, the others are checked all the same, and the file says which one isn't.
 func TestWithoutREAD(t *testing.T) {
-	const line = " init can't check for records stamped ahead\n"
-	unknown := ""
+	const line = " init can't check for records stamped ahead"
+	const night, morning = "2026-11-30T21:00:00Z", "2026-12-01T10:10:00Z" // the peaks of busyNight and aheadLog
+	boom := ""
 	for _, name := range []string{"orders", "payments", "bench.orders", "bench.payments"} {
-		unknown += fmt.Sprintf("The rights to topic %q can't be checked: boom\n", name)
+		boom += fmt.Sprintf("The rights to topic %q can't be checked: boom\n", name)
 	}
-	only := func(denied ...string) func(context.Context, string) ([]kadm.ACLOperation, error) {
+	type rights = func(context.Context, string) ([]kadm.ACLOperation, error)
+	only := func(others []kadm.ACLOperation, denied ...string) rights {
 		return func(_ context.Context, name string) ([]kadm.ACLOperation, error) {
 			if slices.Contains(denied, name) {
 				return []kadm.ACLOperation{kadm.OpDescribe}, nil
 			}
-			return []kadm.ACLOperation{kadm.OpDescribe, kadm.OpRead, kadm.OpWrite}, nil
+			return others, nil
 		}
+	}
+	every, unknown := []kadm.ACLOperation{kadm.OpDescribe, kadm.OpRead, kadm.OpWrite}, []kadm.ACLOperation(nil)
+	todo := func(names ...string) (all []string) {
+		for _, name := range names {
+			all = append(all, fmt.Sprintf("give the user READ on topic %q", name))
+		}
+		return all
+	}
+	var passed []string // aheadLog's false peaks
+	for _, from := range []string{"11:20", "11:15", "11:10"} {
+		passed = append(passed, "Passed over: the 20 min from 2026-12-01T"+from+":00Z, because orders[0] starts it with a record stamped 2026-12-01T11:20:00Z, "+
+			"and the next older one is stamped 2026-12-01T10:50:05Z: the search can't see that partition's traffic between the two.")
 	}
 	refusal := fmt.Errorf("reading the first records of the window: payments[0]: %w", kerr.TopicAuthorizationFailed)
 	for _, tc := range []struct {
 		name    string
-		rights  func(context.Context, string) ([]kadm.ACLOperation, error)
+		orders  fakeLog
+		rights  rights
 		refuses []string // topics, when their first records are read
-		reads   int      // of first records, 0 when READ is known to be missing
-		said    string
+		from    string
+		reads   []string // the topics of each read of first records
+		notes   []string // after the line on how long the window stays readable
 		todo    []string
 		errored string
 	}{
-		{"on one", only("payments"), nil, 0, `without READ on "payments",` + line, []string{`give the user READ on topic "payments"`}, ""},
-		{"on both", only("payments", "orders"), nil, 0, `without READ on "orders" and "payments",` + line,
-			[]string{`give the user READ on topic "orders"`, `give the user READ on topic "payments"`}, ""},
-		// The rights are unknown, and the read is refused: once for both, then once each.
-		{"found out", func(context.Context, string) ([]kadm.ACLOperation, error) { return nil, nil }, []string{"payments"}, 3,
-			`without READ on "payments",` + line, []string{`give the user READ on topic "payments"`}, ""},
-		{"not known", func(context.Context, string) ([]kadm.ACLOperation, error) { return nil, errors.New("boom") }, nil, 1, "", nil, unknown},
+		{"on one", busyNight(), only(every, "payments"), []string{"payments"}, night,
+			[]string{"orders"}, []string{`without READ on "payments",` + line}, todo("payments"), ""},
+		{"on one, and a false peak on the other", aheadLog(), only(every, "payments"), []string{"payments"}, morning,
+			slices.Repeat([]string{"orders"}, 4), append(slices.Clone(passed), `without READ on "payments",`+line), todo("payments"), ""},
+		{"on both", busyNight(), only(every, "payments", "orders"), []string{"payments", "orders"}, night,
+			nil, []string{`without READ on "orders" and "payments",` + line}, todo("orders", "payments"), ""},
+		// The rights are unknown, and the read is refused: for both, then for one of them. The other is read again.
+		{"found out", busyNight(), only(unknown), []string{"payments"}, night,
+			[]string{"orders payments", "orders", "payments", "orders"}, []string{`without READ on "payments",` + line}, todo("payments"), ""},
+		{"found out, and a false peak on the other", aheadLog(), only(unknown), []string{"payments"}, morning,
+			append([]string{"orders payments", "orders", "payments"}, slices.Repeat([]string{"orders"}, 4)...),
+			append(slices.Clone(passed), `without READ on "payments",`+line), todo("payments"), ""},
+		{"on one, and found out on the other", busyNight(), only(unknown, "payments"), []string{"payments", "orders"}, night,
+			[]string{"orders", "orders"}, []string{`without READ on "payments" and "orders",` + line}, todo("payments", "orders"), ""},
+		{"not known", busyNight(), func(context.Context, string) ([]kadm.ACLOperation, error) { return nil, errors.New("boom") }, nil, night,
+			[]string{"orders payments"}, nil, nil, boom},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c := clusterOf(map[string]fakeLog{"orders": busyNight(), "payments": busyNight(), "bench.orders": {nil, nil}, "bench.payments": {nil, nil}})
+			c := clusterOf(map[string]fakeLog{"orders": tc.orders, "payments": busyNight(), "bench.orders": make(fakeLog, len(tc.orders)), "bench.payments": {nil, nil}})
 			c.rights = tc.rights
-			reads, read := 0, c.firstRecords
+			var reads []string
+			read := c.firstRecords
 			c.firstRecords = func(ctx context.Context, rs replay.Ranges) (map[part][]time.Time, error) {
-				reads++
-				for name := range rs {
-					if slices.Contains(tc.refuses, name) {
-						return nil, refusal
-					}
+				names := slices.Sorted(maps.Keys(rs))
+				reads = append(reads, strings.Join(names, " "))
+				if slices.ContainsFunc(names, func(name string) bool { return slices.Contains(tc.refuses, name) }) {
+					return nil, refusal
 				}
 				return read(ctx, rs)
 			}
 			w, out, errs := connected(t, false, c, "orders,payments", "bench.orders", "bench.payments", "1")
 			err := through(w, 17)
-			if err != nil || errs.String() != tc.errored || w.page.From != "2026-11-30T21:00:00Z" {
-				t.Errorf("window from %q, %v, stderr %q; want 2026-11-30T21:00:00Z and %q", w.page.From, err, errs, tc.errored)
+			if err != nil || errs.String() != tc.errored || w.page.From != tc.from {
+				t.Errorf("window from %q, %v, stderr %q; want %s and %q", w.page.From, err, errs, tc.from, tc.errored)
 			}
-			if !slices.Equal(w.todo, tc.todo) || reads != tc.reads {
-				t.Errorf("to do %q after %d reads, want %q after %d", w.todo, reads, tc.todo, tc.reads)
+			if !slices.Equal(w.todo, tc.todo) || !slices.Equal(reads, tc.reads) {
+				t.Errorf("to do %q after reads of %q, want %q after %q", w.todo, reads, tc.todo, tc.reads)
 			}
-			if want := "searched 289 of 289 boundaries\n" + tc.said + "The window is "; !strings.Contains(out.String(), want) {
-				t.Errorf("says %q, want in it %q", out, want)
+			if got := afterReadable(t, w, out); !slices.Equal(got, tc.notes) {
+				t.Errorf("warnings\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(tc.notes, "\n"))
 			}
 		})
 	}

@@ -261,15 +261,16 @@ func (w *wizard) findPeak(ctx context.Context, l lookback, now time.Time) error 
 		return err
 	}
 
+	var unchecked []string
 	if len(w.unread) > 0 {
 		var names []string
 		for _, name := range w.unread {
 			names = append(names, fmt.Sprintf("%q", name))
 		}
-		fmt.Fprintf(w.o.Out, "without READ on %s, init can't check for records stamped ahead\n", strings.Join(names, " and "))
+		unchecked = []string{fmt.Sprintf("without READ on %s, init can't check for records stamped ahead", strings.Join(names, " and "))}
 	}
 	w.page.From, w.page.To = stamp(p.from), stamp(p.to)
-	w.page.WindowNotes = slices.Concat(p.lines(rs), notes, warnings)
+	w.page.WindowNotes = slices.Concat(p.lines(rs), unchecked, notes, warnings)
 	for _, note := range w.page.WindowNotes {
 		fmt.Fprintln(w.o.Out, note)
 	}
@@ -297,27 +298,36 @@ func (w *wizard) searchPeak(ctx context.Context, l lookback, now time.Time, keep
 	return pick(ctx, g, now, keep, w.firstRecords)
 }
 
-// firstRecords is the cluster's. Without READ on one of the topics it reads nothing, and nothing is
-// checked. A refusal shows that READ is missing where the broker didn't say it before: which topic
-// it is about is in no field, so each is then read by itself.
+// firstRecords is the cluster's, for the topics with READ: only those are checked. A refusal shows
+// that READ is missing where the broker didn't say it before: which topic it is about is in no
+// field, so each is then read by itself, and those that aren't refused once more.
 func (w *wizard) firstRecords(ctx context.Context, rs replay.Ranges) (map[part][]time.Time, error) {
-	if len(w.unread) > 0 {
-		return nil, nil
+	rs = maps.Clone(rs)
+	for _, name := range w.unread {
+		delete(rs, name)
 	}
-	first, err := w.c.firstRecords(ctx, rs)
-	if !errors.Is(err, kerr.TopicAuthorizationFailed) {
-		return first, err
-	}
-	for _, name := range w.sources {
-		if _, err := w.c.firstRecords(ctx, replay.Ranges{name: rs[name]}); errors.Is(err, kerr.TopicAuthorizationFailed) {
-			w.unread = append(w.unread, name)
-			w.lacks(kadm.OpRead, name)
+	for len(rs) > 0 {
+		first, err := w.c.firstRecords(ctx, rs)
+		if !errors.Is(err, kerr.TopicAuthorizationFailed) {
+			return first, err
+		}
+		asked := len(rs)
+		for _, name := range w.sources {
+			r, left := rs[name]
+			if !left {
+				continue
+			}
+			if _, err := w.c.firstRecords(ctx, replay.Ranges{name: r}); errors.Is(err, kerr.TopicAuthorizationFailed) {
+				w.unread = append(w.unread, name)
+				w.lacks(kadm.OpRead, name)
+				delete(rs, name)
+			}
+		}
+		if len(rs) == asked {
+			return nil, err // no topic is refused by itself
 		}
 	}
-	if len(w.unread) > 0 {
-		return nil, nil
-	}
-	return nil, err
+	return nil, nil
 }
 
 // orNewest adds the time of the newest record to errNoRecords, on brokers that can say it (R14).
