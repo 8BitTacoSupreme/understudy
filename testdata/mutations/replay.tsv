@@ -87,6 +87,8 @@ internal/replay/reader.go	if pt.lost(fp.FetchPartition) {	if false {	./internal/
 internal/replay/reader.go	fp.LogStartOffset > pt.next	fp.LogStartOffset >= 0	./internal/replay/	unit	-run ^TestReaderFailsWhenTheLogsStartPassedTheNextRecord$
 internal/replay/reader.go	fp.LogStartOffset > pt.next	fp.LogStartOffset >= pt.next	./internal/replay/	unit	-run ^TestReaderFailsWhenTheLogsStartPassedTheNextRecord$
 internal/replay/reader.go	fp.LogStartOffset > pt.next	(fp.LogStartOffset > pt.next || fp.LogStartOffset < 0)	./internal/replay/	unit	-run ^TestReaderFailsWhenTheLogsStartPassedTheNextRecord$
+internal/replay/reader.go	fp.LogStartOffset > pt.next	fp.LogStartOffset >= fp.Records[0].Offset	./internal/replay/	unit	-run ^TestReaderFailsWhenTheLogsStartPassedTheNextRecord$
+internal/replay/reader.go	return pt.next == pt.rg.Start && !pt.finished	return !pt.finished	./internal/replay/	unit	-run ^TestReaderFailsWhenTheLogsStartPassedTheNextRecord$
 internal/replay/reader.go	fp.Records[0].Offset > pt.next	fp.Records[0].Offset >= pt.next	./internal/replay/	unit	-run ^TestReaderFailsWhenTheLogsStartPassedTheNextRecord$
 internal/replay/reader.go	!pt.finished && fp.Records[0]	fp.Records[0]	./internal/replay/	unit	-run ^TestReaderFailsWhenTheLogsStartPassedTheNextRecord$
 internal/replay/reader.go	if len(fp.Records) == 0 {\n\t\treturn false	if len(fp.Records) == 0 {\n\t\treturn fp.LogStartOffset > pt.next	./internal/replay/	unit	-run ^TestReaderFailsWhenTheLogsStartPassedTheNextRecord$

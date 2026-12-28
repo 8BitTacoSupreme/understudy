@@ -309,18 +309,21 @@ func (pt *partition) take(cl *kgo.Client, recs []*kgo.Record) {
 	}
 }
 
-// lost reports whether the log dropped records this pass still needs, and fp starts after them.
-// The broker says so itself (OFFSET_OUT_OF_RANGE), except when a client's first metadata answer
-// for the topic is an error: franz-go then lists offsets, and moves a start below the log's
-// start up to it without an error. A gap that the log's start hasn't passed is compaction's or
-// a transaction marker's, and a broker that sends no log start gives -1.
+// lost reports whether the log dropped the first records this pass needs, and fp starts after
+// them. The broker says so itself (OFFSET_OUT_OF_RANGE), except when a client's first metadata
+// answer for the topic is an error: franz-go then lists offsets, and moves a start below the
+// log's start up to it without an error. It does that only before the partition's first record,
+// so only a pass's start is judged. Later, next can be behind franz-go's own position, at a
+// transaction marker or a compacted batch's tail, and the log's start can pass it with nothing
+// lost. A gap that the log's start hasn't passed is compaction's or a transaction marker's, and
+// a broker that sends no log start gives -1.
 func (pt *partition) lost(fp kgo.FetchPartition) bool {
 	if len(fp.Records) == 0 {
 		return false
 	}
 	pt.mu.Lock()
 	defer pt.mu.Unlock()
-	return !pt.finished && fp.Records[0].Offset > pt.next && fp.LogStartOffset > pt.next
+	return pt.next == pt.rg.Start && !pt.finished && fp.Records[0].Offset > pt.next && fp.LogStartOffset > pt.next
 }
 
 // state reports whether the partition is done or being fetched, and if fetched, how long

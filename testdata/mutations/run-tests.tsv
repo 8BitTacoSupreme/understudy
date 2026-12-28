@@ -241,6 +241,7 @@ internal/report/markdown.go	case unmeasured:	case !r.Config.KeepUpOn():	./intern
 cmd/understudy/main.go	 && !*ts.CatchUp.Enabled && 	 && 	./cmd/understudy/	unit	-run ^TestValidateSaysWhenBrokerLossRunsAlone$
 cmd/understudy/main.go	 && !*ts.NoLoss.Enabled:	:	./cmd/understudy/	unit	-run ^TestValidateSaysWhenBrokerLossRunsAlone$
 cmd/understudy/main.go	case cfg.Source.Mode == "mirror" && *ts.	case *ts.	./cmd/understudy/	unit	-run ^TestValidateSaysWhenBrokerLossRunsAlone$
+cmd/understudy/main.go	case cfg.Source.Mode == "mirror" && *ts.	case cfg.Source.Mode != "shadow" && *ts.	./cmd/understudy/	unit	-run ^TestValidateSaysWhenBrokerLossRunsAlone$
 cmd/understudy/main.go	plan := "keep-up off"	plan := fmt.Sprintf("keep-up %v × %d min after %d min warmup", ku.Multiples, *ku.StepMinutes, *ku.WarmupMinutes)	./cmd/understudy/	unit	-run ^TestValidateSaysWhenBrokerLossRunsAlone$
 cmd/understudy/main.go	cfg.KeepUpOn() && cd != nil	(cfg.KeepUpOn() || !*ts.BrokerLoss.Enabled) && cd != nil	./cmd/understudy/	unit	-run ^TestValidateSaysWhenBrokerLossRunsAlone$
 # With no broker gone, whichever was asked for, the note says nobody restarted one, and nothing of leadership.

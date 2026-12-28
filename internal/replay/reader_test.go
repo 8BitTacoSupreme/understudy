@@ -119,37 +119,42 @@ func poll(ps ...kgo.FetchPartition) kgo.Fetches {
 
 // NoResetOffset doesn't cover a client whose first metadata answer for the topic is an error:
 // franz-go then starts at the log's start without a word (partition.lost). A fetch that skips
-// the next record is that only when the log's start has passed it too.
+// the next record is that only at the pass's start, and when the log's start has passed it too.
 func TestReaderFailsWhenTheLogsStartPassedTheNextRecord(t *testing.T) {
-	const next = 10
+	const start = 10
 	for _, c := range []struct {
 		name     string
-		finished bool
+		took     []int64 // by this pass, before the fetch
 		logStart int64
 		offsets  []int64
 		lost     bool
 		queued   []int64
+		finished bool
 	}{
 		{name: "the log was cut past the next record", logStart: 12, offsets: []int64{12, 13}, lost: true},
+		{name: "the log was cut past the next record, and its first one left is compacted away", logStart: 11, offsets: []int64{12, 13}, lost: true},
 		{name: "a gap after the log's start: compaction or a marker", logStart: 3, offsets: []int64{12, 13}, queued: []int64{12, 13}},
-		{name: "a gap at the log's start", logStart: next, offsets: []int64{12, 13}, queued: []int64{12, 13}},
+		{name: "a gap at the log's start", logStart: start, offsets: []int64{12, 13}, queued: []int64{12, 13}},
 		{name: "the next record, fetched before the cut", logStart: 12, offsets: []int64{10, 11}, queued: []int64{10, 11}},
-		{name: "a finished partition", finished: true, logStart: 25, offsets: []int64{25}},
+		{name: "in mid-pass, markers at 15 and 16 that the log's start passed", took: []int64{10, 11, 12, 13, 14}, logStart: 17, offsets: []int64{17, 18},
+			queued: []int64{10, 11, 12, 13, 14, 17, 18}},
+		{name: "all read but a marker at the window's last offset, and the log's start passed it", took: []int64{10, 11, 12, 13, 14, 15, 16, 17, 18}, logStart: 20, offsets: []int64{20},
+			queued: []int64{10, 11, 12, 13, 14, 15, 16, 17, 18}, finished: true},
+		{name: "a finished partition", took: []int64{20}, logStart: 25, offsets: []int64{25}, finished: true}, // the first record past the window ends it
 		{name: "an empty fetch", logStart: 12},
 		{name: "a broker that sends no log start", logStart: -1, offsets: []int64{12, 13}, queued: []int64{12, 13}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			cl := offlineClient(t)
-			pt := newPartition(Range{Start: next, End: 20}, 10*recordOverhead)
-			if c.finished {
-				pt.take(cl, records(20)) // the first record past the window ends it
-			}
+			pt := newPartition(Range{Start: start, End: 20}, 10*recordOverhead)
+			pt.take(cl, records(c.took...))
+			next := pt.next
 			err := takeAll(cl, poll(fetched(0, c.logStart, c.offsets...)), map[string]map[int32]*partition{"t": {0: pt}})
 			if errors.Is(err, kerr.OffsetOutOfRange) != c.lost || (err != nil) != c.lost {
 				t.Errorf("next offset %d, log start %d, fetched %v: error %v; want a lost window: %v", next, c.logStart, c.offsets, err, c.lost)
 			}
-			if q := queued(pt); !reflect.DeepEqual(q, c.queued) {
-				t.Errorf("next offset %d, log start %d, fetched %v: queued %v; want %v", next, c.logStart, c.offsets, q, c.queued)
+			if q := queued(pt); !reflect.DeepEqual(q, c.queued) || pt.finished != c.finished {
+				t.Errorf("next offset %d, log start %d, fetched %v: queued %v, finished %v; want %v, %v", next, c.logStart, c.offsets, q, pt.finished, c.queued, c.finished)
 			}
 		})
 	}

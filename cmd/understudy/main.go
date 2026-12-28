@@ -188,7 +188,7 @@ func validate(args []string, stdout, stderr io.Writer) int {
 		topics = append(topics, t.Name)
 	}
 	ts, ku, cl := cfg.Tests, cfg.Tests.KeepUp, cfg.TargetCluster()
-	plan := "keep-up off" // and not broker-loss alone: no run takes that (Unsupported)
+	plan := "keep-up off" // and not broker-loss alone: with no test named, run refuses that (Unsupported)
 	switch {
 	case cfg.KeepUpOn():
 		plan = fmt.Sprintf("keep-up %v × %d min after %d min warmup", ku.Multiples, *ku.StepMinutes, *ku.WarmupMinutes)

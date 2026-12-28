@@ -938,8 +938,9 @@ func TestValidatePrintsEachEventInStepTime(t *testing.T) {
 
 // With keep-up off there is no ladder, and validate prints nothing about the events at each
 // multiple. It says "broker-loss alone" in the ladder's place only for a file that runs that:
-// broker-loss the only test on, in mirror mode. No run takes any other with keep-up off, and
-// validate says only that it is off. Catch-up and no-loss are on when the file leaves them out.
+// broker-loss the only test on, in mirror mode. With no test named, run refuses any other with
+// keep-up off, and validate says only that it is off. Catch-up and no-loss are on when the file
+// leaves them out.
 func TestValidateSaysWhenBrokerLossRunsAlone(t *testing.T) {
 	labWindow(t)
 	b, err := os.ReadFile("../../lab/m2-keepup.yaml")
@@ -967,14 +968,20 @@ func TestValidateSaysWhenBrokerLossRunsAlone(t *testing.T) {
 		{"keep-up off, catch-up left out", "mirror", "false", noNoLoss + brokerLoss, "keep-up off", 0, 1},
 		{"keep-up off, no-loss left out", "mirror", "false", noCatchUp + brokerLoss, "keep-up off", 0, 1},
 		{"broker-loss alone in shadow mode", "shadow", "false", noCatchUp + noNoLoss + brokerLoss, "keep-up off", 0, 1},
+		{"broker-loss alone in observe mode", "observe", "false", noCatchUp + noNoLoss + brokerLoss, "keep-up off", 0, 1},
 	} {
-		source := mirrorSource + event
-		if c.mode == "shadow" { // it tails live records, so it takes no window
+		source, replayAs, multiples := mirrorSource+event, "      replayAs: understudy.m2.replay\n", "[1, 2, 3, 5]"
+		switch c.mode {
+		case "shadow": // it tails live records, so it takes no window
 			source = "  conditions:\n" + event
+		case "observe": // it replays nothing, so it takes no window, conditions, replayAs or ladder
+			source, replayAs, multiples = "", "", "[1]"
 		}
 		body := string(b)
 		for _, r := range [][2]string{
 			{"  mode: mirror\n", "  mode: " + c.mode + "\n"},
+			{"      replayAs: understudy.m2.replay\n", replayAs},
+			{"[1, 2, 3, 5]", multiples},
 			{mirrorSource, source},
 			{"  keepUp:\n", "  keepUp:\n    enabled: " + c.keepUp + "\n"},
 			{noCatchUp + "  noLoss:\n    enabled: true\n", c.others},
