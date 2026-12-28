@@ -304,7 +304,7 @@ internal/wizard/cluster.go	return g.ErrorCode == kerr.GroupAuthorizationFailed.C
 internal/wizard/cluster.go	return g.ErrorCode == kerr.GroupAuthorizationFailed.Code	return false	./internal/wizard/	unit	-run ^TestGroupRights$
 internal/wizard/cluster.go	kgo.ClientID("understudy-init")	kgo.ClientID("understudy")	./internal/wizard/	unit	-run ^TestDial$
 internal/wizard/cluster.go	fmt.Errorf("%s: %w", cl.Bootstrap, unquoted(err))	fmt.Errorf("%s: %w", "kafka", unquoted(err))	./internal/wizard/	unit	-run ^TestDial$
-internal/wizard/cluster.go	RTTFloor(dctx, kc, b.NodeID, 1); err != nil {	RTTFloor(dctx, kc, b.NodeID, 1); err != nil && false {	./internal/wizard/	unit	-run ^TestDial$
+internal/wizard/cluster.go	RTTFloor(ctx, kc, broker, 1); err != nil {	RTTFloor(ctx, kc, broker, 1); err != nil && false {	./internal/wizard/	unit	-run ^TestDialNeverRepeatsThePassword$
 internal/wizard/cluster.go	if len(md.Brokers) == 0 {	if len(md.Brokers) < 0 {	./internal/wizard/	unit	-run ^TestDial$
 internal/wizard/cluster.go	internal: td.IsInternal}	internal: false}	./internal/wizard/	unit	-run ^TestDial$
 internal/wizard/cluster.go	max(t.rf, len(p.Replicas))	min(t.rf, len(p.Replicas))	./internal/wizard/	unit	-run ^TestDial$
@@ -585,6 +585,18 @@ internal/wizard/finish.go	stamped(w.oldest[name])\n	stamped(w.oldest[w.sources[l
 internal/wizard/finish.go	w.offsets(ctx, w.sources, "log start offsets"	w.offsets(ctx, w.sources[:1], "log start offsets"	./internal/wizard/	unit	-run ^TestASecondTopicCountsToo$
 internal/wizard/finish.go	w.offsets(ctx, w.sources, "log end offsets", w.c.ends)\n\t\tif	w.offsets(ctx, w.sources[:1], "log end offsets", w.c.ends)\n\t\tif	./internal/wizard/	unit	-run ^TestASecondTopicCountsToo$
 internal/wizard/ask.go	case strings.Contains(v, "${"):	case strings.HasPrefix(v, "${"):	./internal/wizard/	unit	-run ^TestAnswer$
+
+# The final review's other findings: connecting, the replay targets, the endpoints, the file, init on a terminal.
+internal/wizard/cluster.go	if id != nil && *id != md.Cluster {	if id != nil && *id != md.Cluster && false {	./internal/wizard/	unit	-run ^TestDialRefusesABrokerOfAnotherCluster$
+internal/wizard/cluster.go	b.NodeID, address(b.Host, b.Port), *id, cl.Bootstrap, md.Cluster)	b.NodeID, address(b.Host, b.Port), md.Cluster, cl.Bootstrap, *id)	./internal/wizard/	unit	-run ^TestDialRefusesABrokerOfAnotherCluster$
+internal/wizard/cluster.go	return resp.(*kmsg.MetadataResponse).ClusterID, nil	_ = resp\n\treturn nil, nil	./internal/wizard/	unit	-run ^TestDialRefusesABrokerOfAnotherCluster$
+internal/wizard/cluster.go	kc.Broker(int(broker)).Request(ctx, req)	kc.Broker(int(broker)).RetriableRequest(ctx, req)	./internal/wizard/	unit	-run ^TestDial$
+internal/wizard/cluster.go	kc.Broker(int(broker)).Request(ctx, req)	kc.Request(ctx, req)	./internal/wizard/	unit	-run ^TestDialRefusesABrokerOfAnotherCluster$
+internal/wizard/cluster.go	if !printable(md.Cluster) {	if false {	./internal/wizard/	unit	-run ^TestDialRefusesWhatCannotBePrinted$
+internal/wizard/cluster.go	if !printable(b.Host) {	if false {	./internal/wizard/	unit	-run ^TestDialRefusesWhatCannotBePrinted$
+internal/wizard/cluster.go	if err != nil && dctx.Err() != nil {	if false {	./internal/wizard/	unit	-run ^TestDialWithoutAnAnswer$
+internal/wizard/cluster.go	if err != nil && dctx.Err() != nil {	if err != nil {	./internal/wizard/	unit	-run ^TestDial$
+internal/wizard/wizard.go	"Connecting to", conn.bootstrap)	"Connecting to", conn.protocol)	./internal/wizard/	unit	-run ^TestConnectionQuestions$
 
 # Task 7: live, on the all-in-one lab. TestACLInit's rows need the throwaway broker (UNDERSTUDY_IT_ACL_*): without it the
 # test is skipped, and they SURVIVE.

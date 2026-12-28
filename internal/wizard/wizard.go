@@ -113,6 +113,7 @@ func (w *wizard) connect(ctx context.Context) error {
 			return err
 		}
 		w.conn = conn
+		fmt.Fprintln(w.o.Out, "Connecting to", conn.bootstrap)
 		if w.c, err = w.o.connect(ctx, conn.cluster(), w.o.Getenv); err == nil {
 			break
 		}

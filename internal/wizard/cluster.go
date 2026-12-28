@@ -68,6 +68,9 @@ func dial(ctx context.Context, cl *config.Cluster, getenv func(string) string) (
 	dctx, cancel := context.WithTimeout(ctx, dialTimeout)
 	defer cancel()
 	md, err := adm.Metadata(dctx)
+	if err != nil && dctx.Err() != nil {
+		err = fmt.Errorf("no answer in %d s: is that port open from here?", int(dialTimeout.Seconds()))
+	}
 	if err != nil {
 		kc.Close()
 		return nil, fmt.Errorf("%s: %w", cl.Bootstrap, unquoted(err))
@@ -76,11 +79,28 @@ func dial(ctx context.Context, cl *config.Cluster, getenv func(string) string) (
 		kc.Close()
 		return nil, fmt.Errorf("%s: the cluster lists no broker", cl.Bootstrap)
 	}
+	// Question 9 shows the ID and the hosts.
+	if !printable(md.Cluster) {
+		kc.Close()
+		return nil, fmt.Errorf("%s: the cluster's ID, %q, holds a character that can't be printed", cl.Bootstrap, md.Cluster)
+	}
 	c := &cluster{id: md.Cluster, topics: map[string]topic{}, close: kc.Close}
 	for _, b := range md.Brokers {
-		if _, err := kadmin.RTTFloor(dctx, kc, b.NodeID, 1); err != nil {
+		if !printable(b.Host) {
+			kc.Close()
+			return nil, fmt.Errorf("%s: the host of broker %d, %q, holds a character that can't be printed", cl.Bootstrap, b.NodeID, b.Host)
+		}
+		id, err := clusterID(dctx, kc, b.NodeID)
+		if err != nil {
 			kc.Close()
 			return nil, fmt.Errorf("broker %d (%s) didn't answer: %w", b.NodeID, address(b.Host, b.Port), unquoted(err))
+		}
+		// A test cluster cloned from production can still advertise production's addresses. The load
+		// would go there, under the clone's approval.
+		if id != nil && *id != md.Cluster {
+			kc.Close()
+			return nil, fmt.Errorf("broker %d (%s) is in cluster %q, but %s is in %q: the broker's advertised address leads to another cluster",
+				b.NodeID, address(b.Host, b.Port), *id, cl.Bootstrap, md.Cluster)
 		}
 		c.brokers = append(c.brokers, kadmin.Broker{ID: b.NodeID, Host: b.Host, Port: b.Port})
 	}
@@ -177,6 +197,21 @@ func dial(ctx context.Context, cl *config.Cluster, getenv func(string) string) (
 		return rs, notes, unquoted(err)
 	}
 	return c, nil
+}
+
+// clusterID is the ID of the cluster that a listed broker itself says it is in, nil when it says none.
+func clusterID(ctx context.Context, kc *kgo.Client, broker int32) (*string, error) {
+	if _, err := kadmin.RTTFloor(ctx, kc, broker, 1); err != nil {
+		return nil, err
+	}
+	req := kmsg.NewPtrMetadataRequest()
+	req.Topics = []kmsg.MetadataRequestTopic{} // none: nil would ask for all
+	// Without retries, which for a broker that is gone would take all of dial's time.
+	resp, err := kc.Broker(int(broker)).Request(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return resp.(*kmsg.MetadataResponse).ClusterID, nil
 }
 
 // withoutMessage is err without what a broker said. kgo writes the broker's message after the code's

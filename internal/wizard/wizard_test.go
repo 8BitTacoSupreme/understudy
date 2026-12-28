@@ -1,6 +1,7 @@
 package wizard
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -108,16 +109,21 @@ func TestConnectionQuestions(t *testing.T) {
 			[]string{askBootstrap, askProtocol, askMechanism, askUser, askPassword},
 			config.Security{Protocol: "SASL_PLAINTEXT", SASL: &config.SASL{Mechanism: "PLAIN", Username: "understudy", PasswordEnv: "IT_PW"}}},
 	} {
-		got := &config.Cluster{}
+		got, before := &config.Cluster{}, ""
+		var out *bytes.Buffer
 		w, out, errs := script(t, Options{
 			Getenv: env(map[string]string{"IT_PW": "s3cret-9f", "HOME": dir}),
 			connect: func(_ context.Context, cl *config.Cluster, _ func(string) string) (*cluster, error) {
-				got = cl
+				got, before = cl, out.String()
 				return fakeCluster(), nil
 			},
 		}, append(tc.answers, "MkU3")...)
 		if err := w.connect(context.Background()); err != nil {
 			t.Errorf("%s: %v", tc.name, err)
+		}
+		// It can take 20 seconds.
+		if want := "\nConnecting to " + tc.want.bootstrap + "\n"; !strings.HasSuffix(before, want) {
+			t.Errorf("%s: before it connects, stdout ends in %q, want %q", tc.name, before, want)
 		}
 		if w.conn != tc.want {
 			t.Errorf("%s: connection %+v, want %+v", tc.name, w.conn, tc.want)

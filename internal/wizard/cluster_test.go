@@ -271,6 +271,63 @@ func TestDial(t *testing.T) {
 	if _, err := dialTo("127.0.0.1", 1, plaintext, ""); !strings.HasPrefix(message(err), "127.0.0.1:1: unable to dial: ") {
 		t.Errorf("nothing listens: %v, want the address and why", err)
 	}
+
+	// Broker 3 lets init in, and closes the connection at the question for its cluster.
+	third := kmsg.MetadataResponseBroker{NodeID: 3}
+	third.Host, third.Port = fakeBroker(t, func(kmsg.Request) kmsg.Response { return nil })
+	host, port = fakeBroker(t, metadata(third))
+	began := time.Now()
+	_, err = dialTo(host, port, plaintext, "")
+	if took := time.Since(began); !strings.HasPrefix(message(err), "broker 3 ("+address(third.Host, third.Port)+") didn't answer: ") || took > 10*time.Second {
+		t.Errorf("a broker that doesn't say its cluster: %v after %s, want it named at once", err, took)
+	}
+}
+
+// A test cluster cloned from production can still advertise production's address, and the load would go there.
+func TestDialRefusesABrokerOfAnotherCluster(t *testing.T) {
+	prod := kmsg.MetadataResponseBroker{NodeID: 1}
+	prod.Host, prod.Port = fakeBroker(t, func(req kmsg.Request) kmsg.Response {
+		resp := metadata(prod)(req).(*kmsg.MetadataResponse)
+		resp.ClusterID = kmsg.StringPtr("PROD")
+		return resp
+	})
+	host, port := fakeBroker(t, metadata(prod))
+	_, err := dialTo(host, port, config.Security{Protocol: "PLAINTEXT"}, "")
+	want := "broker 1 (" + address(prod.Host, prod.Port) + `) is in cluster "PROD", but ` + address(host, port) + ` is in "MkU3": ` +
+		"the broker's advertised address leads to another cluster"
+	if message(err) != want {
+		t.Errorf("%v, want %q", err, want)
+	}
+}
+
+// Question 9 shows the cluster's ID and its brokers' hosts, so neither may hold an escape sequence.
+func TestDialRefusesWhatCannotBePrinted(t *testing.T) {
+	const hostile = "A\x1b[2J\nCluster B"
+	for _, tc := range []struct{ id, host, want string }{
+		{hostile, "127.0.0.1", `the cluster's ID, "A\x1b[2J\nCluster B", holds a character that can't be printed`},
+		{"MkU3", hostile, `the host of broker 1, "A\x1b[2J\nCluster B", holds a character that can't be printed`},
+	} {
+		host, port := fakeBroker(t, func(req kmsg.Request) kmsg.Response {
+			resp := metadata(kmsg.MetadataResponseBroker{NodeID: 1, Host: tc.host, Port: 1})(req).(*kmsg.MetadataResponse)
+			resp.ClusterID = kmsg.StringPtr(tc.id)
+			return resp
+		})
+		if _, err := dialTo(host, port, config.Security{Protocol: "PLAINTEXT"}, ""); message(err) != address(host, port)+": "+tc.want {
+			t.Errorf("%q, want %q", message(err), tc.want)
+		}
+	}
+}
+
+// Behind a firewall that drops packets nothing answers at all. Here the caller's own deadline ends the wait.
+func TestDialWithoutAnAnswer(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	host, port := fakeBroker(t, func(kmsg.Request) kmsg.Response { <-ctx.Done(); return nil })
+	at := address(host, port)
+	_, err := dial(ctx, &config.Cluster{Bootstrap: at, Brokers: []string{at}, Security: config.Security{Protocol: "PLAINTEXT"}}, env(nil))
+	if want := at + ": no answer in 20 s: is that port open from here?"; message(err) != want {
+		t.Errorf("%v, want %q", err, want)
+	}
 }
 
 // PLAIN sends the password, and the broker puts what it got in its own message. SCRAM doesn't send it,
