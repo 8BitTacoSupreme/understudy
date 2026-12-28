@@ -147,6 +147,20 @@ func TestTopicQuestion(t *testing.T) {
 		{Name: "east.Ledger", Note: `a likely mirror of "Ledger" from "east" (MirrorMaker 2)`}}; !slices.Equal(w.page.Topics, want) {
 		t.Errorf("two topics: the file gets %q, want %q", w.page.Topics, want)
 	}
+
+	// With a REST list, both lines say what it says.
+	w, out, _ = connected(t, false, cl(), "orders,payments")
+	w.links = &links{mirrors: map[string]mirror{"orders": {"dr", "orders", "ACTIVE"}}}
+	err = through(w, 15)
+	want = askTopics + ": \n" + `  orders  2 partitions, RF 3, a mirror of "orders" over link "dr" (ACTIVE)` + "\n" +
+		"  payments  1 partition, RF 3, not listed as a mirror\n"
+	if err != nil || out.String() != want {
+		t.Errorf("with a REST list: %v, stdout %q; want %q", err, out, want)
+	}
+	if want := []topicPair{{Name: "orders", Note: `a mirror of "orders" over link "dr" (ACTIVE)`},
+		{Name: "payments", Note: "not listed as a mirror"}}; !slices.Equal(w.page.Topics, want) {
+		t.Errorf("with a REST list: the file gets %q, want %q", w.page.Topics, want)
+	}
 }
 
 func TestTopicSearch(t *testing.T) {
@@ -473,14 +487,79 @@ func TestALiveTopicIsNotStampedAhead(t *testing.T) {
 		t.Errorf("warnings %q, want none", got)
 	}
 	if !strings.Contains(w.page.WindowNotes[1], " to 2026-12-01T12:00:00Z.") {
-		t.Errorf("%q, want the range to end at the now that question 17 started with", w.page.WindowNotes[1])
+		t.Errorf("%q, want the range to end at the now of the answer", w.page.WindowNotes[1])
+	}
+}
+
+// Each answer to question 17 is judged by the time it was given: not by when the question was first
+// shown, or by when an earlier answer came.
+func TestEachAnswerHasItsOwnNow(t *testing.T) {
+	live := busyNight()
+	for p := range live {
+		live[p] = append(slices.Clone(live[p]), evenly(noon, noon.Add(30*time.Minute), 5)...)
+	}
+	const start = "2026-12-01T12:05:00Z"
+	const early = "the 20 minutes from there end after now\n"
+	for _, tc := range []struct {
+		name    string
+		answers []string // to question 17
+		early   int      // answers given at noon. The others are given half an hour later
+		errored string
+	}{
+		{"a slow answer", []string{start}, 0, ""},
+		{"a second try", []string{start, start}, 1, early},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, out, errs := connected(t, true, clusterOf(map[string]fakeLog{"orders": live}), append([]string{"orders", "bench.orders"}, tc.answers...)...)
+			w.o.Now = func() time.Time {
+				if strings.Count(out.String(), askPeak) > tc.early {
+					return noon.Add(30 * time.Minute)
+				}
+				return noon
+			}
+			if err := through(w, 17); err != nil || errs.String() != tc.errored || w.page.From != start {
+				t.Errorf("%v, stderr %q, window from %q; want %q, then %s", err, errs, w.page.From, tc.errored, start)
+			}
+		})
+	}
+}
+
+// retention.bytes counts where a log starts above 0: by the age of its oldest record.
+func TestRetentionBytesCounts(t *testing.T) {
+	c := clusterOf(map[string]fakeLog{"orders": busyNight()})
+	starts := c.starts
+	c.starts = func(ctx context.Context, topics ...string) (kadm.ListedOffsets, error) {
+		l, err := starts(ctx, topics...)
+		for p, o := range l["orders"] {
+			o.Offset = 7
+			l["orders"][p] = o
+		}
+		return l, err
+	}
+	read := c.configs
+	c.configs = func(ctx context.Context, name string) (map[string]string, error) {
+		values, err := read(ctx, name)
+		values["retention.bytes"] = "1000"
+		return values, err
+	}
+	w, out, _ := connected(t, false, c, "orders", "bench.orders", "")
+	if err := through(w, 17); err != nil {
+		t.Fatal(err)
+	}
+	afterReadable(t, w, out)
+	// The oldest record is 48 hours old at noon, and the window starts at 21:00 the evening before.
+	const want = "Readable until about 2026-12-02T21:00:00Z"
+	if !slices.ContainsFunc(w.page.WindowNotes, func(note string) bool { return strings.HasPrefix(note, want) }) {
+		t.Errorf("notes %q, want %q", w.page.WindowNotes, want)
 	}
 }
 
 func TestAGivenStart(t *testing.T) {
 	const line = "Its first record in orders[0] is stamped 2026-12-01T11:20:00Z, and the next older one 2026-12-01T10:50:05Z: " +
 		"the records behind it that are older than the window would all be sent at once. Check the start you gave."
-	const unchecked = "The window's first records can't be read (boom): init can't check for records stamped ahead.\n"
+	// The error's text has a newline, which no comment in the file can hold.
+	const unchecked = "The window's first records can't be read (boom\nand more): init can't check for records stamped ahead.\n"
+	const noted = "The window's first records couldn't be read, so init didn't check them for records stamped ahead."
 	log := aheadLog()
 	log[0][len(log[0])-1] = noon.Add(2 * time.Hour) // the search's warning, which nothing says here
 	for _, tc := range []struct {
@@ -492,13 +571,15 @@ func TestAGivenStart(t *testing.T) {
 		{"at a record stamped ahead", "2026-12-01T11:20:00Z", nil, []string{line}, ""},
 		{"in another zone", "2026-12-01T12:20:00+01:00", nil, []string{line}, ""},
 		{"and the check fails", "2026-12-01T11:20:00Z", func(c *cluster) {
-			c.firstRecords = func(context.Context, replay.Ranges) (map[part][]time.Time, error) { return nil, errors.New("boom") }
-		}, nil, unchecked},
+			c.firstRecords = func(context.Context, replay.Ranges) (map[part][]time.Time, error) {
+				return nil, errors.New("boom\nand more")
+			}
+		}, []string{noted}, unchecked},
 		{"without READ", "2026-12-01T11:20:00Z", func(c *cluster) {
 			c.rights = func(context.Context, string) ([]kadm.ACLOperation, error) {
 				return []kadm.ACLOperation{kadm.OpWrite}, nil
 			}
-		}, []string{`without READ on "orders", init can't check for records stamped ahead`}, ""},
+		}, []string{`without READ on "orders", init can't check that topic for records stamped ahead`}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := clusterOf(map[string]fakeLog{"orders": log})
@@ -523,9 +604,31 @@ func TestAGivenStart(t *testing.T) {
 	}
 }
 
+// A typed start without READ on one topic, when the other's first records can't be read: the file
+// says both.
+func TestAGivenStartThatNothingChecks(t *testing.T) {
+	c := clusterOf(map[string]fakeLog{"orders": busyNight(), "payments": busyNight()})
+	c.rights = func(_ context.Context, name string) ([]kadm.ACLOperation, error) {
+		if name == "payments" {
+			return []kadm.ACLOperation{kadm.OpDescribe}, nil
+		}
+		return []kadm.ACLOperation{kadm.OpDescribe, kadm.OpRead, kadm.OpWrite}, nil
+	}
+	c.firstRecords = func(context.Context, replay.Ranges) (map[part][]time.Time, error) { return nil, errors.New("boom") }
+	w, out, _ := connected(t, false, c, "orders,payments", "bench.orders", "bench.payments", "2026-11-30T21:00:00Z")
+	if err := through(w, 17); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"The window's first records couldn't be read, so init didn't check them for records stamped ahead.",
+		`without READ on "payments", init can't check that topic for records stamped ahead`}
+	if got := afterReadable(t, w, out); !slices.Equal(got, want) {
+		t.Errorf("warnings %q, want %q", got, want)
+	}
+}
+
 // Without READ on a topic, the others are checked all the same, and the file says which one isn't.
 func TestWithoutREAD(t *testing.T) {
-	const line = " init can't check for records stamped ahead"
+	const that, those = " init can't check that topic for records stamped ahead", " init can't check those topics for records stamped ahead"
 	const night, morning = "2026-11-30T21:00:00Z", "2026-12-01T10:10:00Z" // the peaks of busyNight and aheadLog
 	boom := ""
 	for _, name := range []string{"orders", "payments", "bench.orders", "bench.payments"} {
@@ -565,19 +668,19 @@ func TestWithoutREAD(t *testing.T) {
 		errored string
 	}{
 		{"on one", busyNight(), only(every, "payments"), []string{"payments"}, night,
-			[]string{"orders"}, []string{`without READ on "payments",` + line}, todo("payments"), ""},
+			[]string{"orders"}, []string{`without READ on "payments",` + that}, todo("payments"), ""},
 		{"on one, and a false peak on the other", aheadLog(), only(every, "payments"), []string{"payments"}, morning,
-			slices.Repeat([]string{"orders"}, 4), append(slices.Clone(passed), `without READ on "payments",`+line), todo("payments"), ""},
+			slices.Repeat([]string{"orders"}, 4), append(slices.Clone(passed), `without READ on "payments",`+that), todo("payments"), ""},
 		{"on both", busyNight(), only(every, "payments", "orders"), []string{"payments", "orders"}, night,
-			nil, []string{`without READ on "orders" and "payments",` + line}, todo("orders", "payments"), ""},
+			nil, []string{`without READ on "orders" and "payments",` + those}, todo("orders", "payments"), ""},
 		// The rights are unknown, and the read is refused: for both, then for one of them. The other is read again.
 		{"found out", busyNight(), only(unknown), []string{"payments"}, night,
-			[]string{"orders payments", "orders", "payments", "orders"}, []string{`without READ on "payments",` + line}, todo("payments"), ""},
+			[]string{"orders payments", "orders", "payments", "orders"}, []string{`without READ on "payments",` + that}, todo("payments"), ""},
 		{"found out, and a false peak on the other", aheadLog(), only(unknown), []string{"payments"}, morning,
 			append([]string{"orders payments", "orders", "payments"}, slices.Repeat([]string{"orders"}, 4)...),
-			append(slices.Clone(passed), `without READ on "payments",`+line), todo("payments"), ""},
+			append(slices.Clone(passed), `without READ on "payments",`+that), todo("payments"), ""},
 		{"on one, and found out on the other", busyNight(), only(unknown, "payments"), []string{"payments", "orders"}, night,
-			[]string{"orders", "orders"}, []string{`without READ on "payments" and "orders",` + line}, todo("payments", "orders"), ""},
+			[]string{"orders", "orders"}, []string{`without READ on "payments" and "orders",` + those}, todo("payments", "orders"), ""},
 		{"not known", busyNight(), func(context.Context, string) ([]kadm.ACLOperation, error) { return nil, errors.New("boom") }, nil, night,
 			[]string{"orders payments"}, nil, nil, boom},
 	} {

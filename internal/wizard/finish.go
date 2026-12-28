@@ -201,16 +201,16 @@ func (w *wizard) target(v string) (string, error) {
 
 // askPeak is question 17. A failed search is a bad answer to it.
 func (w *wizard) askPeak(ctx context.Context) error {
-	now := w.o.Now().UTC().Truncate(time.Second) // the same for the whole question
 	_, err := w.q.ask(question{name: "where to look for the peak",
 		text: "Where to look for the peak: days back (1 to 31), a day (2026-11-30, UTC) or its start (2026-11-30T21:00:00Z)", def: "7",
 		check: func(v string) (string, error) {
+			now := w.o.Now().UTC().Truncate(time.Second) // when this answer came, for all of it
 			l, err := parseLookback(v, now)
 			if err == nil {
 				err = w.findPeak(ctx, l, now)
 			}
 			if _, tooNew := errors.AsType[tooNewError](err); tooNew {
-				err = fatal{err} // no other answer helps
+				err = fatal{err} // D5: init stops
 			}
 			return v, err
 		}})
@@ -251,9 +251,12 @@ func (w *wizard) findPeak(ctx context.Context, l lookback, now time.Time) error 
 	if err := (replay.Schedule{From: p.from, Length: p.to.Sub(p.from)}).CheckSameTraffic(windowLength, 1); err != nil {
 		return err
 	}
+	var unchecked []string // what wasn't checked for records stamped ahead: the file says it too
 	if !searched {
 		if p, err = given(ctx, rs, l.start, now, keep, w.firstRecords); err != nil {
 			fmt.Fprintf(w.o.Err, "The window's first records can't be read (%v): init can't check for records stamped ahead.\n", err)
+			// Without the error's text, which a comment may not be able to hold.
+			unchecked = append(unchecked, "The window's first records couldn't be read, so init didn't check them for records stamped ahead.")
 		}
 	}
 	warnings, err := w.warnings(ctx, configs, rs, p.to, searched)
@@ -261,13 +264,16 @@ func (w *wizard) findPeak(ctx context.Context, l lookback, now time.Time) error 
 		return err
 	}
 
-	var unchecked []string
 	if len(w.unread) > 0 {
 		var names []string
 		for _, name := range w.unread {
 			names = append(names, fmt.Sprintf("%q", name))
 		}
-		unchecked = []string{fmt.Sprintf("without READ on %s, init can't check for records stamped ahead", strings.Join(names, " and "))}
+		which := "that topic"
+		if len(names) > 1 {
+			which = "those topics"
+		}
+		unchecked = append(unchecked, fmt.Sprintf("without READ on %s, init can't check %s for records stamped ahead", strings.Join(names, " and "), which))
 	}
 	w.page.From, w.page.To = stamp(p.from), stamp(p.to)
 	w.page.WindowNotes = slices.Concat(p.lines(rs), unchecked, notes, warnings)

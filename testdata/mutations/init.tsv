@@ -428,7 +428,7 @@ internal/wizard/finish.go	if !errors.Is(err, kerr.TopicAuthorizationFailed) {	if
 internal/wizard/finish.go	w.lacks(kadm.OpRead, name)\n	// nothing to do\n	./internal/wizard/	unit	-run ^TestWithoutREAD$
 internal/wizard/finish.go	w.c.firstRecords(ctx, replay.Ranges{name: r})	w.c.firstRecords(ctx, func() replay.Ranges { _ = r; return rs }())	./internal/wizard/	unit	-run ^TestWithoutREAD$
 internal/wizard/finish.go	return true\n\t}\n\tall := true	return false\n\t}\n\tall := true	./internal/wizard/	unit	-run ^TestWithoutREAD$
-internal/wizard/finish.go	.Truncate(time.Second) // the same	.Truncate(time.Millisecond) // the same	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/finish.go	.Truncate(time.Second) // when this	.Truncate(time.Millisecond) // when this	./internal/wizard/	unit	-run ^TestAFailedSearch$
 internal/wizard/finish.go	err = fatal{err}	_ = fatal{err}	./internal/wizard/	unit	-run ^TestAFailedSearch$
 internal/wizard/finish.go	"log start offsets", w.c.starts)\n\tif err != nil {	"log start offsets", w.c.starts)\n\tif err != nil && false {	./internal/wizard/	unit	-run ^TestAFailedSearch$
 internal/wizard/finish.go	w.c.ends)\n\t\tif err != nil {	w.c.ends)\n\t\tif err != nil && false {	./internal/wizard/	unit	-run ^TestAFailedSearch$
@@ -445,3 +445,12 @@ internal/wizard/finish.go	c = nil // unknown	_ = c // unknown	./internal/wizard/
 internal/wizard/finish.go	fmt.Fprintf(w.o.Err, "The configs	fmt.Fprintf(w.o.Out, "The configs	./internal/wizard/	unit	-run ^TestUnreadableConfigs$
 internal/wizard/peak.go	count(int(rs.Offsets()), "record"), rate(	run.Thousands(rs.Offsets())+" records", rate(	./internal/wizard/	unit	-run ^TestPeakLines$
 internal/wizard/peak.go	count(int(replay.Ranges{topic: rs[topic]}.Offsets()), "record")	run.Thousands(replay.Ranges{topic: rs[topic]}.Offsets())+" records"	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/finish.go	_, err := w.q.ask(question{name: "where to look for the peak",\n\t\ttext: "Where to look for the peak: days back (1 to 31), a day (2026-11-30, UTC) or its start (2026-11-30T21:00:00Z)", def: "7",\n\t\tcheck: func(v string) (string, error) {\n\t\t\tnow := w.o.Now().UTC().Truncate(time.Second)	now := w.o.Now().UTC().Truncate(time.Second)\n\t_, err := w.q.ask(question{name: "where to look for the peak",\n\t\ttext: "Where to look for the peak: days back (1 to 31), a day (2026-11-30, UTC) or its start (2026-11-30T21:00:00Z)", def: "7",\n\t\tcheck: func(v string) (string, error) {	./internal/wizard/	unit	-run ^TestEachAnswerHasItsOwnNow$
+internal/wizard/finish.go	note, _ := label(w.as, w.links, name)	note, _ := label(w.as, nil, name)	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	text, _ := label(w.as, w.links, name)	text, _ := label(w.as, nil, name)	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	retentionOf(configs, starts, w.oldest)	retentionOf(configs, kadm.ListedOffsets{"": starts[""]}, w.oldest)	./internal/wizard/	unit	-run ^TestRetentionBytesCounts$
+internal/wizard/finish.go	retentionOf(configs, starts, w.oldest)	retentionOf(configs, starts, kadm.ListedOffsets{"": starts[""]})	./internal/wizard/	unit	-run ^TestRetentionBytesCounts$
+internal/wizard/finish.go	if len(names) > 1 {	if len(names) > len(w.sources) {	./internal/wizard/	unit	-run ^TestWithoutREAD$
+internal/wizard/finish.go	if len(names) > 1 {	if len(names) > 0 {	./internal/wizard/	unit	-run ^TestWithoutREAD$
+internal/wizard/finish.go	unchecked = append(unchecked, "The window's first records couldn't be read, so init didn't check them for records stamped ahead.")	_ = "The window's first records couldn't be read"	./internal/wizard/	unit	-run ^TestAGivenStart$
+internal/wizard/finish.go	unchecked = append(unchecked, fmt.Sprintf("without READ on	unchecked = append(unchecked[:0], fmt.Sprintf("without READ on	./internal/wizard/	unit	-run ^TestAGivenStartThatNothingChecks$

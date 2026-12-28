@@ -182,8 +182,8 @@ type passed struct {
 }
 
 // stampedAhead checks the window rs, which starts at from. nil: no partition starts it with a
-// record stamped ahead of most of those behind it, or firstRecords is nil (no READ, R2). One record
-// behind it isn't enough: it can be of the same batch, stamped ahead too, or be a late one.
+// record stamped ahead of most of those behind it, or firstRecords is nil, which means no check. One
+// record behind it isn't enough: it can be of the same batch, stamped ahead too, or be a late one.
 func stampedAhead(ctx context.Context, firstRecords stamps, rs replay.Ranges, from time.Time) (*passed, error) {
 	if firstRecords == nil {
 		return nil, nil
