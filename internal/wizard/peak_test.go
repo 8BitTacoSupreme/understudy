@@ -293,6 +293,53 @@ func TestPickGivesUpAfterTwenty(t *testing.T) {
 	}
 }
 
+// After 20 windows passed over, the busiest real one is taken, though a newer or longer-lasting one was wanted.
+func TestPickTakesTheBusiestRealWindowAfterTwenty(t *testing.T) {
+	flat := slices.Repeat([]int64{100}, 60)
+	flat[10] = 102
+	for _, tc := range []struct {
+		name    string
+		counts  []int64
+		keep    retention
+		odd     int // every window from this bucket on starts at a record stamped ahead
+		at      int // the window's first bucket
+		records int64
+		tier    int
+		why     string
+	}{
+		{"flat, and the newest are odd", flat, noLimit, 30, 10, 402, 0,
+			"It is the busiest 20 min from 2026-12-01T07:00:00Z to 2026-12-01T12:00:00Z, apart from what is passed over below."},
+		{"it goes soon, and the later ones are odd, a busier one too", planted(29, map[int]int64{28: 100, 3: 200}), keepFor(30 * time.Hour), 23, 12, 400, 2,
+			"It is the busiest 20 min from 2026-11-30T07:00:00Z to 2026-12-01T12:00:00Z, apart from what is passed over below."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := toNoon(tc.counts...)
+			reads := 0
+			p, err := pick(context.Background(), g, noon, tc.keep,
+				func(_ context.Context, rs replay.Ranges) (map[part][2]time.Time, error) {
+					reads++
+					if rs["orders"][0].Start < g.at[tc.odd][0] {
+						return nil, nil
+					}
+					return map[part][2]time.Time{{"orders", 0}: {noon, noon.Add(-48 * time.Hour)}}, nil
+				})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !p.from.Equal(g.time(tc.at)) || p.records != tc.records || p.tier != tc.tier {
+				t.Errorf("window from %s with %d records, tier %d; want %s with %d, tier %d",
+					stamp(p.from), p.records, p.tier, stamp(g.time(tc.at)), tc.records, tc.tier)
+			}
+			if reads != 21 || len(p.ahead) != 20 || p.bigger != nil {
+				t.Errorf("read %d windows' first records, passed over %d, bigger %+v; want 21, 20 and none", reads, len(p.ahead), p.bigger)
+			}
+			if why := p.lines(replay.Ranges{"orders": {0: {Start: 0, End: p.records}}})[1]; why != tc.why {
+				t.Errorf("got  %s\nwant %s", why, tc.why)
+			}
+		})
+	}
+}
+
 // An empty window has no first record, so nothing calls it stamped ahead.
 func TestPickTakesNoEmptyWindow(t *testing.T) {
 	p, err := pick(context.Background(), toNoon(0, 0, 0, 0, 0, 10, 0, 0, 0, 0), noon, noLimit,

@@ -189,10 +189,10 @@ type peak struct {
 	from, to time.Time
 	searched [2]time.Time // zero: the user gave the start
 	records  int64        // in the window, as the search counted them
-	best     int64        // in the busiest window
+	best     int64        // in the busiest real window
 	busiest  int64        // in the window's busiest bucket
 	middle   [2]int64     // the two middle windows' records
-	flat     bool         // the rate is flat, and this is one of the busy windows
+	flat     bool         // the rate is flat, and this is the newest of the busy windows
 	keep     retention
 	until    time.Time // zero without a limit
 	tier     int       // expiry's
@@ -281,15 +281,9 @@ func pick(ctx context.Context, g *grid, now time.Time, keep retention, firstTwo 
 		return 0 // all's order
 	})
 
-	p := &peak{searched: [2]time.Time{g.start, g.time(len(counts))}, best: best, middle: [2]int64{m1, m2}, keep: keep}
-	noneReal := func() error {
-		return fmt.Errorf("the %d busiest windows each start at a record stamped ahead of its neighbours: give the peak's start time instead", len(p.ahead))
-	}
+	p := &peak{searched: [2]time.Time{g.start, g.time(len(counts))}, middle: [2]int64{m1, m2}, keep: keep}
 	odd := map[int]bool{} // windows that start at a record stamped ahead
 	check := func(c candidate) (bad bool, err error) {
-		if len(p.ahead) == maxPassed {
-			return false, noneReal()
-		}
 		a, err := stampedAhead(ctx, firstTwo, g.ranges(c.first, n), g.time(c.first))
 		if a == nil {
 			return false, err
@@ -300,8 +294,8 @@ func pick(ctx context.Context, g *grid, now time.Time, keep retention, firstTwo 
 	}
 	var top *candidate // the busiest real window
 	for _, c := range all {
-		if c.records == 0 {
-			break // so are the rest
+		if c.records == 0 || len(p.ahead) == maxPassed {
+			break // the rest are empty too, or enough were tried
 		}
 		bad, err := check(c)
 		if err != nil {
@@ -313,14 +307,18 @@ func pick(ctx context.Context, g *grid, now time.Time, keep retention, firstTwo 
 		}
 	}
 	if top == nil {
-		return nil, noneReal()
+		return nil, fmt.Errorf("the %d busiest windows each start at a record stamped ahead of its neighbours: give the peak's start time instead", len(p.ahead))
 	}
+	p.best = top.records
 	var chosen *candidate
 	for _, c := range order {
 		if odd[c.first] || c.records*10 < top.records { // nearly empty: no peak, however long it lasts (R19)
 			continue
 		}
 		if c.first != top.first { // top is checked already
+			if len(p.ahead) == maxPassed {
+				continue // enough were tried: take top, which is still to come
+			}
 			if bad, err := check(c); err != nil {
 				return nil, err
 			} else if bad {
@@ -334,7 +332,8 @@ func pick(ctx context.Context, g *grid, now time.Time, keep retention, firstTwo 
 	p.from, p.to, p.records = g.time(chosen.first), g.time(chosen.first+n), chosen.records
 	p.busiest = slices.Max(counts[chosen.first : chosen.first+n])
 	p.until, p.tier = keep.expiry(p.from, now)
-	p.flat = busy(*chosen) // a quiet window can be taken when every busy one goes soon
+	// A quiet window can be taken when every busy one goes soon. After maxPassed it is top, not the newest.
+	p.flat = busy(*chosen) && len(p.ahead) < maxPassed
 	if !p.flat && top.records > chosen.records {
 		p.bigger = &bigger{from: g.time(top.first), records: top.records}
 		p.bigger.until, _ = keep.expiry(p.bigger.from, now)
@@ -394,7 +393,7 @@ func (p *peak) lines(rs replay.Ranges) []string {
 		switch {
 		case p.flat:
 			why = fmt.Sprintf("The rate from %s is flat, so any busy %s would do. This is the newest one", searched, span)
-		case p.records == p.best || !p.keep.limited: // no window counted more, or each that did is in ahead
+		case p.records == p.best: // no window counted more, or each that did is in ahead
 		case p.tier == 2:
 			why = fmt.Sprintf("No %s from %s with a tenth of the busiest one's records stays readable for 6 hours. This is the newest one", span, searched)
 		case p.tier == 1:
