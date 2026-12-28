@@ -305,6 +305,7 @@ internal/wizard/cluster.go	return g.ErrorCode == kerr.GroupAuthorizationFailed.C
 internal/wizard/cluster.go	kgo.ClientID("understudy-init")	kgo.ClientID("understudy")	./internal/wizard/	unit	-run ^TestDial$
 internal/wizard/cluster.go	fmt.Errorf("%s: %w", cl.Bootstrap, unquoted(err))	fmt.Errorf("%s: %w", "kafka", unquoted(err))	./internal/wizard/	unit	-run ^TestDial$
 internal/wizard/cluster.go	RTTFloor(dctx, kc, b.NodeID, 1); err != nil {	RTTFloor(dctx, kc, b.NodeID, 1); err != nil && false {	./internal/wizard/	unit	-run ^TestDial$
+internal/wizard/cluster.go	if len(md.Brokers) == 0 {	if len(md.Brokers) < 0 {	./internal/wizard/	unit	-run ^TestDial$
 internal/wizard/cluster.go	internal: td.IsInternal}	internal: false}	./internal/wizard/	unit	-run ^TestDial$
 internal/wizard/cluster.go	max(t.rf, len(p.Replicas))	min(t.rf, len(p.Replicas))	./internal/wizard/	unit	-run ^TestDial$
 internal/wizard/cluster.go	cl.Bootstrap, unquoted(err))	cl.Bootstrap, err)	./internal/wizard/	unit	-run ^TestDialNeverRepeatsThePassword$

@@ -71,6 +71,10 @@ func dial(ctx context.Context, cl *config.Cluster, getenv func(string) string) (
 		kc.Close()
 		return nil, fmt.Errorf("%s: %w", cl.Bootstrap, unquoted(err))
 	}
+	if len(md.Brokers) == 0 { // c.groups asks the first of them
+		kc.Close()
+		return nil, fmt.Errorf("%s: the cluster lists no broker", cl.Bootstrap)
+	}
 	c := &cluster{id: md.Cluster, topics: map[string]topic{}, close: kc.Close}
 	for _, b := range md.Brokers {
 		if _, err := kadmin.RTTFloor(dctx, kc, b.NodeID, 1); err != nil {

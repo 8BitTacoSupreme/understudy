@@ -187,6 +187,11 @@ func TestDial(t *testing.T) {
 		}
 	}
 
+	host, port = fakeBroker(t, metadata())
+	if _, err := dialTo(host, port, plaintext, ""); message(err) != address(host, port)+": the cluster lists no broker" {
+		t.Errorf("no broker is listed: %v, want the address and that none is", err)
+	}
+
 	// Broker 3 is listed, and nothing listens there.
 	host, port = fakeBroker(t, func(req kmsg.Request) kmsg.Response {
 		return metadata(self, kmsg.MetadataResponseBroker{NodeID: 3, Host: "127.0.0.1", Port: 1})(req)
