@@ -49,14 +49,17 @@ func endpoints(answer string, brokers []kadmin.Broker) ([]string, error) {
 			if err != nil {
 				return nil, errEndpoint
 			}
+			p, err := url.Parse(u)
+			if err != nil { // a host:port, whose host no URL can hold: MetricsURL parses only a URL
+				return nil, errEndpoint
+			}
 			// user:pw, svc:#pw: Load takes them, and they would be on the screen and in the file.
 			if strings.Contains(e, "://") {
 				// url.Parse cuts at # and ? before it looks at the port, so a login passes for a host.
-				p, _ := url.Parse(u) // MetricsURL has parsed it
 				if strings.HasSuffix(p.Host, ":") || strings.Contains(e, "#") || p.Path == "" && p.RawQuery != "" {
 					return nil, errEndpoint
 				}
-			} else if _, err := hostPorts(e); err != nil {
+			} else if _, err := hostPorts(e); err != nil || p.Host != e {
 				return nil, errEndpoint
 			}
 			// b1:9404 and http://b1:9404/metrics are one endpoint, and a run would count it twice.

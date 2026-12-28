@@ -47,7 +47,7 @@ internal/wizard/mirrors.go	20 * time.Second	40 * time.Second	./internal/wizard/	
 internal/wizard/mirrors.go	http.DefaultTransport.(*http.Transport).Clone()	&http.Transport{}	./internal/wizard/	unit	-run ^TestRestClientTrustsItsCA$
 internal/wizard/endpoints.go	if strings.Contains(item, "@") {	if false {	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
 internal/wizard/endpoints.go	err != nil || n == 0 {	err != nil || n == 0 && false {	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
-internal/wizard/endpoints.go	strconv.ParseUint(port, 10, 16)	strconv.ParseUint(port, 10, 32)	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
+internal/wizard/wizard.go	strconv.ParseUint(port, 10, 16)	strconv.ParseUint(port, 10, 32)	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
 internal/wizard/endpoints.go	item = strings.TrimSpace(item)	item = strings.TrimSpace(item)\n\t\tif item == "" {\n\t\t\tcontinue\n\t\t}	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
 internal/wizard/endpoints.go	u, err := config.MetricsURL(e)\n\t\t\tif err != nil {	u, err := config.MetricsURL(e)\n\t\t\tif err != nil && false {	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
 internal/wizard/endpoints.go	item = strings.TrimSpace(item)	item = strings.Clone(item)	./internal/wizard/	unit	-run ^TestEndpoints$
@@ -470,7 +470,7 @@ internal/wizard/wizard.go	if w.c != nil { // open	if w.c != nil && w.page.Name !
 internal/wizard/wizard.go	"understudy init: %v\\nnothing written\\n"	"understudy init: %v\\n"	./internal/wizard/	unit	-run ^TestInitWritesNothing$
 internal/wizard/wizard.go	nothing written\\n", err)\n\t\treturn 1	nothing written\\n", err)\n\t\treturn 0	./internal/wizard/	unit	-run ^TestInitWritesNothing$
 internal/wizard/wizard.go	if len(w.todo) > 0 {	if len(w.todo) > 1 {	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
-internal/wizard/endpoints.go	_, err := hostPorts(e); err != nil {	_, err := hostPorts(e); false && err != nil {	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
+internal/wizard/endpoints.go	_, err := hostPorts(e); err != nil ||	_, err := hostPorts(e); false && err != nil ||	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
 internal/wizard/finish.go	_, err := w.q.ask(question{name: "the Prometheus endpoints"	if len(w.as) > 0 {\n\t\treturn nil\n\t}\n\t_, err := w.q.ask(question{name: "the Prometheus endpoints"	./internal/wizard/	unit	-run ^TestTheQuestionsDoNotDependOnTheCluster$
 internal/wizard/finish.go	endpoints(v, w.c.brokers)	endpoints(v, nil)	./internal/wizard/	unit	-run ^TestAPortForEveryBroker$
 internal/wizard/finish.go	w.todo = append(w.todo, "give metrics.prometheus	_ = append(w.todo, "give metrics.prometheus	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
@@ -513,3 +513,5 @@ internal/wizard/endpoints.go	p.Path == "" && p.RawQuery != ""	false	./internal/w
 internal/wizard/endpoints.go	p.Path == "" && p.RawQuery != ""	p.RawQuery != ""	./internal/wizard/	unit	-run ^TestEndpoints$
 internal/wizard/finish.go	probe(ctx, &http.Client{}, w.page.Metrics)	probe(ctx, &http.Client{Transport: &http.Transport{}}, w.page.Metrics)	./internal/wizard/	unit	-run ^TestTheEndpointsAreReadAsARunReadsThem$
 internal/wizard/ask.go	if !a.terminal || err != nil {	if !a.terminal {	./internal/wizard/	unit	-run ^TestInitWritesNothing$
+internal/wizard/endpoints.go	p, err := url.Parse(u)\n\t\t\tif err != nil {	p, err := url.Parse(u)\n\t\t\tif err != nil {\n\t\t\t\tp = &url.URL{Host: e}\n\t\t\t}\n\t\t\tif false {	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
+internal/wizard/endpoints.go	err != nil || p.Host != e {	err != nil {	./internal/wizard/	unit	-run ^TestEndpointsRefuse$

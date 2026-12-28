@@ -56,6 +56,15 @@ func TestEndpointsRefuse(t *testing.T) {
 		"svc:9404#pw-9f": form,
 		"b1:":            form, // it would be scraped on port 80
 		"svc:99999":      form,
+		// Hosts that no URL can hold, and hosts that url.Parse cuts short.
+		"[svc:pw-9f]:9404": form,
+		"svc^pw-9f:9404":   form,
+		"svc|pw-9f:9404":   form,
+		"{b1}:9404":        form,
+		"b1%:9404":         form,
+		"svc#pw-9f:9404":   form,
+		"svc?pw-9f:9404":   form,
+		"#pw-9f:9404":      form,
 		// The same with a scheme: no port after the colon, a fragment, or a query without a path.
 		"http://svc:#pw-9f":      form,
 		"http://svc:?pw-9f":      form,
