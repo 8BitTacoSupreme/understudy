@@ -516,3 +516,14 @@ internal/wizard/ask.go	if !a.terminal || err != nil {	if !a.terminal {	./interna
 internal/wizard/endpoints.go	p, err := url.Parse(u)\n\t\t\tif err != nil {	p, err := url.Parse(u)\n\t\t\tif err != nil {\n\t\t\t\tp = &url.URL{Host: e}\n\t\t\t}\n\t\t\tif false {	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
 internal/wizard/endpoints.go	err != nil || p.Host != e {	err != nil {	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
 internal/wizard/cluster.go	if errors.Is(err, kerr.CoordinatorNotAvailable) {	if errors.Is(err, kerr.CoordinatorNotAvailable) && false {	./internal/wizard/	unit	-run ^TestGroupRights$
+
+# Task 7: live, on the all-in-one lab. TestACLInit's rows need the throwaway broker (UNDERSTUDY_IT_ACL_*): without it the
+# test is skipped, and they SURVIVE.
+internal/wizard/peak.go	from.Add(-slack)	from.Add(-time.Hour)	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitFindsThePlantedPeak$
+internal/wizard/peak.go	windowLength = 20 * time.Minute	windowLength = 15 * time.Minute	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitFindsThePlantedPeak$
+internal/wizard/wizard.go	if err := w.approve(); err != nil {	fmt.Fprintln(w.o.Out, w.o.Getenv(w.conn.passwordEnv))\n\tif err := w.approve(); err != nil {	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitFindsThePlantedPeak$
+internal/wizard/names.go	\\.checkpoints)	\\.checkpoint)	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitNamesMirrors$
+internal/wizard/cluster.go	return md.Topics[topic].AuthorizedOperations, md.Topics[topic].Err	return nil, md.Topics[topic].Err	./internal/wizard/	integration	-timeout 30m -run ^TestACLInit$
+internal/wizard/cluster.go	return may, unquoted(err)	return may || true, unquoted(err)	./internal/wizard/	integration	-timeout 30m -run ^TestACLInit$
+internal/wizard/cluster.go	adm.DescribeTopicConfigs(ctx, topic)\n\t\tif err != nil {\n\t\t\treturn nil, unquoted(err)	adm.DescribeTopicConfigs(ctx, topic)\n\t\tif err != nil {\n\t\t\treturn map[string]string{}, nil	./internal/wizard/	integration	-timeout 30m -run ^TestACLInit$
+internal/wizard/cluster.go	"%s: %s: %w", doing, part	"%s: %s: %v", doing, part	./internal/wizard/	integration	-timeout 30m -run ^TestACLInit$
