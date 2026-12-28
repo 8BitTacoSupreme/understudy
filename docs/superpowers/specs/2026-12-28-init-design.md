@@ -98,6 +98,7 @@ The questions, in order. Those in italics are asked only after certain earlier a
 ### D3. Connecting
 
 - Through `kconn.Opts`, after question 8, with preflight's 20 s timeout. franz-go's own errors already say "is TLS missing?" and the like, so they are printed as they are, with the address.
+- **With `PLAIN` there is an exception,** because `PLAIN` sends the password itself and a broker can quote it in its own message. Of an error that a broker sent, init keeps the text before the Kafka code and the code, and drops the broker's message. This holds for every later call too, because any of them can log in again.
 - Then every broker is asked once (`kadmin.RTTFloor`, which preflight uses), and one that doesn't answer is named. That is a failed connection, because the search needs every leader. From a jump host the bootstrap can answer and a broker not. A cluster that gives no ID ends init, because nothing could be approved.
 - Question 9 shows each broker's advertised address. When one is a loopback address and the typed bootstrap isn't, init says that the load would go to this machine.
 - On a terminal, a failed connection starts again at question 1, with the earlier answers as defaults. The password variable is shown as `[as before]`.
@@ -109,7 +110,7 @@ Labels are information for the user. Mirror mode replays any topic, so a label n
 - **MirrorMaker 2, from names alone.** `A.x` is "likely a mirror of x from A" only when one of MM2's internal topics proves the alias A: `A.checkpoints.internal`, or `mm2-offsets.A.internal`, `mm2-status.A.internal`, `mm2-configs.A.internal`. `A.heartbeats` alone proves nothing, because a team's own topic can have that name, and `mm2-offset-syncs.A.internal` proves nothing, because it sits on the source side. A dotted name alone gets no label. With an alias proven and no topic matching it, init says that the mirrors may keep their original names. A custom separator isn't recognised.
 - **Cluster Linking, through the brokers' REST Admin API,** when question 12 gives its URL (cp-server serves it on port 8090 by default): one `GET /kafka/v3/clusters/{id}/links/-/mirrors`. A topic is "a mirror of X over link L (status)". `STOPPED` means it was promoted and is an ordinary topic; every other status counts as a mirror. Without the URL, init says "not checked". With it, a chosen topic that isn't in the list is "not listed as a mirror", because the API shows only what the user may describe. If the answer says there is a next page, the list is incomplete and the rest stays "not checked": no public sample shows one, so paging isn't built.
 - The call trusts question 6's CA file, follows no redirect, and sends a password only over `https`: a user with an `http` URL is a bad answer. The SASL password is never sent there.
-- A REST call that fails is a warning, and labels stay "not checked".
+- A REST call that fails is a warning, and labels stay "not checked". When a password was sent, the warning never repeats what the server answered.
 
 ### D5. The peak
 
