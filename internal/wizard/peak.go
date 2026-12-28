@@ -280,11 +280,12 @@ type peak struct {
 	until    time.Time // zero without a limit
 	tier     int       // expiry's
 	ahead    []passed  // searched: the windows passed over. A given start: the window itself
-	hides    *passed   // the same at the window's end: a record that hides the ones before it there
+	hides    *passed   // the same at the window's end: a record with older ones behind it, which the window lacks
 	bigger   *bigger
 }
 
-var errNoRecords = errors.New("the chosen topics hold no record there")
+// errNoRecords doesn't say that there is none: a record stamped ahead can hide them all.
+var errNoRecords = errors.New("a search by time finds no record there")
 
 func (g *grid) time(i int) time.Time { return g.start.Add(time.Duration(i) * bucket) }
 
@@ -522,6 +523,9 @@ func (p *peak) lines(rs replay.Ranges) []string {
 	default:
 		add("Readable until about %s, when retention reaches its start.", stamp(p.until))
 	}
+	if p.keep.bySize && p.until.Equal(p.from.Add(p.keep.keep)) { // retention.ms's time, not a cut log's
+		add("The window can go sooner, if a log reaches retention.bytes first.")
+	}
 	if p.keep.guessed {
 		add("init can't tell whether retention.bytes or retention.ms took a log's first records: that needs DESCRIBE on the cluster, " +
 			"and with tiered storage it can't be told at all. If it was retention.ms, a window with records of that log may stay readable longer than init says.")
@@ -544,7 +548,7 @@ func (p *peak) lines(rs replay.Ranges) []string {
 			lacking, latest.part, goesBackTo)
 	}
 	if h := p.hides; h != nil {
-		add("%s holds a record stamped %s, and the next older one is stamped %s: the window lacks what that partition received between the two.",
+		add("%s holds a record stamped %s, and behind it in the log an older one, stamped %s: the window lacks the records behind the first that are stamped before its end.",
 			h.part, stamp(h.at), stamp(h.next))
 	}
 	if b := p.bigger; b != nil {

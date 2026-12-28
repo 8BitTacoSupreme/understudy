@@ -631,6 +631,33 @@ internal/wizard/wizard.go	return w.finish()	w.page.CA = ""\n\treturn w.finish()	
 internal/wizard/wizard.go	return w.finish()	w.page.Production = true\n\treturn w.finish()	./internal/wizard/	unit	-run ^TestEveryAnswerReachesTheFile$
 internal/wizard/wizard.go	return w.finish()	w.page.Topics[0].Note = ""\n\treturn w.finish()	./internal/wizard/	unit	-run ^TestEveryAnswerReachesTheFile$
 
+# The correction after that: late records at the window's end, what the sentences claim, and gaps in the tests.
+internal/wizard/finish.go	last[h.part][0].After(h.next.Add(slack)) {	last[h.part][0].After(h.next.Add(slack)) && false {	./internal/wizard/	unit	-run ^TestLateRecordsAreNotHidden$
+internal/wizard/finish.go	.After(h.next.Add(slack)) {	.After(h.next) {	./internal/wizard/	unit	-run ^TestLateRecordsAreNotHidden$
+internal/wizard/finish.go	.After(h.next.Add(slack)) {	.After(h.next.Add(2 * slack)) {	./internal/wizard/	unit	-run ^TestLateRecordsAreNotHidden$
+internal/wizard/finish.go	delete(first, h.part)\n\t\th = judge()	return nil, nil	./internal/wizard/	unit	-run ^TestLateRecordsAreNotHidden$
+internal/wizard/finish.go	End: o + 1}	End: o}	./internal/wizard/	unit	-run ^TestLateRecordsAreNotHidden$
+internal/wizard/finish.go	last, _ := w.c.firstRecords(ctx, edge)	last, err := w.c.firstRecords(ctx, edge)\n\tif err != nil {\n\t\treturn nil, err\n\t}	./internal/wizard/	unit	-run ^TestTheNoteStaysWithoutTheRecordBefore$
+internal/wizard/finish.go	last, _ := w.c.firstRecords(ctx, edge)	last, _ := w.firstRecords(ctx, edge)	./internal/wizard/	unit	-run ^TestTheNoteStaysWithoutTheRecordBefore$
+internal/wizard/finish.go	len(last[h.part]) == 2 && last[h.part][0].After(h.next.Add(slack)) {	(len(last[h.part]) < 2 || last[h.part][0].After(h.next.Add(slack))) {	./internal/wizard/	unit	-run ^TestTheNoteStaysWithoutTheRecordBefore$
+internal/wizard/finish.go	o > w.oldest[tp.topic][tp.p].Offset	o > 0	./internal/wizard/	unit	-run ^TestTheNoteStaysWithoutTheRecordBefore$
+internal/wizard/finish.go	rest, to)	rest, to.Add(-4*time.Minute))	./internal/wizard/	unit	-run ^TestARecordStampedAheadHidesThePeak$
+internal/wizard/finish.go	rest, to)	rest, to.Add(time.Minute))	./internal/wizard/	unit	-run ^TestARecordStampedAheadHidesThePeak$
+internal/wizard/peak.go	the window lacks the records behind the first that are stamped before its end.	the window lacks what that partition received between the two.	./internal/wizard/	unit	-run ^TestARecordStampedAheadHidesThePeak$
+internal/wizard/peak.go	a search by time finds no record there	the chosen topics hold no record there	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/peak.go	if p.keep.bySize && p.until.Equal(p.from.Add(p.keep.keep)) {	if p.keep.bySize && p.until.Equal(p.from.Add(p.keep.keep)) && false {	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	if p.keep.bySize && p.until.Equal(p.from.Add(p.keep.keep)) {	if p.keep.bySize {	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	if p.keep.bySize && p.until.Equal(p.from.Add(p.keep.keep)) {	if p.until.Equal(p.from.Add(p.keep.keep)) {	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	r.guessed = r.guessed || !sized	r.guessed = !sized	./internal/wizard/	unit	-run ^TestRetentionOf$
+internal/wizard/peak.go	return bad, nil	return cmp.Or(quiet, bad), nil	./internal/wizard/	unit	-run ^TestStampedAheadJudgesQuietPartitionsTogether$
+internal/wizard/file.go	holds larger ones, but not above any replay topic's max.message.bytes	holds larger ones	./internal/wizard/	unit	-run ^TestTheOtherCommentedBlocksLoad$
+internal/wizard/finish.go	more += " --command-config	more = " --command-config	./internal/wizard/	unit	-run ^TestTwoTargetsWithALogin$
+internal/wizard/finish.go	w.page.Topics[i].Holds = fmt.Sprintf(	w.page.Topics[0].Holds = fmt.Sprintf(	./internal/wizard/	unit	-run ^TestTwoTargetsWithALogin$
+internal/wizard/finish.go	w.largest(ctx, source)	w.largest(ctx, w.sources[0])	./internal/wizard/	unit	-run ^TestTwoTargetsWithALogin$
+internal/wizard/finish.go	w.may(ctx, target, kadm.OpRead, kadm.OpWrite)	if w.page.Topics[i].Holds == "" {\n\t\t\tw.may(ctx, target, kadm.OpRead, kadm.OpWrite)\n\t\t}	./internal/wizard/	unit	-run ^TestTwoTargetsWithALogin$
+internal/wizard/cluster.go	req.Topics = []kmsg.MetadataRequestTopic{} // none	req.Topics = nil // none	./internal/wizard/	unit	-run ^TestDialAsksEachBrokerForNoTopic$
+internal/wizard/cluster.go	if id != nil && *id != md.Cluster {	if id == nil {\n\t\t\tid = new(string)\n\t\t}\n\t\tif *id != md.Cluster {	./internal/wizard/	unit	-run ^TestDialAsksEachBrokerForNoTopic$
+
 # Task 7: live, on the all-in-one lab. TestACLInit's rows need the throwaway broker (UNDERSTUDY_IT_ACL_*): without it the
 # test is skipped, and they SURVIVE.
 internal/wizard/peak.go	from.Add(-slack)	from.Add(-time.Hour)	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitFindsThePlantedPeak$

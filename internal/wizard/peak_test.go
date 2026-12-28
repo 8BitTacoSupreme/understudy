@@ -388,6 +388,7 @@ func TestStampedAheadJudgesQuietPartitionsTogether(t *testing.T) {
 		{"many, from one producer", slices.Repeat([]partition{{3, stamped(late, late)}}, 50), 0},
 		{"eight behind the first", []partition{busy, {9, stamped(slices.Repeat([]time.Duration{late}, 8)...)}}, -1},
 		{"nine behind it are judged alone", []partition{busy, {10, stamped(slices.Repeat([]time.Duration{late}, 9)...)}}, 1},
+		{"nine behind the second, after a quiet one", []partition{quiet, {10, stamped(slices.Repeat([]time.Duration{late}, 9)...)}}, 1},
 	} {
 		first, rs := map[part][]time.Time{}, replay.Ranges{"orders": {}}
 		for i, p := range tc.ps {
@@ -680,6 +681,16 @@ func TestRetentionOf(t *testing.T) {
 			}
 		})
 	}
+
+	// One log's size isn't known, and the other's is over the limit: the first stays a guess, whichever comes first.
+	want := retention{known: true, limited: true, keep: 168 * time.Hour, bySize: true, guessed: true,
+		cut: []cut{{part{"audit", 0}, time.UnixMilli(old(20))}, {part{"audit", 1}, time.UnixMilli(old(40))}}}
+	for range 50 {
+		got := retentionOf(map[string]map[string]string{"audit": config("delete", week, gib)}, starts, oldest, map[part]int64{{"audit", 1}: 1<<30 + 1}, noon)
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("one size of two: got %+v, want %+v", got, want)
+		}
+	}
 }
 
 // A broker cuts a log by size down to retention.bytes and no further, so a smaller log lost its records
@@ -945,6 +956,15 @@ The window lacks what 1 partition received, because retention has cut it: orders
 		{"retention.bytes hasn't cut anything yet", asked(2, retention{known: true, bySize: true}), aheadRanges(2), `
 The window you asked for is 2026-12-01T10:10:00Z to 2026-12-01T10:30:00Z: 480 records, 0.4/s on average.
 Retention sets no limit on this window yet: retention.bytes hasn't cut these topics.`},
+		{"retention.bytes hasn't cut anything yet, and time ends it", asked(2, retention{known: true, limited: true, keep: 168 * time.Hour, bySize: true}), aheadRanges(2), `
+The window you asked for is 2026-12-01T10:10:00Z to 2026-12-01T10:30:00Z: 480 records, 0.4/s on average.
+Readable until about 2026-12-08T10:10:00Z, when retention reaches its start.
+The window can go sooner, if a log reaches retention.bytes first.`},
+		{"a partition was cut, and time ends it first", asked(2, retention{known: true, limited: true, keep: 5 * time.Hour, bySize: true,
+			cut: []cut{{part{"orders", 0}, noon.Add(-6 * time.Hour)}}}), aheadRanges(2), `
+The window you asked for is 2026-12-01T10:10:00Z to 2026-12-01T10:30:00Z: 480 records, 0.4/s on average.
+Readable until about 2026-12-01T15:10:00Z, when retention reaches its start. A default run can take 5.7 hours: start it soon.
+The window can go sooner, if a log reaches retention.bytes first.`},
 		{"nobody knows which limit cut a log", asked(2, retention{known: true, limited: true, keep: 168 * time.Hour, bySize: true, guessed: true,
 			cut: []cut{{part{"orders", 0}, boundary(0)}}}), aheadRanges(2), `
 The window you asked for is 2026-12-01T10:10:00Z to 2026-12-01T10:30:00Z: 480 records, 0.4/s on average.

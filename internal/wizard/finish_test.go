@@ -376,6 +376,37 @@ func TestReplayTargets(t *testing.T) {
 	}
 }
 
+// Two topics over SSL: each one's own limit, the note beside its own target, and the rights to a target in use.
+func TestTwoTargetsWithALogin(t *testing.T) {
+	record := one(noon.Add(-time.Hour))
+	c := clusterOf(map[string]fakeLog{"orders": record, "payments": record, "bench.used": record})
+	c.configs = func(_ context.Context, name string) (map[string]string, error) {
+		return map[string]string{"max.message.bytes": map[string]string{"orders": "1048588", "payments": "5000000", "bench.used": "1048588"}[name]}, nil
+	}
+	c.rights = func(context.Context, string) ([]kadm.ACLOperation, error) {
+		return []kadm.ACLOperation{kadm.OpDescribe, kadm.OpRead}, nil
+	}
+	w, out, errs := script(t, Options{connect: connectTo(c)}, "b1:9093", "SSL", "", "", "MkU3", "payments,orders", "bench.new", "bench.used")
+	if err := errors.Join(w.connect(context.Background()), through(w, 16)); err != nil || errs.Len() != 0 {
+		t.Fatalf("%v, stderr %q; want neither", err, errs)
+	}
+	want := []string{`create "bench.new", which doesn't exist or which your user may not see: kafka-topics --bootstrap-server b1:9093 ` +
+		"--create --topic bench.new --partitions 1 --replication-factor 3 --config max.message.bytes=5000000 --command-config client.properties",
+		`give the user WRITE on topic "bench.used"`}
+	if !slices.Equal(w.todo, want) {
+		t.Errorf("to do\n%s\nwant\n%s", strings.Join(w.todo, "\n"), strings.Join(want, "\n"))
+	}
+	const holds = `"bench.used" already holds records: a run adds its own to them, and whatever reads that topic gets them`
+	if w.page.Topics[0].Holds != "" || w.page.Topics[1].Holds != holds {
+		t.Errorf("the notes in the file are %q, want only the second topic's", w.page.Topics)
+	}
+	const says = "payments takes batches of up to 5,000,000 bytes, but the replay's producer refuses a record above target.producer.batchBytes (131,072): " +
+		"raise that if payments holds larger records\nThe topic to replay orders into: \n" + holds + "\n"
+	if _, said, _ := strings.Cut(out.String(), "The topic to replay payments into: \n"); said != says {
+		t.Errorf("says\n%s\nwant\n%s", said, says)
+	}
+}
+
 // The peak of busyNight, with the default answer.
 func TestThePeakIsFound(t *testing.T) {
 	w, out, errs := connected(t, false, clusterOf(map[string]fakeLog{"orders": busyNight(), "bench.orders": {nil, nil}}), "orders", "bench.orders", "")
@@ -855,13 +886,15 @@ func hiding(at, to time.Time) []time.Time {
 	return log
 }
 
+// hidden is the note on a partition whose first record past the window's end has older ones behind it.
+func hidden(partition, first, older string) string {
+	return partition + " holds a record stamped " + first + ", and behind it in the log an older one, stamped " + older + ": " +
+		"the window lacks the records behind the first that are stamped before its end."
+}
+
 // A record stamped ahead can hide its partition past the window's end. The window then lacks what the
 // partition received, whether init found it or the user gave its start.
 func TestARecordStampedAheadHidesThePeak(t *testing.T) {
-	hidden := func(partition, until, from string) string {
-		return partition + " holds a record stamped " + until + ", and the next older one is stamped " + from + ": " +
-			"the window lacks what that partition received between the two."
-	}
 	before, during := sampleStart.Add(-bucket), sampleStart.Add(bucket) // the next records are of 20:56:00 and 21:05:12
 	past := sampleStart.Add(25 * time.Minute)
 	with := func(log []time.Time) map[string]fakeLog { // five others, so that no false window counts more than the peak
@@ -878,6 +911,10 @@ func TestARecordStampedAheadHidesThePeak(t *testing.T) {
 			[]string{hidden("orders[5]", "2026-11-30T21:25:00Z", "2026-11-30T20:56:00Z")}},
 		{"the last 15 minutes only", "", "orders", with(hiding(during, past)), "525",
 			[]string{hidden("orders[5]", "2026-11-30T21:25:00Z", "2026-11-30T21:05:12Z")}},
+		{"the last 3 minutes only", "", "orders", with(hiding(sampleStart.Add(16*time.Minute+48*time.Second), past)), "584",
+			[]string{hidden("orders[5]", "2026-11-30T21:25:00Z", "2026-11-30T21:17:00Z")}},
+		// Two producers' clocks can be that far apart.
+		{"the last minute only", "", "orders", with(hiding(sampleStart.Add(18*time.Minute+48*time.Second), past)), "594", nil},
 		{"a given start", start, "orders", with(hiding(before, past)), "500",
 			[]string{hidden("orders[5]", "2026-11-30T21:25:00Z", "2026-11-30T20:56:00Z")}},
 		{"a given start, stamped later than now", start, "orders", with(hiding(before, noon.Add(2*time.Hour))), "500",
@@ -900,6 +937,110 @@ func TestARecordStampedAheadHidesThePeak(t *testing.T) {
 				t.Errorf("notes\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(tc.want, "\n"))
 			}
 		})
+	}
+}
+
+// lateLog is busyNight's partition, whose window ends at night, and a dozen records of the afternoon that
+// come in after the first one past it.
+func lateLog(night time.Time) []time.Time {
+	log := slices.Clone(busyNight()[0])
+	i := slices.IndexFunc(log, func(t time.Time) bool { return !t.Before(night) })
+	return slices.Insert(log, i+1, evenly(night.Add(-4*time.Hour), night.Add(-3*time.Hour), 1)...)
+}
+
+// Late records after the window look like those that a record stamped ahead hides. The record before the
+// first one is newer than they are: the window lacks none of what was sent in it, and init says nothing.
+func TestLateRecordsAreNotHidden(t *testing.T) {
+	night := sampleStart.Add(windowLength)
+	batch := busyNight()[0][:slices.Index(busyNight()[0], night)] // it ends with its peak
+	straggler := append(slices.Clone(batch), night.Add(51*time.Second), night.Add(-3*time.Minute))
+	past := night.Add(bucket)
+	after := func(last time.Time) []time.Time { // last is stamped on the record before the one stamped ahead
+		log := hiding(sampleStart.Add(-bucket), past) // the next record is of 20:56:00
+		log[slices.Index(log, past)-1] = last
+		return log
+	}
+	four := slices.Repeat(fakeLog{busyNight()[0]}, 4) // so that no false window counts more than the peak
+	real := []string{hidden("orders[5]", "2026-11-30T21:25:00Z", "2026-11-30T20:56:00Z")}
+	for _, tc := range []struct {
+		name string
+		log  fakeLog
+		want []string
+	}{
+		{"a straggler after a batch that ends with its peak", fakeLog{straggler, straggler}, nil},
+		{"a backfill right after the window", fakeLog{lateLog(night), lateLog(night)}, nil},
+		{"a backfill, and another partition's record is stamped ahead", slices.Concat(fakeLog{lateLog(night)}, four, fakeLog{hiding(sampleStart.Add(-bucket), past)}), real},
+		{"stamped ahead, after one a minute newer than the next", slices.Concat(four, four[:1], fakeLog{after(sampleStart.Add(-3 * time.Minute))}), real},
+		{"over a minute newer", slices.Concat(four, four[:1], fakeLog{after(sampleStart.Add(-3*time.Minute + time.Second))}), nil},
+	} {
+		for _, answer := range []string{"", "2026-11-30T21:00:00Z"} {
+			t.Run(tc.name+" "+answer, func(t *testing.T) {
+				c, reads := clusterOf(map[string]fakeLog{"orders": tc.log}), 0
+				read := c.firstRecords
+				c.firstRecords = func(ctx context.Context, rs replay.Ranges) (map[part][]time.Time, error) {
+					reads++
+					return read(ctx, rs)
+				}
+				w, out, errs := connected(t, false, c, "orders", "bench.orders", answer)
+				if err := through(w, 17); err != nil || errs.Len() != 0 || w.page.From != "2026-11-30T21:00:00Z" {
+					t.Fatalf("%v, stderr %q, window from %s; want neither, and 2026-11-30T21:00:00Z", err, errs, w.page.From)
+				}
+				if got := afterReadable(t, w, out); !slices.Equal(got, tc.want) {
+					t.Errorf("notes\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(tc.want, "\n"))
+				}
+				if reads != 3 { // the window's first records, those after it, and one read more for all partitions
+					t.Errorf("read first records %d times, want 3", reads)
+				}
+			})
+		}
+	}
+}
+
+// Without the record before the first one, nothing tells late records from hidden ones. The note is true of
+// both, so it stays, and init says no more than that.
+func TestTheNoteStaysWithoutTheRecordBefore(t *testing.T) {
+	night := sampleStart.Add(windowLength)
+	alone := lateLog(night)
+	alone = append(make([]time.Time, 7), alone[slices.Index(alone, night):]...) // seven deleted records: the log starts at the first one past the window
+	quiet := busyNight()[0]
+	for _, tc := range []struct {
+		name string
+		log  fakeLog
+		last func() (map[part][]time.Time, error) // from the third read on, nil for the cluster's own
+		note string
+	}{
+		{"the read fails", fakeLog{lateLog(night), quiet}, func() (map[part][]time.Time, error) { return nil, errors.New("boom\nand more") }, "orders[0]"},
+		{"READ is refused by now", fakeLog{lateLog(night), quiet}, func() (map[part][]time.Time, error) { return nil, kerr.TopicAuthorizationFailed }, "orders[0]"},
+		// A compacted offset, or a transaction marker's.
+		{"it gives no two records", fakeLog{lateLog(night), quiet}, func() (map[part][]time.Time, error) { return nil, nil }, "orders[0]"},
+		{"the log starts there", fakeLog{quiet, quiet, alone}, nil, "orders[2]"},
+	} {
+		for _, answer := range []string{"", "2026-11-30T21:00:00Z"} {
+			t.Run(tc.name+" "+answer, func(t *testing.T) {
+				c, reads := clusterOf(map[string]fakeLog{"orders": tc.log, "bench.orders": make(fakeLog, len(tc.log))}), 0
+				starts, _ := c.starts(context.Background(), "orders")
+				read := c.firstRecords
+				c.firstRecords = func(ctx context.Context, rs replay.Ranges) (map[part][]time.Time, error) {
+					for p, r := range rs["orders"] {
+						if first := starts["orders"][p].Offset; r.Start < first { // a broker refuses it, and -1 is the log's end
+							t.Errorf("reads orders[%d] from %d, and its log starts at %d", p, r.Start, first)
+							return nil, errors.New("offset out of range")
+						}
+					}
+					if reads++; reads >= 3 && tc.last != nil {
+						return tc.last()
+					}
+					return read(ctx, rs)
+				}
+				w, out, errs := connected(t, false, c, "orders", "bench.orders", answer)
+				if err := through(w, 17); err != nil || errs.Len() != 0 || len(w.todo) != 0 {
+					t.Fatalf("%v, stderr %q, to do %q; want none of them", err, errs, w.todo)
+				}
+				if got, want := afterReadable(t, w, out), []string{hidden(tc.note, "2026-11-30T21:20:00Z", "2026-11-30T17:20:00Z")}; !slices.Equal(got, want) {
+					t.Errorf("notes\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+				}
+			})
+		}
 	}
 }
 
@@ -1028,7 +1169,7 @@ func TestWithoutREAD(t *testing.T) {
 func TestAFailedSearch(t *testing.T) {
 	at := func(h int) time.Time { return noon.Add(-time.Duration(h) * time.Hour) }
 	gap := fakeLog{{at(72), at(2)}, {at(70), at(3)}} // nothing on November 29 and 30
-	const none = "the chosen topics hold no record there"
+	const none = "a search by time finds no record there"
 	const back = "Come back after 2026-12-01T12:05:00Z"
 	boom := errors.New("boom")
 	fails := func(context.Context, ...string) (kadm.ListedOffsets, error) { return nil, boom }
@@ -1105,6 +1246,9 @@ func TestAFailedSearch(t *testing.T) {
 			"no whole 5 minutes there: the chosen topics' history starts at 2026-11-29T12:00:00Z, and it is now 2026-12-01T12:00:00Z", false},
 		{"no record in the range", "2026-11-29", gap, nil, none + ": the newest is from 2026-12-01T10:00:00Z", false},
 		{"no record from the start on", "2026-11-28T11:00:00Z", busyNight(), nil, none + ": the newest is from 2026-12-01T11:59:00Z", false},
+		// 10:30 and 10:40 are there, behind a record stamped an hour ahead of them.
+		{"no record that isn't hidden", "2026-12-01T10:30:00Z", fakeLog{{at(3), at(2), noon.Add(-30 * time.Minute), noon.Add(-90 * time.Minute), noon.Add(-80 * time.Minute),
+			noon.Add(-20 * time.Minute)}}, nil, none + ": the newest is from 2026-12-01T11:40:00Z", false},
 		// A record stamped a year ahead comes before the one that the day received.
 		{"no record that a search can see", "2026-11-30", fakeLog{{at(72), noon.Add(365 * 24 * time.Hour), at(20)}, {at(71), at(2)}}, nil,
 			"no record found there: one is stamped 2027-12-01T12:00:00Z, later than now, and a search by time can't see the records after it", false},

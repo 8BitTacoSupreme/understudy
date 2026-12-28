@@ -300,6 +300,26 @@ func TestDialRefusesABrokerOfAnotherCluster(t *testing.T) {
 	}
 }
 
+// A listed broker is asked for no topic, and one that states no cluster is let through.
+func TestDialAsksEachBrokerForNoTopic(t *testing.T) {
+	self, other := kmsg.MetadataResponseBroker{NodeID: 1}, kmsg.MetadataResponseBroker{NodeID: 2}
+	other.Host, other.Port = fakeBroker(t, func(req kmsg.Request) kmsg.Response {
+		if md := req.(*kmsg.MetadataRequest); md.Topics == nil {
+			t.Error("a listed broker is asked for every topic")
+		}
+		resp := metadata(other)(req).(*kmsg.MetadataResponse)
+		resp.ClusterID = nil
+		return resp
+	})
+	host, port := fakeBroker(t, func(req kmsg.Request) kmsg.Response { return metadata(self, other)(req) })
+	self.Host, self.Port = host, port
+	c, err := dialTo(host, port, config.Security{Protocol: "PLAINTEXT"}, "")
+	if err != nil {
+		t.Fatalf("a broker that states no cluster: %v, want none", err)
+	}
+	c.close()
+}
+
 // Question 9 shows the cluster's ID and its brokers' hosts, so neither may hold an escape sequence.
 func TestDialRefusesWhatCannotBePrinted(t *testing.T) {
 	const hostile = "A\x1b[2J\nCluster B"

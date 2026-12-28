@@ -224,6 +224,10 @@ func TestTheOtherCommentedBlocksLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// It is one number for every replay topic, and one of them can take less.
+	if limit := []byte("not above any replay topic's max.message.bytes\n"); !bytes.Contains(b, limit) {
+		t.Errorf("no %q in\n%s", limit, b)
+	}
 	b = bytes.Replace(b, []byte("batchBytes: 131072 "), []byte("batchBytes: 1000000 "), 1)
 	for _, tc := range []struct {
 		first      string

@@ -113,7 +113,7 @@ target:
   cluster: {{j .Key}}
   allowClusterIds: [{{j .ClusterID}}]   # load goes only to these clusters. You approved this one
   # producer:
-  #   batchBytes: 131072        # a record above this can't be replayed: raise it if a topic holds larger ones
+  #   batchBytes: 131072        # a record above this can't be replayed: raise it if a topic holds larger ones, but not above any replay topic's max.message.bytes
 
 # These are the defaults. To change one, take the "# " off its whole block.
 # tests:

@@ -416,7 +416,8 @@ func (w *wizard) orNewest(ctx context.Context, err error) error {
 }
 
 // hides checks what follows the window that ends at to as stampedAhead checks a window: a record stamped
-// ahead that comes first there hides the ones before to that are behind it. after is the offsets at to.
+// ahead that comes first there hides the ones before to that are behind it. Late records look the same
+// there, but the record before the first one is newer than they are. after is the offsets at to.
 func (w *wizard) hides(ctx context.Context, after kadm.ListedOffsets, to time.Time) (*passed, error) {
 	ends, err := w.offsets(ctx, w.sources, "log end offsets", w.c.ends)
 	if err != nil {
@@ -429,7 +430,33 @@ func (w *wizard) hides(ctx context.Context, after kadm.ListedOffsets, to time.Ti
 			rest[name][p] = replay.Range{Start: o.Offset, End: ends[name][p].Offset}
 		}
 	}
-	return stampedAhead(ctx, w.firstRecords, rest, to)
+	first, err := w.firstRecords(ctx, rest)
+	if err != nil {
+		return nil, err
+	}
+	judge := func() *passed { // it reads nothing, so there is no error
+		h, _ := stampedAhead(ctx, func(context.Context, replay.Ranges) (map[part][]time.Time, error) { return first, nil }, rest, to)
+		return h
+	}
+	h := judge()
+	if h == nil {
+		return nil, nil
+	}
+	edge := replay.Ranges{} // of every partition at once: many can have late records
+	for tp := range first {
+		if edge[tp.topic] == nil {
+			edge[tp.topic] = map[int32]replay.Range{}
+		}
+		if o := rest[tp.topic][tp.p].Start; o > w.oldest[tp.topic][tp.p].Offset {
+			edge[tp.topic][tp.p] = replay.Range{Start: o - 1, End: o + 1}
+		}
+	}
+	last, _ := w.c.firstRecords(ctx, edge) // without an answer h stays: what lines says of it is true of late records too
+	for h != nil && len(last[h.part]) == 2 && last[h.part][0].After(h.next.Add(slack)) {
+		delete(first, h.part)
+		h = judge()
+	}
+	return h, nil
 }
 
 // warnings is what else to know about the window rs. after is the offsets at its end. None of them makes
