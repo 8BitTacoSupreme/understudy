@@ -1,0 +1,13 @@
+# Mutations for understudy init (M6 6.4). Columns (TAB-separated): file, old, new, package[, tags[, go test args]].
+# Rows tagged integration need the all-in-one lab and the environment of make it-aio; run them 3 times.
+
+# Task 1: the sampler.
+internal/wizard/sample.go	done := 1; done <= calls; done++	done := 1; done < calls; done++	./internal/wizard/	unit	-run ^TestSample$
+internal/wizard/sample.go	time.Duration(done-1) * bucket	time.Duration(done) * bucket	./internal/wizard/	unit	-run ^TestSample$
+internal/wizard/sample.go	done*10/calls > (done-1)*10/calls	done%10 == 0	./internal/wizard/	unit	-run ^TestSampleTellsEachTenth$
+internal/wizard/sample.go	fmt.Errorf("offsets at %s: %w", stamp(t), err)	fmt.Errorf("offsets at %s: %w", stamp(start), err)	./internal/wizard/	unit	-run ^TestSampleStops$
+internal/wizard/sample.go	case !ok:	case !ok && false:	./internal/wizard/	unit	-run ^TestSampleStops$
+internal/wizard/sample.go	case o.Err != nil:	case o.Err != nil && false:	./internal/wizard/	unit	-run ^TestSampleStops$
+internal/wizard/sample.go	case done > 1 && o.Offset <	case done > 1 && false && o.Offset <	./internal/wizard/	unit	-run ^TestSampleStops$
+internal/wizard/sample.go	context.WithTimeout(ctx, callTimeout)	context.WithTimeout(ctx, 2*callTimeout)	./internal/wizard/	unit	-run ^TestSampleGivesUpOnACall$
+internal/wizard/sample.go	const bucket = 5 * time.Minute	const bucket = 10 * time.Minute	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitSamplesAWeek$
