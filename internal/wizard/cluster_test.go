@@ -34,7 +34,9 @@ func TestGroupRights(t *testing.T) {
 		{"an answer", nil, true, nil},
 		{"refused at FindCoordinator", &kadm.ShardErrors{Errs: []kadm.ShardError{{Err: kerr.GroupAuthorizationFailed}}}, false, nil},
 		{"refused at DescribeGroups", &kadm.AuthError{Err: kerr.GroupAuthorizationFailed}, false, nil},
-		{"no coordinator", &kadm.ShardErrors{Errs: []kadm.ShardError{{Err: kerr.CoordinatorNotAvailable}}}, false, kerr.CoordinatorNotAvailable},
+		// What cp-server 8.4.1 answers a user with READ before the cluster has its first group.
+		{"no coordinator yet", &kadm.ShardErrors{Errs: []kadm.ShardError{{Err: kerr.CoordinatorNotAvailable}}}, true, nil},
+		{"another error", &kadm.ShardErrors{Errs: []kadm.ShardError{{Err: kerr.CoordinatorLoadInProgress}}}, false, kerr.CoordinatorLoadInProgress},
 	} {
 		if may, err := mayUseGroups(tc.err); may != tc.may || !errors.Is(err, tc.want) {
 			t.Errorf("%s: %t, %v; want %t, %v", tc.name, may, err, tc.may, tc.want)

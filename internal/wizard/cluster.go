@@ -172,6 +172,10 @@ func mayUseGroups(err error) (bool, error) {
 	if errors.Is(err, kerr.GroupAuthorizationFailed) {
 		return false, nil
 	}
+	// A broker refuses before it looks for a coordinator, and a cluster has none before its first group.
+	if errors.Is(err, kerr.CoordinatorNotAvailable) {
+		return true, nil
+	}
 	return err == nil, err
 }
 

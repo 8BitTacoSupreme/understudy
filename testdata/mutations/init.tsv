@@ -515,3 +515,4 @@ internal/wizard/finish.go	probe(ctx, &http.Client{}, w.page.Metrics)	probe(ctx, 
 internal/wizard/ask.go	if !a.terminal || err != nil {	if !a.terminal {	./internal/wizard/	unit	-run ^TestInitWritesNothing$
 internal/wizard/endpoints.go	p, err := url.Parse(u)\n\t\t\tif err != nil {	p, err := url.Parse(u)\n\t\t\tif err != nil {\n\t\t\t\tp = &url.URL{Host: e}\n\t\t\t}\n\t\t\tif false {	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
 internal/wizard/endpoints.go	err != nil || p.Host != e {	err != nil {	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
+internal/wizard/cluster.go	if errors.Is(err, kerr.CoordinatorNotAvailable) {	if errors.Is(err, kerr.CoordinatorNotAvailable) && false {	./internal/wizard/	unit	-run ^TestGroupRights$
