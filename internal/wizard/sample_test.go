@@ -94,13 +94,13 @@ func ends(offsets ...int64) kadm.ListedOffsets {
 // A record that arrives between kadm's two requests for one boundary makes that end of the log too
 // high, and the next boundary answers with the record itself.
 func TestSampleTakesARecordThatArrivedInMidAnswer(t *testing.T) {
-	// orders[0] as seen on the lab; orders[1] stays quiet.
-	real0 := listed(0, 7)
-	arrived := listed(1, 7)
-	o := arrived["orders"][1]
-	o.Timestamp = -1
-	arrived["orders"][1] = o
-	answers := []kadm.ListedOffsets{real0, ends(1, 7), ends(1, 7), ends(1, 7), ends(2, 7), arrived}
+	// orders[0] is busy; orders[1] as seen on the lab.
+	quiet := func(busy, end int64) kadm.ListedOffsets {
+		l := ends(busy, end)
+		l["orders"][0] = listed(busy)["orders"][0]
+		return l
+	}
+	answers := []kadm.ListedOffsets{listed(0, 0), quiet(10, 1), quiet(20, 1), quiet(30, 1), quiet(40, 2), listed(50, 1)}
 	calls := 0
 	list := func(context.Context, int64) (kadm.ListedOffsets, error) {
 		calls++
@@ -111,7 +111,7 @@ func TestSampleTakesARecordThatArrivedInMidAnswer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := [][]int64{{0, 7}, {1, 7}, {1, 7}, {1, 7}, {1, 7}, {1, 7}}; !reflect.DeepEqual(g.at, want) {
+	if want := [][]int64{{0, 0}, {10, 1}, {20, 1}, {30, 1}, {40, 1}, {50, 1}}; !reflect.DeepEqual(g.at, want) {
 		t.Errorf("at = %v, want %v", g.at, want)
 	}
 }
@@ -150,6 +150,8 @@ func TestSampleStops(t *testing.T) {
 			"offsets at 2026-11-30T21:05:00Z: orders[0] went back from 120 to 90", nil},
 		{"back from the boundary just before", []kadm.ListedOffsets{listed(100, 7), listed(120, 7), listed(110, 7)}, nil,
 			"offsets at 2026-11-30T21:10:00Z: orders[0] went back from 120 to 110", nil},
+		{"a record below the boundary two before", []kadm.ListedOffsets{listed(100, 7), ends(120, 7), listed(0, 7)}, nil,
+			"offsets at 2026-11-30T21:10:00Z: orders[0] went back from 100 to 0", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0

@@ -63,6 +63,10 @@ func sample(ctx context.Context, list offsetsAt, parts []part, start, end time.T
 				if was, _ := last.Lookup(p.topic, p.p); was.Timestamp != -1 || o.Timestamp == -1 {
 					return nil, fmt.Errorf("offsets at %s: %s went back from %d to %d", stamp(t), p, g.at[done-2][j], o.Offset)
 				}
+				// Such a record can't lower the boundary two before: below it, the log was cut back.
+				if done > 2 && o.Offset < g.at[done-3][j] {
+					return nil, fmt.Errorf("offsets at %s: %s went back from %d to %d", stamp(t), p, g.at[done-3][j], o.Offset)
+				}
 				g.at[done-2][j] = o.Offset
 			}
 			row[j] = o.Offset

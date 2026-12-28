@@ -19,3 +19,7 @@ internal/wizard/sample.go	o.Offset < g.at[done-2][j]:	o.Offset < g.at[0][j]:	./i
 internal/wizard/sample.go	t.UTC().Format	t.Format	./internal/wizard/	unit	-run ^TestSampleStops$
 internal/wizard/sample.go	all.Err != nil {	all.Err != nil && false {	./internal/wizard/	unit	-run ^TestSampleStops$
 internal/wizard/sample.go	fmt.Errorf("offsets at %s: %s: %w", stamp(t), p.topic, all.Err)	fmt.Errorf("offsets at %s: %s: %v", stamp(t), p.topic, all.Err)	./internal/wizard/	unit	-run ^TestSampleStops$
+internal/wizard/sample.go	if done > 2 && o.Offset < g.at[done-3][j] {	if done > 2 && false && o.Offset < g.at[done-3][j] {	./internal/wizard/	unit	-run ^TestSampleStops$
+internal/wizard/sample.go	stamp(t), p, g.at[done-3][j], o.Offset)	stamp(t), p, g.at[done-2][j], o.Offset)	./internal/wizard/	unit	-run ^TestSampleStops$
+internal/wizard/sample.go	last.Lookup(p.topic, p.p)	last.Lookup(p.topic, 0)	./internal/wizard/	unit	-run ^TestSampleTakesARecordThatArrivedInMidAnswer$
+internal/wizard/sample.go	g.at[done-2][j] = o.Offset	g.at[done-2][0] = o.Offset	./internal/wizard/	unit	-run ^TestSampleTakesARecordThatArrivedInMidAnswer$
