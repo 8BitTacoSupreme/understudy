@@ -313,6 +313,20 @@ func TestCheckPath(t *testing.T) {
 	}
 }
 
+// Found before the first question, or the user would lose every answer.
+func TestCheckPathInAFolderWithoutWrite(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can write anywhere")
+	}
+	dir := filepath.Join(t.TempDir(), "read-only")
+	if err := os.Mkdir(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkPath(filepath.Join(dir, "new.yaml")); !errors.Is(err, fs.ErrPermission) || !strings.HasPrefix(err.Error(), "can't write in the folder "+dir+": ") {
+		t.Errorf("error %v, want one that names %s", err, dir)
+	}
+}
+
 func TestCreate(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "understudy.yaml")
 	if err := create(path, []byte("one")); err != nil {

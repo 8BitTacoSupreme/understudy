@@ -5,11 +5,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -147,7 +150,8 @@ func ending(path string, todo ...string) string {
 		left = count(len(todo), "thing")
 	}
 	return s + "A default run takes about 2 hours when every step passes, and up to 5.7.\n" +
-		"Next: understudy validate -c " + path + "\n      understudy preflight -c " + path + "\nwrote " + path + "; " + left + " left to do\n"
+		"Next: understudy validate -c " + shellWord(path) + "\n      understudy preflight -c " + shellWord(path) + // TMPDIR can hold a space
+		"\nwrote " + path + "; " + left + " left to do\n"
 }
 
 func TestInitWritesAFileThatLoads(t *testing.T) {
@@ -186,6 +190,46 @@ func TestInitWritesAFileThatLoads(t *testing.T) {
 	if c.Name != "month-end" || cl.Bootstrap != "b1:9092" || !slices.Equal(cl.Metrics.Prometheus, []string{"http://" + metrics + "/metrics"}) {
 		t.Errorf("the test is %q on %s", c.Name, asJSON(cl))
 	}
+}
+
+// All 19 questions in one run, and what became of each answer.
+func TestEveryAnswerReachesTheFile(t *testing.T) {
+	dir := t.TempDir()
+	cert, key := writeCert(t, dir, "client")
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if u, p, _ := r.BasicAuth(); u != "init" || p != "s3cret-7a" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		io.WriteString(w, mirrorBody("null", [3]string{"dr", "orders", "ACTIVE"}))
+	}))
+	t.Cleanup(srv.Close)
+	ca := writePEM(t, filepath.Join(dir, "ca.pem"), "CERTIFICATE", srv.Certificate().Raw)
+	metrics := exporter(t, brokerMetrics(t))
+	r := initWith(t, Options{Getenv: env(map[string]string{"IT_PW": "s3cret-9f", "REST_PW": "s3cret-7a"})}, night(),
+		"b1:9093", "SASL_SSL", "SCRAM-SHA-256", "understudy", "IT_PW", ca, cert, key, "MkU3", "no", "bench", srv.URL, "init", "REST_PW",
+		"orders", "bench.orders", "2026-11-30T21:05:00Z", metrics, "month-end")
+	if r.code != 0 || r.errs.Len() != 0 || len(prompts(r.out)) != 19 {
+		t.Fatalf("exit %d after %d questions, stderr %q; want 0 after 19, and nothing", r.code, len(prompts(r.out)), r.errs)
+	}
+	cl := r.config.Clusters["bench"]
+	if cl == nil || cl.Bootstrap != "b1:9093" || *cl.Production || !slices.Equal(cl.Metrics.Prometheus, []string{"http://" + metrics + "/metrics"}) {
+		t.Fatalf("the clusters are %s", asJSON(r.config.Clusters))
+	}
+	if want := (config.Security{Protocol: "SASL_SSL", SASL: &config.SASL{Mechanism: "SCRAM-SHA-256", Username: "understudy", PasswordEnv: "IT_PW"},
+		TLS: &config.TLS{CAFile: ca, CertFile: cert, KeyFile: key}}); !reflect.DeepEqual(cl.Security, want) {
+		t.Errorf("security %s, want %s", asJSON(cl.Security), asJSON(want))
+	}
+	if c := r.config; c.Name != "month-end" || c.Target.Cluster != "bench" || !slices.Equal(c.Target.AllowClusterIDs, []string{"MkU3"}) ||
+		*c.Source.Window != (config.Window{From: "2026-11-30T21:05:00Z", To: "2026-11-30T21:25:00Z"}) ||
+		!slices.Equal(c.Source.Topics, []config.Topic{{Name: "orders", ReplayAs: "bench.orders"}}) {
+		t.Errorf("the test is %q, the source %s, the target %s", c.Name, asJSON(c.Source), asJSON(c.Target))
+	}
+	// The REST answers only show in the label.
+	if want := `    - name: "orders"   # a mirror of "prod.orders" over link "dr" (ACTIVE)`; !slices.Contains(strings.Split(r.file, "\n"), want) {
+		t.Errorf("no %q in\n%s", want, r.file)
+	}
+	leaked(t, "s3cret", errors.New(r.file), r.out, r.errs)
 }
 
 // The exporter that no step can pass with comes first, then what the questions left, in their order.

@@ -622,6 +622,13 @@ internal/wizard/finish.go	u.Host != "" && strings.Trim(u.Path, "/") == ""	u.Host
 internal/wizard/file.go	understudy/main/telemetry/	understudy/telemetry/	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
 internal/wizard/file.go	with ` + rulesURL + `	with telemetry/kafka-broker-rules.yaml	./internal/wizard/	unit	-run ^TestRenderedFileVariants$
 internal/wizard/file.go	understudy/main/schema/	understudy/schema/	./internal/wizard/	unit	-run ^TestRenderedFileLoads$
+cmd/understudy/main.go	Terminal: zrun.IsTerminal(stdin)	Terminal: false	./cmd/understudy/	unit	-run ^TestInitOnATerminal$
+cmd/understudy/main.go	Terminal: zrun.IsTerminal(stdin)	Terminal: zrun.IsTerminal(os.Stdout)	./cmd/understudy/	unit	-run ^TestInitOnATerminal$
+internal/wizard/file.go	f, err := os.CreateTemp(dir, ".understudy-init-*")\n\tif err == nil {\n\t\terr = errors.Join(f.Close(), os.Remove(f.Name()))\n\t}	_, err := os.Stat(dir)	./internal/wizard/	unit	-run ^TestCheckPathInAFolderWithoutWrite$
+internal/wizard/wizard.go	return w.finish()	w.page.User = w.page.PasswordEnv\n\treturn w.finish()	./internal/wizard/	unit	-run ^TestEveryAnswerReachesTheFile$
+internal/wizard/wizard.go	return w.finish()	w.page.CA = ""\n\treturn w.finish()	./internal/wizard/	unit	-run ^TestEveryAnswerReachesTheFile$
+internal/wizard/wizard.go	return w.finish()	w.page.Production = true\n\treturn w.finish()	./internal/wizard/	unit	-run ^TestEveryAnswerReachesTheFile$
+internal/wizard/wizard.go	return w.finish()	w.page.Topics[0].Note = ""\n\treturn w.finish()	./internal/wizard/	unit	-run ^TestEveryAnswerReachesTheFile$
 
 # Task 7: live, on the all-in-one lab. TestACLInit's rows need the throwaway broker (UNDERSTUDY_IT_ACL_*): without it the
 # test is skipped, and they SURVIVE.

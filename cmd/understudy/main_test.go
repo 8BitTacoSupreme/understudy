@@ -611,6 +611,23 @@ func TestInitCommand(t *testing.T) {
 	}
 }
 
+// On a terminal a bad answer is asked again. TestInitCommand has the same answer through a pipe, which ends init.
+func TestInitOnATerminal(t *testing.T) {
+	t.Chdir(t.TempDir())
+	keyboard, terminal := openTerminal(t)
+	t.Cleanup(func() { stdin = os.Stdin })
+	stdin = terminal
+	if _, err := keyboard.WriteString("bad\n\x04"); err != nil { // Ctrl-D ends the input
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	code := run([]string{"init"}, &out, &errOut)
+	want := "must be host:port, comma-separated\nunderstudy init: the bootstrap servers: the input ended here\nnothing written\n"
+	if code != 1 || errOut.String() != want {
+		t.Errorf("exit %d, stderr %q; want 1 and %q", code, errOut.String(), want)
+	}
+}
+
 func TestHelpListsInit(t *testing.T) {
 	var out, errOut bytes.Buffer
 	code := run([]string{"help"}, &out, &errOut)
