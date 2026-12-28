@@ -686,10 +686,11 @@ func brokerLossMarkdown(p func(string, ...any), r *run.Result) {
 		noLoss = "" // it didn't run
 	}
 	who := "Understudy restarted nothing: the operator did, and Understudy watched."
+	leadership := " Leadership stays off the restarted broker until the cluster's preferred-leader election runs (leader.imbalance.check.interval.seconds, 300 s by default)" + noLoss + "."
 	if bl.LeftBroker == nil {
-		who = "Understudy restarts nothing; no broker left while it watched."
+		who, leadership = "Understudy restarts nothing; no broker left while it watched.", ""
 	}
-	p("%s %s, uncached, and starts the clock at the first sign of the leave: the broker dropping out of every ISR it replicates, or out of the broker list. Full ISR means every partition of the replayAs topics, not the cluster's other topics; the scraped under-replicated count is beside it. Failed sends count only non-retriable errors%s. Leadership stays off the restarted broker until the cluster's preferred-leader election runs (leader.imbalance.check.interval.seconds, 300 s by default)%s.", who, reads, retriesClause(r.Replay), noLoss)
+	p("%s %s, uncached, and starts the clock at the first sign of the leave: the broker dropping out of every ISR it replicates, or out of the broker list. Full ISR means every partition of the replayAs topics, not the cluster's other topics; the scraped under-replicated count is beside it. Failed sends count only non-retriable errors%s.%s", who, reads, retriesClause(r.Replay), leadership)
 	p("")
 }
 

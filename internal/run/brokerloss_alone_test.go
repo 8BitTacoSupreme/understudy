@@ -249,9 +249,59 @@ func TestBrokerLossAloneAsksOnlyAWholeCluster(t *testing.T) {
 					if c.dies > 0 && !strings.Contains(out.String(), "the 1x load has stopped: don't restart a broker") {
 						t.Errorf("the load stopped, and nobody is told:\n%s", out.String())
 					}
+					told := 0
+					if !c.asked && c.signal == 0 {
+						told = 1
+					}
+					if n := strings.Count(out.String(), "don't restart a broker"); n != told {
+						t.Errorf("the operator is told not to restart a broker %d times, want %d:\n%s", n, told, out.String())
+					}
 				})
 			})
 		}
+	}
+}
+
+// A refusal is said as soon as it is made. With a broker out, sends can be stuck, and the verdict,
+// which gives the reason too, comes only once the step has ended: here, with the signal.
+func TestBrokerLossAloneSaysARefusalWhileTheStepIsStuck(t *testing.T) {
+	const checked = 4*time.Minute + 4200*time.Millisecond
+	for _, c := range []struct {
+		name    string
+		at      func(time.Duration) brokerPoll
+		refused time.Duration
+		reason  string
+	}{
+		{"a broker out", always(poll(0, no12, short12...)), checked, "broker 12 is out of the cluster"},
+		{"unreadable", func(d time.Duration) brokerPoll { return brokerPoll{Err: fmt.Errorf("metadata: refused at %v", d)} },
+			checked + 5*time.Second, "no metadata read succeeded in 5 s: metadata: refused at 5s"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			judges(t, StepVerdict{Status: "pass"})
+			clusterShows(t, c.at)
+			opens(t, func(e *engine, ctx context.Context) (*session, error) { return loadSession(ctx, e, stuck{}), nil })
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				out, over := &lockedOut{}, make(chan struct{})
+				go func() {
+					defer close(over)
+					aloneEngine(out, Options{ConfirmBrokerLoss: true}).mirror(ctx)
+				}()
+				time.Sleep(c.refused + time.Millisecond)
+				select {
+				case <-over:
+					t.Fatal("the step has ended, so this test proves nothing")
+				default:
+				}
+				lines := out.lines()
+				if last, want := lines[len(lines)-1], "broker-loss: don't restart a broker: "+c.reason; last != want {
+					t.Errorf("1 ms after the refusal the last line is\n%s\nwant\n%s", last, want)
+				}
+				cancel()
+				<-over
+			})
+		})
 	}
 }
 

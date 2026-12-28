@@ -187,18 +187,21 @@ func validate(args []string, stdout, stderr io.Writer) int {
 	for _, t := range cfg.Source.Topics {
 		topics = append(topics, t.Name)
 	}
-	ku, cl := cfg.Tests.KeepUp, cfg.TargetCluster()
-	plan := fmt.Sprintf("keep-up %v × %d min after %d min warmup", ku.Multiples, *ku.StepMinutes, *ku.WarmupMinutes)
-	alone := !cfg.KeepUpOn() && *cfg.Tests.BrokerLoss.Enabled
-	if alone { // no ladder, so no multiples for the events to be read at either
+	ts, ku, cl := cfg.Tests, cfg.Tests.KeepUp, cfg.TargetCluster()
+	plan := "keep-up off" // and not broker-loss alone: no run takes that (Unsupported)
+	switch {
+	case cfg.KeepUpOn():
+		plan = fmt.Sprintf("keep-up %v × %d min after %d min warmup", ku.Multiples, *ku.StepMinutes, *ku.WarmupMinutes)
+	case cfg.Source.Mode == "mirror" && *ts.BrokerLoss.Enabled && !*ts.CatchUp.Enabled && !*ts.NoLoss.Enabled:
 		plan = fmt.Sprintf("broker-loss alone at 1×, after %d min warmup", *ku.WarmupMinutes)
 	}
 	fmt.Fprintf(stdout, "test     %s  %s (%s, topics %v, %s)\n", cfg.Hash(), cfg.Name, cfg.Source.Mode, topics, plan)
 	fmt.Fprintf(stdout, "cluster  %s  %s (bootstrap %v, prometheus %v, node %v, observer %s, generator %s)\n",
 		cl.Hash(), cfg.Target.Cluster, cl.Brokers, cl.Metrics.Prometheus, cl.Metrics.Node, cl.Placement.Observer, cl.Placement.Generator)
 	// S8: each event in step time. validate reads no records, so in recorded time: mirror only,
-	// as shadow's reading in recorded time would be wrong (preflight prints it in records).
-	if cd := cfg.Source.Conditions; !alone && cd != nil && cfg.Source.Mode == "mirror" {
+	// as shadow's reading in recorded time would be wrong (preflight prints it in records). With
+	// keep-up off there is no ladder, so no multiples to read them at.
+	if cd := cfg.Source.Conditions; cfg.KeepUpOn() && cd != nil && cfg.Source.Mode == "mirror" {
 		for _, line := range cd.Readings(ku.Multiples, 0) {
 			fmt.Fprintf(stdout, "event    %s\n", line)
 		}

@@ -936,30 +936,48 @@ func TestValidatePrintsEachEventInStepTime(t *testing.T) {
 	}
 }
 
-// With keep-up off and broker-loss on there is no ladder: validate says so in its place, and
-// prints nothing about the events at each multiple. Any other file prints both, also one with
-// neither test on, which no run takes.
+// With keep-up off there is no ladder, and validate prints nothing about the events at each
+// multiple. It says "broker-loss alone" in the ladder's place only for a file that runs that:
+// broker-loss the only test on, in mirror mode. No run takes any other with keep-up off, and
+// validate says only that it is off. Catch-up and no-loss are on when the file leaves them out.
 func TestValidateSaysWhenBrokerLossRunsAlone(t *testing.T) {
 	labWindow(t)
 	b, err := os.ReadFile("../../lab/m2-keepup.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	const ladder = "keep-up [1 2 3 5] × 5 min after 1 min warmup"
+	const (
+		ladder       = "keep-up [1 2 3 5] × 5 min after 1 min warmup"
+		noCatchUp    = "  catchUp:\n    enabled: false\n"
+		noNoLoss     = "  noLoss:\n    enabled: false\n"
+		brokerLoss   = "  brokerLoss:\n    enabled: true\n"
+		window       = "  window:\n    from: \"${UNDERSTUDY_WINDOW_FROM}\"\n    to: \"${UNDERSTUDY_WINDOW_TO}\"\n"
+		loopComment  = "    # A 3-minute window can't fill 6-minute steps at 5x without looping.\n"
+		mirrorSource = window + "  conditions:\n" + loopComment + "    loop: true\n"
+		event        = "    events:\n      - at: 30s\n        pause: 10s\n"
+	)
 	for _, c := range []struct {
-		keepUp, brokerLoss string
-		plan               string
-		events, code       int
+		name, mode, keepUp, others string
+		plan                       string
+		events, code               int
 	}{
-		{"false", "true", "broker-loss alone at 1×, after 1 min warmup", 0, 0},
-		{"true", "true", ladder, 1, 0},
-		{"false", "false", ladder, 1, 1},
+		{"broker-loss alone", "mirror", "false", noCatchUp + noNoLoss + brokerLoss, "broker-loss alone at 1×, after 1 min warmup", 0, 0},
+		{"keep-up and broker-loss", "mirror", "true", noCatchUp + noNoLoss + brokerLoss, ladder, 1, 0},
+		{"every test off", "mirror", "false", noCatchUp + noNoLoss, "keep-up off", 0, 1},
+		{"keep-up off, catch-up left out", "mirror", "false", noNoLoss + brokerLoss, "keep-up off", 0, 1},
+		{"keep-up off, no-loss left out", "mirror", "false", noCatchUp + brokerLoss, "keep-up off", 0, 1},
+		{"broker-loss alone in shadow mode", "shadow", "false", noCatchUp + noNoLoss + brokerLoss, "keep-up off", 0, 1},
 	} {
+		source := mirrorSource + event
+		if c.mode == "shadow" { // it tails live records, so it takes no window
+			source = "  conditions:\n" + event
+		}
 		body := string(b)
 		for _, r := range [][2]string{
-			{"    loop: true\n", "    loop: true\n    events:\n      - at: 30s\n        pause: 10s\n"},
+			{"  mode: mirror\n", "  mode: " + c.mode + "\n"},
+			{mirrorSource, source},
 			{"  keepUp:\n", "  keepUp:\n    enabled: " + c.keepUp + "\n"},
-			{"  noLoss:\n    enabled: true\n", "  noLoss:\n    enabled: false\n  brokerLoss:\n    enabled: " + c.brokerLoss + "\n"},
+			{noCatchUp + "  noLoss:\n    enabled: true\n", c.others},
 		} {
 			if n := strings.Count(body, r[0]); n != 1 {
 				t.Fatalf("fixture edit: %q occurs %d times in lab/m2-keepup.yaml, need exactly 1", r[0], n)
@@ -973,12 +991,12 @@ func TestValidateSaysWhenBrokerLossRunsAlone(t *testing.T) {
 		var out, errOut bytes.Buffer
 		code := run([]string{"validate", "-c", path}, &out, &errOut)
 		test, rest, _ := strings.Cut(out.String(), "\n")
-		if want := "  m2-keepup (mirror, topics [understudy.m1.datagen], " + c.plan + ")"; code != c.code || !strings.HasSuffix(test, want) {
-			t.Errorf("keep-up %s, broker-loss %s: validate exits %d, stderr %q, and its test line is\n%s\nwant %d, and it to end\n%s",
-				c.keepUp, c.brokerLoss, code, errOut.String(), test, c.code, want)
+		if want := "  m2-keepup (" + c.mode + ", topics [understudy.m1.datagen], " + c.plan + ")"; code != c.code || !strings.HasSuffix(test, want) {
+			t.Errorf("%s: validate exits %d, stderr %q, and its test line is\n%s\nwant %d, and it to end\n%s",
+				c.name, code, errOut.String(), test, c.code, want)
 		}
 		if n := strings.Count(rest, "\nevent "); n != c.events {
-			t.Errorf("keep-up %s, broker-loss %s: validate prints %d event lines, want %d:\n%s", c.keepUp, c.brokerLoss, n, c.events, out.String())
+			t.Errorf("%s: validate prints %d event lines, want %d:\n%s", c.name, n, c.events, out.String())
 		}
 	}
 }

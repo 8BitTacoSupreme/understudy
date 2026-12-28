@@ -44,9 +44,9 @@ Early (0.x). The config format may change before 1.0.
 - Two local labs ([`lab/`](lab/README.md)): cp-all-in-one 8.4.1 with Datagen, or ShadowTraffic with your own licence, and a 3-broker cluster for the integration tests; plus scripts for a Linode cluster.
 
 This build runs `observe`, `mirror` and `shadow` mode. `understudy validate` lists anything else a file asks for
-that isn't built yet, and a target cluster that has no `metrics.prometheus`, and `run` refuses such a file, unless the
-tests named on it leave out everything that is listed. A separate `source.cluster` needs no metrics, because only the
-target's are read, so a run can replay from Confluent Cloud or MSK.
+that isn't built yet, and a target cluster that has no `metrics.prometheus`, and `run` refuses such a file. When tests are
+named, `run` makes the same check for those tests, not for the ones the file enables. A separate `source.cluster` needs no
+metrics, because only the target's are read, so a run can replay from Confluent Cloud or MSK.
 
 **Not built yet:**
 - running without Understudy's broker metrics on the target: the target cluster needs a Prometheus endpoint that serves the
