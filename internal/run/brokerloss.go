@@ -586,7 +586,8 @@ func (e *engine) baselineHealth(ctx context.Context, s *session, step chan error
 // was confirmed ahead: the last scrape the baseline was judged by is seconds old by then, and with a
 // broker out already a restart takes a second one down. It reads polls until a good one, which has
 // to be of a whole cluster (notWhole) and is then the watch's first. If it isn't, or none comes
-// within maxPollGap, it returns false with f.NotRun; also when mayAsk says that broker-loss is over.
+// within maxPollGap, it returns false with f.NotRun, which it logs at once, as stuck sends can hold
+// the verdict back; also when mayAsk says that broker-loss is over.
 func (e *engine) clusterWhole(ctx context.Context, step chan error, polls <-chan brokerPoll, f *brokerLossFacts, w *watch) bool {
 	for began := time.Now(); ; {
 		var p brokerPoll
@@ -601,6 +602,7 @@ func (e *engine) clusterWhole(ctx context.Context, step chan error, polls <-chan
 		}
 		if p.Err == nil {
 			if f.NotRun = w.notWhole(p); f.NotRun != "" {
+				e.logf("broker-loss: don't restart a broker: %s", f.NotRun)
 				return false
 			}
 			w.add(p)
@@ -609,6 +611,7 @@ func (e *engine) clusterWhole(ctx context.Context, step chan error, polls <-chan
 		w.add(p) // only counted
 		if p.At.Sub(began) >= maxPollGap {
 			f.NotRun = fmt.Sprintf("no metadata read succeeded in %s: %v", Span(maxPollGap), p.Err)
+			e.logf("broker-loss: don't restart a broker: %s", f.NotRun)
 			return false
 		}
 	}

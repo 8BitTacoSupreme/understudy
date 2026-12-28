@@ -373,8 +373,9 @@ A `broker-loss` check when it is enabled:
   no-loss's; a "Broker loss" section after catch-up's with the timeline (the table above's
   shape, with the run's times) and the numbers; notes that Understudy restarted nothing, that
   detection is metadata every 1 s, that full ISR means the `replayAs` topics, that failed sends
-  count only non-retriable errors, and that leadership stays off the restarted broker until the
-  cluster's preferred-leader election runs (300 s by default), which no-loss runs through.
+  count only non-retriable errors, and, when a broker left (amended 2026-12-27 from always), that
+  leadership stays off the restarted broker until the cluster's preferred-leader election runs
+  (300 s by default), which no-loss runs through.
 - **summary.csv**: `broker_loss_status`, `broker_loss_recovery_seconds`,
   `broker_loss_peak_p99_ms`, beside catch-up's (`internal/report/report.go:226-227`).
 - **timeseries.csv**: the phase labels above.

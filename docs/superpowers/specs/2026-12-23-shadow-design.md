@@ -259,10 +259,11 @@ Source: the lab's running Datagen connector (`understudy-m1-datagen`) at its own
 - **K7, idle:** a tail on a topic that gets nothing for 40 s (more than mirror's 30 s
   `stuckAfter`) returns no error, and its step is inconclusive with "nothing was scheduled".
 - **K7b, stragglers alone leave catch-up not run** (RS-T6b): an idle topic gets 60 records, once,
-  a second after keep-up's first step starts, under up to 5 s of jitter (the 5 s warmup:
-  amended after /falsify M5 from 8 s, which FM5-1 refuses). The 1× step passes with
-  records scheduled and `tail.arrived` 0. Catch-up is "not run: the live topics received nothing
-  in keep-up's windows", at a peak rate of 0.
+  3 s after keep-up's first step starts (amended 2026-12-27 from 1 s, which left none due in the
+  window in 7% of draws), under up to 5 s of jitter (the 5 s warmup: amended after /falsify M5
+  from 8 s, which FM5-1 refuses). The 1× step passes with records scheduled and `tail.arrived` 0.
+  Catch-up is "not run: the live topics received nothing in keep-up's windows", at a peak rate
+  of 0.
 - **Unit tables** (`schedule_test.go` style): copy selection at 1, 2, 0.5 and 1.5× with
   hand-counted records; the live timeline's delays at the boundaries of each event; the cap's
   token arithmetic; the scheduled adjustment; the order key per copy.

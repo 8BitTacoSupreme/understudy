@@ -559,6 +559,23 @@ func TestMarkdownBrokerLossAlone(t *testing.T) {
 	}
 }
 
+// A measured broker-loss alone says under Gaps what any run does: which scrapes failed, or that
+// none did.
+func TestMarkdownBrokerLossAloneMeasuredGaps(t *testing.T) {
+	r := fixture(t, "mirror, broker-loss alone")
+	for _, want := range []string{
+		"## Gaps\n\nFailed scrapes in the window. They are gaps, never zeros; window values span the successful scrapes.\n\n- 21:00:05Z http://b2/metrics: connection refused\n\n## Notes\n",
+		"## Gaps\n\nNone: every window scrape succeeded.\n\n## Notes\n",
+	} {
+		if md := Markdown(r); !strings.Contains(md, want) {
+			t.Errorf("report.md of a measured broker-loss alone is missing %q:\n%s", want, clip(md))
+		}
+		for i := range r.Brokers { // the second time round, no scrape failed
+			r.Brokers[i].Coverage.Gaps = nil
+		}
+	}
+}
+
 // A broker-loss alone that ended before its baseline minute was measured has a zero window:
 // the report describes none.
 func TestMarkdownBrokerLossAloneUnmeasured(t *testing.T) {
@@ -697,19 +714,30 @@ func TestMarkdownBrokerLoss(t *testing.T) {
 		t.Errorf("no full ISR time: the row should be omitted:\n%s", clip(md))
 	}
 
-	// No broker left, so nobody is said to have restarted one.
+	// No broker left, whichever was asked for: nobody is said to have restarted one, and nothing is
+	// said of a restarted broker's leadership.
 	r.BrokerLoss.LeftBroker = nil
-	md = Markdown(r)
-	for _, want := range []string{
-		"| Broker | n/a (no broker left) (asked: the first to leave) |",
-		"\nUnderstudy restarts nothing; no broker left while it watched. It reads cluster metadata every second, uncached, ",
-	} {
-		if !strings.Contains(md, want) {
-			t.Errorf("no broker left: report.md is missing %q:\n%s", want, clip(md))
+	two := int32(2)
+	for _, c := range []struct {
+		broker *int32
+		asked  string
+	}{{nil, "the first to leave"}, {&two, "2"}} {
+		r.BrokerLoss.Broker = c.broker
+		md = Markdown(r)
+		for _, want := range []string{
+			"| Broker | n/a (no broker left) (asked: " + c.asked + ") |",
+			"\nUnderstudy restarts nothing; no broker left while it watched. It reads cluster metadata every second, uncached, ",
+			", so a broker going away delays sends rather than failing them.\n",
+		} {
+			if !strings.Contains(md, want) {
+				t.Errorf("no broker left, asked: %s: report.md is missing %q:\n%s", c.asked, want, clip(md))
+			}
 		}
-	}
-	if not := "the operator did"; strings.Contains(md, not) {
-		t.Errorf("no broker left: report.md says %q:\n%s", not, clip(md))
+		for _, not := range []string{"the operator did", "Leadership", "no-loss runs through that"} {
+			if strings.Contains(md, not) {
+				t.Errorf("no broker left, asked: %s: report.md says %q:\n%s", c.asked, not, clip(md))
+			}
+		}
 	}
 
 	// Unknown p99 values say why, never 0.

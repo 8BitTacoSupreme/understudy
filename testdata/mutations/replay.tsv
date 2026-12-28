@@ -79,8 +79,21 @@ internal/replay/reader.go	kgo.ConsumeResetOffset(kgo.NoResetOffset()),	// franz-
 internal/replay/reader.go	if errors.Is(fe.Err, kerr.OffsetOutOfRange) {	if errors.Is(fe.Err, kerr.OffsetOutOfRange) && false {	./internal/replay/	unit	-run ^TestFetchErrSaysWhatHappened$
 internal/replay/reader.go	past it during the run: %w"	past it during the run: %v"	./internal/replay/	unit	-run ^TestFetchErrSaysWhatHappened$
 internal/replay/reader.go	"replay reader: %s[%d]: %w"	"replay reader: %s[%d]: %v"	./internal/replay/	unit	-run ^TestFetchErrSaysWhatHappened$
-internal/replay/reader.go	kgo.ConsumeResetOffset(kgo.NoResetOffset()),	// franz-go's default reset	./internal/replay/	integration	-run ^TestLiveStepFailsWhenTheSourceLosesTheWindow$
+internal/replay/reader.go	kgo.ConsumeResetOffset(kgo.NoResetOffset()),	// franz-go's default reset	./internal/replay/	integration	-run ^TestLiveStepFailsWhenTheSourceLosesRecordsMidPass$
 internal/replay/reader.go	return fetchErr(fe)	return fe.Err	./internal/replay/	integration	-run ^TestLiveStepFailsWhenTheSourceLosesTheWindow$
+# The same when franz-go moved the reader up to the log's start without an error (partition.lost): one row per condition.
+# The line in reader.pass that returns takeAll's error has no row: only a broker whose first metadata answer is an error reaches it.
+internal/replay/reader.go	if pt.lost(fp.FetchPartition) {	if false {	./internal/replay/	unit	-run ^TestReaderFailsWhenTheLogsStartPassedTheNextRecord$
+internal/replay/reader.go	fp.LogStartOffset > pt.next	fp.LogStartOffset >= 0	./internal/replay/	unit	-run ^TestReaderFailsWhenTheLogsStartPassedTheNextRecord$
+internal/replay/reader.go	fp.LogStartOffset > pt.next	fp.LogStartOffset >= pt.next	./internal/replay/	unit	-run ^TestReaderFailsWhenTheLogsStartPassedTheNextRecord$
+internal/replay/reader.go	fp.LogStartOffset > pt.next	(fp.LogStartOffset > pt.next || fp.LogStartOffset < 0)	./internal/replay/	unit	-run ^TestReaderFailsWhenTheLogsStartPassedTheNextRecord$
+internal/replay/reader.go	fp.LogStartOffset > pt.next	fp.LogStartOffset >= fp.Records[0].Offset	./internal/replay/	unit	-run ^TestReaderFailsWhenTheLogsStartPassedTheNextRecord$
+internal/replay/reader.go	return pt.next == pt.rg.Start && !pt.finished	return !pt.finished	./internal/replay/	unit	-run ^TestReaderFailsWhenTheLogsStartPassedTheNextRecord$
+internal/replay/reader.go	fp.Records[0].Offset > pt.next	fp.Records[0].Offset >= pt.next	./internal/replay/	unit	-run ^TestReaderFailsWhenTheLogsStartPassedTheNextRecord$
+internal/replay/reader.go	!pt.finished && fp.Records[0]	fp.Records[0]	./internal/replay/	unit	-run ^TestReaderFailsWhenTheLogsStartPassedTheNextRecord$
+internal/replay/reader.go	if len(fp.Records) == 0 {\n\t\treturn false	if len(fp.Records) == 0 {\n\t\treturn fp.LogStartOffset > pt.next	./internal/replay/	unit	-run ^TestReaderFailsWhenTheLogsStartPassedTheNextRecord$
+internal/replay/reader.go	Partition: fp.Partition, Err: kerr.OffsetOutOfRange	Partition: 0, Err: kerr.OffsetOutOfRange	./internal/replay/	unit	-run ^TestReaderNamesThePartitionThatLostItsRecords$
+internal/replay/reader.go	if pt == nil {	if pt == nil || err != nil {	./internal/replay/	unit	-run ^TestReaderNamesThePartitionThatLostItsRecords$
 # The reader on the lab: one client for the step, each pass from the window's start.
 internal/replay/reader.go	kgo.FetchMaxWait(fetchMaxWait),	kgo.FetchMaxWait(5 * time.Second),	./internal/replay/	integration	-run TestLive
 internal/replay/reader.go	r.cl.SetOffsets(seek)	_ = seek	./internal/replay/	integration	-run TestLive
