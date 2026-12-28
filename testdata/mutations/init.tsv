@@ -1,0 +1,672 @@
+# Mutations for understudy init (M6 6.4). Columns (TAB-separated): file, old, new, package[, tags[, go test args]].
+# Rows tagged integration need the all-in-one lab and the environment of make it-aio; run them 3 times.
+
+# Task 1: the sampler.
+internal/wizard/sample.go	done := 1; done <= calls; done++	done := 1; done < calls; done++	./internal/wizard/	unit	-run ^TestSample$
+internal/wizard/sample.go	time.Duration(done-1) * bucket	time.Duration(done) * bucket	./internal/wizard/	unit	-run ^TestSample$
+internal/wizard/sample.go	done*10/calls > (done-1)*10/calls	done%10 == 0	./internal/wizard/	unit	-run ^TestSampleTellsEachTenth$
+internal/wizard/sample.go	fmt.Errorf("offsets at %s: %w", stamp(t), err)	fmt.Errorf("offsets at %s: %w", stamp(start), err)	./internal/wizard/	unit	-run ^TestSampleStops$
+internal/wizard/sample.go	case !ok:	case !ok && false:	./internal/wizard/	unit	-run ^TestSampleStops$
+internal/wizard/sample.go	case o.Err != nil:	case o.Err != nil && false:	./internal/wizard/	unit	-run ^TestSampleStops$
+internal/wizard/sample.go	case done > 1 && o.Offset <	case done > 1 && false && o.Offset <	./internal/wizard/	unit	-run ^TestSampleStops$
+internal/wizard/sample.go	context.WithTimeout(ctx, callTimeout)	context.WithTimeout(ctx, 2*callTimeout)	./internal/wizard/	unit	-run ^TestSampleGivesUpOnACall$
+internal/wizard/sample.go	const bucket = 5 * time.Minute	const bucket = 10 * time.Minute	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitSamplesAWeek$
+internal/wizard/sample.go	was.Timestamp != -1 || o.Timestamp == -1	false && was.Timestamp != -1 || o.Timestamp == -1	./internal/wizard/	unit	-run ^TestSampleStops$
+internal/wizard/sample.go	was.Timestamp != -1 || o.Timestamp == -1	was.Timestamp != -1 || false && o.Timestamp == -1	./internal/wizard/	unit	-run ^TestSampleStops$
+internal/wizard/sample.go	g.at[done-2][j] = o.Offset	_ = o.Offset	./internal/wizard/	unit	-run ^TestSampleTakesARecordThatArrivedInMidAnswer$
+internal/wizard/sample.go	g.at, last = append(g.at, row), got	g.at, last = append(g.at, row), last	./internal/wizard/	unit	-run ^TestSampleTakesARecordThatArrivedInMidAnswer$
+internal/wizard/sample.go	o.Offset < g.at[done-2][j]:	o.Offset < g.at[0][j]:	./internal/wizard/	unit	-run ^TestSampleStops$
+internal/wizard/sample.go	t.UTC().Format	t.Format	./internal/wizard/	unit	-run ^TestSampleStops$
+internal/wizard/sample.go	all.Err != nil {	all.Err != nil && false {	./internal/wizard/	unit	-run ^TestSampleStops$
+internal/wizard/sample.go	fmt.Errorf("offsets at %s: %s: %w", stamp(t), p.topic, all.Err)	fmt.Errorf("offsets at %s: %s: %v", stamp(t), p.topic, all.Err)	./internal/wizard/	unit	-run ^TestSampleStops$
+internal/wizard/sample.go	if done > 2 && o.Offset < g.at[done-3][j] {	if done > 2 && false && o.Offset < g.at[done-3][j] {	./internal/wizard/	unit	-run ^TestSampleStops$
+internal/wizard/sample.go	stamp(t), p, g.at[done-3][j], o.Offset)	stamp(t), p, g.at[done-2][j], o.Offset)	./internal/wizard/	unit	-run ^TestSampleStops$
+internal/wizard/sample.go	last.Lookup(p.topic, p.p)	last.Lookup(p.topic, 0)	./internal/wizard/	unit	-run ^TestSampleTakesARecordThatArrivedInMidAnswer$
+internal/wizard/sample.go	g.at[done-2][j] = o.Offset	g.at[done-2][0] = o.Offset	./internal/wizard/	unit	-run ^TestSampleTakesARecordThatArrivedInMidAnswer$
+
+# Task 2: names, the mirror list, the metrics endpoints.
+internal/wizard/names.go	mm2-(?:offsets|status|configs)	mm2-(?:offsets|status|configs|offset-syncs)	./internal/wizard/	unit	-run ^TestMirrorMakerNames$
+internal/wizard/names.go	len(y)-len(x)	len(x)-len(y)	./internal/wizard/	unit	-run ^TestMirrorMakerNames$
+internal/wizard/names.go	return ok && slices.Contains(as, a)	return ok || slices.Contains(as, a)	./internal/wizard/	unit	-run ^TestMirrorMakerNames$
+internal/wizard/names.go	if ownTopic(as, topic) {	if false {	./internal/wizard/	unit	-run ^TestMirrorMakerNames$
+internal/wizard/names.go	found && rest != ""	found	./internal/wizard/	unit	-run ^TestMirrorMakerNames$
+internal/wizard/names.go	return slices.Compact(as)	return as	./internal/wizard/	unit	-run ^TestMirrorMakerNames$
+internal/wizard/mirrors.go	"/links/-/mirrors"	"/links/mirrors"	./internal/wizard/	unit	-run ^TestMirrorList$
+internal/wizard/mirrors.go	more: page.Metadata.Next != nil	more: false	./internal/wizard/	unit	-run ^TestMirrorList$
+internal/wizard/mirrors.go	!ok || old.Status == stopped	!ok || old.Status != stopped	./internal/wizard/	unit	-run ^TestMirrorList$
+internal/wizard/mirrors.go	if listed && m.Status != stopped {	if listed {	./internal/wizard/	unit	-run ^TestMirrorList$
+internal/wizard/mirrors.go	if l == nil || l.more {	if l == nil {	./internal/wizard/	unit	-run ^TestMirrorList$
+internal/wizard/mirrors.go	if user != "" {	if false {	./internal/wizard/	unit	-run ^TestMirrorListSendsTheUser$
+internal/wizard/mirrors.go	if resp.StatusCode != http.StatusOK {	if resp.StatusCode >= 500 {	./internal/wizard/	unit	-run ^TestMirrorListSendsTheUser$
+internal/wizard/mirrors.go	return http.ErrUseLastResponse	return nil	./internal/wizard/	unit	-run ^TestMirrorListRefuses$
+internal/wizard/mirrors.go	 || page.Data == nil {	 {	./internal/wizard/	unit	-run ^TestMirrorListRefuses$
+internal/wizard/mirrors.go	if !statusName.MatchString(m.Status) {	if false {	./internal/wizard/	unit	-run ^TestMirrorListRefuses$
+internal/wizard/mirrors.go	if caFile != "" {	if caFile == "" {	./internal/wizard/	unit	-run ^TestRestClientTrustsItsCA$
+internal/wizard/mirrors.go	if !roots.AppendCertsFromPEM(pem) {	if !roots.AppendCertsFromPEM(pem) && false {	./internal/wizard/	unit	-run ^TestRestClientTrustsItsCA$
+internal/wizard/mirrors.go	20 * time.Second	40 * time.Second	./internal/wizard/	unit	-run ^TestRestClientTrustsItsCA$
+internal/wizard/mirrors.go	http.DefaultTransport.(*http.Transport).Clone()	&http.Transport{}	./internal/wizard/	unit	-run ^TestRestClientTrustsItsCA$
+internal/wizard/endpoints.go	if strings.Contains(item, "@") {	if false {	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
+internal/wizard/endpoints.go	err != nil || n == 0 {	err != nil || n == 0 && false {	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
+internal/wizard/wizard.go	strconv.ParseUint(port, 10, 16)	strconv.ParseUint(port, 10, 32)	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
+internal/wizard/endpoints.go	item = strings.TrimSpace(item)	item = strings.TrimSpace(item)\n\t\tif item == "" {\n\t\t\tcontinue\n\t\t}	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
+internal/wizard/endpoints.go	u, err := config.MetricsURL(e)\n\t\t\tif err != nil {	u, err := config.MetricsURL(e)\n\t\t\tif err != nil && false {	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
+internal/wizard/endpoints.go	item = strings.TrimSpace(item)	item = strings.Clone(item)	./internal/wizard/	unit	-run ^TestEndpoints$
+internal/wizard/endpoints.go	if !slices.Contains(urls, u) {	if true {	./internal/wizard/	unit	-run ^TestEndpoints$
+internal/wizard/endpoints.go	slices.Contains(urls, u)	slices.Contains(out, e)	./internal/wizard/	unit	-run ^TestEndpoints$
+internal/wizard/endpoints.go	u, _ := config.MetricsURL(ep)	u := ep	./internal/wizard/	unit	-run ^TestProbe$
+internal/wizard/endpoints.go	p.judged = window.Judged(missing)	p.judged = missing	./internal/wizard/	unit	-run ^TestProbe$
+internal/wizard/endpoints.go	p.other = len(missing) - len(p.judged)	p.other = 0	./internal/wizard/	unit	-run ^TestProbe$
+internal/wizard/endpoints.go	p.broker == strconv.Itoa(int(b.ID))	p.broker == strconv.Itoa(int(b.ID)) && false	./internal/wizard/	unit	-run ^TestProbe$
+internal/wizard/endpoints.go	slices.DeleteFunc(slices.Clone(brokers),	slices.DeleteFunc(brokers,	./internal/wizard/	unit	-run ^TestProbe$
+internal/wizard/mirrors.go	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))\n\tif err != nil {	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))\n\tif err != nil && false {	./internal/wizard/	unit	-run ^TestMirrorListCutOff$
+internal/wizard/endpoints.go	wg.Go(func() {	func(f func()) { f() }(func() {	./internal/wizard/	unit	-run ^TestProbeGivesUp$
+internal/wizard/endpoints.go	const probeTimeout = 4 * time.Second	const probeTimeout = 40 * time.Second	./internal/wizard/	unit	-run ^TestProbeGivesUp$
+internal/wizard/names.go	offsets|status|configs	offsets|status	./internal/wizard/	unit	-run ^TestMirrorMakerNames$
+internal/wizard/mirrors.go	`^[A-Z_]+$`	`.`	./internal/wizard/	unit	-run ^TestMirrorListRefuses$
+
+# Task 3: the search.
+internal/wizard/peak.go	cmp.Compare(b.records, a.records), b.first-a.first	cmp.Compare(b.records, a.records), a.first-b.first	./internal/wizard/	unit	-run ^TestPick$
+internal/wizard/peak.go	return byCount(a, b)	return byCount(b, a)	./internal/wizard/	unit	-run ^TestPick$
+internal/wizard/peak.go	flat := len(all) > 1 &&	flat := len(all) > 0 &&	./internal/wizard/	unit	-run ^TestPick$
+internal/wizard/peak.go	best*20 < (m1+m2)*11	best*20 <= (m1+m2)*11	./internal/wizard/	unit	-run ^TestPick$
+internal/wizard/peak.go	c.records*11 >= best*10	c.records >= 0	./internal/wizard/	unit	-run ^TestPick$
+internal/wizard/peak.go	if best == 0 {	if best < 0 {	./internal/wizard/	unit	-run ^TestPick$
+internal/wizard/peak.go	all[len(all)/2].records	all[(len(all)-1)/2].records	./internal/wizard/	unit	-run ^TestPick$
+internal/wizard/peak.go	all[(len(all)-1)/2].records	all[len(all)/2].records	./internal/wizard/	unit	-run ^TestPick$
+internal/wizard/peak.go	g.time(chosen.first+n), chosen.records	g.time(chosen.first+4), chosen.records	./internal/wizard/	unit	-run ^TestPick$
+internal/wizard/peak.go	counts[i] += g.at[i+1][j]	counts[i] = g.at[i+1][j]	./internal/wizard/	unit	-run ^TestPickCountsEveryPartition$
+internal/wizard/peak.go	if rs[p.topic] == nil {	if true {	./internal/wizard/	unit	-run ^TestPickCountsEveryPartition$
+internal/wizard/peak.go	End: g.at[i+n][j]	End: g.at[i+1][j]	./internal/wizard/	unit	-run ^TestPickCountsEveryPartition$
+internal/wizard/peak.go	left < 24*time.Hour	left < 2*time.Hour	./internal/wizard/	unit	-run ^TestPickAndExpiry$
+internal/wizard/peak.go	left < 6*time.Hour	left < time.Hour	./internal/wizard/	unit	-run ^TestPickAndExpiry$
+internal/wizard/peak.go	left < 24*time.Hour	left <= 24*time.Hour	./internal/wizard/	unit	-run ^TestExpiryTiers$
+internal/wizard/peak.go	left < 6*time.Hour	left < 9*time.Hour	./internal/wizard/	unit	-run ^TestExpiryTiers$
+internal/wizard/peak.go	case ta == 2:	case ta == 9:	./internal/wizard/	unit	-run ^TestPickAndExpiry$
+internal/wizard/peak.go	until: until[top.first]	until: until[chosen.first]	./internal/wizard/	unit	-run ^TestPickAndExpiry$
+internal/wizard/peak.go	return until[b.first].Compare(until[a.first])	return b.first - a.first	./internal/wizard/	unit	-run ^TestPickWithRetentionBySize$
+internal/wizard/peak.go	g.time(i), g.time(i+n), now)	g.time(i), g.time(i), now)	./internal/wizard/	unit	-run ^TestPickWithRetentionBySize$
+internal/wizard/peak.go	if !p.flat && top.records	if !flat && top.records	./internal/wizard/	unit	-run ^TestPickAndExpiry$
+internal/wizard/peak.go	top.records > chosen.records	top.records >= chosen.records	./internal/wizard/	unit	-run ^TestPickAndExpiry$
+internal/wizard/peak.go	c.records*10 < top.records {	c.records*10 < top.records && false {	./internal/wizard/	unit	-run ^TestPickAndExpiry$
+internal/wizard/peak.go	if c.first != top.first {	if true {	./internal/wizard/	unit	-run ^TestPickAndExpiry$
+internal/wizard/peak.go	from.Add(-slack)	from.Add(-time.Hour)	./internal/wizard/	unit	-run ^TestPickPassesOverARecordStampedAhead$
+internal/wizard/peak.go	from.Add(-slack)	from.Add(slack)	./internal/wizard/	unit	-run ^TestPickPassesOverARecordStampedAhead$
+internal/wizard/peak.go	if odd[c.first] ||	if false ||	./internal/wizard/	unit	-run ^TestPickPassesOverARecordStampedAhead$
+internal/wizard/peak.go	fewRecords   = 100	fewRecords   = 10	./internal/wizard/	unit	-run ^TestPickLooksBehindTheSecondRecord$
+internal/wizard/peak.go	range behind {	range behind[:1] {	./internal/wizard/	unit	-run ^TestPickLooksBehindTheSecondRecord$
+internal/wizard/peak.go	(n >= 9 || n == len(behind))	n > 0	./internal/wizard/	unit	-run ^TestPickLooksBehindTheSecondRecord$
+internal/wizard/peak.go	(n >= 9 || n == len(behind))	n == len(behind)	./internal/wizard/	unit	-run ^TestStampedAheadNeedsMostOfTheRecordsBehind$
+internal/wizard/peak.go	(n >= 9 || n == len(behind))	n >= 9	./internal/wizard/	unit	-run ^TestStampedAheadNeedsMostOfTheRecordsBehind$
+internal/wizard/peak.go	n >= 9 ||	n >= 7 ||	./internal/wizard/	unit	-run ^TestStampedAheadNeedsMostOfTheRecordsBehind$
+internal/wizard/peak.go	n >= 9 ||	n >= 10 ||	./internal/wizard/	unit	-run ^TestStampedAheadNeedsMostOfTheRecordsBehind$
+internal/wizard/peak.go	2*len(older) > n	2*len(older) >= n	./internal/wizard/	unit	-run ^TestStampedAheadNeedsMostOfTheRecordsBehind$
+internal/wizard/peak.go	first[tp][0], older[0]}	first[tp][0], older[len(older)-1]}	./internal/wizard/	unit	-run ^TestStampedAheadNeedsMostOfTheRecordsBehind$
+internal/wizard/peak.go	slack        = time.Minute	slack        = 0 * time.Minute	./internal/wizard/	unit	-run ^TestStampedAheadAllowsAMinute$
+internal/wizard/peak.go	slack        = time.Minute	slack        = 15 * time.Minute	./internal/wizard/	unit	-run ^TestStampedAheadAllowsAMinute$
+internal/wizard/peak.go	strings.Compare(a.topic, b.topic)	strings.Compare(b.topic, a.topic)	./internal/wizard/	unit	-run ^TestStampedAheadNamesTheFirstPartition$
+internal/wizard/peak.go	cmp.Compare(a.p, b.p)	cmp.Compare(b.p, a.p)	./internal/wizard/	unit	-run ^TestStampedAheadNamesTheFirstPartition$
+internal/wizard/peak.go	if !bad {\n\t\t\ttop	if !bad || true {\n\t\t\ttop	./internal/wizard/	unit	-run ^TestPickNamesABiggerWindowOnlyIfItIsReal$
+internal/wizard/peak.go	maxPassed    = 20	maxPassed    = 21	./internal/wizard/	unit	-run ^TestPickGivesUpAfterTwenty$
+internal/wizard/peak.go	 || len(p.ahead) == maxPassed {	 {	./internal/wizard/	unit	-run ^TestPickGivesUpAfterTwenty$
+internal/wizard/peak.go	if len(p.ahead) == maxPassed {	if false {	./internal/wizard/	unit	-run ^TestPickTakesTheBusiestRealWindowAfterTwenty$
+internal/wizard/peak.go	len(p.ahead) < maxPassed	len(p.ahead) <= maxPassed	./internal/wizard/	unit	-run ^TestPickTakesTheBusiestRealWindowAfterTwenty$
+internal/wizard/peak.go	p.best = top.records	p.best = best	./internal/wizard/	unit	-run ^TestPickTakesTheBusiestRealWindowAfterTwenty$
+internal/wizard/peak.go	if c.records == 0 ||	if c.records < 0 ||	./internal/wizard/	unit	-run ^TestPickTakesNoEmptyWindow$
+internal/wizard/peak.go	if len(p.ahead) > 1 {	if len(p.ahead) > 0 {	./internal/wizard/	unit	-run ^TestPickWithOneFalseWindow$
+internal/wizard/peak.go	bad, err := check(c)\n\t\tif err != nil {	bad, err := check(c)\n\t\tif err != nil && false {	./internal/wizard/	unit	-run ^TestPickStopsWhenACheckFails$
+internal/wizard/peak.go	bad, err := check(c); err != nil {	bad, err := check(c); err != nil && false {	./internal/wizard/	unit	-run ^TestPickStopsWhenACheckFails$
+internal/wizard/peak.go	if ahead != nil {	if ahead != nil && false {	./internal/wizard/	unit	-run ^TestGiven$
+internal/wizard/peak.go	return p, err\n	return p, errors.Unwrap(err)\n	./internal/wizard/	unit	-run ^TestGiven$
+internal/wizard/peak.go	to: from.Add(windowLength)	to: from.Add(2 * windowLength)	./internal/wizard/	unit	-run ^TestGiven$
+internal/wizard/peak.go	keep.expiry(from, p.to, now)	keep.expiry(now, p.to, now)	./internal/wizard/	unit	-run ^TestGiven$
+internal/wizard/peak.go	keep.expiry(from, p.to, now)	keep.expiry(from, from, now)	./internal/wizard/	unit	-run ^TestExpiryBySize$
+internal/wizard/peak.go	now.Sub(c.oldest).Truncate(time.Second)	now.Sub(c.oldest)	./internal/wizard/	unit	-run ^TestExpiryBySize$
+internal/wizard/peak.go	c.oldest.Before(to) &&	true &&	./internal/wizard/	unit	-run ^TestExpiryBySize$
+internal/wizard/peak.go	c.oldest.Before(to) &&	!c.oldest.After(to) &&	./internal/wizard/	unit	-run ^TestExpiryBySize$
+internal/wizard/peak.go	until.IsZero() || goes.Before(until)	goes.Before(until)	./internal/wizard/	unit	-run ^TestExpiryBySize$
+internal/wizard/peak.go	until.IsZero() || goes.Before(until)	until.IsZero() || goes.After(until)	./internal/wizard/	unit	-run ^TestExpiryBySize$
+internal/wizard/peak.go	keep < r.keep	keep > r.keep	./internal/wizard/	unit	-run ^TestRetentionOf$
+internal/wizard/peak.go	if c == nil {	if c == nil && false {	./internal/wizard/	unit	-run ^TestRetentionOf$
+internal/wizard/peak.go	if !strings.Contains(c["cleanup.policy"], "delete") {	if c["cleanup.policy"] != "delete" {	./internal/wizard/	unit	-run ^TestRetentionOf$
+internal/wizard/peak.go	if !strings.Contains(c["cleanup.policy"], "delete") {	if false {	./internal/wizard/	unit	-run ^TestRetentionOf$
+internal/wizard/peak.go	ms >= 0 &&	ms >= -1 &&	./internal/wizard/	unit	-run ^TestRetentionOf$
+internal/wizard/peak.go	&& ms <= most {	&& most > 0 {	./internal/wizard/	unit	-run ^TestRetentionOf$
+internal/wizard/peak.go	if limit < 0 {	if limit < -1 {	./internal/wizard/	unit	-run ^TestRetentionOf$
+internal/wizard/peak.go	start.Offset > 0	start.Offset >= 0	./internal/wizard/	unit	-run ^TestRetentionOf$
+internal/wizard/peak.go	 && o.Timestamp >= 0 {	 {	./internal/wizard/	unit	-run ^TestRetentionOf$
+internal/wizard/peak.go	r.cut = append(r.cut, cut{part{topic, p}, at})	r.cut = []cut{{part{topic, p}, at}}	./internal/wizard/	unit	-run ^TestRetentionOf$
+internal/wizard/peak.go	cut{part{topic, p},	cut{part{topic, 0},	./internal/wizard/	unit	-run ^TestRetentionOf$
+internal/wizard/peak.go	slices.SortFunc(r.cut, func(a, b cut) int { return byName(a.part, b.part) })	// not sorted	./internal/wizard/	unit	-run ^TestRetentionOf$
+internal/wizard/peak.go	n < 1 || n > 31	n < 0 || n > 31	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	n < 1 || n > 31	n < 1 || n > 32	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	if day.After(now) {	if day.After(now) && false {	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	if start.Add(windowLength).After(now) {	if start.After(now) {	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	if start.Add(windowLength).After(now) {	if !start.Add(windowLength).Before(now) {	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	t.Add(bucket - 1).Truncate(bucket)	t.Add(bucket).Truncate(bucket)	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	t.Add(bucket - 1).Truncate(bucket)	t.Truncate(bucket)	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	if t.After(history) {	if history.IsZero() || t.Before(history) {	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	if first.Add(bucket).After(last) {	if first.After(last) {	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	if first.Add(bucket).After(last) {	if !first.Add(bucket).Before(last) {	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	tooNewError{history, first.Add(bucket)}	tooNewError{history, first}	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	if l.days > 0 {	if l.days > 1 {	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	if start.Before(first) {	if start.Before(first) && false {	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	if end.After(last) {	if end.After(last) && false {	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	if start.Add(bucket).After(end) {	if start.Add(bucket).After(end) && false {	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	if start.Add(bucket).After(end) {	if !start.Add(bucket).Before(end) {	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	what, stamp(p.from), stamp(p.to),	what, stamp(p.to), stamp(p.to),	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	count(int(rs.Offsets()), "record"), rate(	count(int(p.records), "record"), rate(	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	what = "The window you asked for"	what = "The window"	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	if len(rs) > 1 {	if len(rs) > 2 {	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	replay.Ranges{topic: rs[topic]}.Offsets()	rs.Offsets()	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	if !asked {	if true {	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case p.flat:	case p.flat && false:	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case p.records == p.best:	case p.records == p.best && false:	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case p.tier == 2:\n\t\t\twhy	case p.tier == 9:\n\t\t\twhy	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	if p.tier == 1 {	if p.tier == 9 {	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	why += lasting	why += ""	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	if len(p.ahead) > 0 {	if len(p.ahead) > 9 {	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	slices.Max(counts[chosen.first : chosen.first+n])	slices.Max(counts)	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	g.time(len(counts))}	g.time(n)}	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	rate(float64(p.busiest), bucket)	rate(float64(p.busiest), length)	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	float64(p.middle[0]+p.middle[1])/2	float64(p.middle[0]+p.middle[1])/1	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case !p.keep.known:	case !p.keep.known && false:	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case p.until.IsZero():	case p.until.IsZero() && false:	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case p.until.IsZero():	case !p.keep.limited:	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case p.until.IsZero() && len(p.keep.cut) > 0:	case p.until.IsZero() && len(p.keep.cut) > 9:	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	if c.oldest.Before(p.to) {	if !c.oldest.After(p.to) {	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	if c.oldest.Before(p.to) {	if false {	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	if lacking++; c.oldest.After(latest.oldest) {	if lacking++; true {	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	stamp(latest.oldest.Truncate(time.Second))	stamp(latest.oldest)	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case lacking == 1:	case lacking == 9:	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case lacking == 1:	case lacking > 0:	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case lacking > 1:	case lacking > 9:	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case p.tier == 2:\n\t\tadd	case p.tier == 9:\n\t\tadd	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	if b := p.bigger; b != nil {	if b := p.bigger; b != nil && false {	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	stamp(b.until),	stamp(b.from),	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	if asked {\n\t\t\tadd(	if asked && false {\n\t\t\tadd(	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	span, stamp(a.from), a.part	span, stamp(a.at), a.part	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case r < 0.05:	case r < 0:	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case r >= 999.95:	case r >= 1000:	./internal/wizard/	unit	-run ^TestPeakLines$
+
+# Task 4: the file.
+internal/wizard/file.go	username: {{j .User}}	username: {{.User}}	./internal/wizard/	unit	-run ^TestRenderedFileLoads$
+internal/wizard/file.go	keyFile: {{j .CertKey}}	keyFile: {{j .Cert}}	./internal/wizard/	unit	-run ^TestRenderedFileLoads$
+internal/wizard/file.go	allowClusterIds: [{{j .ClusterID}}]	allowClusterIds: [{{j .Key}}]	./internal/wizard/	unit	-run ^TestRenderedFileLoads$
+internal/wizard/file.go	{{j .Name}}{{with .Note}}   # {{c .}}{{end}}	{{j .Name}}	./internal/wizard/	unit	-run ^TestRenderedFileLoads$
+internal/wizard/file.go	  {{j .Key}}:\n	  {{.Key}}:\n	./internal/wizard/	unit	-run ^TestRenderedFileVariants$
+internal/wizard/file.go	    production: false           #	    production: true            #	./internal/wizard/	unit	-run ^TestRenderedFileVariants$
+internal/wizard/file.go	      protocol: {{j .Protocol}}	      protocol: PLAINTEXT	./internal/wizard/	unit	-run ^TestRenderedFileVariants$
+internal/wizard/file.go	{{- if or .CA .Cert}}	{{- if .CA}}	./internal/wizard/	unit	-run ^TestRenderedFileVariants$
+internal/wizard/file.go	{{- if .Metrics}}	{{- if true}}	./internal/wizard/	unit	-run ^TestRenderedFileVariants$
+internal/wizard/file.go	return c.Unsupported(), nil	return c.Unsupported()[:0], nil	./internal/wizard/	unit	-run ^TestRenderedFileVariants$
+internal/wizard/file.go	#     stepMinutes: 20 	#     stepMinutes: 30 	./internal/wizard/	unit	-run ^TestTheCommentedDefaultsAreTheDefaults$
+internal/wizard/peak.go	windowLength = 20 * time.Minute	windowLength = 25 * time.Minute	./internal/wizard/	unit	-run ^TestTheCommentedDefaultsAreTheDefaults$
+internal/wizard/file.go	    # {{c .}}\n{{- end}}\n    from:	    # {{.}}\n{{- end}}\n    from:	./internal/wizard/	unit	-run ^TestRenderRefusesABrokenComment$
+internal/wizard/file.go	      # {{c .}}\n{{- end}}\n      prometheus:	      # {{.}}\n{{- end}}\n      prometheus:	./internal/wizard/	unit	-run ^TestRenderRefusesABrokenComment$
+internal/wizard/file.go	{{with .Note}}   # {{c .}}{{end}}	{{with .Note}}   # {{.}}{{end}}	./internal/wizard/	unit	-run ^TestRenderRefusesABrokenComment$
+internal/wizard/file.go	return nil, err\n\t}\n\treturn b.Bytes(), nil	return b.Bytes(), err\n\t}\n\treturn b.Bytes(), nil	./internal/wizard/	unit	-run ^TestRenderRefusesABrokenComment$
+internal/wizard/file.go	return nil, err\n\t}\n\treturn c.Unsupported()	return nil, nil\n\t}\n\treturn c.Unsupported()	./internal/wizard/	unit	-run ^TestReadBackSaysWhyLoadRefuses$
+internal/wizard/file.go	os.Lstat(	os.Stat(	./internal/wizard/	unit	-run ^TestCheckPath$
+internal/wizard/file.go	if path == "" {	if false {	./internal/wizard/	unit	-run ^TestCheckPath$
+internal/wizard/file.go	dir := filepath.Dir(path)	dir := filepath.Dir(filepath.Dir(path))	./internal/wizard/	unit	-run ^TestCheckPath$
+internal/wizard/file.go	errors.Join(f.Close(), os.Remove(f.Name()))	f.Close()	./internal/wizard/	unit	-run ^TestCheckPath$
+internal/wizard/file.go	|os.O_EXCL, 0o600	|os.O_TRUNC, 0o600	./internal/wizard/	unit	-run ^TestCreate$
+internal/wizard/file.go	|os.O_EXCL, 0o600	|os.O_EXCL, 0o644	./internal/wizard/	unit	-run ^TestCreate$
+internal/wizard/file.go	\nname: {{j .Name}}	\nname: {{.Name}}	./internal/wizard/	unit	-run ^TestRenderedFileLoads$
+internal/wizard/file.go	replayAs: {{j .ReplayAs}}	replayAs: {{.ReplayAs}}	./internal/wizard/	unit	-run ^TestRenderedFileLoads$
+internal/wizard/file.go	bootstrap: {{j .Bootstrap}}	bootstrap: {{.Bootstrap}}	./internal/wizard/	unit	-run ^TestRenderedFileLoads$
+internal/wizard/file.go	certFile: {{j .Cert}}	certFile: {{.Cert}}	./internal/wizard/	unit	-run ^TestRenderedFileLoads$
+internal/wizard/file.go	keyFile: {{j .CertKey}}	keyFile: {{.CertKey}}	./internal/wizard/	unit	-run ^TestRenderedFileLoads$
+internal/wizard/file.go	        - {{j .}}	        - {{.}}	./internal/wizard/	unit	-run ^TestRenderedFileLoads$
+internal/wizard/file.go	\t\tos.Remove(path)\n	\t\t// kept\n	./internal/wizard/	unit	-run ^TestCreateLeavesNothingWhenTheWriteFails$
+internal/wizard/file.go	errors.Join(err, f.Close())	errors.Join(f.Close())	./internal/wizard/	unit	-run ^TestCreateLeavesNothingWhenTheWriteFails$
+internal/wizard/file.go	  #   jitterMs: 20	  #   jitterMS: 20	./internal/wizard/	unit	-run ^TestTheOtherCommentedBlocksLoad$
+internal/wizard/file.go	    #   prometheus: ["broker-1:9404"]	    #   prometeus: ["broker-1:9404"]	./internal/wizard/	unit	-run ^TestTheOtherCommentedBlocksLoad$
+internal/wizard/file.go	# production: true          #	# production: truely        #	./internal/wizard/	unit	-run ^TestTheOtherCommentedBlocksLoad$
+internal/wizard/file.go	# protocol: SASL_SSL      #	# protocol: SASL_SSLx     #	./internal/wizard/	unit	-run ^TestTheOtherCommentedBlocksLoad$
+internal/wizard/file.go	e.SetEscapeHTML(false)	e.SetEscapeHTML(true)	./internal/wizard/	unit	-run ^TestRenderedValuesKeepHTMLCharacters$
+internal/wizard/file.go	if !unicode.IsPrint(r) {	if !unicode.IsPrint(r) && r == 10 {	./internal/wizard/	unit	-run ^TestRenderRefusesABrokenComment$
+
+# Task 5: the questions and the connection.
+internal/config/config.go	return namePattern.MatchString(s)	return s != ""	./internal/config/	unit	-run ^TestValidName$
+internal/run/terminal.go	_, err := unix.IoctlGetTermios(int(f.Fd()), ioctlReadTermios)\n\treturn err == nil	_, err := f.Stat()\n\treturn err == nil	./internal/run/	unit	-run ^TestIsTerminal$
+internal/wizard/ask.go	strings.TrimSpace(line)	strings.Trim(line, " \\n")	./internal/wizard/	unit	-run ^TestAnswersFromAFile$
+internal/wizard/ask.go	if err != nil && line == "" {	if err != nil {	./internal/wizard/	unit	-run ^TestAnswersFromAFile$
+internal/wizard/ask.go	case v == "-" && q.none:	case v == "--" && q.none:	./internal/wizard/	unit	-run ^(TestAnswer|TestAFailedConnectionStartsAgain)$
+internal/wizard/ask.go	case strings.Contains(v, "${"):	case strings.Contains(v, "$${"):	./internal/wizard/	unit	-run ^TestAnswer$
+internal/wizard/ask.go	case !printable(v):	case false:	./internal/wizard/	unit	-run ^TestAnswer$
+internal/wizard/ask.go	return utf8.ValidString(s) &&	return (true || utf8.ValidString(s)) &&	./internal/wizard/	unit	-run ^TestAnswer$
+internal/wizard/ask.go	return "", errors.New("an answer is needed")	return "", nil	./internal/wizard/	unit	-run ^TestAnswer$
+internal/wizard/ask.go	if !a.terminal || err != nil {	if a.terminal || err != nil {	./internal/wizard/	unit	-run ^TestConnectionQuestions$
+internal/wizard/ask.go	if !a.terminal || errors.As(err, &f) {	if errors.As(err, &f) {	./internal/wizard/	unit	-run ^TestBadAnswers$
+internal/wizard/ask.go	if !a.terminal || errors.As(err, &f) {	if !a.terminal || errors.As(err, &f) && false {	./internal/wizard/	unit	-run ^TestAPasswordTypedForItsVariable$
+internal/wizard/ask.go	cmp.Or(q.shown, q.def)	cmp.Or(q.def, q.shown)	./internal/wizard/	unit	-run ^TestAFailedConnectionStartsAgain$
+internal/wizard/wizard.go	o.connect = dial	o.connect = func(context.Context, *config.Cluster, func(string) string) (*cluster, error) { return &cluster{}, nil }	./internal/wizard/	unit	-run ^TestConnectDials$
+internal/wizard/wizard.go	Brokers: strings.Split(c.bootstrap, ",")	Brokers: nil	./internal/wizard/	unit	-run ^TestConnectionQuestions$
+internal/wizard/wizard.go	if c.ca != "" || c.cert != "" {	if c.ca != "" {	./internal/wizard/	unit	-run ^TestConnectionQuestions$
+internal/wizard/wizard.go	if !w.o.Terminal {	if false {	./internal/wizard/	unit	-run ^TestAFailedConnectionStartsAgain$
+internal/wizard/wizard.go	if w.c.id == "" {	if false {	./internal/wizard/	unit	-run ^TestApproval$
+internal/wizard/wizard.go	w.page.ClusterID = w.c.id	w.page.ClusterID = w.c.id[:0]	./internal/wizard/	unit	-run ^TestApproval$
+internal/wizard/wizard.go	var c connection\n	c := was\n	./internal/wizard/	unit	-run ^TestAFailedConnectionStartsAgain$
+internal/wizard/wizard.go	def: was.bootstrap,	def: "",	./internal/wizard/	unit	-run ^TestAFailedConnectionStartsAgain$
+internal/wizard/wizard.go	cmp.Or(was.protocol, "SASL_SSL")	"SASL_SSL"	./internal/wizard/	unit	-run ^TestAFailedConnectionStartsAgain$
+internal/wizard/wizard.go	cmp.Or(was.mechanism, "SCRAM-SHA-512")	"SCRAM-SHA-512"	./internal/wizard/	unit	-run ^TestAFailedConnectionStartsAgain$
+internal/wizard/wizard.go	def: was.cert,	def: "",	./internal/wizard/	unit	-run ^TestAFailedConnectionStartsAgain$
+internal/wizard/wizard.go	def: was.key,	def: "",	./internal/wizard/	unit	-run ^TestAFailedConnectionStartsAgain$
+internal/wizard/wizard.go	if strings.HasPrefix(c.protocol, "SASL_") {	if c.protocol != "PLAINTEXT" {	./internal/wizard/	unit	-run ^TestConnectionQuestions$
+internal/wizard/wizard.go	if strings.HasSuffix(c.protocol, "SSL") {	if c.protocol != "PLAINTEXT" {	./internal/wizard/	unit	-run ^TestConnectionQuestions$
+internal/wizard/wizard.go	if c.cert != "" {	if true {	./internal/wizard/	unit	-run ^TestConnectionQuestions$
+internal/wizard/wizard.go	if w.o.Getenv(v) == "" {\n\t\t\t\t\treturn "", fatal	if false {\n\t\t\t\t\treturn "", fatal	./internal/wizard/	unit	-run ^TestAPasswordTypedForItsVariable$
+internal/wizard/wizard.go	export it and start again")	export it and start again: " + v)	./internal/wizard/	unit	-run ^TestAPasswordTypedForItsVariable$
+internal/wizard/wizard.go	strings.TrimSpace(item)	item	./internal/wizard/	unit	-run ^TestConnectionQuestions$
+internal/wizard/wizard.go	err != nil || host == "" || strings.Contains(host, "@") {	err != nil && false || host == "" || strings.Contains(host, "@") {	./internal/wizard/	unit	-run ^TestBadAnswers$
+internal/wizard/wizard.go	err != nil || host == "" || strings.Contains(host, "@") {	err != nil || strings.Contains(host, "@") {	./internal/wizard/	unit	-run ^TestBadAnswers$
+internal/wizard/wizard.go	err != nil || host == "" || strings.Contains(host, "@") {	err != nil || host == "" {	./internal/wizard/	unit	-run ^TestBadAnswers$
+internal/wizard/wizard.go	if v = strings.ToUpper(v); !slices	if v = strings.TrimSpace(v); !slices	./internal/wizard/	unit	-run ^TestConnectionQuestions$
+internal/wizard/wizard.go	strings.CutPrefix(path, "~/")	strings.CutPrefix(path, "~~/")	./internal/wizard/	unit	-run ^TestConnectionQuestions$
+internal/wizard/wizard.go	return filepath.Abs(path)	return path, nil	./internal/wizard/	unit	-run ^TestFileQuestions$
+internal/wizard/wizard.go	return "", fmt.Errorf("can't be read: %w", err)	return path, nil	./internal/wizard/	unit	-run ^TestFileQuestions$
+internal/wizard/wizard.go	AppendCertsFromPEM(pem) {	AppendCertsFromPEM(pem) && false {	./internal/wizard/	unit	-run ^TestFileQuestions$
+internal/wizard/wizard.go	_, err = tls.LoadX509KeyPair(c.cert, path)	_, _ = tls.LoadX509KeyPair(c.cert, path)	./internal/wizard/	unit	-run ^TestFileQuestions$
+internal/wizard/wizard.go	if !t.internal {	if !t.internal || true {	./internal/wizard/	unit	-run ^TestTheClusterIsShown$
+internal/wizard/wizard.go	if n != 1 {	if true {	./internal/wizard/	unit	-run ^TestTheClusterIsShown$
+internal/wizard/wizard.go	if loopback(b.Host) {	if false {	./internal/wizard/	unit	-run ^TestLoopback$
+internal/wizard/wizard.go	loopback(host) {\n\t\t\treturn	loopback(host) && false {\n\t\t\treturn	./internal/wizard/	unit	-run ^TestLoopback$
+internal/wizard/wizard.go	strings.EqualFold(host, "localhost")	host == "localhost"	./internal/wizard/	unit	-run ^TestLoopback$
+internal/wizard/wizard.go	|| net.ParseIP(host).IsLoopback()	|| host == "127.0.0.1"	./internal/wizard/	unit	-run ^TestLoopback$
+internal/wizard/wizard.go	case v == w.c.id, w.o.Terminal && strings.EqualFold(v, "yes"):	case v == w.c.id, strings.EqualFold(v, "yes"):	./internal/wizard/	unit	-run ^TestApproval$
+internal/wizard/wizard.go	case v == w.c.id, w.o.Terminal && strings.EqualFold(v, "yes"):	case v != "no", w.o.Terminal && strings.EqualFold(v, "yes"):	./internal/wizard/	unit	-run ^TestApproval$
+internal/wizard/wizard.go	case "yes", "y":	case "yes":	./internal/wizard/	unit	-run ^TestBadDescriptions$
+internal/wizard/wizard.go	w.page.Production = v == "yes"	w.page.Production = v != ""	./internal/wizard/	unit	-run ^TestDescribe$
+internal/wizard/wizard.go	if !config.ValidName(v) {	if !config.ValidName(v) && false {	./internal/wizard/	unit	-run ^TestBadDescriptions$
+internal/wizard/wizard.go	if err != nil || base == "" {	if err != nil {	./internal/wizard/	unit	-run ^TestDescribe$
+internal/wizard/wizard.go	if user != "" {	if true {	./internal/wizard/	unit	-run ^TestDescribe$
+internal/wizard/wizard.go	if err != nil || env == "" {	if err != nil {	./internal/wizard/	unit	-run ^TestDescribe$
+internal/wizard/wizard.go	if !strings.HasPrefix(strings.ToLower(base), "https:") {	if false {	./internal/wizard/	unit	-run ^TestBadDescriptions$
+internal/wizard/wizard.go	strings.HasPrefix(strings.ToLower(base), "https:")	strings.HasPrefix(base, "https:")	./internal/wizard/	unit	-run ^TestDescribe$
+internal/wizard/wizard.go	if w.o.Getenv(v) == "" {\n\t\t\t\t\treturn "", errors	if false {\n\t\t\t\t\treturn "", errors	./internal/wizard/	unit	-run ^TestAPasswordTypedForItsVariable$
+internal/wizard/wizard.go	restClient(w.conn.ca)	restClient("")	./internal/wizard/	unit	-run ^TestDescribe$
+internal/wizard/wizard.go	if strings.Contains(v, "@") {	if false {	./internal/wizard/	unit	-run ^TestBadDescriptions$
+internal/wizard/wizard.go	u.Scheme != "http" && u.Scheme != "https"	u.Scheme == ""	./internal/wizard/	unit	-run ^TestBadDescriptions$
+internal/wizard/wizard.go	u.Hostname() == ""	u.Host == ""	./internal/wizard/	unit	-run ^TestBadDescriptions$
+internal/wizard/wizard.go	strings.ContainsAny(v, "?#")	strings.ContainsAny(v, "?")	./internal/wizard/	unit	-run ^TestBadDescriptions$
+internal/wizard/wizard.go	strings.ContainsAny(v, "?#")	strings.ContainsAny(v, "#")	./internal/wizard/	unit	-run ^TestBadDescriptions$
+internal/wizard/wizard.go	strings.TrimSuffix(v, "/")	strings.TrimSuffix(v, "//")	./internal/wizard/	unit	-run ^TestDescribe$
+internal/wizard/mirrors.go	transport.DisableKeepAlives = true	transport.DisableKeepAlives = false	./internal/wizard/	unit	-run ^TestTheRESTClientLogsNothing$
+internal/wizard/mirrors.go	resp.StatusCode, http.StatusText(resp.StatusCode))	resp.StatusCode, resp.Status)	./internal/wizard/	unit	-run ^TestMirrorListNeverRepeatsThePassword$
+internal/wizard/mirrors.go	return nil, unquoted(err)\n\t}\n\tdefer	return nil, err\n\t}\n\tdefer	./internal/wizard/	unit	-run ^TestMirrorListNeverRepeatsThePassword$
+internal/wizard/mirrors.go	return nil, unquoted(err) // cut off	return nil, err // cut off	./internal/wizard/	unit	-run ^TestMirrorListNeverRepeatsThePassword$
+internal/wizard/mirrors.go	if !sent.Load() || os.IsTimeout(err) ||	if os.IsTimeout(err) ||	./internal/wizard/	unit	-run ^TestMirrorListNeverRepeatsThePassword$
+internal/wizard/mirrors.go	!sent.Load() || os.IsTimeout(err) ||	!sent.Load() ||	./internal/wizard/	unit	-run ^TestMirrorListNeverRepeatsThePassword$
+internal/wizard/mirrors.go	|| errors.Is(err, io.ErrUnexpectedEOF) {	{	./internal/wizard/	unit	-run ^TestMirrorListCutOff$
+internal/wizard/cluster.go	kc.Broker(int(c.brokers[0].ID)).RetriableRequest(ctx, req)	kc.Request(ctx, req)	./internal/wizard/	unit	-run ^TestGroupRights$
+internal/wizard/cluster.go	return g.ErrorCode == kerr.GroupAuthorizationFailed.Code	return g.ErrorCode != 0	./internal/wizard/	unit	-run ^TestGroupRights$
+internal/wizard/cluster.go	return g.ErrorCode == kerr.GroupAuthorizationFailed.Code	return false	./internal/wizard/	unit	-run ^TestGroupRights$
+internal/wizard/cluster.go	kgo.ClientID("understudy-init")	kgo.ClientID("understudy")	./internal/wizard/	unit	-run ^TestDial$
+internal/wizard/cluster.go	fmt.Errorf("%s: %w", cl.Bootstrap, unquoted(err))	fmt.Errorf("%s: %w", "kafka", unquoted(err))	./internal/wizard/	unit	-run ^TestDial$
+internal/wizard/cluster.go	RTTFloor(ctx, kc, broker, 1); err != nil {	RTTFloor(ctx, kc, broker, 1); err != nil && false {	./internal/wizard/	unit	-run ^TestDialNeverRepeatsThePassword$
+internal/wizard/cluster.go	if len(md.Brokers) == 0 {	if len(md.Brokers) < 0 {	./internal/wizard/	unit	-run ^TestDial$
+internal/wizard/cluster.go	internal: td.IsInternal}	internal: false}	./internal/wizard/	unit	-run ^TestDial$
+internal/wizard/cluster.go	max(t.rf, len(p.Replicas))	min(t.rf, len(p.Replicas))	./internal/wizard/	unit	-run ^TestDial$
+internal/wizard/cluster.go	cl.Bootstrap, unquoted(err))	cl.Bootstrap, err)	./internal/wizard/	unit	-run ^TestDialNeverRepeatsThePassword$
+internal/wizard/cluster.go	address(b.Host, b.Port), unquoted(err))	address(b.Host, b.Port), err)	./internal/wizard/	unit	-run ^TestDialNeverRepeatsThePassword$
+internal/wizard/cluster.go	cl.Security.SASL.Mechanism == "PLAIN" {	cl.Security.SASL.Mechanism != "" {	./internal/wizard/	unit	-run ^TestDialNeverRepeatsThePassword$
+internal/wizard/cluster.go	adm.ListOffsetsAfterMilli(ctx, ms, topics...)\n\t\treturn offsets, unquoted(err)	adm.ListOffsetsAfterMilli(ctx, ms, topics...)\n\t\treturn offsets, err	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
+internal/wizard/cluster.go	listed(adm.ListStartOffsets)	adm.ListStartOffsets	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
+internal/wizard/cluster.go	listed(adm.ListEndOffsets)	adm.ListEndOffsets	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
+internal/wizard/cluster.go	c.newest = listed(func(	c.newest = listing(func(	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
+internal/wizard/cluster.go	adm.DescribeTopicConfigs(ctx, topic)\n\t\tif err != nil {\n\t\t\treturn nil, unquoted(err)	adm.DescribeTopicConfigs(ctx, topic)\n\t\tif err != nil {\n\t\t\treturn nil, err	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
+internal/wizard/cluster.go	adm.Metadata(kadm.WithAuthorizedOps(ctx), topic)\n\t\tif err != nil {\n\t\t\treturn nil, unquoted(err)	adm.Metadata(kadm.WithAuthorizedOps(ctx), topic)\n\t\tif err != nil {\n\t\t\treturn nil, err	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
+internal/wizard/cluster.go	return false, unquoted(err)	return false, err	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
+internal/wizard/cluster.go	.RetriableRequest(ctx, req)	.Request(ctx, req)	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
+internal/wizard/cluster.go	return first, unquoted(err)	return first, err	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
+internal/wizard/cluster.go	return rs, notes, unquoted(err)	return rs, notes, err	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
+internal/wizard/cluster.go	rec.Offset < r.End && !rec.Attrs.IsControl()	!rec.Attrs.IsControl()	./internal/wizard/	unit	-run ^TestTakeFirstRecords$
+internal/wizard/cluster.go	rec.Offset >= r.End-1	rec.Offset == r.End-1	./internal/wizard/	unit	-run ^TestTakeFirstRecords$
+internal/wizard/cluster.go	len(f.first[p]) == fewRecords	len(f.first[p]) == fewRecords+1	./internal/wizard/	unit	-run ^TestTakeFirstRecords$
+internal/wizard/cluster.go	if !reading {	if !reading && false {	./internal/wizard/	unit	-run ^TestTakeFirstRecords$
+internal/wizard/cluster.go	kgo.KeepControlRecords()	kgo.FetchMinBytes(1)	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsACluster$
+internal/wizard/cluster.go	if len(times) < 2 {	if len(times) < 1 {	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsACluster$
+internal/wizard/cluster.go	listed(adm.ListStartOffsets), listed(adm.ListEndOffsets)	listed(adm.ListEndOffsets), listed(adm.ListStartOffsets)	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsACluster$
+internal/wizard/cluster.go	return adm.ListMaxTimestampOffsets(ctx, topics...)	return adm.ListEndOffsets(ctx, topics...)	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsACluster$
+internal/wizard/cluster.go	most < 7	most > 7	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsACluster$
+internal/wizard/cluster.go	values[kv.Key] = kv.MaybeValue()	values[kv.Key] = ""	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsACluster$
+internal/wizard/cluster.go	kadm.WithAuthorizedOps(ctx)	ctx	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsACluster$
+internal/wizard/cluster.go	md.Topics[topic].AuthorizedOperations, md.Topics[topic].Err	md.Topics[topic].AuthorizedOperations, nil	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsACluster$
+internal/wizard/cluster.go	if r.Start >= r.End {	if false {	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsTheFirstRecords$
+internal/wizard/cluster.go	kgo.ConsumeResetOffset(kgo.NoResetOffset())	kgo.ConsumeResetOffset(kgo.NewOffset().AtStart())	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsTheFirstRecords$
+internal/wizard/peak.go	fewRecords   = 100 	fewRecords   = 99 	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsTheFirstRecords$
+internal/wizard/mirrors.go	|| failed ||	|| failed && false ||	./internal/wizard/	unit	-run ^TestMirrorListSaysWhyItGotNoAnswer$
+internal/wizard/mirrors.go	errors.Is(err, io.EOF) ||	false ||	./internal/wizard/	unit	-run ^TestMirrorListSaysWhyItGotNoAnswer$
+internal/wizard/cluster.go	if err = errors.Join(err, rc.Err); err != nil {	if err != nil {	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsACluster$
+internal/wizard/cluster.go	return nil, fmt.Errorf("%s: no answer in %d s", doing, int(readTimeout.Seconds()))	return f.first, nil	./internal/wizard/	unit	-run ^TestReadFirstRunsOutOfTime$
+internal/wizard/cluster.go	return fmt.Errorf("%s%w", before, code)	return fmt.Errorf("%s%w", before[:0], code)	./internal/wizard/	unit	-run ^(TestPLAINErrorsSayWhereTheyFailed|TestDialNeverRepeatsThePassword)$
+internal/wizard/cluster.go	if !found {	if !found && false {	./internal/wizard/	unit	-run ^TestWithoutMessage$
+
+# Task 6a: the topics, the replay targets and the peak.
+internal/wizard/finish.go	return from == a })	return from != "" })	./internal/wizard/	unit	-run ^TestMirrorsUnderTheirOwnNames$
+internal/wizard/finish.go	const maxMatches = 20	const maxMatches = 21	./internal/wizard/	unit	-run ^TestTopicSearch$
+internal/wizard/finish.go	strings.Contains(strings.ToLower(name), strings.ToLower(s))	strings.Contains(name, s)	./internal/wizard/	unit	-run ^TestTopicSearch$
+internal/wizard/finish.go	case w.internal(name):\n\t\t\tinternal =	case w.internal(name) && false:\n\t\t\tinternal =	./internal/wizard/	unit	-run ^TestTopicSearch$
+internal/wizard/finish.go	internal = ", apart from internal ones"	internal = ""	./internal/wizard/	unit	-run ^TestTopicSearch$
+internal/wizard/finish.go	"1 topic matches"	"1 topics match"	./internal/wizard/	unit	-run ^TestTopicSearch$
+internal/wizard/finish.go	!visible && len(names) == 1 && w.o.Terminal:	!visible && len(names) == 1:	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	!visible && len(names) == 1 && w.o.Terminal:	!visible && w.o.Terminal:	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	case !visible:\n	case !visible && false:\n	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	case w.internal(name):\n\t\t\treturn nil, fmt	case w.internal(name) && false:\n\t\t\treturn nil, fmt	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	case slices.Contains(names[:i], name):	case slices.Contains(names[:0], name):	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	name := strings.TrimSpace(names[i])	name := names[i]	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	names[i] = name\n	_ = name\n	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	!some {	!some && false {	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	return w.c.topics[name].internal ||	return false ||	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	strings.HasPrefix(name, "_") ||	false ||	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	|| ownTopic(w.as, name)	|| false	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	topicPair{Name: name, Note: note}	topicPair{Name: name, Note: note[:0]}	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	fmt.Fprintln(w.o.Out, w.about(name))\n\t\tif	if	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	if o.Timestamp != -1 {	if o.Timestamp != -2 {	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	\tcase !ok:\n	\tcase !ok && false:\n	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	o, ok = l.Lookup(p.topic, -1)	o, ok = l.Lookup(p.topic, p.p)	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	\tcase o.Err != nil:\n	\tcase o.Err != nil && false:\n	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	return nil, fmt.Errorf("%s: %w", what, err)	_ = what	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	range w.c.topics[name].partitions {	range min(1, w.c.topics[name].partitions) {	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	if !w.may(ctx, name, kadm.OpRead) {	if !w.may(ctx, name, kadm.OpWrite) {	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	len(has) > 0 && !slices.Contains(has, op)	!slices.Contains(has, op)	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	fmt.Fprintf(w.o.Err, "The rights to topic	fmt.Fprintf(w.o.Out, "The rights to topic	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	if w.conn.protocol != "PLAINTEXT" {	if w.conn.protocol == "PLAINTEXT" {	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	target, from.partitions, from.rf, more)	target, from.rf, from.partitions, more)	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	if to.partitions != from.partitions {	if to.partitions < from.partitions {	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	if to.partitions != from.partitions {	if to.partitions > from.partitions {	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	w.may(ctx, target, kadm.OpRead, kadm.OpWrite)	w.may(ctx, target, kadm.OpRead)	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	w.may(ctx, target, kadm.OpRead, kadm.OpWrite)	w.may(ctx, target, kadm.OpWrite)	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	w.may(ctx, target, kadm.OpRead, kadm.OpWrite)	w.may(ctx, target, kadm.OpWrite, kadm.OpRead)	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	case !may:	case may:	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	case err != nil:\n\t\tfmt.Fprintf(w.o.Err, "The rights to consumer	case err != nil && false:\n\t\tfmt.Fprintf(w.o.Err, "The rights to consumer	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	[a-zA-Z0-9._-]{1,249}$	[a-zA-Z0-9._-]{1,250}$	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	[a-zA-Z0-9._-]{1,249}$	[a-zA-Z0-9._-]{1,248}$	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	!topicName.MatchString(v) ||	false ||	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	|| v == "." ||	||	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	|| v == "..":	:	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	case slices.Contains(w.sources, v):	case slices.Contains(w.sources[:0], v):	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	case w.internal(v):	case w.internal(v) && false:	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	return t.ReplayAs == v }	return t.Name == v }	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	case isMirror:	case isMirror && false:	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	def: "7",	def: "1",	./internal/wizard/	unit	-run ^TestThePeakIsFound$
+internal/wizard/finish.go	w.oldest = oldest\n	_ = oldest\n	./internal/wizard/	unit	-run ^TestThePeakIsFound$
+internal/wizard/finish.go	ms = min(ms, o.Timestamp)	if ms == math.MaxInt64 || o.Timestamp > ms {\n\t\t\t\tms = o.Timestamp\n\t\t\t}	./internal/wizard/	unit	-run ^TestThePeakIsFound$
+internal/wizard/finish.go	run.Thousands(int64(done)), run.Thousands(int64(calls))	fmt.Sprint(done), fmt.Sprint(calls)	./internal/wizard/	unit	-run ^TestThePeakIsFound$
+internal/wizard/finish.go	CheckSameTraffic(windowLength, 1)	CheckSameTraffic(windowLength-1, 1)	./internal/wizard/	unit	-run ^TestThePeakIsFound$
+internal/wizard/finish.go	w.page.From, w.page.To = stamp(p.from), stamp(p.to)	w.page.From, w.page.To = stamp(p.to), stamp(p.from)	./internal/wizard/	unit	-run ^TestThePeakIsFound$
+internal/wizard/finish.go	fmt.Fprintln(w.o.Out, note)	_ = note	./internal/wizard/	unit	-run ^TestThePeakIsFound$
+internal/wizard/finish.go	p.lines(rs), unchecked, notes, warnings)	p.lines(rs), unchecked, notes[:0], warnings)	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	p.lines(rs), unchecked, notes, warnings)	p.lines(rs), unchecked, notes, warnings[:0])	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	p.lines(rs), unchecked, notes, warnings)	warnings, p.lines(rs), unchecked, notes)	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	p.lines(rs), unchecked, notes, warnings)	unchecked, p.lines(rs), notes, warnings)	./internal/wizard/	unit	-run ^TestWithoutREAD$
+internal/wizard/finish.go	.Offsets() == 0 {	.Offsets() < 0 {	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	["cleanup.policy"], "compact")	["cleanup.policy"], "compacted")	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	mirrored && configs[name]	(mirrored || true) && configs[name]	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	["message.timestamp.type"] == "LogAppendTime"	["message.timestamp.type"] != ""	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	n := unseen[name]; n > 0 {	n := unseen[name]; n > 1 {	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	later := w.o.Now().Add(slack)	later := w.o.Now().Add(0)	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	+= max(0, end.Offset-ahead[end.Topic][end.Partition].Offset)	+= end.Offset-ahead[end.Topic][end.Partition].Offset	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	ends, err := w.offsets(ctx, w.sources, "log end offsets", w.c.ends)\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tlater := w.o.Now().Add(slack)\n\t\tahead, err := w.offsets(ctx, w.sources, "offsets at "+stamp(later), w.after(later.UnixMilli()))	later := w.o.Now().Add(slack)\n\t\tahead, err := w.offsets(ctx, w.sources, "offsets at "+stamp(later), w.after(later.UnixMilli()))\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tends, err := w.offsets(ctx, w.sources, "log end offsets", w.c.ends)	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	r.End > r.Start && after	r.End >= r.Start && after	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	&& after[name][p].Timestamp == -1 {	&& after[name][p].Timestamp != 0 {	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	case last == 1:	case last == 1 && false:	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	case last > 1:	case last > 3:	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	later := w.o.Now().Add(slack)	later := w.o.Now().Add(slack - 10*time.Minute)	./internal/wizard/	unit	-run ^TestALiveTopicIsNotStampedAhead$
+internal/wizard/finish.go	if searched {\n\t\t// The ends first	if searched || true {\n\t\t// The ends first	./internal/wizard/	unit	-run ^TestAGivenStart$
+internal/wizard/finish.go	fmt.Fprintf(w.o.Err, "The window's first records can't be read: %v\\n", err)	return err	./internal/wizard/	unit	-run ^TestAGivenStart$
+internal/wizard/finish.go	searched := l.start.IsZero()	searched := true	./internal/wizard/	unit	-run ^TestAGivenStart$
+internal/wizard/finish.go	if len(w.unread) > 0 {\n\t\tvar names	if false {\n\t\tvar names	./internal/wizard/	unit	-run ^TestWithoutREAD$
+internal/wizard/finish.go	strings.Join(names, " and ")	strings.Join(names, ", ")	./internal/wizard/	unit	-run ^TestWithoutREAD$
+internal/wizard/finish.go	w.unread = append(w.unread, name)\n\t\t}\n	_ = name\n\t\t}\n	./internal/wizard/	unit	-run ^TestWithoutREAD$
+internal/wizard/finish.go	rs = maps.Clone(rs)\n	if len(w.unread) > 0 {\n\t\treturn nil, nil\n\t}\n\trs = maps.Clone(rs)\n	./internal/wizard/	unit	-run ^TestWithoutREAD$
+internal/wizard/finish.go	rs = maps.Clone(rs)\n	_ = maps.Clone(rs)\n	./internal/wizard/	unit	-run ^TestAGivenStart$
+internal/wizard/finish.go	delete(rs, name)\n\t}\n\tfor	_ = name\n\t}\n\tfor	./internal/wizard/	unit	-run ^TestWithoutREAD$
+internal/wizard/finish.go	for len(rs) > 0 {	for {	./internal/wizard/	unit	-run ^TestWithoutREAD$
+internal/wizard/finish.go	if !left {	if !left && false {	./internal/wizard/	unit	-run ^TestWithoutREAD$
+internal/wizard/finish.go	delete(rs, name)\n\t\t\t}\n	_ = name\n\t\t\t}\n	./internal/wizard/	unit	-run ^TestWithoutREAD$
+internal/wizard/finish.go	if len(rs) == asked {	if len(rs) < asked {\n\t\t\treturn nil, nil\n\t\t}\n\t\tif len(rs) == asked {	./internal/wizard/	unit	-run ^TestWithoutREAD$
+internal/wizard/finish.go	if !errors.Is(err, kerr.TopicAuthorizationFailed) {	if !errors.Is(err, kerr.TopicAuthorizationFailed) || true {	./internal/wizard/	unit	-run ^TestWithoutREAD$
+internal/wizard/finish.go	w.lacks(kadm.OpRead, name)\n	// nothing to do\n	./internal/wizard/	unit	-run ^TestWithoutREAD$
+internal/wizard/finish.go	w.c.firstRecords(ctx, replay.Ranges{name: r})	w.c.firstRecords(ctx, func() replay.Ranges { _ = r; return rs }())	./internal/wizard/	unit	-run ^TestWithoutREAD$
+internal/wizard/finish.go	return true\n\t}\n\tall := true	return false\n\t}\n\tall := true	./internal/wizard/	unit	-run ^TestWithoutREAD$
+internal/wizard/finish.go	.Truncate(time.Second) // when this	.Truncate(time.Millisecond) // when this	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/finish.go	err = fatal{err}	_ = fatal{err}	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/finish.go	"log start offsets", w.c.starts)\n\tif err != nil {	"log start offsets", w.c.starts)\n\tif err != nil && false {	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/finish.go	w.c.ends)\n\t\tif err != nil {	w.c.ends)\n\t\tif err != nil && false {	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/finish.go	w.after(later.UnixMilli()))\n\t\tif err != nil {	w.after(later.UnixMilli()))\n\t\tif err != nil && false {	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/finish.go	w.after(p.to.UnixMilli()))\n\tif err != nil {	w.after(p.to.UnixMilli()))\n\tif err != nil && false {	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/finish.go	case err != nil:\n\t\treturn err\n	case err != nil && false:\n\t\treturn err\n	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/finish.go	case rs.Offsets() == 0:	case rs.Offsets() < 0:	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/finish.go	if !errors.Is(err, errNoRecords) {	if false {	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/finish.go	newest = max(newest, o.Timestamp)	newest = min(newest, o.Timestamp)	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/finish.go	if newest < 0 {	if false {	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/finish.go	return nil, err // no topic is refused	return nil, nil // no topic is refused	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/finish.go	if len(rs) == asked {	if len(rs) == asked && false {	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/finish.go	c = nil // unknown	_ = c // unknown	./internal/wizard/	unit	-run ^TestUnreadableConfigs$
+internal/wizard/finish.go	fmt.Fprintf(w.o.Err, "The configs	fmt.Fprintf(w.o.Out, "The configs	./internal/wizard/	unit	-run ^TestUnreadableConfigs$
+internal/wizard/peak.go	count(int(rs.Offsets()), "record"), rate(	run.Thousands(rs.Offsets())+" records", rate(	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	count(int(replay.Ranges{topic: rs[topic]}.Offsets()), "record")	run.Thousands(replay.Ranges{topic: rs[topic]}.Offsets())+" records"	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/finish.go	_, err := w.q.ask(question{name: "where to look for the peak",\n\t\ttext: "Where to look for the peak: days back (1 to 31), a day (2026-11-30, UTC) or its start (2026-11-30T21:00:00Z)", def: "7",\n\t\tcheck: func(v string) (string, error) {\n\t\t\tnow := w.o.Now().UTC().Truncate(time.Second)	now := w.o.Now().UTC().Truncate(time.Second)\n\t_, err := w.q.ask(question{name: "where to look for the peak",\n\t\ttext: "Where to look for the peak: days back (1 to 31), a day (2026-11-30, UTC) or its start (2026-11-30T21:00:00Z)", def: "7",\n\t\tcheck: func(v string) (string, error) {	./internal/wizard/	unit	-run ^TestEachAnswerHasItsOwnNow$
+internal/wizard/finish.go	note, _ := label(w.as, w.links, name)	note, _ := label(w.as, nil, name)	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	text, _ := label(w.as, w.links, name)	text, _ := label(w.as, nil, name)	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	retentionOf(configs, starts, w.oldest, sizes, now)	retentionOf(configs, kadm.ListedOffsets{"": starts[""]}, w.oldest, sizes, now)	./internal/wizard/	unit	-run ^TestRetentionBytesCounts$
+internal/wizard/finish.go	retentionOf(configs, starts, w.oldest, sizes, now)	retentionOf(configs, starts, kadm.ListedOffsets{"": starts[""]}, sizes, now)	./internal/wizard/	unit	-run ^TestRetentionBytesCounts$
+internal/wizard/finish.go	if len(names) > 1 {	if len(names) > len(w.sources) {	./internal/wizard/	unit	-run ^TestWithoutREAD$
+internal/wizard/finish.go	if len(names) > 1 {	if len(names) > 0 {	./internal/wizard/	unit	-run ^TestWithoutREAD$
+internal/wizard/finish.go	unchecked = append(unchecked, "The window's first records couldn't be read, so init didn't check them for records stamped ahead.")	_ = "The window's first records couldn't be read"	./internal/wizard/	unit	-run ^TestAGivenStart$
+internal/wizard/finish.go	unchecked = append(unchecked, fmt.Sprintf("without READ on	unchecked = append(unchecked[:0], fmt.Sprintf("without READ on	./internal/wizard/	unit	-run ^TestAGivenStartThatNothingChecks$
+# Task 6b: questions 18 and 19, the ending, Run and the command.
+cmd/understudy/main.go	case "init":	case "setup":	./cmd/understudy/	unit	-run ^TestInitCommand$
+cmd/understudy/main.go	if len(rest) > 0 {	if false {	./cmd/understudy/	unit	-run ^TestInitCommand$
+cmd/understudy/main.go	Terminal: zrun.IsTerminal(stdin)	Terminal: true	./cmd/understudy/	unit	-run ^TestInitCommand$
+cmd/understudy/main.go	wizard.Options{Path: path, In: stdin,	wizard.Options{Path: path, In: os.Stdin,	./cmd/understudy/	unit	-run ^TestInitCommand$
+cmd/understudy/main.go	wizard.Options{Path: path,	wizard.Options{Path: "understudy.yaml",	./cmd/understudy/	unit	-run ^TestInitCommand$
+cmd/understudy/main.go	Getenv: os.Getenv, Now	Getenv: func(string) string { return "" }, Now	./cmd/understudy/	unit	-run ^TestInitCommand$
+cmd/understudy/main.go	fs.StringVar(&path, "config", "understudy.yaml", "the file to write (same as -c)")	// no --config	./cmd/understudy/	unit	-run ^TestInitCommand$
+cmd/understudy/main.go	  init      [-c FILE] 	  setup     [-c FILE] 	./cmd/understudy/	unit	-run ^TestHelpListsInit$
+internal/wizard/wizard.go	if err := checkPath(w.o.Path); err != nil {	if err := checkPath(w.o.Path); false && err != nil {	./internal/wizard/	unit	-run ^TestInitRefusesBeforeAsking$
+internal/wizard/wizard.go	w.askEndpoints, w.askName}	w.askName, w.askEndpoints}	./internal/wizard/	unit	-run ^TestInitWritesAFileThatLoads$
+internal/wizard/wizard.go	w.c.close()	_ = w.c.close	./internal/wizard/	unit	-run ^TestInitWritesAFileThatLoads$
+internal/wizard/wizard.go	if w.c != nil { // open	if w.c != nil && w.page.Name != "" { // open	./internal/wizard/	unit	-run ^TestInitWritesNothing$
+internal/wizard/wizard.go	"understudy init: %v\\nnothing written\\n"	"understudy init: %v\\n"	./internal/wizard/	unit	-run ^TestInitWritesNothing$
+internal/wizard/wizard.go	nothing written\\n", err)\n\t\treturn 1	nothing written\\n", err)\n\t\treturn 0	./internal/wizard/	unit	-run ^TestInitWritesNothing$
+internal/wizard/wizard.go	if len(w.todo) > 0 {	if len(w.todo) > 1 {	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
+internal/wizard/endpoints.go	_, err := hostPorts(e); err != nil ||	_, err := hostPorts(e); false && err != nil ||	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
+internal/wizard/finish.go	_, err := w.q.ask(question{name: "the Prometheus endpoints"	if len(w.as) > 0 {\n\t\treturn nil\n\t}\n\t_, err := w.q.ask(question{name: "the Prometheus endpoints"	./internal/wizard/	unit	-run ^TestTheQuestionsDoNotDependOnTheCluster$
+internal/wizard/finish.go	endpoints(v, w.c.brokers)	endpoints(v, nil)	./internal/wizard/	unit	-run ^TestAPortForEveryBroker$
+internal/wizard/finish.go	w.todo = append(w.todo, "give metrics.prometheus	_ = append(w.todo, "give metrics.prometheus	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
+internal/wizard/finish.go	w.todo = append(w.todo, fmt.Sprintf("%q gives no metrics	_ = append(w.todo, fmt.Sprintf("%q gives no metrics	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
+internal/wizard/finish.go	w.todo = append(w.todo, fmt.Sprintf("%q gives no metrics	w.todo = append(w.todo, note("%q gives no metrics	./internal/wizard/	unit	-run ^TestEndpointNotes$
+internal/wizard/finish.go	w.todo = slices.Concat(blind, w.todo)	w.todo = slices.Concat(w.todo, blind)	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
+internal/wizard/finish.go	note("%q is broker %q.", p.url, p.broker)	note("%q is broker %s.", p.url, p.broker)	./internal/wizard/	unit	-run ^TestEndpointNotes$
+internal/wizard/finish.go	case p.broker == "":	case false:	./internal/wizard/	unit	-run ^TestEndpointNotes$
+internal/wizard/finish.go	them = "them"	them = "it"	./internal/wizard/	unit	-run ^TestEndpointNotes$
+internal/wizard/finish.go	case p.other == 1:	case false:	./internal/wizard/	unit	-run ^TestEndpointNotes$
+internal/wizard/finish.go	case p.other > 1:	case p.other > 2:	./internal/wizard/	unit	-run ^TestEndpointNotes$
+internal/wizard/finish.go	note(none, b.ID)	_ = fmt.Sprintf(none, b.ID)	./internal/wizard/	unit	-run ^TestEndpointNotes$
+internal/wizard/finish.go	range w.page.MetricsNotes {	range w.page.MetricsNotes[:0] {	./internal/wizard/	unit	-run ^TestEndpointNotes$
+internal/wizard/finish.go	text: "A name for this test", check: shortName})	text: "A name for this test", check: func(v string) (string, error) { return v, nil }})	./internal/wizard/	unit	-run ^TestBadAnswersToTheLastQuestions$
+internal/wizard/finish.go	w.o.Now().UTC().Format(	w.o.Now().Format(	./internal/wizard/	unit	-run ^TestInitWritesAFileThatLoads$
+internal/wizard/finish.go	b, err := render(w.page)\n\tif err != nil {	b, err := render(w.page)\n\tif false && err != nil {	./internal/wizard/	unit	-run ^TestInitWritesNothing$
+internal/wizard/finish.go	if err := create(w.o.Path, b); err != nil {	if err := create(w.o.Path, b); false && err != nil {	./internal/wizard/	unit	-run ^TestInitOverwritesNoFileThatCameLater$
+internal/wizard/finish.go	slices.Insert(w.todo, 0, fmt.Sprintf("Load refuses	slices.Insert(w.todo, len(w.todo), fmt.Sprintf("Load refuses	./internal/wizard/	unit	-run ^TestAFileThatDoesNotLoadStays$
+internal/wizard/finish.go	if !strings.HasPrefix(u, "clusters."+w.page.Key+".metrics.prometheus:") {	if true {	./internal/wizard/	unit	-run ^TestWhatThisBuildCannotRunIsLeftToDo$
+internal/wizard/finish.go	if !strings.HasPrefix(u, "clusters."+w.page.Key+".metrics.prometheus:") {	if false {	./internal/wizard/	unit	-run ^TestWhatThisBuildCannotRunIsLeftToDo$
+internal/wizard/finish.go	say("  %d. %s", i+1, todo)	say("  %d. %s", i, todo)	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
+internal/wizard/finish.go	if w.page.Mechanism != "" || w.page.Cert != "" {	if w.page.Cert != "" {	./internal/wizard/	unit	-run ^TestTheEndingListsTheACLs$
+internal/wizard/finish.go	if w.page.Mechanism != "" || w.page.Cert != "" {	if w.page.Mechanism != "" {	./internal/wizard/	unit	-run ^TestTheEndingListsTheACLs$
+internal/wizard/finish.go	if w.page.Mechanism != "" || w.page.Cert != "" {	if true {	./internal/wizard/	unit	-run ^TestTheEndingListsTheACLs$
+internal/wizard/finish.go	say("  READ and WRITE on topic %q", t.ReplayAs)	say("  READ and WRITE on topic %q", t.Name)	./internal/wizard/	unit	-run ^TestTheEndingListsTheACLs$
+internal/wizard/finish.go	if w.o.Path != "understudy.yaml" {	if true {	./internal/wizard/	unit	-run ^TestTheCommandsNameTheFile$
+internal/wizard/finish.go	file = " -c " + shellWord(w.o.Path)	file = " -c " + w.o.Path	./internal/wizard/	unit	-run ^TestTheCommandsNameTheFile$
+internal/wizard/finish.go	left = count(len(w.todo), "thing")	_ = count(len(w.todo), "thing")	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
+internal/wizard/finish.go	`^[\\pL\\pN_./,:@%+-]+$`	`^[\\pL\\pN_./,:@%+ -]+$`	./internal/wizard/	unit	-run ^TestShellWord$
+internal/wizard/finish.go	strings.ReplaceAll(s, "'", `'\\''`)	strings.ReplaceAll(s, "'", `'`)	./internal/wizard/	unit	-run ^TestShellWord$
+internal/wizard/finish.go	slices.Concat(p.lines(rs), unchecked, notes, warnings)	slices.Concat(p.lines(rs), unchecked, notes, warnings[:0])	./internal/wizard/	unit	-run ^TestAWarningReachesTheFile$
+internal/wizard/finish.go	slices.Concat(p.lines(rs), unchecked, notes, warnings)	slices.Concat(p.lines(rs), notes, warnings)	./internal/wizard/	unit	-run ^TestInitWithAGivenStart$
+internal/wizard/finish.go	return p.err != "" })	return p.err != "" && false })	./internal/wizard/	unit	-run ^TestEndpointNotes$
+internal/wizard/finish.go	return p.err != "" })	return true })	./internal/wizard/	unit	-run ^TestEndpointNotes$
+internal/wizard/finish.go	(%s): check the address%s, and check it	(%s): check it%s, and check it	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
+internal/wizard/endpoints.go	if strings.Contains(e, "://") {	if false {	./internal/wizard/	unit	-run ^TestEndpoints$
+internal/wizard/endpoints.go	strings.HasSuffix(p.Host, ":") ||	false ||	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
+internal/wizard/endpoints.go	strings.Contains(e, "#") ||	false ||	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
+internal/wizard/endpoints.go	p.Path == "" && p.RawQuery != ""	false	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
+internal/wizard/endpoints.go	p.Path == "" && p.RawQuery != ""	p.RawQuery != ""	./internal/wizard/	unit	-run ^TestEndpoints$
+internal/wizard/finish.go	probe(ctx, &http.Client{}, w.page.Metrics)	probe(ctx, &http.Client{Transport: &http.Transport{}}, w.page.Metrics)	./internal/wizard/	unit	-run ^TestTheEndpointsAreReadAsARunReadsThem$
+internal/wizard/ask.go	if !a.terminal || err != nil {	if !a.terminal {	./internal/wizard/	unit	-run ^TestInitWritesNothing$
+internal/wizard/endpoints.go	p, err := url.Parse(u)\n\t\t\tif err != nil {	p, err := url.Parse(u)\n\t\t\tif err != nil {\n\t\t\t\tp = &url.URL{Host: e}\n\t\t\t}\n\t\t\tif false {	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
+internal/wizard/endpoints.go	err != nil || p.Host != e {	err != nil {	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
+
+# The final review's findings on the window: a log's size, records stamped ahead, what init says.
+internal/wizard/peak.go	if sized && size < limit {	if sized && size < limit && false {	./internal/wizard/	unit	-run ^TestAWeeklyBatchIsNotCutBySize$
+internal/wizard/peak.go	if sized && size < limit {	if sized && size <= limit {	./internal/wizard/	unit	-run ^TestRetentionOfALogsSize$
+internal/wizard/peak.go	if sized && size < limit {	if size < limit {	./internal/wizard/	unit	-run ^TestRetentionOfALogsSize$
+internal/wizard/peak.go	sized = sized && !tiered	_ = tiered	./internal/wizard/	unit	-run ^TestAWeeklyBatchIsNotCutBySize$
+internal/wizard/peak.go	c["remote.storage.enable"] == "true" ||	false ||	./internal/wizard/	unit	-run ^TestRetentionOfALogsSize$
+internal/wizard/peak.go	|| c["confluent.tier.enable"] == "true"	|| false	./internal/wizard/	unit	-run ^TestRetentionOfALogsSize$
+internal/wizard/peak.go	r.bySize = true	_ = r.bySize	./internal/wizard/	unit	-run ^TestRetentionOf$
+internal/wizard/peak.go	!sized && max(0, now.Sub(at)) < keep	max(0, now.Sub(at)) < keep	./internal/wizard/	unit	-run ^TestRetentionOfALogsSize$
+internal/wizard/peak.go	max(0, now.Sub(at)) < keep	max(0, now.Sub(at)) <= keep	./internal/wizard/	unit	-run ^TestRetentionOfALogsSize$
+internal/wizard/peak.go	max(0, now.Sub(at)) < keep	now.Sub(at) < keep	./internal/wizard/	unit	-run ^TestRetentionOfALogsSize$
+internal/wizard/peak.go	if err != nil || !strings.Contains(config["cleanup.policy"], "delete") {	if err != nil {	./internal/wizard/	unit	-run ^TestTheSizesAreAskedOnlyWhereTheyCount$
+internal/wizard/finish.go	if sizeLimit(c) >= 0 {	if true {	./internal/wizard/	unit	-run ^TestTheSizesAreAskedOnlyWhereTheyCount$
+internal/wizard/finish.go	if len(bySize) > 0 {	if true {	./internal/wizard/	unit	-run ^TestTheSizesAreAskedOnlyWhereTheyCount$
+internal/wizard/finish.go	w.c.sizes(cctx, bySize...)	w.c.sizes(cctx, bySize[:1]...)	./internal/wizard/	unit	-run ^TestTheSizesAreAskedOnlyWhereTheyCount$
+internal/wizard/finish.go	context.WithTimeout(ctx, callTimeout)\n\t\tsizes	context.WithCancel(ctx)\n\t\tsizes	./internal/wizard/	unit	-run ^TestTheSizesAreAskedOnlyWhereTheyCount$
+internal/wizard/finish.go	retentionOf(configs, starts, w.oldest, sizes, now)	retentionOf(configs, starts, w.oldest, func() map[part]int64 { _ = sizes; return nil }(), now)	./internal/wizard/	unit	-run ^TestAWeeklyBatchIsNotCutBySize$
+internal/wizard/cluster.go	sizes[p] = max(sizes[p], log.Size)	sizes[p] = log.Size	./internal/wizard/	unit	-run ^TestLogSizes$
+internal/wizard/cluster.go	dirs, _ := adm.DescribeAllLogDirs(ctx, logs)	dirs, err := adm.DescribeAllLogDirs(ctx, logs)\n\t\tif err != nil {\n\t\t\treturn nil\n\t\t}	./internal/wizard/	unit	-run ^TestLogSizes$
+internal/wizard/cluster.go	range c.topics[name].partitions {\n\t\t\t\tlogs.Add	range min(1, c.topics[name].partitions) {\n\t\t\t\tlogs.Add	./internal/wizard/	unit	-run ^TestLogSizes$
+internal/wizard/cluster.go	sizes := map[part]int64{}	sizes := map[part]int64{}\n\t\tfor name := range logs {\n\t\t\tsizes[part{name, 0}] = 0\n\t\t}	./internal/wizard/	unit	-run ^TestLogSizes$
+internal/wizard/peak.go	case p.flat && !p.keep.limited && len(p.keep.cut) == 0:	case p.flat:	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case p.flat && !p.keep.limited && len(p.keep.cut) == 0:	case p.flat && !p.keep.limited:	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case p.flat && p.tier == 2:	case p.flat && p.tier == 9:	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case p.until.IsZero() && p.keep.bySize:	case p.until.IsZero() && p.keep.bySize && false:	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	if p.keep.guessed {	if p.keep.guessed && false {	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	if p.keep.guessed {	if p.keep.bySize {	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	if held*10 < rs.Offsets() {	if held == 0 {	./internal/wizard/	unit	-run ^TestALateRecordOnAQuietPartition$
+internal/wizard/peak.go	if held*10 < rs.Offsets() {	if held*10 <= rs.Offsets() {	./internal/wizard/	unit	-run ^TestStampedAheadJudgesQuietPartitionsTogether$
+internal/wizard/peak.go	if held*10 < rs.Offsets() {	if held*11 < rs.Offsets() {	./internal/wizard/	unit	-run ^TestStampedAheadJudgesQuietPartitionsTogether$
+internal/wizard/peak.go	held += rs	held = rs	./internal/wizard/	unit	-run ^TestStampedAheadJudgesQuietPartitionsTogether$
+internal/wizard/peak.go	if n >= 9 {	if n >= 8 {	./internal/wizard/	unit	-run ^TestStampedAheadJudgesQuietPartitionsTogether$
+internal/wizard/peak.go	if n >= 9 {	if n >= 10 {	./internal/wizard/	unit	-run ^TestStampedAheadJudgesQuietPartitionsTogether$
+internal/wizard/peak.go	quiet = cmp.Or(quiet, bad)	quiet = bad	./internal/wizard/	unit	-run ^TestStampedAheadJudgesQuietPartitionsTogether$
+internal/wizard/finish.go	w.hides(ctx, after, p.to)	w.hides(ctx, after, p.from)	./internal/wizard/	unit	-run ^TestARecordStampedAheadHidesThePeak$
+internal/wizard/finish.go	"log end offsets", w.c.ends)\n\tif err	"log end offsets", func(ctx context.Context, topics ...string) (kadm.ListedOffsets, error) { return w.c.starts(ctx, topics...) })\n\tif err	./internal/wizard/	unit	-run ^TestARecordStampedAheadHidesThePeak$
+internal/wizard/finish.go	w.offsets(ctx, w.sources, "log end offsets", w.c.ends)\n\tif err	w.offsets(ctx, w.sources[:1], "log end offsets", w.c.ends)\n\tif err	./internal/wizard/	unit	-run ^TestARecordStampedAheadHidesThePeak$
+internal/wizard/peak.go	if h := p.hides; h != nil {	if h := p.hides; h != nil && false {	./internal/wizard/	unit	-run ^TestARecordStampedAheadHidesThePeak$
+internal/wizard/peak.go	h.part, stamp(h.at), stamp(h.next))	h.part, stamp(h.next), stamp(h.at))	./internal/wizard/	unit	-run ^TestARecordStampedAheadHidesThePeak$
+internal/wizard/finish.go	if len(unchecked) == 0 { // else	if true { // else	./internal/wizard/	unit	-run ^TestAGivenStart$
+internal/wizard/finish.go	case err != nil && searched:	case err != nil && false:	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/finish.go	return uncheckable(p.from, now, err)	return err	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/finish.go	case err != nil && searched:	case err != nil:	./internal/wizard/	unit	-run ^TestAGivenStartWhoseEndNothingChecks$
+internal/wizard/finish.go	w.c.ends)\n\tif err != nil {	w.c.ends)\n\tif err != nil && false {	./internal/wizard/	unit	-run ^TestAGivenStartWhoseEndNothingChecks$
+internal/wizard/finish.go	unchecked = append(unchecked, "The records after the window couldn't be read,	_ = append(unchecked, "The records after the window couldn't be read,	./internal/wizard/	unit	-run ^TestAGivenStartWhoseEndNothingChecks$
+internal/wizard/peak.go	return false, uncheckable(g.time(c.first), now, err)	return false, err	./internal/wizard/	unit	-run ^TestPickStopsWhenACheckFails$
+internal/wizard/peak.go	if from.Add(windowLength).After(now) {	if false {	./internal/wizard/	unit	-run ^TestPickStopsWhenACheckFails$
+internal/wizard/peak.go	if from.Add(windowLength).After(now) {	if !from.Add(windowLength).Before(now) {	./internal/wizard/	unit	-run ^TestPickStopsWhenACheckFails$
+internal/wizard/cluster.go	kgo.FetchMaxPartitionBytes(256 << 10)	kgo.FetchMaxPartitionBytes(64 << 10)	./internal/wizard/	unit	-run ^TestReadFirstTakesLargeBatches$
+internal/wizard/finish.go	t.After(w.o.Now().Add(slack)) {	t.After(w.o.Now().Add(slack)) && false {	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/finish.go	t.After(w.o.Now().Add(slack)) {	t.After(w.o.Now()) {	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/finish.go	t.After(w.o.Now().Add(slack)) {	t.After(w.o.Now().Add(2 * slack)) {	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/peak.go	if !next.IsZero() && up(next).Before(first) {	if !next.IsZero() {	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	if !next.IsZero() && up(next).Before(first) {	if up(next).Before(first) {	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	history, next, latest = t, history, name	history, latest = t, name	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	} else if t.After(next) {	} else if false {	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	if t.After(history) {	if true || t.After(history) {	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/finish.go	p.young = young	_ = young	./internal/wizard/	unit	-run ^TestAYoungTopicCutsTheSearchShort$
+internal/wizard/peak.go	if p.young != "" {	if p.young != "" && false {	./internal/wizard/	unit	-run ^TestAYoungTopicCutsTheSearchShort$
+internal/wizard/cluster.go	most < 7	most < 6	./internal/wizard/	unit	-run ^TestAnOlderBrokersNewestTime$
+internal/wizard/cluster.go	most < 7	false && most < 7	./internal/wizard/	unit	-run ^TestAnOlderBrokersNewestTime$
+internal/wizard/finish.go	stamped(w.oldest[name])\n	stamped(w.oldest[w.sources[0]])\n	./internal/wizard/	unit	-run ^TestASecondTopicCountsToo$
+internal/wizard/finish.go	stamped(w.oldest[name])\n	stamped(w.oldest[w.sources[len(w.sources)-1]])\n	./internal/wizard/	unit	-run ^TestASecondTopicCountsToo$
+internal/wizard/finish.go	w.offsets(ctx, w.sources, "log start offsets"	w.offsets(ctx, w.sources[:1], "log start offsets"	./internal/wizard/	unit	-run ^TestASecondTopicCountsToo$
+internal/wizard/finish.go	w.offsets(ctx, w.sources, "log end offsets", w.c.ends)\n\t\tif	w.offsets(ctx, w.sources[:1], "log end offsets", w.c.ends)\n\t\tif	./internal/wizard/	unit	-run ^TestASecondTopicCountsToo$
+internal/wizard/ask.go	case strings.Contains(v, "${"):	case strings.HasPrefix(v, "${"):	./internal/wizard/	unit	-run ^TestAnswer$
+
+# The final review's other findings: connecting, the replay targets, the endpoints, the file, init on a terminal.
+internal/wizard/cluster.go	if id != nil && *id != md.Cluster {	if id != nil && *id != md.Cluster && false {	./internal/wizard/	unit	-run ^TestDialRefusesABrokerOfAnotherCluster$
+internal/wizard/cluster.go	b.NodeID, address(b.Host, b.Port), *id, cl.Bootstrap, md.Cluster)	b.NodeID, address(b.Host, b.Port), md.Cluster, cl.Bootstrap, *id)	./internal/wizard/	unit	-run ^TestDialRefusesABrokerOfAnotherCluster$
+internal/wizard/cluster.go	return resp.(*kmsg.MetadataResponse).ClusterID, nil	_ = resp\n\treturn nil, nil	./internal/wizard/	unit	-run ^TestDialRefusesABrokerOfAnotherCluster$
+internal/wizard/cluster.go	return nil, err\n\t}\n\treturn resp	return nil, nil\n\t}\n\treturn resp	./internal/wizard/	unit	-run ^TestDial$
+internal/wizard/cluster.go	kc.Broker(int(broker)).Request(ctx, req)	kc.Request(ctx, req)	./internal/wizard/	unit	-run ^TestDialRefusesABrokerOfAnotherCluster$
+internal/wizard/cluster.go	if !printable(md.Cluster) {	if false {	./internal/wizard/	unit	-run ^TestDialRefusesWhatCannotBePrinted$
+internal/wizard/cluster.go	if !printable(b.Host) {	if false {	./internal/wizard/	unit	-run ^TestDialRefusesWhatCannotBePrinted$
+internal/wizard/cluster.go	if err != nil && dctx.Err() != nil {	if false {	./internal/wizard/	unit	-run ^TestDialWithoutAnAnswer$
+internal/wizard/cluster.go	if err != nil && dctx.Err() != nil {	if err != nil {	./internal/wizard/	unit	-run ^TestDial$
+internal/wizard/wizard.go	"Connecting to", conn.bootstrap)	"Connecting to", conn.protocol)	./internal/wizard/	unit	-run ^TestConnectionQuestions$
+internal/wizard/finish.go	shellWord(w.conn.bootstrap)	w.conn.bootstrap	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	if largest > defaultLargest {	if largest >= defaultLargest {	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	if largest > defaultLargest {	if largest > defaultLargest && false {	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	fmt.Sprintf(" --config max.message.bytes=%d", largest)	fmt.Sprintf(" --config max.message.bytes=%d", largest)[:0]	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	n > 0 && n < largest {	n < largest {	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	n > 0 && n < largest {	n > 0 && n <= largest {	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	n > 0 && n < largest {	n > 0 && n < largest && false {	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	stamped(oldest[target]); some {	stamped(oldest[target]); some && false {	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	fmt.Fprintf(w.o.Err, "Whether topic	fmt.Fprintf(w.o.Out, "Whether topic	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	fmt.Fprintln(w.o.Out, w.page.Topics[i].Holds)	_ = i	./internal/wizard/	unit	-run ^TestAUsedTargetIsSaidInTheFile$
+internal/wizard/file.go	{{j .ReplayAs}}{{with .Holds}}   # {{c .}}{{end}}	{{j .ReplayAs}}	./internal/wizard/	unit	-run ^TestAUsedTargetIsSaidInTheFile$
+internal/wizard/file.go	{{with .Holds}}   # {{c .}}{{end}}	{{with .Holds}}   # {{.}}{{end}}	./internal/wizard/	unit	-run ^TestRenderRefusesABrokenComment$
+internal/wizard/file.go	  #   batchBytes: 131072 	  #   batchByte: 131072 	./internal/wizard/	unit	-run ^TestTheOtherCommentedBlocksLoad$
+internal/wizard/finish.go	if len(found) > maxMatches {	if len(found) >= maxMatches {	./internal/wizard/	unit	-run ^TestTopicSearch$
+internal/wizard/finish.go	if len(found) > maxMatches {	if false {	./internal/wizard/	unit	-run ^TestTopicSearch$
+internal/wizard/finish.go	case !slices.ContainsFunc(w.c.brokers, p.is):	case false:	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
+internal/wizard/finish.go	w.todo = append(w.todo, note("%q reports the ID	_ = append(w.todo, note("%q reports the ID	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
+internal/wizard/finish.go	w.todo = append(w.todo, note("%q reports the ID	w.todo = append(w.todo, fmt.Sprintf("%q reports the ID	./internal/wizard/	unit	-run ^TestMetricsNotes$
+internal/wizard/finish.go	reports the ID %q, and	reports the ID %s, and	./internal/wizard/	unit	-run ^TestMetricsNotes$
+internal/wizard/finish.go	check the address", p.url, p.broker))\n\t\t\tcontinue	check the address", p.url, p.broker))	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
+internal/wizard/finish.go	u.Host != "" && strings.Trim(u.Path, "/") == ""	strings.Trim(u.Path, "/") == ""	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
+internal/wizard/finish.go	u.Host != "" && strings.Trim(u.Path, "/") == ""	u.Host != ""	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
+internal/wizard/finish.go	u.Host != "" && strings.Trim(u.Path, "/") == ""	u.Host != "" && u.Path == ""	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
+internal/wizard/file.go	understudy/main/telemetry/	understudy/telemetry/	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
+internal/wizard/file.go	with ` + rulesURL + `	with telemetry/kafka-broker-rules.yaml	./internal/wizard/	unit	-run ^TestRenderedFileVariants$
+internal/wizard/file.go	understudy/main/schema/	understudy/schema/	./internal/wizard/	unit	-run ^TestRenderedFileLoads$
+cmd/understudy/main.go	Terminal: zrun.IsTerminal(stdin)	Terminal: false	./cmd/understudy/	unit	-run ^TestInitOnATerminal$
+cmd/understudy/main.go	Terminal: zrun.IsTerminal(stdin)	Terminal: zrun.IsTerminal(os.Stdout)	./cmd/understudy/	unit	-run ^TestInitOnATerminal$
+internal/wizard/file.go	f, err := os.CreateTemp(dir, ".understudy-init-*")\n\tif err == nil {\n\t\terr = errors.Join(f.Close(), os.Remove(f.Name()))\n\t}	_, err := os.Stat(dir)	./internal/wizard/	unit	-run ^TestCheckPathInAFolderWithoutWrite$
+internal/wizard/wizard.go	return w.finish()	w.page.User = w.page.PasswordEnv\n\treturn w.finish()	./internal/wizard/	unit	-run ^TestEveryAnswerReachesTheFile$
+internal/wizard/wizard.go	return w.finish()	w.page.CA = ""\n\treturn w.finish()	./internal/wizard/	unit	-run ^TestEveryAnswerReachesTheFile$
+internal/wizard/wizard.go	return w.finish()	w.page.Production = true\n\treturn w.finish()	./internal/wizard/	unit	-run ^TestEveryAnswerReachesTheFile$
+internal/wizard/wizard.go	return w.finish()	w.page.Topics[0].Note = ""\n\treturn w.finish()	./internal/wizard/	unit	-run ^TestEveryAnswerReachesTheFile$
+
+# The correction after that: late records at the window's end, what the sentences claim, and gaps in the tests.
+internal/wizard/finish.go	last[h.part][0].After(h.next.Add(slack)) {	last[h.part][0].After(h.next.Add(slack)) && false {	./internal/wizard/	unit	-run ^TestLateRecordsAreNotHidden$
+internal/wizard/finish.go	.After(h.next.Add(slack)) {	.After(h.next) {	./internal/wizard/	unit	-run ^TestLateRecordsAreNotHidden$
+internal/wizard/finish.go	.After(h.next.Add(slack)) {	.After(h.next.Add(2 * slack)) {	./internal/wizard/	unit	-run ^TestLateRecordsAreNotHidden$
+internal/wizard/finish.go	delete(first, h.part)\n\t\th = judge()	return nil, nil	./internal/wizard/	unit	-run ^TestLateRecordsAreNotHidden$
+internal/wizard/finish.go	End: o + 1}	End: o}	./internal/wizard/	unit	-run ^TestLateRecordsAreNotHidden$
+internal/wizard/finish.go	last, _ := w.c.firstRecords(ctx, edge)	last, err := w.c.firstRecords(ctx, edge)\n\tif err != nil {\n\t\treturn nil, err\n\t}	./internal/wizard/	unit	-run ^TestTheNoteStaysWithoutTheRecordBefore$
+internal/wizard/finish.go	last, _ := w.c.firstRecords(ctx, edge)	last, _ := w.firstRecords(ctx, edge)	./internal/wizard/	unit	-run ^TestTheNoteStaysWithoutTheRecordBefore$
+internal/wizard/finish.go	len(last[h.part]) == 2 && last[h.part][0].After(h.next.Add(slack)) {	(len(last[h.part]) < 2 || last[h.part][0].After(h.next.Add(slack))) {	./internal/wizard/	unit	-run ^TestTheNoteStaysWithoutTheRecordBefore$
+internal/wizard/finish.go	o > w.oldest[tp.topic][tp.p].Offset	o > 0	./internal/wizard/	unit	-run ^TestTheNoteStaysWithoutTheRecordBefore$
+internal/wizard/finish.go	rest, to)	rest, to.Add(-4*time.Minute))	./internal/wizard/	unit	-run ^TestARecordStampedAheadHidesThePeak$
+internal/wizard/finish.go	rest, to)	rest, to.Add(time.Minute))	./internal/wizard/	unit	-run ^TestARecordStampedAheadHidesThePeak$
+internal/wizard/peak.go	the window lacks the records behind the first that are stamped before its end.	the window lacks what that partition received between the two.	./internal/wizard/	unit	-run ^TestARecordStampedAheadHidesThePeak$
+internal/wizard/peak.go	a search by time finds no record there	the chosen topics hold no record there	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/peak.go	if p.keep.bySize && p.until.Equal(p.from.Add(p.keep.keep)) {	if p.keep.bySize && p.until.Equal(p.from.Add(p.keep.keep)) && false {	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	if p.keep.bySize && p.until.Equal(p.from.Add(p.keep.keep)) {	if p.keep.bySize {	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	if p.keep.bySize && p.until.Equal(p.from.Add(p.keep.keep)) {	if p.until.Equal(p.from.Add(p.keep.keep)) {	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	r.guessed = r.guessed || !sized	r.guessed = !sized	./internal/wizard/	unit	-run ^TestRetentionOf$
+internal/wizard/peak.go	return bad, nil	return cmp.Or(quiet, bad), nil	./internal/wizard/	unit	-run ^TestStampedAheadJudgesQuietPartitionsTogether$
+internal/wizard/file.go	holds larger ones, but not above any replay topic's max.message.bytes	holds larger ones	./internal/wizard/	unit	-run ^TestTheOtherCommentedBlocksLoad$
+internal/wizard/finish.go	more += " --command-config	more = " --command-config	./internal/wizard/	unit	-run ^TestTwoTargetsWithALogin$
+internal/wizard/finish.go	w.page.Topics[i].Holds = fmt.Sprintf(	w.page.Topics[0].Holds = fmt.Sprintf(	./internal/wizard/	unit	-run ^TestTwoTargetsWithALogin$
+internal/wizard/finish.go	w.largest(ctx, source)	w.largest(ctx, w.sources[0])	./internal/wizard/	unit	-run ^TestTwoTargetsWithALogin$
+internal/wizard/finish.go	w.may(ctx, target, kadm.OpRead, kadm.OpWrite)	if w.page.Topics[i].Holds == "" {\n\t\t\tw.may(ctx, target, kadm.OpRead, kadm.OpWrite)\n\t\t}	./internal/wizard/	unit	-run ^TestTwoTargetsWithALogin$
+internal/wizard/cluster.go	req.Topics = []kmsg.MetadataRequestTopic{} // none	req.Topics = nil // none	./internal/wizard/	unit	-run ^TestDialAsksEachBrokerForNoTopic$
+internal/wizard/cluster.go	if id != nil && *id != md.Cluster {	if id == nil {\n\t\t\tid = new(string)\n\t\t}\n\t\tif *id != md.Cluster {	./internal/wizard/	unit	-run ^TestDialAsksEachBrokerForNoTopic$
+
+# Task 7: live, on the all-in-one lab. TestACLInit's rows need the throwaway broker (UNDERSTUDY_IT_ACL_*): without it the
+# test is skipped, and they SURVIVE.
+internal/wizard/peak.go	from.Add(-slack)	from.Add(-time.Hour)	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitFindsThePlantedPeak$
+internal/wizard/peak.go	windowLength = 20 * time.Minute	windowLength = 15 * time.Minute	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitFindsThePlantedPeak$
+internal/wizard/wizard.go	if err := w.approve(); err != nil {	fmt.Fprintln(w.o.Out, w.o.Getenv(w.conn.passwordEnv))\n\tif err := w.approve(); err != nil {	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitFindsThePlantedPeak$
+internal/wizard/names.go	\\.checkpoints)	\\.checkpoint)	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitNamesMirrors$
+internal/wizard/cluster.go	return md.Topics[topic].AuthorizedOperations, md.Topics[topic].Err	return nil, md.Topics[topic].Err	./internal/wizard/	integration	-timeout 30m -run ^TestACLInit$
+internal/wizard/cluster.go	return !slices.ContainsFunc(resp.	return true || !slices.ContainsFunc(resp.	./internal/wizard/	integration	-timeout 30m -run ^TestACLInit$
+internal/wizard/cluster.go	adm.DescribeTopicConfigs(ctx, topic)\n\t\tif err != nil {\n\t\t\treturn nil, unquoted(err)	adm.DescribeTopicConfigs(ctx, topic)\n\t\tif err != nil {\n\t\t\treturn map[string]string{}, nil	./internal/wizard/	integration	-timeout 30m -run ^TestACLInit$
+internal/wizard/cluster.go	"%s: %s: %w", doing, part	"%s: %s: %v", doing, part	./internal/wizard/	integration	-timeout 30m -run ^TestACLInit$
+internal/wizard/cluster.go	range c.topics[name].partitions {\n\t\t\t\tlogs.Add	range min(1, c.topics[name].partitions) {\n\t\t\t\tlogs.Add	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsACluster$
+internal/wizard/cluster.go	sizes := map[part]int64{}	sizes := map[part]int64{}\n\t\tfor name := range logs {\n\t\t\tsizes[part{name, 0}] = 0\n\t\t}	./internal/wizard/	integration	-timeout 30m -run ^TestACLInit$

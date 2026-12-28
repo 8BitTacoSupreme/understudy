@@ -19,11 +19,13 @@ import (
 	"runtime/debug"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/8BitTacoSupreme/understudy/internal/config"
 	"github.com/8BitTacoSupreme/understudy/internal/report"
 	"github.com/8BitTacoSupreme/understudy/internal/rerun"
 	zrun "github.com/8BitTacoSupreme/understudy/internal/run"
+	"github.com/8BitTacoSupreme/understudy/internal/wizard"
 )
 
 // version is set at release time with -ldflags "-X main.version=<tag>".
@@ -33,14 +35,17 @@ var version = "dev"
 // execute is zrun.Execute; tests replace it to see the options run and rerun pass.
 var execute = zrun.Execute
 
+// stdin is where init reads its answers; tests replace it.
+var stdin = os.Stdin
+
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
 // run dispatches a subcommand and returns the process exit code.
 // 0 = success, 1 = failed (bad config, preflight, a failed run, a no-loss fail, broker-loss alone
-// that wasn't run, a refused or failed report or rerun), 2 = usage error, 3 = aborted by a signal
-// (a partial report was still written).
+// that wasn't run, a refused or failed report or rerun, an init that wrote no file or left something
+// to do), 2 = usage error, 3 = aborted by a signal (a partial report was still written).
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		usage(stderr)
@@ -53,6 +58,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "help", "--help", "-h":
 		usage(stdout)
 		return 0
+	case "init":
+		return initCmd(args[1:], stdout, stderr)
 	case "validate":
 		return validate(args[1:], stdout, stderr)
 	case "run":
@@ -74,6 +81,7 @@ func usage(w io.Writer) {
 	fmt.Fprint(w, `usage: understudy <command> [flags]
 
 commands:
+  init      [-c FILE]                    ask about your cluster and topics, find the peak, and write the file
   run       [test…] [-c FILE] [--cluster NAME] [--confirm-target NAME] [--confirm broker-loss]
                                          run the tests the file enables, or only the ones named (keep-up,
                                          catch-up, no-loss, broker-loss), and write results/<run_id>/
@@ -126,7 +134,7 @@ func checkConfirm(name, confirmTest string, stderr io.Writer) bool {
 }
 
 // positionals parses args with fs and returns the arguments that aren't flags, which may come
-// before, between or after them. run and rerun share it.
+// before, between or after them. run, rerun and init share it.
 func positionals(fs *flag.FlagSet, args []string) ([]string, error) {
 	// Parse stops at the first argument that isn't a flag: take it and go on.
 	var got []string
@@ -176,6 +184,26 @@ func readConfig(path, cluster string, stderr io.Writer) *config.Config {
 		}
 	}
 	return cfg
+}
+
+// initCmd is `understudy init`. It has -c and --config only: --cluster picks one of a file's clusters,
+// and there is no file yet.
+func initCmd(args []string, stdout, stderr io.Writer) int {
+	var path string
+	fs := flag.NewFlagSet("init", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.StringVar(&path, "c", "understudy.yaml", "the file to write")
+	fs.StringVar(&path, "config", "understudy.yaml", "the file to write (same as -c)")
+	rest, err := positionals(fs, args)
+	if err != nil {
+		return 2
+	}
+	if len(rest) > 0 {
+		fmt.Fprintf(stderr, "understudy init: unexpected argument %q\n", rest[0])
+		return 2
+	}
+	return wizard.Run(context.Background(), wizard.Options{Path: path, In: stdin, Terminal: zrun.IsTerminal(stdin),
+		Out: stdout, Err: stderr, Getenv: os.Getenv, Now: time.Now})
 }
 
 func validate(args []string, stdout, stderr io.Writer) int {

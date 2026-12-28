@@ -8,7 +8,7 @@
 - **No loss:** checks every acknowledged record by topic, partition and offset: each is read back once and in its source partition's order.
 - **One binary:** a self-contained Go build for Linux (amd64, arm64, s390x; statically linked) and macOS (Apple silicon, Intel; linked only to macOS's own system libraries); connects over PLAINTEXT, TLS or SASL (PLAIN, SCRAM-SHA-256/512).
 
-What is built and what isn't is in [STATUS.md](STATUS.md). The rest of this README also describes parts that aren't built yet: `understudy init`; the TUI and `run --headless`; the HTML report (a run writes `report.md`, `run.json` and CSVs to `results/<run_id>/`, with no `report.html`, and there is no `results/latest`); Flink (its REST metrics, and any `flink:` in the config); and testing Confluent Cloud, or any target cluster whose brokers don't serve Understudy's exporter metric names to Prometheus (details below).
+What is built and what isn't is in [STATUS.md](STATUS.md). The rest of this README also describes parts that aren't built yet: the TUI and `run --headless`; the HTML report (a run writes `report.md`, `run.json` and CSVs to `results/<run_id>/`, with no `report.html`, and there is no `results/latest`); Flink (its REST metrics, and any `flink:` in the config); and testing Confluent Cloud, or any target cluster whose brokers don't serve Understudy's exporter metric names to Prometheus (details below).
 
 Understudy is a single binary that replays or observes your real production traffic against a Confluent Platform cluster, runs four plain-English tests, and gives you a verdict you can take to a change board.
 
@@ -108,7 +108,7 @@ sha256sum -c --ignore-missing SHA256SUMS   # macOS: shasum -a 256 -c --ignore-mi
 chmod +x understudy-linux-s390x && mv understudy-linux-s390x /usr/local/bin/understudy
 
 # 2. Let the wizard find your clusters and topics, then write understudy.yaml
-#    (not built yet: start from a file in lab/, such as lab/m2-keepup.yaml)
+#    (v0.5.0 doesn't have init yet: until the next release, build it from source with make build, which writes bin/understudy, or start from a file in lab/)
 understudy init
 
 # 3. Check everything before you start (connectivity, ACLs, disk, safety)
@@ -153,7 +153,7 @@ Every run writes `results/<timestamp>-<name>-<cluster>/`:
 | Kafka Admin API | Consumer lag, ISR, partition placement, topic configs | None |
 | Flink REST API (not built yet) | Backpressure, busy time, checkpoints, records in and out | None |
 | Its own clients | End-to-end latency, send delay, errors | None |
-| Prometheus JMX exporter | Broker internals: request latency, handler idle, under-replicated partitions | **Understudy's exporter rules file** (see below) |
+| Prometheus JMX exporter | Broker internals: request latency, handler idle, under-replicated partitions | **[Understudy's exporter rules file](telemetry/kafka-broker-rules.yaml)** (see below) |
 
 **Broker metrics: today, Understudy only recognises metric names produced by its own JMX exporter rules file.** If your brokers already export metrics through a different rules file, such as Confluent for Kubernetes, CP Ansible or your own, the names won't match: those panels will be empty, and no keep-up step can pass (see below). The same goes for Confluent Cloud as a target, which has no JMX exporter at all. Only the target cluster's brokers need these metrics: a source cluster's are never read. You have two options:
 
@@ -166,13 +166,15 @@ Reading your existing exporter setup as-is is on the roadmap: built-in mappings 
 
 ## Configuration
 
-`understudy init` writes the config for you. For the full reference, see the JSON Schema at [`schema/understudy.schema.json`](schema/understudy.schema.json) and the annotated example at [`examples/understudy.yaml`](examples/understudy.yaml).
+`understudy init` writes a `mirror` config for you. For the full reference, see the JSON Schema at [`schema/understudy.schema.json`](schema/understudy.schema.json) and the annotated example at [`examples/understudy.yaml`](examples/understudy.yaml).
+
+Before you start `init`, have the paths of your CA and client certificate files and the addresses of the brokers' exporters at hand. With SASL, export the password in an environment variable first: `init` asks for the variable's name, never for the password. With the answers in a pipe, the question that approves the cluster for load takes only the cluster's ID, not `yes`.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
-| `understudy init` | Discovery wizard; writes `understudy.yaml` |
+| `understudy init` | Asks about your cluster, topics and endpoints, finds the topics' busiest 20 minutes, and writes a commented `understudy.yaml` for `mirror` mode on one cluster. Exits 1 if it writes no file, or while something it found is left to do before a run can pass (read-only) |
 | `understudy validate` | Checks the config file without connecting: prints its test hash and lists anything it asks for that this build can't run |
 | `understudy preflight` | Checks connectivity, ACLs, disk, retention, quotas and safety; warns when a broker client quota applies to Understudy's producer or observer, since it would cap a step's rate by policy (read-only) |
 | `understudy run [test…]` | Runs the tests the file enables (broker-loss is off unless the file turns it on), or only the ones named: `keep-up`, `catch-up`, `no-loss`, `broker-loss`. Catch-up and no-loss bring keep-up with them |
