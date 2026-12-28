@@ -480,7 +480,7 @@ internal/wizard/finish.go	w.todo = append(w.todo, "give metrics.prometheus	_ = a
 internal/wizard/finish.go	w.todo = append(w.todo, fmt.Sprintf("%q gives no metrics	_ = append(w.todo, fmt.Sprintf("%q gives no metrics	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
 internal/wizard/finish.go	w.todo = append(w.todo, fmt.Sprintf("%q gives no metrics	w.todo = append(w.todo, note("%q gives no metrics	./internal/wizard/	unit	-run ^TestEndpointNotes$
 internal/wizard/finish.go	w.todo = slices.Concat(blind, w.todo)	w.todo = slices.Concat(w.todo, blind)	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
-internal/wizard/finish.go	note("%q is broker %q.", p.url, p.broker)	note("%q is broker %s.", p.url, p.broker)	./internal/wizard/	unit	-run ^TestMetricsNotes$
+internal/wizard/finish.go	note("%q is broker %q.", p.url, p.broker)	note("%q is broker %s.", p.url, p.broker)	./internal/wizard/	unit	-run ^TestEndpointNotes$
 internal/wizard/finish.go	case p.broker == "":	case false:	./internal/wizard/	unit	-run ^TestEndpointNotes$
 internal/wizard/finish.go	them = "them"	them = "it"	./internal/wizard/	unit	-run ^TestEndpointNotes$
 internal/wizard/finish.go	case p.other == 1:	case false:	./internal/wizard/	unit	-run ^TestEndpointNotes$
@@ -615,6 +615,7 @@ internal/wizard/finish.go	if len(found) > maxMatches {	if false {	./internal/wiz
 internal/wizard/finish.go	case !slices.ContainsFunc(w.c.brokers, p.is):	case false:	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
 internal/wizard/finish.go	w.todo = append(w.todo, note("%q reports the ID	_ = append(w.todo, note("%q reports the ID	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
 internal/wizard/finish.go	w.todo = append(w.todo, note("%q reports the ID	w.todo = append(w.todo, fmt.Sprintf("%q reports the ID	./internal/wizard/	unit	-run ^TestMetricsNotes$
+internal/wizard/finish.go	reports the ID %q, and	reports the ID %s, and	./internal/wizard/	unit	-run ^TestMetricsNotes$
 internal/wizard/finish.go	check the address", p.url, p.broker))\n\t\t\tcontinue	check the address", p.url, p.broker))	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
 internal/wizard/finish.go	u.Host != "" && strings.Trim(u.Path, "/") == ""	strings.Trim(u.Path, "/") == ""	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
 internal/wizard/finish.go	u.Host != "" && strings.Trim(u.Path, "/") == ""	u.Host != ""	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
