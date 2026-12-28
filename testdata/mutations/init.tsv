@@ -187,3 +187,28 @@ internal/wizard/peak.go	if asked {\n\t\t\tadd(	if asked && false {\n\t\t\tadd(	.
 internal/wizard/peak.go	span, stamp(a.from), a.part	span, stamp(a.at), a.part	./internal/wizard/	unit	-run ^TestPeakLines$
 internal/wizard/peak.go	case r < 0.05:	case r < 0:	./internal/wizard/	unit	-run ^TestPeakLines$
 internal/wizard/peak.go	case r >= 999.95:	case r >= 1000:	./internal/wizard/	unit	-run ^TestPeakLines$
+
+# Task 4: the file.
+internal/wizard/file.go	username: {{j .User}}	username: {{.User}}	./internal/wizard/	unit	-run ^TestRenderedFileLoads$
+internal/wizard/file.go	keyFile: {{j .CertKey}}	keyFile: {{j .Cert}}	./internal/wizard/	unit	-run ^TestRenderedFileLoads$
+internal/wizard/file.go	allowClusterIds: [{{j .ClusterID}}]	allowClusterIds: [{{j .Key}}]	./internal/wizard/	unit	-run ^TestRenderedFileLoads$
+internal/wizard/file.go	{{j .Name}}{{with .Note}}   # {{c .}}{{end}}	{{j .Name}}	./internal/wizard/	unit	-run ^TestRenderedFileLoads$
+internal/wizard/file.go	  {{j .Key}}:\n	  {{.Key}}:\n	./internal/wizard/	unit	-run ^TestRenderedFileVariants$
+internal/wizard/file.go	    production: false           #	    production: true            #	./internal/wizard/	unit	-run ^TestRenderedFileVariants$
+internal/wizard/file.go	      protocol: {{j .Protocol}}	      protocol: PLAINTEXT	./internal/wizard/	unit	-run ^TestRenderedFileVariants$
+internal/wizard/file.go	{{- if or .CA .Cert}}	{{- if .CA}}	./internal/wizard/	unit	-run ^TestRenderedFileVariants$
+internal/wizard/file.go	{{- if .Metrics}}	{{- if true}}	./internal/wizard/	unit	-run ^TestRenderedFileVariants$
+internal/wizard/file.go	return c.Unsupported(), nil	return c.Unsupported()[:0], nil	./internal/wizard/	unit	-run ^TestRenderedFileVariants$
+internal/wizard/file.go	#     stepMinutes: 20 	#     stepMinutes: 30 	./internal/wizard/	unit	-run ^TestTheCommentedDefaultsAreTheDefaults$
+internal/wizard/peak.go	windowLength = 20 * time.Minute	windowLength = 25 * time.Minute	./internal/wizard/	unit	-run ^TestTheCommentedDefaultsAreTheDefaults$
+internal/wizard/file.go	    # {{c .}}\n{{- end}}\n    from:	    # {{.}}\n{{- end}}\n    from:	./internal/wizard/	unit	-run ^TestRenderRefusesABrokenComment$
+internal/wizard/file.go	      # {{c .}}\n{{- end}}\n      prometheus:	      # {{.}}\n{{- end}}\n      prometheus:	./internal/wizard/	unit	-run ^TestRenderRefusesABrokenComment$
+internal/wizard/file.go	   # {{c .}}{{end}}	   # {{.}}{{end}}	./internal/wizard/	unit	-run ^TestRenderRefusesABrokenComment$
+internal/wizard/file.go	return nil, err\n\t}\n\treturn b.Bytes(), nil	return b.Bytes(), err\n\t}\n\treturn b.Bytes(), nil	./internal/wizard/	unit	-run ^TestRenderRefusesABrokenComment$
+internal/wizard/file.go	return nil, err\n\t}\n\treturn c.Unsupported()	return nil, nil\n\t}\n\treturn c.Unsupported()	./internal/wizard/	unit	-run ^TestReadBackSaysWhyLoadRefuses$
+internal/wizard/file.go	os.Lstat(	os.Stat(	./internal/wizard/	unit	-run ^TestCheckPath$
+internal/wizard/file.go	if path == "" {	if false {	./internal/wizard/	unit	-run ^TestCheckPath$
+internal/wizard/file.go	dir := filepath.Dir(path)	dir := filepath.Dir(filepath.Dir(path))	./internal/wizard/	unit	-run ^TestCheckPath$
+internal/wizard/file.go	errors.Join(f.Close(), os.Remove(f.Name()))	f.Close()	./internal/wizard/	unit	-run ^TestCheckPath$
+internal/wizard/file.go	|os.O_EXCL, 0o600	|os.O_TRUNC, 0o600	./internal/wizard/	unit	-run ^TestCreate$
+internal/wizard/file.go	|os.O_EXCL, 0o600	|os.O_EXCL, 0o644	./internal/wizard/	unit	-run ^TestCreate$
