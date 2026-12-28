@@ -108,6 +108,83 @@ func TestFetchErrSaysWhatHappened(t *testing.T) {
 	}
 }
 
+// fetched is one partition's part of a poll.
+func fetched(p int32, logStart int64, offsets ...int64) kgo.FetchPartition {
+	return kgo.FetchPartition{Partition: p, LogStartOffset: logStart, Records: records(offsets...)}
+}
+
+func poll(ps ...kgo.FetchPartition) kgo.Fetches {
+	return kgo.Fetches{{Topics: []kgo.FetchTopic{{Topic: "t", Partitions: ps}}}}
+}
+
+// NoResetOffset doesn't cover a client whose first metadata answer for the topic is an error:
+// franz-go then starts at the log's start without a word (partition.lost). A fetch that skips
+// the next record is that only when the log's start has passed it too.
+func TestReaderFailsWhenTheLogsStartPassedTheNextRecord(t *testing.T) {
+	const next = 10
+	for _, c := range []struct {
+		name     string
+		finished bool
+		logStart int64
+		offsets  []int64
+		lost     bool
+		queued   []int64
+	}{
+		{name: "the log was cut past the next record", logStart: 12, offsets: []int64{12, 13}, lost: true},
+		{name: "a gap after the log's start: compaction or a marker", logStart: 3, offsets: []int64{12, 13}, queued: []int64{12, 13}},
+		{name: "a gap at the log's start", logStart: next, offsets: []int64{12, 13}, queued: []int64{12, 13}},
+		{name: "the next record, fetched before the cut", logStart: 12, offsets: []int64{10, 11}, queued: []int64{10, 11}},
+		{name: "a finished partition", finished: true, logStart: 25, offsets: []int64{25}},
+		{name: "an empty fetch", logStart: 12},
+		{name: "a broker that sends no log start", logStart: -1, offsets: []int64{12, 13}, queued: []int64{12, 13}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cl := offlineClient(t)
+			pt := newPartition(Range{Start: next, End: 20}, 10*recordOverhead)
+			if c.finished {
+				pt.take(cl, records(20)) // the first record past the window ends it
+			}
+			err := takeAll(cl, poll(fetched(0, c.logStart, c.offsets...)), map[string]map[int32]*partition{"t": {0: pt}})
+			if errors.Is(err, kerr.OffsetOutOfRange) != c.lost || (err != nil) != c.lost {
+				t.Errorf("next offset %d, log start %d, fetched %v: error %v; want a lost window: %v", next, c.logStart, c.offsets, err, c.lost)
+			}
+			if q := queued(pt); !reflect.DeepEqual(q, c.queued) {
+				t.Errorf("next offset %d, log start %d, fetched %v: queued %v; want %v", next, c.logStart, c.offsets, q, c.queued)
+			}
+		})
+	}
+}
+
+// The error names the partition that lost its records, as an OFFSET_OUT_OF_RANGE does. The
+// other's records are taken wherever they are in the poll, and none of the lost one's.
+func TestReaderNamesThePartitionThatLostItsRecords(t *testing.T) {
+	healthy, lost := fetched(0, 0, 10, 11), fetched(1, 12, 12, 13)
+	for _, c := range []struct {
+		name string
+		fs   kgo.Fetches
+	}{
+		{"healthy first", poll(healthy, lost)},
+		{"lost first", poll(lost, healthy)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cl := offlineClient(t)
+			rg := Range{Start: 10, End: 20}
+			pts := map[int32]*partition{0: newPartition(rg, 10*recordOverhead), 1: newPartition(rg, 10*recordOverhead)}
+			err := takeAll(cl, c.fs, map[string]map[int32]*partition{"t": pts})
+			want := fetchErr(kgo.FetchError{Topic: "t", Partition: 1, Err: kerr.OffsetOutOfRange})
+			if err == nil || err.Error() != want.Error() {
+				t.Errorf("error %v\nwant  %v", err, want)
+			}
+			if q := queued(pts[0]); !reflect.DeepEqual(q, []int64{10, 11}) {
+				t.Errorf("the healthy partition queued %v; want [10 11]", q)
+			}
+			if q := queued(pts[1]); q != nil {
+				t.Errorf("the lost partition queued %v; want none", q)
+			}
+		})
+	}
+}
+
 func TestPartitionStopsAtTheWindowsLastOffset(t *testing.T) {
 	cl := offlineClient(t)
 	pt := newPartition(Range{Start: 10, End: 13}, 10*recordOverhead)

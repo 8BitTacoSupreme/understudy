@@ -309,6 +309,20 @@ func (pt *partition) take(cl *kgo.Client, recs []*kgo.Record) {
 	}
 }
 
+// lost reports whether the log dropped records this pass still needs, and fp starts after them.
+// The broker says so itself (OFFSET_OUT_OF_RANGE), except when a client's first metadata answer
+// for the topic is an error: franz-go then lists offsets, and moves a start below the log's
+// start up to it without an error. A gap that the log's start hasn't passed is compaction's or
+// a transaction marker's, and a broker that sends no log start gives -1.
+func (pt *partition) lost(fp kgo.FetchPartition) bool {
+	if len(fp.Records) == 0 {
+		return false
+	}
+	pt.mu.Lock()
+	defer pt.mu.Unlock()
+	return !pt.finished && fp.Records[0].Offset > pt.next && fp.LogStartOffset > pt.next
+}
+
 // state reports whether the partition is done or being fetched, and if fetched, how long
 // since it made progress.
 func (pt *partition) state() (finished, fetching bool, idle time.Duration) {
@@ -454,12 +468,28 @@ func (r *reader) pass(ctx context.Context, pass int, out map[string]map[int32]ch
 				return fetchErr(fe)
 			}
 		}
-		fs.EachPartition(func(fp kgo.FetchTopicPartition) {
-			if pt := byTP[fp.Topic][fp.Partition]; pt != nil {
-				pt.take(r.cl, fp.Records)
-			}
-		})
+		if err := takeAll(r.cl, fs, byTP); err != nil {
+			return err
+		}
 	}
+}
+
+// takeAll hands each partition its records from one poll. A partition that lost some ends the
+// pass, with the error an OFFSET_OUT_OF_RANGE gives. The other partitions' records are taken
+// wherever they are in the poll: the pass ends either way, and what is queued is dropped.
+func takeAll(cl *kgo.Client, fs kgo.Fetches, byTP map[string]map[int32]*partition) (err error) {
+	fs.EachPartition(func(fp kgo.FetchTopicPartition) {
+		pt := byTP[fp.Topic][fp.Partition]
+		if pt == nil {
+			return
+		}
+		if pt.lost(fp.FetchPartition) {
+			err = fetchErr(kgo.FetchError{Topic: fp.Topic, Partition: fp.Partition, Err: kerr.OffsetOutOfRange})
+			return
+		}
+		pt.take(cl, fp.Records)
+	})
+	return err
 }
 
 // fetchErr is the error a failed fetch ends the pass with. OFFSET_OUT_OF_RANGE reaches it
