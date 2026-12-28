@@ -207,6 +207,8 @@ type passed struct {
 // stampedAhead checks the window rs, which starts at from. nil: no partition starts it with a
 // record stamped ahead of most of those behind it, or firstRecords is nil, which means no check. One
 // record behind it isn't enough: it can be of the same batch, stamped ahead too, or be a late one.
+// With fewer than nine behind it, a late one or two are most of them, so those partitions count only
+// together, from a tenth of the window's records on: fewer make no false peak.
 func stampedAhead(ctx context.Context, firstRecords stamps, rs replay.Ranges, from time.Time) (*passed, error) {
 	if firstRecords == nil {
 		return nil, nil
@@ -215,6 +217,9 @@ func stampedAhead(ctx context.Context, firstRecords stamps, rs replay.Ranges, fr
 	if err != nil {
 		return nil, err
 	}
+	// The partitions with fewer than nine behind the first that look false: the first of them, and their records.
+	var quiet *passed
+	var held int64
 	for _, tp := range slices.SortedFunc(maps.Keys(first), byName) { // the message is the same every time
 		behind := first[tp][1:]
 		var older []time.Time
@@ -224,11 +229,29 @@ func stampedAhead(ctx context.Context, firstRecords stamps, rs replay.Ranges, fr
 			}
 			// Most of them, from the ninth on: a quiet partition has few older ones before the window's own.
 			if n := i + 1; 2*len(older) > n && (n >= 9 || n == len(behind)) {
-				return &passed{from, tp, first[tp][0], older[0]}, nil
+				bad := &passed{from, tp, first[tp][0], older[0]}
+				if n >= 9 {
+					return bad, nil
+				}
+				quiet = cmp.Or(quiet, bad)
+				held += rs[tp.topic][tp.p].End - rs[tp.topic][tp.p].Start
 			}
 		}
 	}
-	return nil, nil
+	if held*10 < rs.Offsets() {
+		return nil, nil
+	}
+	return quiet, nil
+}
+
+// uncheckable is why a search fails when a read of stampedAhead's does. The way out is the window's
+// start, given (R4), if the 20 minutes from it have passed.
+func uncheckable(from, now time.Time, err error) error {
+	err = fmt.Errorf("checking the window from %s: %w", stamp(from), err)
+	if from.Add(windowLength).After(now) {
+		return err
+	}
+	return fmt.Errorf("%w. Give that time instead to take it unchecked", err)
 }
 
 type bigger struct { // a busier window passed over because it expires sooner
@@ -248,6 +271,7 @@ type peak struct {
 	until    time.Time // zero without a limit
 	tier     int       // expiry's
 	ahead    []passed  // searched: the windows passed over. A given start: the window itself
+	hides    *passed   // the same at the window's end: a record that hides the ones before it there
 	bigger   *bigger
 }
 
@@ -335,8 +359,11 @@ func pick(ctx context.Context, g *grid, now time.Time, keep retention, firstReco
 	odd := map[int]bool{} // windows that start at a record stamped ahead
 	check := func(c candidate) (bad bool, err error) {
 		a, err := stampedAhead(ctx, firstRecords, g.ranges(c.first, n), g.time(c.first))
+		if err != nil {
+			return false, uncheckable(g.time(c.first), now, err)
+		}
 		if a == nil {
-			return false, err
+			return false, nil
 		}
 		odd[c.first] = true
 		p.ahead = append(p.ahead, *a)
@@ -502,6 +529,10 @@ func (p *peak) lines(rs replay.Ranges) []string {
 	case lacking > 1:
 		add("The window lacks what %d partitions received, because retention has cut them: %s, for one, goes back only to %s.",
 			lacking, latest.part, goesBackTo)
+	}
+	if h := p.hides; h != nil {
+		add("%s holds a record stamped %s, and the next older one is stamped %s: the window lacks what that partition received between the two.",
+			h.part, stamp(h.at), stamp(h.next))
 	}
 	if b := p.bigger; b != nil {
 		add("Passed over, because it goes sooner (about %s): the %s from %s, %s records, %s on average.", stamp(b.until),

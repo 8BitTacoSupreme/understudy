@@ -715,6 +715,110 @@ func TestAGivenStartThatNothingChecks(t *testing.T) {
 	}
 }
 
+// orders[2] has two records in the peak, and the second is twelve minutes late: no reason to pass it over.
+func TestALateRecordOnAQuietPartition(t *testing.T) {
+	at := func(m int) time.Time { return sampleStart.Add(time.Duration(m) * time.Minute) }
+	log := append(busyNight(), []time.Time{at(-600), at(5), at(-7), at(600)})
+	w, out, _ := connected(t, false, clusterOf(map[string]fakeLog{"orders": log}), "orders", "bench.orders", "")
+	if err := through(w, 17); err != nil {
+		t.Fatal(err)
+	}
+	if extra := afterReadable(t, w, out); w.page.From != stamp(at(0)) || len(extra) != 0 {
+		t.Errorf("window from %s, then %q; want %s and nothing", w.page.From, extra, stamp(at(0)))
+	}
+}
+
+// hiding is busyNight's partition with the record of at stamped at to.
+func hiding(at, to time.Time) []time.Time {
+	log := slices.Clone(busyNight()[0])
+	log[slices.IndexFunc(log, func(t time.Time) bool { return t.Equal(at) })] = to
+	return log
+}
+
+// A record stamped ahead can hide its partition past the window's end. The window then lacks what the
+// partition received, whether init found it or the user gave its start.
+func TestARecordStampedAheadHidesThePeak(t *testing.T) {
+	hidden := func(partition, until, from string) string {
+		return partition + " holds a record stamped " + until + ", and the next older one is stamped " + from + ": " +
+			"the window lacks what that partition received between the two."
+	}
+	before, during := sampleStart.Add(-bucket), sampleStart.Add(bucket) // the next records are of 20:56:00 and 21:05:12
+	past := sampleStart.Add(25 * time.Minute)
+	with := func(log []time.Time) map[string]fakeLog { // five others, so that no false window counts more than the peak
+		return map[string]fakeLog{"orders": append(slices.Repeat(fakeLog{busyNight()[0]}, 5), log)}
+	}
+	const start = "2026-11-30T21:00:00Z"
+	for _, tc := range []struct {
+		name, answer, sources string
+		logs                  map[string]fakeLog
+		records               string
+		want                  []string
+	}{
+		{"a search", "", "orders", with(hiding(before, past)), "500",
+			[]string{hidden("orders[5]", "2026-11-30T21:25:00Z", "2026-11-30T20:56:00Z")}},
+		{"the last 15 minutes only", "", "orders", with(hiding(during, past)), "525",
+			[]string{hidden("orders[5]", "2026-11-30T21:25:00Z", "2026-11-30T21:05:12Z")}},
+		{"a given start", start, "orders", with(hiding(before, past)), "500",
+			[]string{hidden("orders[5]", "2026-11-30T21:25:00Z", "2026-11-30T20:56:00Z")}},
+		{"a given start, stamped later than now", start, "orders", with(hiding(before, noon.Add(2*time.Hour))), "500",
+			[]string{hidden("orders[5]", "2026-12-01T14:00:00Z", "2026-11-30T20:56:00Z")}},
+		{"on the second topic", start, "orders,payments", map[string]fakeLog{"orders": busyNight(), "payments": {hiding(before, past)}}, "200",
+			[]string{hidden("payments[0]", "2026-11-30T21:25:00Z", "2026-11-30T20:56:00Z"), `"payments" has no record in this window.`}},
+		// The window holds all of the partition's records then, only not in the right minutes.
+		{"a stamp inside the window", "", "orders", with(hiding(before, sampleStart.Add(15*time.Minute))), "605", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, out, errs := connected(t, false, clusterOf(tc.logs), slices.Concat([]string{tc.sources},
+				strings.Split("bench."+strings.ReplaceAll(tc.sources, ",", ",bench."), ","), []string{tc.answer})...)
+			if err := through(w, 17); err != nil || errs.Len() != 0 {
+				t.Fatalf("%v, stderr %q; want neither", err, errs)
+			}
+			if w.page.From != start || !strings.Contains(w.page.WindowNotes[0], ": "+tc.records+" records, ") {
+				t.Errorf("window from %s: %s; want %s and %s records", w.page.From, w.page.WindowNotes[0], start, tc.records)
+			}
+			if got := afterReadable(t, w, out); !slices.Equal(got, tc.want) {
+				t.Errorf("notes\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(tc.want, "\n"))
+			}
+		})
+	}
+}
+
+// After a given start, a call for what follows the window only warns.
+func TestAGivenStartWhoseEndNothingChecks(t *testing.T) {
+	const noted = "The records after the window couldn't be read, so init didn't check whether one stamped ahead hides some of the window's."
+	boom := errors.New("boom\nand more") // no comment in the file can hold the newline
+	for _, tc := range []struct {
+		name    string
+		change  func(*cluster)
+		errored string
+	}{
+		{"no log ends", func(c *cluster) {
+			c.ends = func(context.Context, ...string) (kadm.ListedOffsets, error) { return nil, boom }
+		}, "The records after the window can't be read: log end offsets: boom\nand more\n"},
+		{"no records", func(c *cluster) {
+			read, reads := c.firstRecords, 0
+			c.firstRecords = func(ctx context.Context, rs replay.Ranges) (map[part][]time.Time, error) {
+				if reads++; reads == 2 {
+					return nil, boom
+				}
+				return read(ctx, rs)
+			}
+		}, "The records after the window can't be read: boom\nand more\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := clusterOf(map[string]fakeLog{"orders": busyNight()})
+			tc.change(c)
+			w, out, errs := connected(t, false, c, "orders", "bench.orders", "2026-11-30T21:00:00Z")
+			if err := through(w, 17); err != nil || errs.String() != tc.errored {
+				t.Fatalf("%v, stderr %q; want %q and init goes on", err, errs, tc.errored)
+			}
+			if got := afterReadable(t, w, out); !slices.Equal(got, []string{noted}) {
+				t.Errorf("notes %q, want %q", got, noted)
+			}
+		})
+	}
+}
+
 // Without READ on a topic, the others are checked all the same, and the file says which one isn't.
 func TestWithoutREAD(t *testing.T) {
 	const that, those = " init can't check that topic for records stamped ahead", " init can't check those topics for records stamped ahead"
@@ -744,34 +848,34 @@ func TestWithoutREAD(t *testing.T) {
 		passed = append(passed, "Passed over: the 20 min from 2026-12-01T"+from+":00Z, because orders[0] starts it with a record stamped 2026-12-01T11:20:00Z, "+
 			"and the next older one is stamped 2026-12-01T10:50:05Z: the search can't see that partition's traffic between the two.")
 	}
-	refusal := fmt.Errorf("reading the first records of the window: payments[0]: %w", kerr.TopicAuthorizationFailed)
+	refusal := fmt.Errorf("reading the first records: payments[0]: %w", kerr.TopicAuthorizationFailed)
 	for _, tc := range []struct {
 		name    string
 		orders  fakeLog
 		rights  rights
 		refuses []string // topics, when their first records are read
 		from    string
-		reads   []string // the topics of each read of first records
+		reads   []string // the topics of each read of first records. The last is past the window's end
 		notes   []string // after the line on how long the window stays readable
 		todo    []string
 		errored string
 	}{
 		{"on one", busyNight(), only(every, "payments"), []string{"payments"}, night,
-			[]string{"orders"}, []string{`without READ on "payments",` + that}, todo("payments"), ""},
+			[]string{"orders", "orders"}, []string{`without READ on "payments",` + that}, todo("payments"), ""},
 		{"on one, and a false peak on the other", aheadLog(), only(every, "payments"), []string{"payments"}, morning,
-			slices.Repeat([]string{"orders"}, 4), append(slices.Clone(passed), `without READ on "payments",`+that), todo("payments"), ""},
+			slices.Repeat([]string{"orders"}, 5), append(slices.Clone(passed), `without READ on "payments",`+that), todo("payments"), ""},
 		{"on both", busyNight(), only(every, "payments", "orders"), []string{"payments", "orders"}, night,
 			nil, []string{`without READ on "orders" and "payments",` + those}, todo("orders", "payments"), ""},
 		// The rights are unknown, and the read is refused: for both, then for one of them. The other is read again.
 		{"found out", busyNight(), only(unknown), []string{"payments"}, night,
-			[]string{"orders payments", "orders", "payments", "orders"}, []string{`without READ on "payments",` + that}, todo("payments"), ""},
+			[]string{"orders payments", "orders", "payments", "orders", "orders"}, []string{`without READ on "payments",` + that}, todo("payments"), ""},
 		{"found out, and a false peak on the other", aheadLog(), only(unknown), []string{"payments"}, morning,
-			append([]string{"orders payments", "orders", "payments"}, slices.Repeat([]string{"orders"}, 4)...),
+			append([]string{"orders payments", "orders", "payments"}, slices.Repeat([]string{"orders"}, 5)...),
 			append(slices.Clone(passed), `without READ on "payments",`+that), todo("payments"), ""},
 		{"on one, and found out on the other", busyNight(), only(unknown, "payments"), []string{"payments", "orders"}, night,
 			[]string{"orders", "orders"}, []string{`without READ on "payments" and "orders",` + those}, todo("payments", "orders"), ""},
 		{"not known", busyNight(), func(context.Context, string) ([]kadm.ACLOperation, error) { return nil, errors.New("boom") }, nil, night,
-			[]string{"orders payments"}, nil, nil, boom},
+			[]string{"orders payments", "orders payments"}, nil, nil, boom},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := clusterOf(map[string]fakeLog{"orders": tc.orders, "payments": busyNight(), "bench.orders": make(fakeLog, len(tc.orders)), "bench.payments": {nil, nil}})
@@ -840,7 +944,10 @@ func TestAFailedSearch(t *testing.T) {
 			starts := c.starts
 			c.starts = func(context.Context, ...string) (kadm.ListedOffsets, error) { c.starts = starts; return nil, boom }
 		}, "log start offsets: boom", false},
-		{"no end", "", busyNight(), func(c *cluster) { c.ends = fails }, "log end offsets: boom", false}, // a given start doesn't need it
+		{"no end", "", busyNight(), func(c *cluster) {
+			ends := c.ends
+			c.ends = func(context.Context, ...string) (kadm.ListedOffsets, error) { c.ends = ends; return nil, boom }
+		}, "log end offsets: boom", false},
 		{"no look past now", "", busyNight(), failsAt(noon.Add(time.Minute + 250*time.Millisecond)), "offsets at 2026-12-01T12:01:00.25Z: boom", false},
 		{"no look past the window", "2026-11-30T20:00:00Z", busyNight(), failsAt(sampleStart.Add(-40 * time.Minute)), "offsets at 2026-11-30T20:20:00Z: boom", false},
 		{"the run's own look", "", busyNight(), func(c *cluster) {
@@ -863,7 +970,16 @@ func TestAFailedSearch(t *testing.T) {
 				c.firstRecords = read
 				return nil, kerr.TopicAuthorizationFailed
 			}
-		}, kerr.TopicAuthorizationFailed.Error(), false},
+		}, "checking the window from 2026-11-30T21:00:00Z: " + kerr.TopicAuthorizationFailed.Error() + ". Give that time instead to take it unchecked", false},
+		{"no read past the window", "", busyNight(), func(c *cluster) {
+			read, reads := c.firstRecords, 0
+			c.firstRecords = func(ctx context.Context, rs replay.Ranges) (map[part][]time.Time, error) {
+				if reads++; reads == 2 {
+					return nil, boom
+				}
+				return read(ctx, rs)
+			}
+		}, "checking the window from 2026-11-30T21:00:00Z: boom. Give that time instead to take it unchecked", false},
 		{"a bad answer", "0", busyNight(), nil, "days back must be 1 to 31", false},
 		{"before the history", "2026-11-28", busyNight(), nil,
 			"no whole 5 minutes there: the chosen topics' history starts at 2026-11-29T12:00:00Z, and it is now 2026-12-01T12:00:00Z", false},

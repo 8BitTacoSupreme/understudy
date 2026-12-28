@@ -422,7 +422,7 @@ func TestPLAINErrorsSayWhereTheyFailed(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	_, err = c.firstRecords(ctx, replay.Ranges{"orders": {0: {Start: 0, End: 5}}})
-	want := "reading the first records of the window: orders[0]: " + kerr.OffsetOutOfRange.Error()
+	want := "reading the first records: orders[0]: " + kerr.OffsetOutOfRange.Error()
 	if message(err) != want || !errors.Is(err, kerr.OffsetOutOfRange) {
 		t.Errorf("%v, want %q", err, want)
 	}
@@ -465,9 +465,66 @@ func TestReadFirstRunsOutOfTime(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	first, err := readFirst(ctx, []kgo.Opt{kgo.SeedBrokers("127.0.0.1:1")}, replay.Ranges{"orders": {0: {Start: 0, End: 5}}})
-	if want := "reading the first records of the window: no answer in 20 s"; first != nil || message(err) != want {
+	if want := "reading the first records: no answer in 20 s"; first != nil || message(err) != want {
 		t.Errorf("%v, %v; want %q", first, err, want)
 	}
+}
+
+// A broker sends a batch above the partition's limit only for the first partition of an answer. With
+// batches of 200 KB, one answer must be enough for both partitions here: at a round trip each, a window
+// on hundreds of partitions can't be checked in 20 s.
+func TestReadFirstTakesLargeBatches(t *testing.T) {
+	batch := batchOf(2, make([]byte, 100<<10))
+	var answers atomic.Int32 // with records in them
+	self := kmsg.MetadataResponseBroker{NodeID: 1}
+	host, port := fakeBroker(t, func(req kmsg.Request) kmsg.Response {
+		fetch, ok := req.(*kmsg.FetchRequest)
+		if !ok {
+			return metadata(self)(req)
+		}
+		resp := req.ResponseKind().(*kmsg.FetchResponse)
+		sent := false
+		for _, topic := range fetch.Topics {
+			answer := kmsg.FetchResponseTopic{Topic: topic.Topic}
+			for _, asked := range topic.Partitions {
+				p := kmsg.NewFetchResponseTopicPartition()
+				p.Partition, p.HighWatermark = asked.Partition, 2
+				if asked.FetchOffset == 0 && (!sent || len(batch) <= int(asked.PartitionMaxBytes)) {
+					p.RecordBatches, sent = batch, true
+				}
+				answer.Partitions = append(answer.Partitions, p)
+			}
+			resp.Topics = append(resp.Topics, answer)
+		}
+		if sent {
+			answers.Add(1)
+		}
+		return resp
+	})
+	self.Host, self.Port = host, port
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	first, err := readFirst(ctx, []kgo.Opt{kgo.SeedBrokers(address(host, port)), kgo.ClientID("understudy-init")},
+		replay.Ranges{"orders": {0: {Start: 0, End: 2}, 1: {Start: 0, End: 2}}})
+	if err != nil || len(first[ordersParts[0]]) != 2 || len(first[ordersParts[1]]) != 2 {
+		t.Fatalf("%v, %v; want two records of each partition", first, err)
+	}
+	if n := answers.Load(); n != 1 {
+		t.Errorf("both partitions' records took %d answers, want 1", n)
+	}
+}
+
+// batchOf is a batch of n records with this value.
+func batchOf(n int, value []byte) []byte {
+	batch := kmsg.RecordBatch{Magic: 2, ProducerID: -1, NumRecords: int32(n), LastOffsetDelta: int32(n - 1)}
+	for i := range n {
+		r := kmsg.Record{OffsetDelta: int32(i), Value: value}
+		r.Length = int32(len(r.AppendTo(nil)) - 1) // without itself, a byte while it is 0
+		batch.Records = r.AppendTo(batch.Records)
+	}
+	batch.Length = int32(len(batch.AppendTo(nil)) - 12)
+	batch.CRC = int32(crc32.Checksum(batch.AppendTo(nil)[21:], crc32.MakeTable(crc32.Castagnoli)))
+	return batch.AppendTo(nil)
 }
 
 // fetched is one record at offset 0 of orders[0], and past it the news that the leader has changed.
@@ -476,10 +533,7 @@ func fetched(req *kmsg.FetchRequest) kmsg.Response {
 	if req.Topics[0].Partitions[0].FetchOffset > 0 {
 		p.ErrorCode = kerr.FencedLeaderEpoch.Code
 	} else {
-		batch := kmsg.RecordBatch{Magic: 2, ProducerID: -1, NumRecords: 1, Records: []byte{12, 0, 0, 0, 1, 1, 0}} // no key, no value
-		batch.Length = int32(len(batch.AppendTo(nil)) - 12)
-		batch.CRC = int32(crc32.Checksum(batch.AppendTo(nil)[21:], crc32.MakeTable(crc32.Castagnoli)))
-		p.HighWatermark, p.RecordBatches = 5, batch.AppendTo(nil)
+		p.HighWatermark, p.RecordBatches = 5, batchOf(1, nil)
 	}
 	resp := req.ResponseKind().(*kmsg.FetchResponse)
 	resp.Topics = []kmsg.FetchResponseTopic{{Topic: "orders", Partitions: []kmsg.FetchResponseTopicPartition{p}}}

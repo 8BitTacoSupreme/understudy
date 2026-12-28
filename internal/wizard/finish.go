@@ -270,9 +270,23 @@ func (w *wizard) findPeak(ctx context.Context, l lookback, now time.Time) error 
 			unchecked = append(unchecked, "The window's first records couldn't be read, so init didn't check them for records stamped ahead.")
 		}
 	}
-	warnings, err := w.warnings(ctx, configs, rs, p.to, searched)
+	after, err := w.offsets(ctx, w.sources, "offsets at "+stamp(p.to), w.after(p.to.UnixMilli()))
 	if err != nil {
 		return err
+	}
+	warnings, err := w.warnings(ctx, configs, rs, after, searched)
+	if err != nil {
+		return err
+	}
+	if len(unchecked) == 0 { // else the user would wait for a second read that fails like the first
+		p.hides, err = w.hides(ctx, after, p.to)
+		switch {
+		case err != nil && searched:
+			return uncheckable(p.from, now, err)
+		case err != nil:
+			fmt.Fprintf(w.o.Err, "The records after the window can't be read: %v\n", err)
+			unchecked = append(unchecked, "The records after the window couldn't be read, so init didn't check whether one stamped ahead hides some of the window's.")
+		}
 	}
 
 	if len(w.unread) > 0 {
@@ -361,13 +375,26 @@ func (w *wizard) orNewest(ctx context.Context, err error) error {
 	return fmt.Errorf("%w: the newest is from %s", err, stamp(time.UnixMilli(newest)))
 }
 
-// warnings is what else to know about the window rs, which ends at to. None of them makes the search
-// fail, but a call without an answer does.
-func (w *wizard) warnings(ctx context.Context, configs map[string]map[string]string, rs replay.Ranges, to time.Time, searched bool) ([]string, error) {
-	after, err := w.offsets(ctx, w.sources, "offsets at "+stamp(to), w.after(to.UnixMilli()))
+// hides checks what follows the window that ends at to as stampedAhead checks a window: a record stamped
+// ahead that comes first there hides the ones before to that are behind it. after is the offsets at to.
+func (w *wizard) hides(ctx context.Context, after kadm.ListedOffsets, to time.Time) (*passed, error) {
+	ends, err := w.offsets(ctx, w.sources, "log end offsets", w.c.ends)
 	if err != nil {
 		return nil, err
 	}
+	rest := replay.Ranges{}
+	for name, ps := range after {
+		rest[name] = map[int32]replay.Range{}
+		for p, o := range ps {
+			rest[name][p] = replay.Range{Start: o.Offset, End: ends[name][p].Offset}
+		}
+	}
+	return stampedAhead(ctx, w.firstRecords, rest, to)
+}
+
+// warnings is what else to know about the window rs. after is the offsets at its end. None of them makes
+// the search fail, but a call without an answer does.
+func (w *wizard) warnings(ctx context.Context, configs map[string]map[string]string, rs replay.Ranges, after kadm.ListedOffsets, searched bool) ([]string, error) {
 	unseen := map[string]int64{} // records that a record stamped later than now hides from the search
 	if searched {
 		// The ends first: a record that comes in between the two calls isn't counted. The clock is read

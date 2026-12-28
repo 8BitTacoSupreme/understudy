@@ -358,6 +358,53 @@ func TestStampedAheadNeedsMostOfTheRecordsBehind(t *testing.T) {
 	}
 }
 
+// A late record or two are most of a quiet partition's few. Such partitions make a false peak only
+// together, where one producer whose clock is ahead writes to each: from a tenth of the window's records on.
+func TestStampedAheadJudgesQuietPartitionsTogether(t *testing.T) {
+	const late = -10 * time.Minute
+	stamped := func(behind ...time.Duration) []time.Time { // the first one is in line
+		first := []time.Time{noon.Add(time.Minute)}
+		for _, d := range behind {
+			first = append(first, noon.Add(d))
+		}
+		return first
+	}
+	inLine := stamped(make([]time.Duration, fewRecords-1)...)
+	type partition struct {
+		records int64
+		first   []time.Time
+	}
+	busy, quiet := partition{1200, inLine}, partition{2, stamped(late)}
+	for _, tc := range []struct {
+		name string
+		ps   []partition
+		want int // the partition that is named, -1 for none
+	}{
+		{"one late record beside two busy partitions", []partition{busy, busy, quiet}, -1},
+		{"just under a tenth", []partition{{19, inLine}, quiet}, -1},
+		{"a tenth", []partition{{18, inLine}, quiet}, 1},
+		{"a tenth, from two of them", []partition{{36, inLine}, quiet, quiet}, 1},
+		{"the quiet ones in line don't count", []partition{{36, inLine}, quiet, {2, stamped(0)}}, -1},
+		{"many, from one producer", slices.Repeat([]partition{{3, stamped(late, late)}}, 50), 0},
+		{"eight behind the first", []partition{busy, {9, stamped(slices.Repeat([]time.Duration{late}, 8)...)}}, -1},
+		{"nine behind it are judged alone", []partition{busy, {10, stamped(slices.Repeat([]time.Duration{late}, 9)...)}}, 1},
+	} {
+		first, rs := map[part][]time.Time{}, replay.Ranges{"orders": {}}
+		for i, p := range tc.ps {
+			first[part{"orders", int32(i)}] = p.first
+			rs["orders"][int32(i)] = replay.Range{Start: 7, End: 7 + p.records}
+		}
+		a, err := stampedAhead(context.Background(), func(context.Context, replay.Ranges) (map[part][]time.Time, error) { return first, nil }, rs, noon)
+		named := -1
+		if a != nil {
+			named = int(a.part.p)
+		}
+		if err != nil || named != tc.want {
+			t.Errorf("%s: %+v and error %v, want partition %d", tc.name, a, err, tc.want)
+		}
+	}
+}
+
 // Two producers' clocks can be a little apart: a record up to a minute older than the window is in line.
 func TestStampedAheadAllowsAMinute(t *testing.T) {
 	for _, tc := range []struct {
@@ -507,26 +554,33 @@ func TestPickWithOneFalseWindow(t *testing.T) {
 	}
 }
 
+// The error names the window and the way out: its start, given, takes it unchecked. A window shorter
+// than 20 minutes has none, because the 20 from its start end after now.
 func TestPickStopsWhenACheckFails(t *testing.T) {
 	boom := errors.New("boom")
+	const wayOut = ". Give that time instead to take it unchecked"
 	for _, tc := range []struct {
-		name string
-		fail int // the read that fails
+		name   string
+		counts []int64
+		fail   int // the read that fails
+		want   string
 	}{
-		{"the busiest window's", 1},
-		{"the window that lasts longer", 2},
+		{"the busiest window's", threePeaks, 1, "checking the window from 2026-11-30T08:00:00Z: boom" + wayOut},
+		{"the window that lasts longer", threePeaks, 2, "checking the window from 2026-12-01T08:00:00Z: boom" + wayOut},
+		{"the last 20 minutes'", []int64{1, 9, 9, 9, 9}, 1, "checking the window from 2026-12-01T11:40:00Z: boom" + wayOut},
+		{"a short history's", []int64{9, 9, 9}, 1, "checking the window from 2026-12-01T11:45:00Z: boom"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			reads := 0
-			p, err := pick(context.Background(), toNoon(threePeaks...), noon, keepFor(30*time.Hour),
+			p, err := pick(context.Background(), toNoon(tc.counts...), noon, keepFor(30*time.Hour),
 				func(context.Context, replay.Ranges) (map[part][]time.Time, error) {
 					if reads++; reads == tc.fail {
 						return nil, boom
 					}
 					return nil, nil
 				})
-			if !errors.Is(err, boom) || p != nil {
-				t.Errorf("got %+v and error %v, want only boom", p, err)
+			if !errors.Is(err, boom) || err.Error() != tc.want || p != nil {
+				t.Errorf("got %+v and error %v, want only %q", p, err, tc.want)
 			}
 		})
 	}

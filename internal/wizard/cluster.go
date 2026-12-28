@@ -198,7 +198,7 @@ func withoutMessage(err error) error {
 // readFirst is the times of the first fewRecords records of each range that has two or more. It
 // reads with a client of its own, over the options that reach the cluster.
 func readFirst(ctx context.Context, opts []kgo.Opt, rs replay.Ranges) (map[part][]time.Time, error) {
-	const doing = "reading the first records of the window"
+	const doing = "reading the first records"
 	from, f := map[string]map[int32]kgo.Offset{}, few{map[part]replay.Range{}, map[part][]time.Time{}}
 	for name, ps := range rs {
 		for p, r := range ps {
@@ -214,7 +214,8 @@ func readFirst(ctx context.Context, opts []kgo.Opt, rs replay.Ranges) (map[part]
 	cl, err := kgo.NewClient(slices.Concat(opts, []kgo.Opt{
 		kgo.ConsumePartitions(from),
 		kgo.KeepControlRecords(), // or a range that ends in a transaction marker never finishes
-		kgo.FetchMaxPartitionBytes(64 << 10),
+		// An answer holds a batch larger than this for only one partition, so each such batch costs a round trip.
+		kgo.FetchMaxPartitionBytes(256 << 10),
 		kgo.ConsumeResetOffset(kgo.NoResetOffset()),
 	})...)
 	if err != nil {
