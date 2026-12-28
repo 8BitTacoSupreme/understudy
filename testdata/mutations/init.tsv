@@ -481,7 +481,7 @@ internal/wizard/finish.go	w.todo = append(w.todo, fmt.Sprintf("%q gives no metri
 internal/wizard/finish.go	w.todo = append(w.todo, fmt.Sprintf("%q gives no metrics	w.todo = append(w.todo, note("%q gives no metrics	./internal/wizard/	unit	-run ^TestEndpointNotes$
 internal/wizard/finish.go	w.todo = slices.Concat(blind, w.todo)	w.todo = slices.Concat(w.todo, blind)	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
 internal/wizard/finish.go	note("%q is broker %q.", p.url, p.broker)	note("%q is broker %s.", p.url, p.broker)	./internal/wizard/	unit	-run ^TestMetricsNotes$
-internal/wizard/finish.go	if p.broker == "" {	if false {	./internal/wizard/	unit	-run ^TestEndpointNotes$
+internal/wizard/finish.go	case p.broker == "":	case false:	./internal/wizard/	unit	-run ^TestEndpointNotes$
 internal/wizard/finish.go	them = "them"	them = "it"	./internal/wizard/	unit	-run ^TestEndpointNotes$
 internal/wizard/finish.go	case p.other == 1:	case false:	./internal/wizard/	unit	-run ^TestEndpointNotes$
 internal/wizard/finish.go	case p.other > 1:	case p.other > 2:	./internal/wizard/	unit	-run ^TestEndpointNotes$
@@ -508,7 +508,7 @@ internal/wizard/finish.go	slices.Concat(p.lines(rs), unchecked, notes, warnings)
 internal/wizard/finish.go	slices.Concat(p.lines(rs), unchecked, notes, warnings)	slices.Concat(p.lines(rs), notes, warnings)	./internal/wizard/	unit	-run ^TestInitWithAGivenStart$
 internal/wizard/finish.go	return p.err != "" })	return p.err != "" && false })	./internal/wizard/	unit	-run ^TestEndpointNotes$
 internal/wizard/finish.go	return p.err != "" })	return true })	./internal/wizard/	unit	-run ^TestEndpointNotes$
-internal/wizard/finish.go	(%s): check the address, and check it	(%s): check it	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
+internal/wizard/finish.go	(%s): check the address%s, and check it	(%s): check it%s, and check it	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
 internal/wizard/endpoints.go	if strings.Contains(e, "://") {	if false {	./internal/wizard/	unit	-run ^TestEndpoints$
 internal/wizard/endpoints.go	strings.HasSuffix(p.Host, ":") ||	false ||	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
 internal/wizard/endpoints.go	strings.Contains(e, "#") ||	false ||	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
@@ -610,6 +610,18 @@ internal/wizard/finish.go	fmt.Fprintln(w.o.Out, w.page.Topics[i].Holds)	_ = i	./
 internal/wizard/file.go	{{j .ReplayAs}}{{with .Holds}}   # {{c .}}{{end}}	{{j .ReplayAs}}	./internal/wizard/	unit	-run ^TestAUsedTargetIsSaidInTheFile$
 internal/wizard/file.go	{{with .Holds}}   # {{c .}}{{end}}	{{with .Holds}}   # {{.}}{{end}}	./internal/wizard/	unit	-run ^TestRenderRefusesABrokenComment$
 internal/wizard/file.go	  #   batchBytes: 131072 	  #   batchByte: 131072 	./internal/wizard/	unit	-run ^TestTheOtherCommentedBlocksLoad$
+internal/wizard/finish.go	if len(found) > maxMatches {	if len(found) >= maxMatches {	./internal/wizard/	unit	-run ^TestTopicSearch$
+internal/wizard/finish.go	if len(found) > maxMatches {	if false {	./internal/wizard/	unit	-run ^TestTopicSearch$
+internal/wizard/finish.go	case !slices.ContainsFunc(w.c.brokers, p.is):	case false:	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
+internal/wizard/finish.go	w.todo = append(w.todo, note("%q reports the ID	_ = append(w.todo, note("%q reports the ID	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
+internal/wizard/finish.go	w.todo = append(w.todo, note("%q reports the ID	w.todo = append(w.todo, fmt.Sprintf("%q reports the ID	./internal/wizard/	unit	-run ^TestMetricsNotes$
+internal/wizard/finish.go	check the address", p.url, p.broker))\n\t\t\tcontinue	check the address", p.url, p.broker))	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
+internal/wizard/finish.go	u.Host != "" && strings.Trim(u.Path, "/") == ""	strings.Trim(u.Path, "/") == ""	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
+internal/wizard/finish.go	u.Host != "" && strings.Trim(u.Path, "/") == ""	u.Host != ""	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
+internal/wizard/finish.go	u.Host != "" && strings.Trim(u.Path, "/") == ""	u.Host != "" && u.Path == ""	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
+internal/wizard/file.go	understudy/main/telemetry/	understudy/telemetry/	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
+internal/wizard/file.go	with ` + rulesURL + `	with telemetry/kafka-broker-rules.yaml	./internal/wizard/	unit	-run ^TestRenderedFileVariants$
+internal/wizard/file.go	understudy/main/schema/	understudy/schema/	./internal/wizard/	unit	-run ^TestRenderedFileLoads$
 
 # Task 7: live, on the all-in-one lab. TestACLInit's rows need the throwaway broker (UNDERSTUDY_IT_ACL_*): without it the
 # test is skipped, and they SURVIVE.

@@ -82,6 +82,9 @@ type probed struct {
 	other  int      // the other missing metrics
 }
 
+// is reports whether the endpoint says that it is b.
+func (p probed) is(b kadmin.Broker) bool { return p.broker == strconv.Itoa(int(b.ID)) }
+
 // probe scrapes every endpoint once, all at once. Its answers are in eps' order.
 func probe(ctx context.Context, hc *http.Client, eps []string) []probed {
 	ps := make([]probed, len(eps))
@@ -107,6 +110,6 @@ func probe(ctx context.Context, hc *http.Client, eps []string) []probed {
 // unreported is the brokers whose ID no endpoint reports.
 func unreported(ps []probed, brokers []kadmin.Broker) []kadmin.Broker {
 	return slices.DeleteFunc(slices.Clone(brokers), func(b kadmin.Broker) bool {
-		return slices.ContainsFunc(ps, func(p probed) bool { return p.broker == strconv.Itoa(int(b.ID)) })
+		return slices.ContainsFunc(ps, func(p probed) bool { return p.is(b) })
 	})
 }

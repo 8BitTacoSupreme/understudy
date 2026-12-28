@@ -7,6 +7,7 @@ import (
 	"maps"
 	"math"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -110,7 +111,11 @@ func (w *wizard) search(s string) {
 	case 1:
 		fmt.Fprintln(w.o.Out, "1 topic matches")
 	default:
-		fmt.Fprintln(w.o.Out, count(len(found), "topic"), "match")
+		more := ""
+		if len(found) > maxMatches {
+			more = fmt.Sprintf(". These are the first %d: type more of the name", maxMatches)
+		}
+		fmt.Fprintf(w.o.Out, "%s match%s\n", count(len(found), "topic"), more)
 	}
 }
 
@@ -544,12 +549,21 @@ func (w *wizard) askEndpoints(ctx context.Context) error {
 	ps := probe(ctx, &http.Client{}, w.page.Metrics)
 	for _, p := range ps {
 		if p.err != "" {
-			w.todo = append(w.todo, fmt.Sprintf("%q gives no metrics here (%s): check the address, and check it from the host that will run the test", p.url, p.err))
+			hint := ""
+			if u, err := url.Parse(p.url); err == nil && u.Host != "" && strings.Trim(u.Path, "/") == "" { // host:port gets /metrics
+				hint = " (an exporter's path is usually /metrics)"
+			}
+			w.todo = append(w.todo, fmt.Sprintf("%q gives no metrics here (%s): check the address%s, and check it from the host that will run the test", p.url, p.err, hint))
 			continue
 		}
-		if p.broker == "" {
+		switch {
+		case p.broker == "":
 			note("%q doesn't say which broker it is.", p.url)
-		} else {
+		case !slices.ContainsFunc(w.c.brokers, p.is):
+			// Another cluster's, or a KRaft controller's. What else it lacks says nothing about this cluster's brokers.
+			w.todo = append(w.todo, note("%q reports the ID %q, and this cluster lists no broker with that ID: check the address", p.url, p.broker))
+			continue
+		default:
 			note("%q is broker %q.", p.url, p.broker)
 		}
 		if len(p.judged) > 0 {
@@ -557,8 +571,8 @@ func (w *wizard) askEndpoints(ctx context.Context) error {
 			if len(p.judged) > 1 {
 				them = "them"
 			}
-			blind = append(blind, note("%q lacks %s, and every step is judged by %s: its exporter must use telemetry/kafka-broker-rules.yaml",
-				p.url, strings.Join(p.judged, "; "), them))
+			blind = append(blind, note("%q lacks %s, and every step is judged by %s: its exporter must use %s",
+				p.url, strings.Join(p.judged, "; "), them, rulesURL))
 		}
 		switch {
 		case p.other == 1:

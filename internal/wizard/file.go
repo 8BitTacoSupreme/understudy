@@ -33,9 +33,15 @@ type page struct {
 	MetricsNotes                   []string // comment lines, endpoints and labels in them already %q
 }
 
+// Full addresses: most users have only the binary, and not the repository.
+const (
+	schemaURL = "https://raw.githubusercontent.com/8BitTacoSupreme/understudy/main/schema/understudy.schema.json"
+	rulesURL  = "https://raw.githubusercontent.com/8BitTacoSupreme/understudy/main/telemetry/kafka-broker-rules.yaml"
+)
+
 // fileText is understudy.yaml. j makes a value a JSON string, which is YAML too. c is for a comment.
 const fileText = `# Written by understudy init on {{c .Made}}. Edit it as you like: understudy validate checks it.
-# Every field is described in schema/understudy.schema.json.
+# Every field is described in ` + schemaURL + `
 version: 1
 name: {{j .Name}}
 
@@ -99,7 +105,7 @@ clusters:
         - {{j .}}
 {{- end}}
 {{- else}}
-    # metrics:                  # needed before a run: each broker's JMX exporter, with telemetry/kafka-broker-rules.yaml
+    # metrics:                  # needed before a run: each broker's JMX exporter, with ` + rulesURL + `
     #   prometheus: ["broker-1:9404"]
 {{- end}}
 

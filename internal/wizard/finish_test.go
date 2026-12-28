@@ -169,6 +169,11 @@ func TestTopicSearch(t *testing.T) {
 	for i := range 25 {
 		logs[fmt.Sprintf("ord-%02d", i)] = record
 	}
+	var exactly []string
+	for i := range 20 {
+		exactly = append(exactly, fmt.Sprintf("z-%02d", i))
+		logs[exactly[i]] = record
+	}
 	c := clusterOf(logs)
 	c.topics["secret-ord"] = topic{partitions: 1, rf: 1, internal: true}
 	list := func(names ...string) string {
@@ -180,7 +185,8 @@ func TestTopicSearch(t *testing.T) {
 	}
 	twenty := slices.Sorted(maps.Keys(logs))[2:22] // after _ord and mm2-offset-syncs
 	for _, tc := range []struct{ part, want string }{
-		{"ORD", list(twenty...) + "25 topics match\n"},
+		{"ORD", list(twenty...) + "25 topics match. These are the first 20: type more of the name\n"},
+		{"z-", list(exactly...) + "20 topics match\n"},
 		{"d-1", list("ord-10", "ord-11", "ord-12", "ord-13", "ord-14", "ord-15", "ord-16", "ord-17", "ord-18", "ord-19") + "10 topics match\n"},
 		{"ay", list("payments") + "1 topic matches\n"},
 		{"xyz", `no topic visible to this user has "xyz" in its name` + "\n"},

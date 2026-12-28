@@ -105,6 +105,7 @@ func TestRenderedFileLoads(t *testing.T) {
 	lines := strings.Split(text, "\n")
 	for _, comment := range []string{
 		"# Written by understudy init on 2026-12-28. Edit it as you like: understudy validate checks it.",
+		"# Every field is described in " + schemaFile,
 		`    - name: "orders"   # a mirror of "a\nproduction: false" over link "dr" (ACTIVE)`,
 		`      replayAs: "bench.orders"`,
 		`      replayAs: "null"   # "null" already holds records`,
@@ -155,8 +156,9 @@ func TestRenderedFileVariants(t *testing.T) {
 				tc.unsupported != "" && (len(unsupported) != 1 || !strings.Contains(unsupported[0], tc.unsupported)) {
 				t.Errorf("this build can't run %q, want one item with %q", unsupported, tc.unsupported)
 			}
-			if commented := strings.Contains(text, "\n    # metrics:"); commented != (len(p.Metrics) == 0) {
-				t.Errorf("a commented metrics block: %t, with %d endpoints", commented, len(p.Metrics))
+			block := "\n    # metrics:                  # needed before a run: each broker's JMX exporter, with " + rulesFile + "\n"
+			if commented := strings.Contains(text, block); commented != (len(p.Metrics) == 0) {
+				t.Errorf("a commented metrics block: %t, with %d endpoints\n%s", commented, len(p.Metrics), text)
 			}
 		})
 	}

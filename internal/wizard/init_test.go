@@ -26,6 +26,10 @@ import (
 const (
 	askEndpoints = "The brokers' Prometheus endpoints, comma-separated, or :PORT for that port on every broker, empty for none yet"
 	askName      = "A name for this test"
+
+	// Someone with only the binary has none of the repository's files.
+	rulesFile  = "https://raw.githubusercontent.com/8BitTacoSupreme/understudy/main/telemetry/kafka-broker-rules.yaml"
+	schemaFile = "https://raw.githubusercontent.com/8BitTacoSupreme/understudy/main/schema/understudy.schema.json"
 )
 
 // night is the cluster that most of these tests run on: orders is busyNight, and bench.orders is there.
@@ -193,12 +197,20 @@ func TestInitLeavesThingsToDo(t *testing.T) {
 	closed.Close()
 	silent := strings.TrimPrefix(closed.URL, "http://")
 	lacks := func(ep string) string {
-		return fmt.Sprintf("%q lacks ISR shrinks (IsrShrinksPerSec), and every step is judged by it: its exporter must use telemetry/kafka-broker-rules.yaml", ep)
+		return fmt.Sprintf("%q lacks ISR shrinks (IsrShrinksPerSec), and every step is judged by it: its exporter must use %s", ep, rulesFile)
 	}
 	const check = "check the address, and check it from the host that will run the test"
+	const checkPathToo = "check the address (an exporter's path is usually /metrics), and check it from the host that will run the test"
 	noAnswer := fmt.Sprintf(`"%s" gives no metrics here (Get "http://%[1]s/metrics": dial tcp %[1]s: connect: connection refused): %s`, silent, check)
 	wrongPath := "http://" + broker + "/nothing"
-	notFound := fmt.Sprintf("%q gives no metrics here (HTTP 404): %s", wrongPath, check)
+	notFound := func(ep, check string) string {
+		return fmt.Sprintf("%q gives no metrics here (HTTP 404): %s", ep, check)
+	}
+	_, port, _ := strings.Cut(strings.TrimPrefix(serve(t, answer("<html>")).URL, "http://"), ":")
+	page := "localhost:" + port // init adds /metrics to it, so the path isn't what is wrong
+	// A broker of another cluster, or a KRaft controller, which has no partitions and so none of the metrics on them.
+	other := exporter(t, strings.Replace(brokerMetrics(t, "UnderReplicatedPartitions", "IsrShrinksPerSec", `name="LeaderCount"`),
+		`kafka_server_app_info_starttimems{id="1"}`, `kafka_server_app_info_starttimems{id="7"}`, 1))
 	noGroup := func(c *cluster) { c.groups = func(context.Context) (bool, error) { return false, nil } }
 	readOnly := func(c *cluster) {
 		noGroup(c)
@@ -219,7 +231,13 @@ func TestInitLeavesThingsToDo(t *testing.T) {
 		{"a blind exporter", readOnly, "bench.orders", blind, []string{lacks(blind), `give the user WRITE on topic "bench.orders"`, group}},
 		{"a silent endpoint and two blind exporters", readOnly, "bench.orders", silent + "," + blind + ",http://" + blind + "/metrics?again",
 			[]string{lacks(blind), lacks("http://" + blind + "/metrics?again"), `give the user WRITE on topic "bench.orders"`, group, noAnswer}},
-		{"an address that gives a 404", noGroup, "bench.orders", wrongPath, []string{group, notFound}},
+		{"an address that gives a 404", noGroup, "bench.orders", wrongPath, []string{group, notFound(wrongPath, check)}},
+		{"a URL without a path", noGroup, "bench.orders", "http://" + broker, []string{group, notFound("http://"+broker, checkPathToo)}},
+		{"a URL that ends in /", noGroup, "bench.orders", "http://" + broker + "/", []string{group, notFound("http://"+broker+"/", checkPathToo)}},
+		{"a web page", noGroup, "bench.orders", page, []string{group,
+			fmt.Sprintf(`%q gives no metrics here (unsupported content type "text/html; charset=utf-8" (want text/plain)): %s`, page, check)}},
+		{"an endpoint of another cluster", noGroup, "bench.orders", broker + "," + other, []string{group,
+			fmt.Sprintf(`%q reports the ID "7", and this cluster lists no broker with that ID: check the address`, other)}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := night()
@@ -277,7 +295,7 @@ func TestEndpointNotes(t *testing.T) {
 		`"` + nameless + `" doesn't say which broker it is.`,
 		`"` + nameless + `" lacks 2 other metrics: their panels will be empty.`,
 		`"` + blind + `" is broker "1".`,
-		`"` + blind + `" lacks under-replicated partitions; ISR shrinks (IsrShrinksPerSec), and every step is judged by them: its exporter must use telemetry/kafka-broker-rules.yaml`,
+		`"` + blind + `" lacks under-replicated partitions; ISR shrinks (IsrShrinksPerSec), and every step is judged by them: its exporter must use ` + rulesFile,
 		`"` + blind + `" lacks 1 other metric: its panel will be empty.`,
 	}
 	answering := []string{one, two, nameless, blind}
@@ -333,9 +351,9 @@ func TestAPortForEveryBroker(t *testing.T) {
 func TestMetricsNotes(t *testing.T) {
 	metrics := exporter(t, strings.Replace(brokerMetrics(t), `kafka_server_app_info_starttimems{id="1"}`, `kafka_server_app_info_starttimems{id="1\nx"}`, 1))
 	r := initWith(t, Options{}, night(), overPLAINTEXT(metrics)...)
-	note := `"` + metrics + `" is broker "1\nx".`
-	if r.code != 0 || !strings.Contains(r.out.String(), "\n"+note+"\n") || !strings.Contains(r.file, "\n      # "+note+"\n") {
-		t.Errorf("exit %d, stderr %q, stdout %q; want 0 and %s, there and in\n%s", r.code, r.errs, r.out, note, r.file)
+	note := `"` + metrics + `" reports the ID "1\nx", and this cluster lists no broker with that ID: check the address`
+	if r.code != 1 || !strings.Contains(r.out.String(), "\n"+note+"\n") || !strings.Contains(r.file, "\n      # "+note+"\n") {
+		t.Errorf("exit %d, stderr %q, stdout %q; want 1 and %s, there and in\n%s", r.code, r.errs, r.out, note, r.file)
 	}
 }
 
