@@ -344,11 +344,17 @@ func TestCreateLeavesNothingWhenTheWriteFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "understudy.yaml")
+	old := limit.Cur
 	limit.Cur = 1
 	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &limit); err != nil {
 		t.Fatal(err)
 	}
-	if err := create(path, []byte("one")); err == nil {
+	failed := create(path, []byte("one"))
+	limit.Cur = old // with -cover the child still has its own files to write
+	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &limit); err != nil {
+		t.Fatal(err)
+	}
+	if failed == nil {
 		t.Error("a write that failed gives no error")
 	}
 	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
