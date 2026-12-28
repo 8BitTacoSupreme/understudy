@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"hash/crc32"
 	"io"
 	"net"
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -40,7 +42,8 @@ func TestGroupRights(t *testing.T) {
 }
 
 // fakeBroker listens as a broker does, and gives its address. It answers ApiVersions, a SASL
-// handshake, and with answer whatever else it is asked. It wants init's client ID.
+// handshake, and with answer whatever else it is asked: with nil it closes the connection. It wants
+// init's client ID.
 func fakeBroker(t *testing.T, answer func(kmsg.Request) kmsg.Response) (host string, port int32) {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -52,7 +55,9 @@ func fakeBroker(t *testing.T, answer func(kmsg.Request) kmsg.Response) (host str
 		switch req := req.(type) {
 		case *kmsg.ApiVersionsRequest:
 			resp := req.ResponseKind().(*kmsg.ApiVersionsResponse)
-			for key, most := range map[kmsg.Key]int16{kmsg.ApiVersions: 4, kmsg.Metadata: 7, kmsg.SASLHandshake: 1, kmsg.SASLAuthenticate: 1} {
+			for key, most := range map[kmsg.Key]int16{kmsg.ApiVersions: 4, kmsg.Metadata: 7, kmsg.SASLHandshake: 1, kmsg.SASLAuthenticate: 1,
+				kmsg.Fetch: 11, kmsg.FindCoordinator: 2, // later ones have tags in the answer's header, which answerOne doesn't write
+				kmsg.ListOffsets: 7, kmsg.OffsetForLeaderEpoch: 3, kmsg.DescribeGroups: 4, kmsg.DescribeConfigs: 3} {
 				resp.ApiKeys = append(resp.ApiKeys, kmsg.ApiVersionsResponseApiKey{ApiKey: key.Int16(), MaxVersion: most})
 			}
 			return resp
@@ -101,7 +106,11 @@ func answerOne(t *testing.T, conn net.Conn, reply func(kmsg.Request) kmsg.Respon
 	if err := req.ReadFrom(body); err != nil {
 		return err
 	}
-	resp := reply(req).AppendTo(id[:4:4])
+	answer := reply(req)
+	if answer == nil {
+		return io.EOF
+	}
+	resp := answer.AppendTo(id[:4:4])
 	_, err := conn.Write(append(binary.BigEndian.AppendUint32(nil, uint32(len(resp))), resp...))
 	return err
 }
@@ -206,6 +215,100 @@ func TestDialNeverRepeatsThePassword(t *testing.T) {
 			t.Errorf("%s: %v, want %q", tc.mechanism, err, want)
 		}
 	}
+}
+
+// A later call logs in again, because an idle connection is closed. Here the broker lets the user in
+// until it is asked for what a row names. It then closes the connection, and at the next login it
+// refuses, and quotes what it got.
+func TestLaterCallsNeverRepeatThePassword(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		until kmsg.Key
+		call  func(ctx context.Context, c *cluster) error
+	}{
+		{"offsetsAt", kmsg.ListOffsets, func(ctx context.Context, c *cluster) error { _, err := c.offsetsAt(ctx, 0, "orders"); return err }},
+		{"starts", kmsg.ListOffsets, func(ctx context.Context, c *cluster) error { _, err := c.starts(ctx, "orders"); return err }},
+		{"ends", kmsg.ListOffsets, func(ctx context.Context, c *cluster) error { _, err := c.ends(ctx, "orders"); return err }},
+		{"newest", kmsg.ListOffsets, func(ctx context.Context, c *cluster) error { _, err := c.newest(ctx, "orders"); return err }},
+		{"configs", kmsg.DescribeConfigs, func(ctx context.Context, c *cluster) error { _, err := c.configs(ctx, "orders"); return err }},
+		{"rights", kmsg.Metadata, func(ctx context.Context, c *cluster) error { _, err := c.rights(ctx, "orders"); return err }},
+		{"groups", kmsg.DescribeGroups, func(ctx context.Context, c *cluster) error { _, err := c.groups(ctx); return err }},
+		// Its leader changes after one record, so the client asks for the epoch's end.
+		{"firstRecords", kmsg.OffsetForLeaderEpoch, func(ctx context.Context, c *cluster) error {
+			_, err := c.firstRecords(ctx, replay.Ranges{"orders": {0: {Start: 0, End: 5}}})
+			return err
+		}},
+		{"window", kmsg.ListOffsets, func(ctx context.Context, c *cluster) error {
+			_, _, err := c.window(ctx, []string{"orders"}, sampleStart, sampleStart.Add(time.Hour))
+			return err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var dialed, refuse, quoted atomic.Bool
+			self := kmsg.MetadataResponseBroker{NodeID: 1}
+			host, port := fakeBroker(t, func(req kmsg.Request) kmsg.Response {
+				if auth, ok := req.(*kmsg.SASLAuthenticateRequest); ok {
+					resp := auth.ResponseKind().(*kmsg.SASLAuthenticateResponse)
+					if refuse.Load() {
+						resp.ErrorCode, resp.ErrorMessage = kerr.SaslAuthenticationFailed.Code, kmsg.StringPtr("this user is locked: "+string(auth.SASLAuthBytes))
+						quoted.Store(strings.Contains(*resp.ErrorMessage, "s3cret-9f"))
+					}
+					return resp
+				}
+				if dialed.Load() && req.Key() == tc.until.Int16() {
+					refuse.Store(true)
+				}
+				if refuse.Load() {
+					return nil
+				}
+				switch req := req.(type) {
+				case *kmsg.FindCoordinatorRequest:
+					resp := req.ResponseKind().(*kmsg.FindCoordinatorResponse)
+					resp.NodeID, resp.Host, resp.Port = 1, self.Host, self.Port
+					return resp
+				case *kmsg.FetchRequest:
+					return fetched(req)
+				}
+				return metadata(self)(req)
+			})
+			self.Host, self.Port = host, port
+			sec := config.Security{Protocol: "SASL_PLAINTEXT", SASL: &config.SASL{Mechanism: "PLAIN", Username: "understudy", PasswordEnv: "IT_PW"}}
+			c, err := dialTo(host, port, sec, "s3cret-9f")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.close()
+			dialed.Store(true)
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			err = tc.call(ctx, c)
+			if !quoted.Load() {
+				t.Fatal("the broker never quoted the password")
+			}
+			if strings.Contains(message(err), "s3cret-9f") {
+				t.Error("the password is in the error")
+			} else if !errors.Is(err, kerr.SaslAuthenticationFailed) {
+				t.Errorf("%v, want %v", err, kerr.SaslAuthenticationFailed)
+			}
+		})
+	}
+}
+
+// fetched is one record at offset 0 of orders[0], and past it the news that the leader has changed.
+func fetched(req *kmsg.FetchRequest) kmsg.Response {
+	p := kmsg.NewFetchResponseTopicPartition()
+	if req.Topics[0].Partitions[0].FetchOffset > 0 {
+		p.ErrorCode = kerr.FencedLeaderEpoch.Code
+	} else {
+		batch := kmsg.RecordBatch{Magic: 2, ProducerID: -1, NumRecords: 1, Records: []byte{12, 0, 0, 0, 1, 1, 0}} // no key, no value
+		batch.Length = int32(len(batch.AppendTo(nil)) - 12)
+		batch.CRC = int32(crc32.Checksum(batch.AppendTo(nil)[21:], crc32.MakeTable(crc32.Castagnoli)))
+		p.HighWatermark, p.RecordBatches = 5, batch.AppendTo(nil)
+	}
+	resp := req.ResponseKind().(*kmsg.FetchResponse)
+	resp.Topics = []kmsg.FetchResponseTopic{{Topic: "orders", Partitions: []kmsg.FetchResponseTopicPartition{p}}}
+	return resp
 }
 
 // Partition 0's offset 13, the last of its range, is gone from a compacted log, so the record after 11

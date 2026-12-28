@@ -55,6 +55,7 @@ func dial(ctx context.Context, cl *config.Cluster, getenv func(string) string) (
 		return nil, fmt.Errorf("%s: %w", cl.Bootstrap, err)
 	}
 	// PLAIN sends the password, and a broker can put it in its own message. Only its code is shown then.
+	// Every function of cluster needs this: any call can log in again, as after an idle connection.
 	unquoted := func(err error) error {
 		if code, ok := errors.AsType[*kerr.Error](err); ok && cl.Security.SASL != nil && cl.Security.SASL.Mechanism == "PLAIN" {
 			return code
@@ -85,8 +86,19 @@ func dial(ctx context.Context, cl *config.Cluster, getenv func(string) string) (
 		c.topics[name] = t
 	}
 
-	c.offsetsAt, c.starts, c.ends = adm.ListOffsetsAfterMilli, adm.ListStartOffsets, adm.ListEndOffsets
-	c.newest = func(ctx context.Context, topics ...string) (kadm.ListedOffsets, error) {
+	type list = func(ctx context.Context, topics ...string) (kadm.ListedOffsets, error)
+	listed := func(ask list) list {
+		return func(ctx context.Context, topics ...string) (kadm.ListedOffsets, error) {
+			offsets, err := ask(ctx, topics...)
+			return offsets, unquoted(err)
+		}
+	}
+	c.offsetsAt = func(ctx context.Context, ms int64, topics ...string) (kadm.ListedOffsets, error) {
+		offsets, err := adm.ListOffsetsAfterMilli(ctx, ms, topics...)
+		return offsets, unquoted(err)
+	}
+	c.starts, c.ends = listed(adm.ListStartOffsets), listed(adm.ListEndOffsets)
+	c.newest = listed(func(ctx context.Context, topics ...string) (kadm.ListedOffsets, error) {
 		versions, err := adm.ApiVersions(ctx)
 		if err != nil {
 			return nil, err
@@ -97,12 +109,12 @@ func dial(ctx context.Context, cl *config.Cluster, getenv func(string) string) (
 			}
 		}
 		return adm.ListMaxTimestampOffsets(ctx, topics...)
-	}
+	})
 	// One topic a request, here and in rights: one that is refused fails the whole request.
 	c.configs = func(ctx context.Context, topic string) (map[string]string, error) {
 		rcs, err := adm.DescribeTopicConfigs(ctx, topic)
 		if err != nil {
-			return nil, err
+			return nil, unquoted(err)
 		}
 		rc, err := rcs.On(topic, nil)
 		if err = errors.Join(err, rc.Err); err != nil {
@@ -117,19 +129,22 @@ func dial(ctx context.Context, cl *config.Cluster, getenv func(string) string) (
 	c.rights = func(ctx context.Context, topic string) ([]kadm.ACLOperation, error) {
 		md, err := adm.Metadata(kadm.WithAuthorizedOps(ctx), topic)
 		if err != nil {
-			return nil, err
+			return nil, unquoted(err)
 		}
 		return md.Topics[topic].AuthorizedOperations, md.Topics[topic].Err
 	}
 	c.groups = func(ctx context.Context) (bool, error) {
 		_, err := adm.DescribeGroups(ctx, config.OwnGroupPrefix+"init-check")
-		return mayUseGroups(err)
+		may, err := mayUseGroups(err)
+		return may, unquoted(err)
 	}
 	c.firstRecords = func(ctx context.Context, rs replay.Ranges) (map[part][]time.Time, error) {
-		return readFirst(ctx, opts, rs)
+		first, err := readFirst(ctx, opts, rs)
+		return first, unquoted(err)
 	}
 	c.window = func(ctx context.Context, topics []string, from, to time.Time) (replay.Ranges, []string, error) {
-		return replay.WindowOffsets(ctx, adm, topics, from, to)
+		rs, notes, err := replay.WindowOffsets(ctx, adm, topics, from, to)
+		return rs, notes, unquoted(err)
 	}
 	return c, nil
 }

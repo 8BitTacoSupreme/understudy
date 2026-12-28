@@ -309,13 +309,22 @@ internal/wizard/cluster.go	max(t.rf, len(p.Replicas))	min(t.rf, len(p.Replicas))
 internal/wizard/cluster.go	cl.Bootstrap, unquoted(err))	cl.Bootstrap, err)	./internal/wizard/	unit	-run ^TestDialNeverRepeatsThePassword$
 internal/wizard/cluster.go	address(b.Host, b.Port), unquoted(err))	address(b.Host, b.Port), err)	./internal/wizard/	unit	-run ^TestDialNeverRepeatsThePassword$
 internal/wizard/cluster.go	cl.Security.SASL.Mechanism == "PLAIN" {	cl.Security.SASL.Mechanism != "" {	./internal/wizard/	unit	-run ^TestDialNeverRepeatsThePassword$
+internal/wizard/cluster.go	adm.ListOffsetsAfterMilli(ctx, ms, topics...)\n\t\treturn offsets, unquoted(err)	adm.ListOffsetsAfterMilli(ctx, ms, topics...)\n\t\treturn offsets, err	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
+internal/wizard/cluster.go	listed(adm.ListStartOffsets)	adm.ListStartOffsets	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
+internal/wizard/cluster.go	listed(adm.ListEndOffsets)	adm.ListEndOffsets	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
+internal/wizard/cluster.go	c.newest = listed(func(	c.newest = list(func(	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
+internal/wizard/cluster.go	adm.DescribeTopicConfigs(ctx, topic)\n\t\tif err != nil {\n\t\t\treturn nil, unquoted(err)	adm.DescribeTopicConfigs(ctx, topic)\n\t\tif err != nil {\n\t\t\treturn nil, err	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
+internal/wizard/cluster.go	adm.Metadata(kadm.WithAuthorizedOps(ctx), topic)\n\t\tif err != nil {\n\t\t\treturn nil, unquoted(err)	adm.Metadata(kadm.WithAuthorizedOps(ctx), topic)\n\t\tif err != nil {\n\t\t\treturn nil, err	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
+internal/wizard/cluster.go	return may, unquoted(err)	return may, err	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
+internal/wizard/cluster.go	return first, unquoted(err)	return first, err	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
+internal/wizard/cluster.go	return rs, notes, unquoted(err)	return rs, notes, err	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
 internal/wizard/cluster.go	rec.Offset < r.End && !rec.Attrs.IsControl()	!rec.Attrs.IsControl()	./internal/wizard/	unit	-run ^TestTakeFirstRecords$
 internal/wizard/cluster.go	rec.Offset >= r.End-1	rec.Offset == r.End-1	./internal/wizard/	unit	-run ^TestTakeFirstRecords$
 internal/wizard/cluster.go	len(f.first[p]) == fewRecords	len(f.first[p]) == fewRecords+1	./internal/wizard/	unit	-run ^TestTakeFirstRecords$
 internal/wizard/cluster.go	if !reading {	if !reading && false {	./internal/wizard/	unit	-run ^TestTakeFirstRecords$
 internal/wizard/cluster.go	kgo.KeepControlRecords()	kgo.FetchMinBytes(1)	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsACluster$
 internal/wizard/cluster.go	if len(times) < 2 {	if len(times) < 1 {	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsACluster$
-internal/wizard/cluster.go	adm.ListStartOffsets, adm.ListEndOffsets	adm.ListEndOffsets, adm.ListStartOffsets	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsACluster$
+internal/wizard/cluster.go	listed(adm.ListStartOffsets), listed(adm.ListEndOffsets)	listed(adm.ListEndOffsets), listed(adm.ListStartOffsets)	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsACluster$
 internal/wizard/cluster.go	return adm.ListMaxTimestampOffsets(ctx, topics...)	return adm.ListEndOffsets(ctx, topics...)	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsACluster$
 internal/wizard/cluster.go	most < 7	most > 7	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsACluster$
 internal/wizard/cluster.go	values[kv.Key] = kv.MaybeValue()	values[kv.Key] = ""	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsACluster$
