@@ -108,6 +108,7 @@ sha256sum -c --ignore-missing SHA256SUMS   # macOS: shasum -a 256 -c --ignore-mi
 chmod +x understudy-linux-s390x && mv understudy-linux-s390x /usr/local/bin/understudy
 
 # 2. Let the wizard find your clusters and topics, then write understudy.yaml
+#    (v0.5.0 doesn't have init yet: until the next release, build it from source with make build, which writes bin/understudy, or start from a file in lab/)
 understudy init
 
 # 3. Check everything before you start (connectivity, ACLs, disk, safety)
@@ -152,7 +153,7 @@ Every run writes `results/<timestamp>-<name>-<cluster>/`:
 | Kafka Admin API | Consumer lag, ISR, partition placement, topic configs | None |
 | Flink REST API (not built yet) | Backpressure, busy time, checkpoints, records in and out | None |
 | Its own clients | End-to-end latency, send delay, errors | None |
-| Prometheus JMX exporter | Broker internals: request latency, handler idle, under-replicated partitions | **Understudy's exporter rules file** (see below) |
+| Prometheus JMX exporter | Broker internals: request latency, handler idle, under-replicated partitions | **[Understudy's exporter rules file](telemetry/kafka-broker-rules.yaml)** (see below) |
 
 **Broker metrics: today, Understudy only recognises metric names produced by its own JMX exporter rules file.** If your brokers already export metrics through a different rules file, such as Confluent for Kubernetes, CP Ansible or your own, the names won't match: those panels will be empty, and no keep-up step can pass (see below). The same goes for Confluent Cloud as a target, which has no JMX exporter at all. Only the target cluster's brokers need these metrics: a source cluster's are never read. You have two options:
 
@@ -165,7 +166,9 @@ Reading your existing exporter setup as-is is on the roadmap: built-in mappings 
 
 ## Configuration
 
-`understudy init` writes the config for you. For the full reference, see the JSON Schema at [`schema/understudy.schema.json`](schema/understudy.schema.json) and the annotated example at [`examples/understudy.yaml`](examples/understudy.yaml).
+`understudy init` writes a `mirror` config for you. For the full reference, see the JSON Schema at [`schema/understudy.schema.json`](schema/understudy.schema.json) and the annotated example at [`examples/understudy.yaml`](examples/understudy.yaml).
+
+Before you start `init`, have the paths of your CA and client certificate files and the addresses of the brokers' exporters at hand. With SASL, export the password in an environment variable first: `init` asks for the variable's name, never for the password. With the answers in a pipe, the question that approves the cluster for load takes only the cluster's ID, not `yes`.
 
 ## Commands
 
