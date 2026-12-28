@@ -15,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/pkg/kmsg"
@@ -24,22 +23,51 @@ import (
 	"github.com/8BitTacoSupreme/understudy/internal/replay"
 )
 
+// A broker says whether the user may use the group before it says anything else about it. It is asked
+// without a look for the group's coordinator, because that look makes it create __consumer_offsets.
 func TestGroupRights(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		err  error
+		code error // what the broker answers for the group
 		may  bool
-		want error
 	}{
-		{"an answer", nil, true, nil},
-		{"refused at FindCoordinator", &kadm.ShardErrors{Errs: []kadm.ShardError{{Err: kerr.GroupAuthorizationFailed}}}, false, nil},
-		{"refused at DescribeGroups", &kadm.AuthError{Err: kerr.GroupAuthorizationFailed}, false, nil},
-		// What cp-server 8.4.1 answers a user with READ before the cluster has its first group.
-		{"no coordinator yet", &kadm.ShardErrors{Errs: []kadm.ShardError{{Err: kerr.CoordinatorNotAvailable}}}, true, nil},
-		{"another error", &kadm.ShardErrors{Errs: []kadm.ShardError{{Err: kerr.CoordinatorLoadInProgress}}}, false, kerr.CoordinatorLoadInProgress},
+		{nil, true},
+		{kerr.GroupAuthorizationFailed, false},
+		{kerr.NotCoordinator, true},  // cp-server 8.4.1, before the cluster has its first group
+		{kerr.GroupIDNotFound, true}, // and after it
 	} {
-		if may, err := mayUseGroups(tc.err); may != tc.may || !errors.Is(err, tc.want) {
-			t.Errorf("%s: %t, %v; want %t, %v", tc.name, may, err, tc.may, tc.want)
+		var looks atomic.Int32
+		self := kmsg.MetadataResponseBroker{NodeID: 1}
+		host, port := fakeBroker(t, func(req kmsg.Request) kmsg.Response {
+			switch req := req.(type) {
+			case *kmsg.FindCoordinatorRequest:
+				looks.Add(1)
+				resp := req.ResponseKind().(*kmsg.FindCoordinatorResponse)
+				resp.NodeID, resp.Host, resp.Port = 1, self.Host, self.Port
+				return resp
+			case *kmsg.DescribeGroupsRequest:
+				resp := req.ResponseKind().(*kmsg.DescribeGroupsResponse)
+				for _, name := range req.Groups {
+					g := kmsg.NewDescribeGroupsResponseGroup()
+					g.Group = name
+					if code, ok := errors.AsType[*kerr.Error](tc.code); ok {
+						g.ErrorCode = code.Code
+					}
+					resp.Groups = append(resp.Groups, g)
+				}
+				return resp
+			}
+			return metadata(self)(req)
+		})
+		self.Host, self.Port = host, port
+		c, err := dialTo(host, port, config.Security{Protocol: "PLAINTEXT"}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.close()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if may, err := c.groups(ctx); may != tc.may || err != nil || looks.Load() > 0 {
+			t.Errorf("%v: %t, %v, after %d looks for a coordinator; want %t, and no look", tc.code, may, err, looks.Load(), tc.may)
 		}
 	}
 }
@@ -266,10 +294,6 @@ func TestLaterCallsNeverRepeatThePassword(t *testing.T) {
 					return nil
 				}
 				switch req := req.(type) {
-				case *kmsg.FindCoordinatorRequest:
-					resp := req.ResponseKind().(*kmsg.FindCoordinatorResponse)
-					resp.NodeID, resp.Host, resp.Port = 1, self.Host, self.Port
-					return resp
 				case *kmsg.FetchRequest:
 					return fetched(req)
 				}

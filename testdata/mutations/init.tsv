@@ -299,8 +299,9 @@ internal/wizard/mirrors.go	return nil, unquoted(err) // cut off	return nil, err 
 internal/wizard/mirrors.go	if !sent.Load() || os.IsTimeout(err) ||	if os.IsTimeout(err) ||	./internal/wizard/	unit	-run ^TestMirrorListNeverRepeatsThePassword$
 internal/wizard/mirrors.go	!sent.Load() || os.IsTimeout(err) ||	!sent.Load() ||	./internal/wizard/	unit	-run ^TestMirrorListNeverRepeatsThePassword$
 internal/wizard/mirrors.go	|| errors.Is(err, io.ErrUnexpectedEOF) {	{	./internal/wizard/	unit	-run ^TestMirrorListCutOff$
-internal/wizard/cluster.go	if errors.Is(err, kerr.GroupAuthorizationFailed) {	if errors.Is(err, kerr.GroupAuthorizationFailed) && errors.As(err, new(*kadm.AuthError)) {	./internal/wizard/	unit	-run ^TestGroupRights$
-internal/wizard/cluster.go	return err == nil, err	return true, err	./internal/wizard/	unit	-run ^TestGroupRights$
+internal/wizard/cluster.go	kc.Broker(int(c.brokers[0].ID)).RetriableRequest(ctx, req)	kc.Request(ctx, req)	./internal/wizard/	unit	-run ^TestGroupRights$
+internal/wizard/cluster.go	return g.ErrorCode == kerr.GroupAuthorizationFailed.Code	return g.ErrorCode != 0	./internal/wizard/	unit	-run ^TestGroupRights$
+internal/wizard/cluster.go	return g.ErrorCode == kerr.GroupAuthorizationFailed.Code	return false	./internal/wizard/	unit	-run ^TestGroupRights$
 internal/wizard/cluster.go	kgo.ClientID("understudy-init")	kgo.ClientID("understudy")	./internal/wizard/	unit	-run ^TestDial$
 internal/wizard/cluster.go	fmt.Errorf("%s: %w", cl.Bootstrap, unquoted(err))	fmt.Errorf("%s: %w", "kafka", unquoted(err))	./internal/wizard/	unit	-run ^TestDial$
 internal/wizard/cluster.go	RTTFloor(dctx, kc, b.NodeID, 1); err != nil {	RTTFloor(dctx, kc, b.NodeID, 1); err != nil && false {	./internal/wizard/	unit	-run ^TestDial$
@@ -315,7 +316,8 @@ internal/wizard/cluster.go	listed(adm.ListEndOffsets)	adm.ListEndOffsets	./inter
 internal/wizard/cluster.go	c.newest = listed(func(	c.newest = list(func(	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
 internal/wizard/cluster.go	adm.DescribeTopicConfigs(ctx, topic)\n\t\tif err != nil {\n\t\t\treturn nil, unquoted(err)	adm.DescribeTopicConfigs(ctx, topic)\n\t\tif err != nil {\n\t\t\treturn nil, err	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
 internal/wizard/cluster.go	adm.Metadata(kadm.WithAuthorizedOps(ctx), topic)\n\t\tif err != nil {\n\t\t\treturn nil, unquoted(err)	adm.Metadata(kadm.WithAuthorizedOps(ctx), topic)\n\t\tif err != nil {\n\t\t\treturn nil, err	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
-internal/wizard/cluster.go	return may, unquoted(err)	return may, err	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
+internal/wizard/cluster.go	return false, unquoted(err)	return false, err	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
+internal/wizard/cluster.go	.RetriableRequest(ctx, req)	.Request(ctx, req)	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
 internal/wizard/cluster.go	return first, unquoted(err)	return first, err	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
 internal/wizard/cluster.go	return rs, notes, unquoted(err)	return rs, notes, err	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
 internal/wizard/cluster.go	rec.Offset < r.End && !rec.Attrs.IsControl()	!rec.Attrs.IsControl()	./internal/wizard/	unit	-run ^TestTakeFirstRecords$
@@ -515,7 +517,6 @@ internal/wizard/finish.go	probe(ctx, &http.Client{}, w.page.Metrics)	probe(ctx, 
 internal/wizard/ask.go	if !a.terminal || err != nil {	if !a.terminal {	./internal/wizard/	unit	-run ^TestInitWritesNothing$
 internal/wizard/endpoints.go	p, err := url.Parse(u)\n\t\t\tif err != nil {	p, err := url.Parse(u)\n\t\t\tif err != nil {\n\t\t\t\tp = &url.URL{Host: e}\n\t\t\t}\n\t\t\tif false {	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
 internal/wizard/endpoints.go	err != nil || p.Host != e {	err != nil {	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
-internal/wizard/cluster.go	if errors.Is(err, kerr.CoordinatorNotAvailable) {	if errors.Is(err, kerr.CoordinatorNotAvailable) && false {	./internal/wizard/	unit	-run ^TestGroupRights$
 
 # Task 7: live, on the all-in-one lab. TestACLInit's rows need the throwaway broker (UNDERSTUDY_IT_ACL_*): without it the
 # test is skipped, and they SURVIVE.
@@ -524,6 +525,6 @@ internal/wizard/peak.go	windowLength = 20 * time.Minute	windowLength = 15 * time
 internal/wizard/wizard.go	if err := w.approve(); err != nil {	fmt.Fprintln(w.o.Out, w.o.Getenv(w.conn.passwordEnv))\n\tif err := w.approve(); err != nil {	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitFindsThePlantedPeak$
 internal/wizard/names.go	\\.checkpoints)	\\.checkpoint)	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitNamesMirrors$
 internal/wizard/cluster.go	return md.Topics[topic].AuthorizedOperations, md.Topics[topic].Err	return nil, md.Topics[topic].Err	./internal/wizard/	integration	-timeout 30m -run ^TestACLInit$
-internal/wizard/cluster.go	return may, unquoted(err)	return may || true, unquoted(err)	./internal/wizard/	integration	-timeout 30m -run ^TestACLInit$
+internal/wizard/cluster.go	return !slices.ContainsFunc(resp.	return true || !slices.ContainsFunc(resp.	./internal/wizard/	integration	-timeout 30m -run ^TestACLInit$
 internal/wizard/cluster.go	adm.DescribeTopicConfigs(ctx, topic)\n\t\tif err != nil {\n\t\t\treturn nil, unquoted(err)	adm.DescribeTopicConfigs(ctx, topic)\n\t\tif err != nil {\n\t\t\treturn map[string]string{}, nil	./internal/wizard/	integration	-timeout 30m -run ^TestACLInit$
 internal/wizard/cluster.go	"%s: %s: %w", doing, part	"%s: %s: %v", doing, part	./internal/wizard/	integration	-timeout 30m -run ^TestACLInit$

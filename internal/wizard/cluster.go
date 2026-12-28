@@ -135,9 +135,17 @@ func dial(ctx context.Context, cl *config.Cluster, getenv func(string) string) (
 		return md.Topics[topic].AuthorizedOperations, md.Topics[topic].Err
 	}
 	c.groups = func(ctx context.Context) (bool, error) {
-		_, err := adm.DescribeGroups(ctx, config.OwnGroupPrefix+"init-check")
-		may, err := mayUseGroups(err)
-		return may, unquoted(err)
+		// To a broker itself: kadm would look for the group's coordinator first, and a broker that is asked
+		// for one creates __consumer_offsets when the cluster never had a group. Each checks the right first.
+		req := kmsg.NewPtrDescribeGroupsRequest()
+		req.Groups = []string{config.OwnGroupPrefix + "init-check"}
+		resp, err := kc.Broker(int(c.brokers[0].ID)).RetriableRequest(ctx, req)
+		if err != nil {
+			return false, unquoted(err)
+		}
+		return !slices.ContainsFunc(resp.(*kmsg.DescribeGroupsResponse).Groups, func(g kmsg.DescribeGroupsResponseGroup) bool {
+			return g.ErrorCode == kerr.GroupAuthorizationFailed.Code
+		}), nil
 	}
 	c.firstRecords = func(ctx context.Context, rs replay.Ranges) (map[part][]time.Time, error) {
 		first, err := readFirst(ctx, opts, rs)
@@ -163,20 +171,6 @@ func withoutMessage(err error) error {
 		return code
 	}
 	return fmt.Errorf("%s%w", before, code)
-}
-
-// mayUseGroups is what DescribeGroups' error says: false without an error is "not authorized". A
-// broker refuses at FindCoordinator, so the refusal is in a *kadm.ShardErrors. A refusal of
-// DescribeGroups itself is a *kadm.AuthError. Both unwrap, as internal/run/groups.go uses.
-func mayUseGroups(err error) (bool, error) {
-	if errors.Is(err, kerr.GroupAuthorizationFailed) {
-		return false, nil
-	}
-	// A broker refuses before it looks for a coordinator, and a cluster has none before its first group.
-	if errors.Is(err, kerr.CoordinatorNotAvailable) {
-		return true, nil
-	}
-	return err == nil, err
 }
 
 // readFirst is the times of the first fewRecords records of each range that has two or more. It
