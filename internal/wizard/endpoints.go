@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -46,6 +47,10 @@ func endpoints(answer string, brokers []kadmin.Broker) ([]string, error) {
 		for _, e := range each {
 			u, err := config.MetricsURL(e)
 			if err != nil {
+				return nil, errEndpoint
+			}
+			// user:pw: Load takes it, but no scrape can, and it would be on the screen and in the file.
+			if _, err := url.Parse(u); err != nil {
 				return nil, errEndpoint
 			}
 			// b1:9404 and http://b1:9404/metrics are one endpoint, and a run would count it twice.

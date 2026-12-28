@@ -40,6 +40,7 @@ func TestEndpointsRefuse(t *testing.T) {
 	)
 	for answer, want := range map[string]string{
 		"user:pw-9f@b1:9404":        user,
+		"user:pw-9f":                form, // no port: Load would take it, and no scrape could
 		"http://u:pw-9f@b1/metrics": user,
 		"b1":                        form,
 		"ftp://b1/m":                form,
@@ -82,38 +83,43 @@ func TestProbeGivesUp(t *testing.T) {
 	})
 }
 
-func TestProbe(t *testing.T) {
+// brokerMetrics is what a lab broker's exporter answers, broker 1's, less the lines that hold one of
+// without.
+func brokerMetrics(t *testing.T, without ...string) string {
+	t.Helper()
 	fixture, err := os.ReadFile("../../testdata/scrape/aio-broker-arm64-a.prom")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// without is the fixture less the lines that hold s.
-	without := func(s string) string {
-		var out []string
-		for _, line := range strings.Split(string(fixture), "\n") {
-			if !strings.Contains(line, s) {
-				out = append(out, line)
-			}
+	var out []string
+	for _, line := range strings.Split(string(fixture), "\n") {
+		if !slices.ContainsFunc(without, func(s string) bool { return strings.Contains(line, s) }) {
+			out = append(out, line)
 		}
-		return strings.Join(out, "\n")
 	}
-	exporter := func(body string) string {
-		return serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path != "/metrics" {
-				http.NotFound(w, r)
-				return
-			}
-			w.Header().Set("Content-Type", "text/plain; version=0.0.4")
-			io.WriteString(w, body)
-		})).URL
-	}
+	return strings.Join(out, "\n")
+}
+
+// exporter serves body at /metrics. It is its host:port, as init's file can have it.
+func exporter(t *testing.T, body string) string {
+	return strings.TrimPrefix(serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/metrics" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+		io.WriteString(w, body)
+	})).URL, "http://")
+}
+
+func TestProbe(t *testing.T) {
 	closed := serve(t, answer(""))
 	closed.Close()
 	eps := []string{
-		strings.TrimPrefix(exporter(string(fixture)), "http://"), // host:port, as init's file can have it
-		exporter(without("IsrShrinksPerSec")) + "/metrics",
+		exporter(t, brokerMetrics(t)),
+		"http://" + exporter(t, brokerMetrics(t, "IsrShrinksPerSec")) + "/metrics",
 		closed.URL,
-		exporter(without(`name="LeaderCount"`)) + "/metrics",
+		"http://" + exporter(t, brokerMetrics(t, `name="LeaderCount"`)) + "/metrics",
 	}
 	ps := probe(context.Background(), &http.Client{}, eps)
 	if len(ps) != len(eps) {

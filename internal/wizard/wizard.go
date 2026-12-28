@@ -51,6 +51,38 @@ type wizard struct {
 	unread  []string           // those without READ, whose first records can't be checked
 }
 
+// Run is `understudy init`. It returns the exit code: 0 when the file is written and nothing is
+// left to do, else 1.
+func Run(ctx context.Context, o Options) int {
+	w := newWizard(o)
+	defer func() {
+		if w.c != nil { // open after some of connect's errors too
+			w.c.close()
+		}
+	}()
+	if err := w.run(ctx); err != nil {
+		fmt.Fprintf(w.o.Err, "understudy init: %v\nnothing written\n", err)
+		return 1
+	}
+	if len(w.todo) > 0 {
+		return 1
+	}
+	return 0
+}
+
+// run asks the questions, in order, and writes the file. An error means that it wrote none.
+func (w *wizard) run(ctx context.Context) error {
+	if err := checkPath(w.o.Path); err != nil {
+		return err
+	}
+	for _, step := range []func(context.Context) error{w.connect, w.describe, w.askTopics, w.askTargets, w.askPeak, w.askEndpoints, w.askName} {
+		if err := step(ctx); err != nil {
+			return err
+		}
+	}
+	return w.finish()
+}
+
 func newWizard(o Options) *wizard {
 	if o.connect == nil {
 		o.connect = dial
@@ -259,12 +291,7 @@ func (w *wizard) describe(ctx context.Context) error {
 		return err
 	}
 	w.page.Production = v == "yes"
-	w.page.Key, err = w.q.ask(question{name: "the cluster's short name", text: "A short name for it", check: func(v string) (string, error) {
-		if !config.ValidName(v) {
-			return "", errors.New("must be 1 to 63 lowercase letters, digits and hyphens, and start with a letter or a digit")
-		}
-		return v, nil
-	}})
+	w.page.Key, err = w.q.ask(question{name: "the cluster's short name", text: "A short name for it", check: shortName})
 	if err != nil {
 		return err
 	}
@@ -304,6 +331,14 @@ func (w *wizard) describe(ctx context.Context) error {
 		fmt.Fprintf(w.o.Err, "The mirror list can't be read (%v): Cluster Linking mirrors aren't checked\n", err)
 	}
 	return nil
+}
+
+// shortName checks what the config takes as a cluster's key or a test's name.
+func shortName(v string) (string, error) {
+	if !config.ValidName(v) {
+		return "", errors.New("must be 1 to 63 lowercase letters, digits and hyphens, and start with a letter or a digit")
+	}
+	return v, nil
 }
 
 func restURL(v string) (string, error) {

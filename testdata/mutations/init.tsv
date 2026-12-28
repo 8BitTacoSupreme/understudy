@@ -454,3 +454,52 @@ internal/wizard/finish.go	if len(names) > 1 {	if len(names) > len(w.sources) {	.
 internal/wizard/finish.go	if len(names) > 1 {	if len(names) > 0 {	./internal/wizard/	unit	-run ^TestWithoutREAD$
 internal/wizard/finish.go	unchecked = append(unchecked, "The window's first records couldn't be read, so init didn't check them for records stamped ahead.")	_ = "The window's first records couldn't be read"	./internal/wizard/	unit	-run ^TestAGivenStart$
 internal/wizard/finish.go	unchecked = append(unchecked, fmt.Sprintf("without READ on	unchecked = append(unchecked[:0], fmt.Sprintf("without READ on	./internal/wizard/	unit	-run ^TestAGivenStartThatNothingChecks$
+# Task 6b: questions 18 and 19, the ending, Run and the command.
+cmd/understudy/main.go	case "init":	case "setup":	./cmd/understudy/	unit	-run ^TestInitCommand$
+cmd/understudy/main.go	if len(rest) > 0 {	if false {	./cmd/understudy/	unit	-run ^TestInitCommand$
+cmd/understudy/main.go	Terminal: zrun.IsTerminal(stdin)	Terminal: true	./cmd/understudy/	unit	-run ^TestInitCommand$
+cmd/understudy/main.go	wizard.Options{Path: path, In: stdin,	wizard.Options{Path: path, In: os.Stdin,	./cmd/understudy/	unit	-run ^TestInitCommand$
+cmd/understudy/main.go	wizard.Options{Path: path,	wizard.Options{Path: "understudy.yaml",	./cmd/understudy/	unit	-run ^TestInitCommand$
+cmd/understudy/main.go	Getenv: os.Getenv, Now	Getenv: func(string) string { return "" }, Now	./cmd/understudy/	unit	-run ^TestInitCommand$
+cmd/understudy/main.go	fs.StringVar(&path, "config", "understudy.yaml", "the file to write (same as -c)")	// no --config	./cmd/understudy/	unit	-run ^TestInitCommand$
+cmd/understudy/main.go	  init      [-c FILE] 	  setup     [-c FILE] 	./cmd/understudy/	unit	-run ^TestHelpListsInit$
+internal/wizard/wizard.go	if err := checkPath(w.o.Path); err != nil {	if err := checkPath(w.o.Path); false && err != nil {	./internal/wizard/	unit	-run ^TestInitRefusesBeforeAsking$
+internal/wizard/wizard.go	w.askEndpoints, w.askName}	w.askName, w.askEndpoints}	./internal/wizard/	unit	-run ^TestInitWritesAFileThatLoads$
+internal/wizard/wizard.go	w.c.close()	_ = w.c.close	./internal/wizard/	unit	-run ^TestInitWritesAFileThatLoads$
+internal/wizard/wizard.go	if w.c != nil { // open	if w.c != nil && w.page.Name != "" { // open	./internal/wizard/	unit	-run ^TestInitWritesNothing$
+internal/wizard/wizard.go	"understudy init: %v\\nnothing written\\n"	"understudy init: %v\\n"	./internal/wizard/	unit	-run ^TestInitWritesNothing$
+internal/wizard/wizard.go	nothing written\\n", err)\n\t\treturn 1	nothing written\\n", err)\n\t\treturn 0	./internal/wizard/	unit	-run ^TestInitWritesNothing$
+internal/wizard/wizard.go	if len(w.todo) > 0 {	if len(w.todo) > 1 {	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
+internal/wizard/endpoints.go	if _, err := url.Parse(u); err != nil {	if _, err := url.Parse(u); false && err != nil {	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
+internal/wizard/finish.go	_, err := w.q.ask(question{name: "the Prometheus endpoints"	if len(w.as) > 0 {\n\t\treturn nil\n\t}\n\t_, err := w.q.ask(question{name: "the Prometheus endpoints"	./internal/wizard/	unit	-run ^TestTheQuestionsDoNotDependOnTheCluster$
+internal/wizard/finish.go	endpoints(v, w.c.brokers)	endpoints(v, nil)	./internal/wizard/	unit	-run ^TestAPortForEveryBroker$
+internal/wizard/finish.go	w.todo = append(w.todo, "give metrics.prometheus	_ = append(w.todo, "give metrics.prometheus	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
+internal/wizard/finish.go	w.todo = append(w.todo, fmt.Sprintf("%q doesn't answer	_ = append(w.todo, fmt.Sprintf("%q doesn't answer	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
+internal/wizard/finish.go	w.todo = append(w.todo, fmt.Sprintf("%q doesn't answer	w.todo = append(w.todo, note("%q doesn't answer	./internal/wizard/	unit	-run ^TestEndpointNotes$
+internal/wizard/finish.go	w.todo = slices.Concat(blind, w.todo)	w.todo = slices.Concat(w.todo, blind)	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
+internal/wizard/finish.go	note("%q is broker %q.", p.url, p.broker)	note("%q is broker %s.", p.url, p.broker)	./internal/wizard/	unit	-run ^TestMetricsNotes$
+internal/wizard/finish.go	if p.broker == "" {	if false {	./internal/wizard/	unit	-run ^TestEndpointNotes$
+internal/wizard/finish.go	them = "them"	them = "it"	./internal/wizard/	unit	-run ^TestEndpointNotes$
+internal/wizard/finish.go	case p.other == 1:	case false:	./internal/wizard/	unit	-run ^TestEndpointNotes$
+internal/wizard/finish.go	case p.other > 1:	case p.other > 2:	./internal/wizard/	unit	-run ^TestEndpointNotes$
+internal/wizard/finish.go	note("No endpoint reports broker	_ = fmt.Sprintf("No endpoint reports broker	./internal/wizard/	unit	-run ^TestEndpointNotes$
+internal/wizard/finish.go	range w.page.MetricsNotes {	range w.page.MetricsNotes[:0] {	./internal/wizard/	unit	-run ^TestEndpointNotes$
+internal/wizard/finish.go	text: "A name for this test", check: shortName})	text: "A name for this test", check: func(v string) (string, error) { return v, nil }})	./internal/wizard/	unit	-run ^TestBadAnswersToTheLastQuestions$
+internal/wizard/finish.go	w.o.Now().UTC().Format(	w.o.Now().Format(	./internal/wizard/	unit	-run ^TestInitWritesAFileThatLoads$
+internal/wizard/finish.go	b, err := render(w.page)\n\tif err != nil {	b, err := render(w.page)\n\tif false && err != nil {	./internal/wizard/	unit	-run ^TestInitWritesNothing$
+internal/wizard/finish.go	if err := create(w.o.Path, b); err != nil {	if err := create(w.o.Path, b); false && err != nil {	./internal/wizard/	unit	-run ^TestInitOverwritesNoFileThatCameLater$
+internal/wizard/finish.go	slices.Insert(w.todo, 0, fmt.Sprintf("Load refuses	slices.Insert(w.todo, len(w.todo), fmt.Sprintf("Load refuses	./internal/wizard/	unit	-run ^TestAFileThatDoesNotLoadStays$
+internal/wizard/finish.go	if !strings.HasPrefix(u, "clusters."+w.page.Key+".metrics.prometheus:") {	if true {	./internal/wizard/	unit	-run ^TestWhatThisBuildCannotRunIsLeftToDo$
+internal/wizard/finish.go	if !strings.HasPrefix(u, "clusters."+w.page.Key+".metrics.prometheus:") {	if false {	./internal/wizard/	unit	-run ^TestWhatThisBuildCannotRunIsLeftToDo$
+internal/wizard/finish.go	say("  %d. %s", i+1, todo)	say("  %d. %s", i, todo)	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
+internal/wizard/finish.go	if w.page.Mechanism != "" || w.page.Cert != "" {	if w.page.Cert != "" {	./internal/wizard/	unit	-run ^TestTheEndingListsTheACLs$
+internal/wizard/finish.go	if w.page.Mechanism != "" || w.page.Cert != "" {	if w.page.Mechanism != "" {	./internal/wizard/	unit	-run ^TestTheEndingListsTheACLs$
+internal/wizard/finish.go	if w.page.Mechanism != "" || w.page.Cert != "" {	if true {	./internal/wizard/	unit	-run ^TestTheEndingListsTheACLs$
+internal/wizard/finish.go	say("  READ and WRITE on topic %q", t.ReplayAs)	say("  READ and WRITE on topic %q", t.Name)	./internal/wizard/	unit	-run ^TestTheEndingListsTheACLs$
+internal/wizard/finish.go	if w.o.Path != "understudy.yaml" {	if true {	./internal/wizard/	unit	-run ^TestTheCommandsNameTheFile$
+internal/wizard/finish.go	file = " -c " + shellWord(w.o.Path)	file = " -c " + w.o.Path	./internal/wizard/	unit	-run ^TestTheCommandsNameTheFile$
+internal/wizard/finish.go	left = count(len(w.todo), "thing")	_ = count(len(w.todo), "thing")	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
+internal/wizard/finish.go	`^[\\pL\\pN_./,:@%+-]+$`	`^[\\pL\\pN_./,:@%+ -]+$`	./internal/wizard/	unit	-run ^TestShellWord$
+internal/wizard/finish.go	strings.ReplaceAll(s, "'", `'\\''`)	strings.ReplaceAll(s, "'", `'`)	./internal/wizard/	unit	-run ^TestShellWord$
+internal/wizard/finish.go	slices.Concat(p.lines(rs), unchecked, notes, warnings)	slices.Concat(p.lines(rs), unchecked, notes, warnings[:0])	./internal/wizard/	unit	-run ^TestAWarningReachesTheFile$
+internal/wizard/finish.go	slices.Concat(p.lines(rs), unchecked, notes, warnings)	slices.Concat(p.lines(rs), notes, warnings)	./internal/wizard/	unit	-run ^TestInitWithAGivenStart$

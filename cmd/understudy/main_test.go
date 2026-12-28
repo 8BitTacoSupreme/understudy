@@ -553,6 +553,73 @@ func TestHelpListsRerun(t *testing.T) {
 	}
 }
 
+// init's own flags and argument, and that it reads stdin, the environment and -c. internal/wizard tests
+// the rest.
+func TestInitCommand(t *testing.T) {
+	t.Chdir(t.TempDir())
+	const mine = "version: 1\n"
+	if err := os.WriteFile("understudy.yaml", []byte(mine), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("UNDERSTUDY_TEST_PASSWORD", "s3cret-9f")
+	t.Cleanup(func() { stdin = os.Stdin })
+	const login = "SASL_PLAINTEXT\nPLAIN\nunderstudy\n"
+	for _, c := range []struct {
+		name, input string
+		args        []string
+		code        int
+		asks        bool // something on stdout
+		says        string
+	}{
+		{"an argument", "", []string{"x"}, 2, false, "understudy init: unexpected argument \"x\"\n"},
+		{"an argument after a flag", "", []string{"-c", "new.yaml", "x"}, 2, false, "understudy init: unexpected argument \"x\"\n"},
+		{"help", "", []string{"-h"}, 2, false, "-config string"},
+		{"a flag of the others'", "", []string{"--cluster", "bench"}, 2, false, "flag provided but not defined: -cluster\n"},
+		{"the file is there", "", nil, 1, false, "understudy init: understudy.yaml exists, and init doesn't overwrite a file: move it, or name another with -c\nnothing written\n"},
+		{"a bad answer", "bad\n", []string{"-c", "new.yaml"}, 1, true, "understudy init: the bootstrap servers: must be host:port, comma-separated\nnothing written\n"},
+		{"--config", "bad\n", []string{"--config", "new.yaml"}, 1, true, "understudy init: the bootstrap servers: must be host:port, comma-separated\nnothing written\n"},
+		{"a variable that isn't set", "127.0.0.1:1\n" + login + "UNDERSTUDY_TEST_UNSET\n", []string{"-c", "new.yaml"}, 1, true,
+			"understudy init: the password variable: that variable isn't set: export it and start again\nnothing written\n"},
+		{"a variable that is set", "127.0.0.1:1\n" + login + "UNDERSTUDY_TEST_PASSWORD\n", []string{"-c", "new.yaml"}, 1, true,
+			"understudy init: 127.0.0.1:1: unable to dial: "},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r, w, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer r.Close()
+			if _, err := w.WriteString(c.input); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.Close(); err != nil {
+				t.Fatal(err)
+			}
+			stdin = r
+			var out, errOut bytes.Buffer
+			code := run(append([]string{"init"}, c.args...), &out, &errOut)
+			if code != c.code || (out.Len() > 0) != c.asks || !strings.Contains(errOut.String(), c.says) {
+				t.Errorf("exit %d, stdout %q, stderr %q; want %d, questions %t and %q", code, out.String(), errOut.String(), c.code, c.asks, c.says)
+			}
+			if b, err := os.ReadFile("understudy.yaml"); err != nil || string(b) != mine {
+				t.Errorf("understudy.yaml holds %q, %v; want it as it was", b, err)
+			}
+			if _, err := os.Stat("new.yaml"); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("new.yaml: %v, want none", err)
+			}
+		})
+	}
+}
+
+func TestHelpListsInit(t *testing.T) {
+	var out, errOut bytes.Buffer
+	code := run([]string{"help"}, &out, &errOut)
+	line := "\ncommands:\n  init      [-c FILE]                    ask about your cluster and topics, find the peak, and write the file\n"
+	if code != 0 || !strings.Contains(out.String(), line) {
+		t.Errorf("help: exit %d, no line %q in\n%s", code, line, out.String())
+	}
+}
+
 func TestVersionNamesTargetPlatform(t *testing.T) {
 	var out, errOut bytes.Buffer
 	if code := run([]string{"version"}, &out, &errOut); code != 0 {

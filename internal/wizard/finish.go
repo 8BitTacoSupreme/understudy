@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"net/http"
 	"regexp"
 	"slices"
 	"strings"
@@ -445,6 +446,131 @@ func (w *wizard) parts(topics []string) []part {
 		}
 	}
 	return ps
+}
+
+// askEndpoints is question 18. It scrapes each endpoint once, with the kind of client a run uses.
+func (w *wizard) askEndpoints(ctx context.Context) error {
+	_, err := w.q.ask(question{name: "the Prometheus endpoints",
+		text: "The brokers' Prometheus endpoints, comma-separated, or :PORT for that port on every broker, empty for none yet", none: true,
+		check: func(v string) (answer string, err error) {
+			w.page.Metrics, err = endpoints(v, w.c.brokers)
+			return v, err
+		}})
+	if err != nil {
+		return err
+	}
+	if len(w.page.Metrics) == 0 {
+		w.todo = append(w.todo, "give metrics.prometheus the brokers' endpoints: validate refuses the file until then")
+		return nil
+	}
+	var blind []string // to do before all else: no step can pass
+	note := func(format string, args ...any) string {
+		s := fmt.Sprintf(format, args...)
+		w.page.MetricsNotes = append(w.page.MetricsNotes, s)
+		return s
+	}
+	ps := probe(ctx, &http.Client{}, w.page.Metrics)
+	for _, p := range ps {
+		if p.err != "" {
+			w.todo = append(w.todo, fmt.Sprintf("%q doesn't answer from here (%s): check it from the host that will run the test", p.url, p.err))
+			continue
+		}
+		if p.broker == "" {
+			note("%q doesn't say which broker it is.", p.url)
+		} else {
+			note("%q is broker %q.", p.url, p.broker)
+		}
+		if len(p.judged) > 0 {
+			them := "it"
+			if len(p.judged) > 1 {
+				them = "them"
+			}
+			blind = append(blind, note("%q lacks %s, and every step is judged by %s: its exporter must use telemetry/kafka-broker-rules.yaml",
+				p.url, strings.Join(p.judged, "; "), them))
+		}
+		switch {
+		case p.other == 1:
+			note("%q lacks 1 other metric: its panel will be empty.", p.url)
+		case p.other > 1:
+			note("%q lacks %s: their panels will be empty.", p.url, count(p.other, "other metric"))
+		}
+	}
+	w.todo = slices.Concat(blind, w.todo)
+	for _, b := range unreported(ps, w.c.brokers) {
+		note("No endpoint reports broker %d: its capacity can't be judged.", b.ID)
+	}
+	for _, line := range w.page.MetricsNotes {
+		fmt.Fprintln(w.o.Out, line)
+	}
+	return nil
+}
+
+// askName is question 19.
+func (w *wizard) askName(context.Context) (err error) {
+	w.page.Name, err = w.q.ask(question{name: "the test's name", text: "A name for this test", check: shortName})
+	return err
+}
+
+// finish writes the file, reads it back, and says what is left to do and what comes next. An error
+// means that it wrote none.
+func (w *wizard) finish() error {
+	w.page.Made = w.o.Now().UTC().Format(time.DateOnly)
+	b, err := render(w.page)
+	if err != nil {
+		return err
+	}
+	if err := create(w.o.Path, b); err != nil {
+		return err
+	}
+	unsupported, err := readBack(w.o.Path)
+	if err != nil {
+		w.todo = slices.Insert(w.todo, 0, fmt.Sprintf("Load refuses this file (%v): that is a bug in init, please report it", err))
+	}
+	for _, u := range unsupported {
+		if !strings.HasPrefix(u, "clusters."+w.page.Key+".metrics.prometheus:") { // question 18 left that one to do
+			w.todo = append(w.todo, u)
+		}
+	}
+
+	say := func(format string, args ...any) { fmt.Fprintf(w.o.Out, format+"\n", args...) }
+	left := "nothing"
+	if len(w.todo) > 0 {
+		left = count(len(w.todo), "thing")
+		say("Left to do before a run can pass:")
+	}
+	for i, todo := range w.todo {
+		say("  %d. %s", i+1, todo)
+	}
+	if w.page.Mechanism != "" || w.page.Cert != "" { // a user of its own, whose rights init can't all see
+		say("The ACLs a run needs:")
+		for _, t := range w.page.Topics {
+			say("  READ on topic %q", t.Name)
+		}
+		for _, t := range w.page.Topics {
+			say("  READ and WRITE on topic %q", t.ReplayAs)
+		}
+		say("  READ and DELETE on consumer groups that start with %s", config.OwnGroupPrefix)
+	}
+	file := ""
+	if w.o.Path != "understudy.yaml" { // the default of every command
+		file = " -c " + shellWord(w.o.Path)
+	}
+	say("A default run takes about 2 hours when every step passes, and up to 5.7.")
+	say("Next: understudy validate%s", file)
+	say("      understudy preflight%s", file)
+	say("wrote %s; %s left to do", w.o.Path, left)
+	return nil
+}
+
+// unquoted matches a word that a shell takes as it is.
+var unquoted = regexp.MustCompile(`^[\pL\pN_./,:@%+-]+$`)
+
+// shellWord is s as one word of a command: in single quotes when a shell would split or expand it.
+func shellWord(s string) string {
+	if unquoted.MatchString(s) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // stamped is the time of a topic's oldest record, given each partition's. false: it holds none.
