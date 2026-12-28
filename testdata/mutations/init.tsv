@@ -226,3 +226,101 @@ internal/wizard/file.go	# production: true          #	# production: truely      
 internal/wizard/file.go	# protocol: SASL_SSL      #	# protocol: SASL_SSLx     #	./internal/wizard/	unit	-run ^TestTheOtherCommentedBlocksLoad$
 internal/wizard/file.go	e.SetEscapeHTML(false)	e.SetEscapeHTML(true)	./internal/wizard/	unit	-run ^TestRenderedValuesKeepHTMLCharacters$
 internal/wizard/file.go	if !unicode.IsPrint(r) {	if !unicode.IsPrint(r) && r == 10 {	./internal/wizard/	unit	-run ^TestRenderRefusesABrokenComment$
+
+# Task 5: the questions and the connection.
+internal/config/config.go	return namePattern.MatchString(s)	return s != ""	./internal/config/	unit	-run ^TestValidName$
+internal/run/terminal.go	_, err := unix.IoctlGetTermios(int(f.Fd()), ioctlReadTermios)\n\treturn err == nil	_, err := f.Stat()\n\treturn err == nil	./internal/run/	unit	-run ^TestIsTerminal$
+internal/wizard/ask.go	strings.TrimSpace(line)	strings.Trim(line, " \\n")	./internal/wizard/	unit	-run ^TestAnswersFromAFile$
+internal/wizard/ask.go	if err != nil && line == "" {	if err != nil {	./internal/wizard/	unit	-run ^TestAnswersFromAFile$
+internal/wizard/ask.go	case v == "-" && q.none:	case v == "--" && q.none:	./internal/wizard/	unit	-run ^(TestAnswer|TestAFailedConnectionStartsAgain)$
+internal/wizard/ask.go	case strings.Contains(v, "${"):	case strings.Contains(v, "$${"):	./internal/wizard/	unit	-run ^TestAnswer$
+internal/wizard/ask.go	case !printable(v):	case false:	./internal/wizard/	unit	-run ^TestAnswer$
+internal/wizard/ask.go	return utf8.ValidString(s) &&	return (true || utf8.ValidString(s)) &&	./internal/wizard/	unit	-run ^TestAnswer$
+internal/wizard/ask.go	return "", errors.New("an answer is needed")	return "", nil	./internal/wizard/	unit	-run ^TestAnswer$
+internal/wizard/ask.go	if !a.terminal {	if a.terminal {	./internal/wizard/	unit	-run ^TestConnectionQuestions$
+internal/wizard/ask.go	if !a.terminal || errors.As(err, &f) {	if errors.As(err, &f) {	./internal/wizard/	unit	-run ^TestBadAnswers$
+internal/wizard/ask.go	if !a.terminal || errors.As(err, &f) {	if !a.terminal || errors.As(err, &f) && false {	./internal/wizard/	unit	-run ^TestAPasswordTypedForItsVariable$
+internal/wizard/ask.go	cmp.Or(q.shown, q.def)	cmp.Or(q.def, q.shown)	./internal/wizard/	unit	-run ^TestAFailedConnectionStartsAgain$
+internal/wizard/wizard.go	o.connect = dial	o.connect = func(context.Context, *config.Cluster, func(string) string) (*cluster, error) { return &cluster{}, nil }	./internal/wizard/	unit	-run ^TestConnectDials$
+internal/wizard/wizard.go	Brokers: strings.Split(c.bootstrap, ",")	Brokers: nil	./internal/wizard/	unit	-run ^TestConnectionQuestions$
+internal/wizard/wizard.go	if c.ca != "" || c.cert != "" {	if c.ca != "" {	./internal/wizard/	unit	-run ^TestConnectionQuestions$
+internal/wizard/wizard.go	if !w.o.Terminal {	if false {	./internal/wizard/	unit	-run ^TestAFailedConnectionStartsAgain$
+internal/wizard/wizard.go	if w.c.id == "" {	if false {	./internal/wizard/	unit	-run ^TestApproval$
+internal/wizard/wizard.go	w.page.ClusterID = w.c.id	w.page.ClusterID = w.c.id[:0]	./internal/wizard/	unit	-run ^TestApproval$
+internal/wizard/wizard.go	var c connection\n	c := was\n	./internal/wizard/	unit	-run ^TestAFailedConnectionStartsAgain$
+internal/wizard/wizard.go	def: was.bootstrap,	def: "",	./internal/wizard/	unit	-run ^TestAFailedConnectionStartsAgain$
+internal/wizard/wizard.go	cmp.Or(was.protocol, "SASL_SSL")	"SASL_SSL"	./internal/wizard/	unit	-run ^TestAFailedConnectionStartsAgain$
+internal/wizard/wizard.go	cmp.Or(was.mechanism, "SCRAM-SHA-512")	"SCRAM-SHA-512"	./internal/wizard/	unit	-run ^TestAFailedConnectionStartsAgain$
+internal/wizard/wizard.go	def: was.cert,	def: "",	./internal/wizard/	unit	-run ^TestAFailedConnectionStartsAgain$
+internal/wizard/wizard.go	def: was.key,	def: "",	./internal/wizard/	unit	-run ^TestAFailedConnectionStartsAgain$
+internal/wizard/wizard.go	if strings.HasPrefix(c.protocol, "SASL_") {	if c.protocol != "PLAINTEXT" {	./internal/wizard/	unit	-run ^TestConnectionQuestions$
+internal/wizard/wizard.go	if strings.HasSuffix(c.protocol, "SSL") {	if c.protocol != "PLAINTEXT" {	./internal/wizard/	unit	-run ^TestConnectionQuestions$
+internal/wizard/wizard.go	if c.cert != "" {	if true {	./internal/wizard/	unit	-run ^TestConnectionQuestions$
+internal/wizard/wizard.go	if w.o.Getenv(v) == "" {\n\t\t\t\t\treturn "", fatal	if false {\n\t\t\t\t\treturn "", fatal	./internal/wizard/	unit	-run ^TestAPasswordTypedForItsVariable$
+internal/wizard/wizard.go	export it and start again")	export it and start again: " + v)	./internal/wizard/	unit	-run ^TestAPasswordTypedForItsVariable$
+internal/wizard/wizard.go	strings.TrimSpace(item)	item	./internal/wizard/	unit	-run ^TestConnectionQuestions$
+internal/wizard/wizard.go	err != nil || host == "" || strings.Contains(host, "@") {	err != nil && false || host == "" || strings.Contains(host, "@") {	./internal/wizard/	unit	-run ^TestBadAnswers$
+internal/wizard/wizard.go	err != nil || host == "" || strings.Contains(host, "@") {	err != nil || strings.Contains(host, "@") {	./internal/wizard/	unit	-run ^TestBadAnswers$
+internal/wizard/wizard.go	err != nil || host == "" || strings.Contains(host, "@") {	err != nil || host == "" {	./internal/wizard/	unit	-run ^TestBadAnswers$
+internal/wizard/wizard.go	if v = strings.ToUpper(v); !slices	if v = strings.TrimSpace(v); !slices	./internal/wizard/	unit	-run ^TestConnectionQuestions$
+internal/wizard/wizard.go	strings.CutPrefix(path, "~/")	strings.CutPrefix(path, "~~/")	./internal/wizard/	unit	-run ^TestConnectionQuestions$
+internal/wizard/wizard.go	return filepath.Abs(path)	return path, nil	./internal/wizard/	unit	-run ^TestFileQuestions$
+internal/wizard/wizard.go	return "", fmt.Errorf("can't be read: %w", err)	return path, nil	./internal/wizard/	unit	-run ^TestFileQuestions$
+internal/wizard/wizard.go	AppendCertsFromPEM(pem) {	AppendCertsFromPEM(pem) && false {	./internal/wizard/	unit	-run ^TestFileQuestions$
+internal/wizard/wizard.go	_, err = tls.LoadX509KeyPair(c.cert, path)	_, _ = tls.LoadX509KeyPair(c.cert, path)	./internal/wizard/	unit	-run ^TestFileQuestions$
+internal/wizard/wizard.go	if !t.internal {	if !t.internal || true {	./internal/wizard/	unit	-run ^TestTheClusterIsShown$
+internal/wizard/wizard.go	if n != 1 {	if true {	./internal/wizard/	unit	-run ^TestTheClusterIsShown$
+internal/wizard/wizard.go	if loopback(b.Host) {	if false {	./internal/wizard/	unit	-run ^TestLoopback$
+internal/wizard/wizard.go	loopback(host) {\n\t\t\treturn	loopback(host) && false {\n\t\t\treturn	./internal/wizard/	unit	-run ^TestLoopback$
+internal/wizard/wizard.go	strings.EqualFold(host, "localhost")	host == "localhost"	./internal/wizard/	unit	-run ^TestLoopback$
+internal/wizard/wizard.go	|| net.ParseIP(host).IsLoopback()	|| host == "127.0.0.1"	./internal/wizard/	unit	-run ^TestLoopback$
+internal/wizard/wizard.go	case v == w.c.id, w.o.Terminal && strings.EqualFold(v, "yes"):	case v == w.c.id, strings.EqualFold(v, "yes"):	./internal/wizard/	unit	-run ^TestApproval$
+internal/wizard/wizard.go	case v == w.c.id, w.o.Terminal && strings.EqualFold(v, "yes"):	case v != "no", w.o.Terminal && strings.EqualFold(v, "yes"):	./internal/wizard/	unit	-run ^TestApproval$
+internal/wizard/wizard.go	case "yes", "y":	case "yes":	./internal/wizard/	unit	-run ^TestBadDescriptions$
+internal/wizard/wizard.go	w.page.Production = v == "yes"	w.page.Production = v != ""	./internal/wizard/	unit	-run ^TestDescribe$
+internal/wizard/wizard.go	if !config.ValidName(v) {	if !config.ValidName(v) && false {	./internal/wizard/	unit	-run ^TestBadDescriptions$
+internal/wizard/wizard.go	if err != nil || base == "" {	if err != nil {	./internal/wizard/	unit	-run ^TestDescribe$
+internal/wizard/wizard.go	if user != "" {	if true {	./internal/wizard/	unit	-run ^TestDescribe$
+internal/wizard/wizard.go	if err != nil || env == "" {	if err != nil {	./internal/wizard/	unit	-run ^TestDescribe$
+internal/wizard/wizard.go	if !strings.HasPrefix(strings.ToLower(base), "https:") {	if false {	./internal/wizard/	unit	-run ^TestBadDescriptions$
+internal/wizard/wizard.go	strings.HasPrefix(strings.ToLower(base), "https:")	strings.HasPrefix(base, "https:")	./internal/wizard/	unit	-run ^TestDescribe$
+internal/wizard/wizard.go	if w.o.Getenv(v) == "" {\n\t\t\t\t\treturn "", errors	if false {\n\t\t\t\t\treturn "", errors	./internal/wizard/	unit	-run ^TestAPasswordTypedForItsVariable$
+internal/wizard/wizard.go	restClient(w.conn.ca)	restClient("")	./internal/wizard/	unit	-run ^TestDescribe$
+internal/wizard/wizard.go	if strings.Contains(v, "@") {	if false {	./internal/wizard/	unit	-run ^TestBadDescriptions$
+internal/wizard/wizard.go	u.Scheme != "http" && u.Scheme != "https"	u.Scheme == ""	./internal/wizard/	unit	-run ^TestBadDescriptions$
+internal/wizard/wizard.go	u.Hostname() == ""	u.Host == ""	./internal/wizard/	unit	-run ^TestBadDescriptions$
+internal/wizard/wizard.go	strings.ContainsAny(v, "?#")	strings.ContainsAny(v, "?")	./internal/wizard/	unit	-run ^TestBadDescriptions$
+internal/wizard/wizard.go	strings.ContainsAny(v, "?#")	strings.ContainsAny(v, "#")	./internal/wizard/	unit	-run ^TestBadDescriptions$
+internal/wizard/wizard.go	strings.TrimSuffix(v, "/")	strings.TrimSuffix(v, "//")	./internal/wizard/	unit	-run ^TestDescribe$
+internal/wizard/mirrors.go	transport.DisableKeepAlives = true	transport.DisableKeepAlives = false	./internal/wizard/	unit	-run ^TestTheRESTClientLogsNothing$
+internal/wizard/mirrors.go	resp.StatusCode, http.StatusText(resp.StatusCode))	resp.StatusCode, resp.Status)	./internal/wizard/	unit	-run ^TestMirrorListNeverRepeatsThePassword$
+internal/wizard/mirrors.go	return nil, unquoted(err)\n\t}\n\tdefer	return nil, err\n\t}\n\tdefer	./internal/wizard/	unit	-run ^TestMirrorListNeverRepeatsThePassword$
+internal/wizard/mirrors.go	return nil, unquoted(err) // cut off	return nil, err // cut off	./internal/wizard/	unit	-run ^TestMirrorListNeverRepeatsThePassword$
+internal/wizard/mirrors.go	if !sent.Load() || os.IsTimeout(err) ||	if os.IsTimeout(err) ||	./internal/wizard/	unit	-run ^TestMirrorListNeverRepeatsThePassword$
+internal/wizard/mirrors.go	!sent.Load() || os.IsTimeout(err) ||	!sent.Load() ||	./internal/wizard/	unit	-run ^TestMirrorListNeverRepeatsThePassword$
+internal/wizard/mirrors.go	|| errors.Is(err, io.ErrUnexpectedEOF) {	{	./internal/wizard/	unit	-run ^TestMirrorListCutOff$
+internal/wizard/cluster.go	if errors.Is(err, kerr.GroupAuthorizationFailed) {	if errors.Is(err, kerr.GroupAuthorizationFailed) && errors.As(err, new(*kadm.AuthError)) {	./internal/wizard/	unit	-run ^TestGroupRights$
+internal/wizard/cluster.go	return err == nil, err	return true, err	./internal/wizard/	unit	-run ^TestGroupRights$
+internal/wizard/cluster.go	kgo.ClientID("understudy-init")	kgo.ClientID("understudy")	./internal/wizard/	unit	-run ^TestDial$
+internal/wizard/cluster.go	fmt.Errorf("%s: %w", cl.Bootstrap, unquoted(err))	fmt.Errorf("%s: %w", "kafka", unquoted(err))	./internal/wizard/	unit	-run ^TestDial$
+internal/wizard/cluster.go	RTTFloor(dctx, kc, b.NodeID, 1); err != nil {	RTTFloor(dctx, kc, b.NodeID, 1); err != nil && false {	./internal/wizard/	unit	-run ^TestDial$
+internal/wizard/cluster.go	internal: td.IsInternal}	internal: false}	./internal/wizard/	unit	-run ^TestDial$
+internal/wizard/cluster.go	max(t.rf, len(p.Replicas))	min(t.rf, len(p.Replicas))	./internal/wizard/	unit	-run ^TestDial$
+internal/wizard/cluster.go	cl.Bootstrap, unquoted(err))	cl.Bootstrap, err)	./internal/wizard/	unit	-run ^TestDialNeverRepeatsThePassword$
+internal/wizard/cluster.go	address(b.Host, b.Port), unquoted(err))	address(b.Host, b.Port), err)	./internal/wizard/	unit	-run ^TestDialNeverRepeatsThePassword$
+internal/wizard/cluster.go	cl.Security.SASL.Mechanism == "PLAIN" {	cl.Security.SASL.Mechanism != "" {	./internal/wizard/	unit	-run ^TestDialNeverRepeatsThePassword$
+internal/wizard/cluster.go	rec.Offset < r.End && !rec.Attrs.IsControl()	!rec.Attrs.IsControl()	./internal/wizard/	unit	-run ^TestTakeFirstRecords$
+internal/wizard/cluster.go	rec.Offset >= r.End-1	rec.Offset == r.End-1	./internal/wizard/	unit	-run ^TestTakeFirstRecords$
+internal/wizard/cluster.go	len(f.first[p]) == fewRecords	len(f.first[p]) == fewRecords+1	./internal/wizard/	unit	-run ^TestTakeFirstRecords$
+internal/wizard/cluster.go	if !reading {	if !reading && false {	./internal/wizard/	unit	-run ^TestTakeFirstRecords$
+internal/wizard/cluster.go	kgo.KeepControlRecords()	kgo.FetchMinBytes(1)	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsACluster$
+internal/wizard/cluster.go	if len(times) < 2 {	if len(times) < 1 {	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsACluster$
+internal/wizard/cluster.go	adm.ListStartOffsets, adm.ListEndOffsets	adm.ListEndOffsets, adm.ListStartOffsets	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsACluster$
+internal/wizard/cluster.go	return adm.ListMaxTimestampOffsets(ctx, topics...)	return adm.ListEndOffsets(ctx, topics...)	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsACluster$
+internal/wizard/cluster.go	most < 7	most > 7	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsACluster$
+internal/wizard/cluster.go	values[kv.Key] = kv.MaybeValue()	values[kv.Key] = ""	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsACluster$
+internal/wizard/cluster.go	kadm.WithAuthorizedOps(ctx)	ctx	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsACluster$
+internal/wizard/cluster.go	md.Topics[topic].AuthorizedOperations, md.Topics[topic].Err	md.Topics[topic].AuthorizedOperations, nil	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsACluster$
+internal/wizard/cluster.go	if r.Start >= r.End {	if false {	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsTheFirstRecords$
+internal/wizard/cluster.go	kgo.ConsumeResetOffset(kgo.NoResetOffset())	kgo.ConsumeResetOffset(kgo.NewOffset().AtStart())	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsTheFirstRecords$
+internal/wizard/peak.go	fewRecords   = 100 	fewRecords   = 99 	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsTheFirstRecords$

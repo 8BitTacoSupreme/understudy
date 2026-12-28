@@ -1,10 +1,13 @@
 package wizard
 
 import (
+	"cmp"
 	"context"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -109,6 +112,86 @@ func TestMirrorListSendsTheUser(t *testing.T) {
 	}
 }
 
+// A server that repeats, wherever net/http's errors quote an answer, the password or the header it came
+// in. The errors are net/http's own when no password was sent.
+func TestMirrorListNeverRepeatsThePassword(t *testing.T) {
+	const password = "s3cret-7a"
+	for _, tc := range []struct{ name, answer, want, without string }{
+		{"its status", "HTTP/1.1 403 %s\r\nContent-Length: 0\r\n\r\n", "the REST API answered 403 Forbidden", "the REST API answered 403 Forbidden"},
+		{"no HTTP", "%s\r\n\r\n", errNotAList.Error(), "malformed HTTP"},
+		{"where it moved to", "HTTP/1.1 302 Found\r\nLocation: http://[%s\r\nContent-Length: 0\r\n\r\n", errNotAList.Error(), "failed to parse Location header"},
+		{"its trailer", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n%s\r\n\r\n", errNotAList.Error(), "malformed MIME header"},
+	} {
+		srv := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			conn, _, err := w.(http.Hijacker).Hijack()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer conn.Close()
+			_, said, _ := r.BasicAuth()
+			if r.URL.Query().Has("header") {
+				said = r.Header.Get("Authorization")
+			}
+			fmt.Fprintf(conn, tc.answer, cmp.Or(said, "nobody"))
+		}))
+		for _, base := range []string{srv.URL, srv.URL + "/?header="} {
+			if l, err := list(t, base, "init", password); l != nil || message(err) != tc.want {
+				t.Errorf("%s: %+v, %v; want %q", tc.name, l, err, tc.want)
+			}
+		}
+		if l, err := list(t, srv.URL, "", ""); l != nil || !strings.Contains(message(err), tc.without) {
+			t.Errorf("%s, no password sent: %+v, %v; want %q", tc.name, l, err, tc.without)
+		}
+	}
+
+	// No answer at all: the error is net/http's own, and says so.
+	wait := make(chan struct{})
+	srv := serve(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-wait }))
+	defer close(wait)
+	hc, err := restClient("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hc.Timeout = 100 * time.Millisecond
+	if l, err := mirrorList(context.Background(), hc, srv.URL, "MkU3", "init", password); l != nil || !strings.Contains(message(err), "Client.Timeout exceeded") {
+		t.Errorf("no answer in time: %+v, %v; want the timeout", l, err)
+	}
+}
+
+// net/http logs what a server sends after its answer, when it keeps the connection.
+func TestTheRESTClientLogsNothing(t *testing.T) {
+	var logged strings.Builder
+	was := log.Writer()
+	log.SetOutput(&logged)
+	defer log.SetOutput(was)
+	closed := make(chan struct{})
+	srv := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(closed)
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer conn.Close()
+		_, password, _ := r.BasicAuth()
+		fmt.Fprintf(conn, "HTTP/1.1 200 OK\r\nContent-Length: 11\r\n\r\n{\"data\":[]}%s", password)
+		io.Copy(io.Discard, conn) // until the client closes it, which is after it logs
+	}))
+	if l, err := list(t, srv.URL, "init", "s3cret-7a"); l == nil || err != nil {
+		t.Errorf("%+v, %v; want an empty list", l, err)
+	}
+	select {
+	case <-closed:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the client keeps the connection")
+	}
+	log.SetOutput(was)
+	if logged.Len() > 0 {
+		t.Errorf("logged %d bytes, the password among them: %t; want none", logged.Len(), strings.Contains(logged.String(), "s3cret-7a"))
+	}
+}
+
 func TestMirrorListRefuses(t *testing.T) {
 	var followed atomic.Int32
 	good := serve(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -144,9 +227,11 @@ func TestMirrorListCutOff(t *testing.T) {
 		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 		io.WriteString(w, body[:len(body)/2])
 	}))
-	l, err := list(t, srv.URL, "", "")
-	if l != nil || !errors.Is(err, io.ErrUnexpectedEOF) {
-		t.Errorf("%+v, %v, want io.ErrUnexpectedEOF", l, err)
+	for _, user := range []string{"", "init"} {
+		l, err := list(t, srv.URL, user, "s3cret")
+		if l != nil || !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Errorf("user %q: %+v, %v, want io.ErrUnexpectedEOF", user, l, err)
+		}
 	}
 }
 

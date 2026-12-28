@@ -1361,6 +1361,17 @@ tests:
     warmupMinutes: 0
 `
 
+func TestValidName(t *testing.T) {
+	for s, want := range map[string]bool{
+		"bench": true, "9-b": true, strings.Repeat("a", 63): true,
+		"": false, "Bench": false, "-bench": false, "month end": false, "a.b": false, strings.Repeat("a", 64): false,
+	} {
+		if got := ValidName(s); got != want {
+			t.Errorf("ValidName(%q) = %t, want %t", s, got, want)
+		}
+	}
+}
+
 // FM5-5: conditions that change nothing hash as if left out. The falsify review's five
 // spellings: a shadow test with no conditions, with conditions: {loop: false} and with
 // {jitterMs: 0}; a mirror test with none and with loop: true, its default. The absent spellings'

@@ -40,6 +40,12 @@ func Terminal(f *os.File) io.Reader {
 	return &tty{in: f, foreground: func() bool { return foreground(fd) }, tostop: func() bool { return tostop(fd) }}
 }
 
+// IsTerminal reports whether f is a terminal, in the foreground or not.
+func IsTerminal(f *os.File) bool {
+	_, err := unix.IoctlGetTermios(int(f.Fd()), ioctlReadTermios)
+	return err == nil
+}
+
 // foreground is Terminal's rule, read now for fd.
 func foreground(fd int) bool {
 	_, termiosErr := unix.IoctlGetTermios(fd, ioctlReadTermios)

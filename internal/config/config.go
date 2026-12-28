@@ -282,6 +282,9 @@ var (
 	durationPattern = regexp.MustCompile(`^[0-9]+(ms|s|m|h)$`)
 )
 
+// ValidName reports whether s can be a test's name or a cluster's key.
+func ValidName(s string) bool { return namePattern.MatchString(s) }
+
 // Load reads and validates understudy.yaml. ${VAR} and ${VAR:-default} in cluster
 // endpoint fields are expanded with lookup (os.LookupEnv in production). Load accepts
 // anything the schema allows; Unsupported says what this build can't run yet.

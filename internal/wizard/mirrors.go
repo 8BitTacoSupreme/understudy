@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"os"
 	"regexp"
+	"sync/atomic"
 	"time"
 )
 
@@ -35,6 +37,7 @@ type links struct {
 // restClient is the REST API's client. It trusts caFile's certificates, if one is given.
 func restClient(caFile string) (*http.Client, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.DisableKeepAlives = true // net/http logs what comes after the answer: it can be the password
 	if caFile != "" {
 		pem, err := os.ReadFile(caFile)
 		if err != nil {
@@ -63,16 +66,25 @@ func mirrorList(ctx context.Context, hc *http.Client, base, clusterID, user, pas
 	if err != nil {
 		return nil, err
 	}
+	var sent atomic.Bool // the password
 	if user != "" {
 		req.SetBasicAuth(user, password)
+		req = req.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{WroteHeaders: func() { sent.Store(true) }}))
+	}
+	// net/http's errors quote a wrong answer, and a server can put the password it was sent in there.
+	unquoted := func(err error) error {
+		if !sent.Load() || os.IsTimeout(err) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return err
+		}
+		return errNotAList
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, unquoted(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("the REST API answered %s", resp.Status)
+		return nil, fmt.Errorf("the REST API answered %d %s", resp.StatusCode, http.StatusText(resp.StatusCode)) // not the server's own words
 	}
 	var page struct {
 		Metadata struct {
@@ -87,7 +99,7 @@ func mirrorList(ctx context.Context, hc *http.Client, base, clusterID, user, pas
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
 	if err != nil {
-		return nil, err // cut off, which says nothing about what the answer is
+		return nil, unquoted(err) // cut off, which says nothing about what the answer is
 	}
 	if json.Unmarshal(body, &page) != nil || page.Data == nil {
 		return nil, errNotAList // "data": [] is a list; no data at all isn't

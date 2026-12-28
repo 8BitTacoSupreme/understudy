@@ -42,6 +42,32 @@ func TestTerminalIsNilForFilesAndPipes(t *testing.T) {
 	}
 }
 
+// IsTerminal is yes for any terminal: the pseudo-terminal isn't this process's own, so it is never
+// in its foreground.
+func TestIsTerminal(t *testing.T) {
+	tty := ptyTerminal(t)
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	null, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer null.Close()
+	for _, c := range []struct {
+		name string
+		f    *os.File
+		want bool
+	}{{"a terminal", tty, true}, {"a pipe", r, false}, {os.DevNull, null, false}} {
+		if got := IsTerminal(c.f); got != c.want {
+			t.Errorf("IsTerminal(%s) = %t, want %t", c.name, got, c.want)
+		}
+	}
+}
+
 // Terminal's rule: a prompt asks only on a terminal whose foreground process group is this
 // process's. A run started with `&` (or `nohup … &`, which on macOS leaves the terminal on
 // stdin) has the terminal but not the foreground: reading it would stop the whole run with

@@ -1,0 +1,218 @@
+package wizard
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/twmb/franz-go/pkg/kadm"
+	"github.com/twmb/franz-go/pkg/kerr"
+	"github.com/twmb/franz-go/pkg/kgo"
+	"github.com/twmb/franz-go/pkg/kmsg"
+
+	"github.com/8BitTacoSupreme/understudy/internal/config"
+	"github.com/8BitTacoSupreme/understudy/internal/kadmin"
+	"github.com/8BitTacoSupreme/understudy/internal/kconn"
+	"github.com/8BitTacoSupreme/understudy/internal/replay"
+)
+
+const (
+	dialTimeout = 20 * time.Second // preflight's
+	readTimeout = 20 * time.Second // for a window's first records
+)
+
+type topic struct {
+	partitions, rf int
+	internal       bool // the broker says so
+}
+
+// cluster is what init asks a cluster. It only reads.
+type cluster struct {
+	id                   string
+	brokers              []kadmin.Broker
+	topics               map[string]topic // every topic this user may describe
+	offsetsAt            func(ctx context.Context, ms int64, topics ...string) (kadm.ListedOffsets, error)
+	starts, ends, newest func(ctx context.Context, topics ...string) (kadm.ListedOffsets, error)
+	configs              func(ctx context.Context, topic string) (map[string]string, error)
+	rights               func(ctx context.Context, topic string) ([]kadm.ACLOperation, error) // empty: unknown
+	groups               func(ctx context.Context) (bool, error)                              // false: "not authorized" for a group of Understudy's
+	firstRecords         stamps
+	window               func(ctx context.Context, topics []string, from, to time.Time) (replay.Ranges, []string, error)
+	close                func()
+}
+
+// dial connects to cl, and hears from every broker, because the search needs every leader (R11).
+func dial(ctx context.Context, cl *config.Cluster, getenv func(string) string) (*cluster, error) {
+	opts, err := kconn.Opts(cl, getenv)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", cl.Bootstrap, err)
+	}
+	opts = append(opts, kgo.ClientID("understudy-init"))
+	kc, err := kgo.NewClient(opts...)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", cl.Bootstrap, err)
+	}
+	// PLAIN sends the password, and a broker can put it in its own message. Only its code is shown then.
+	unquoted := func(err error) error {
+		if code, ok := errors.AsType[*kerr.Error](err); ok && cl.Security.SASL != nil && cl.Security.SASL.Mechanism == "PLAIN" {
+			return code
+		}
+		return err
+	}
+	adm := kadm.NewClient(kc)
+	dctx, cancel := context.WithTimeout(ctx, dialTimeout)
+	defer cancel()
+	md, err := adm.Metadata(dctx)
+	if err != nil {
+		kc.Close()
+		return nil, fmt.Errorf("%s: %w", cl.Bootstrap, unquoted(err))
+	}
+	c := &cluster{id: md.Cluster, topics: map[string]topic{}, close: kc.Close}
+	for _, b := range md.Brokers {
+		if _, err := kadmin.RTTFloor(dctx, kc, b.NodeID, 1); err != nil {
+			kc.Close()
+			return nil, fmt.Errorf("broker %d (%s) didn't answer: %w", b.NodeID, address(b.Host, b.Port), unquoted(err))
+		}
+		c.brokers = append(c.brokers, kadmin.Broker{ID: b.NodeID, Host: b.Host, Port: b.Port})
+	}
+	for name, td := range md.Topics {
+		t := topic{partitions: len(td.Partitions), internal: td.IsInternal}
+		for _, p := range td.Partitions {
+			t.rf = max(t.rf, len(p.Replicas))
+		}
+		c.topics[name] = t
+	}
+
+	c.offsetsAt, c.starts, c.ends = adm.ListOffsetsAfterMilli, adm.ListStartOffsets, adm.ListEndOffsets
+	c.newest = func(ctx context.Context, topics ...string) (kadm.ListedOffsets, error) {
+		versions, err := adm.ApiVersions(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, v := range versions { // an older broker may answer with something else (R14)
+			if most, _ := v.KeyMaxVersion(kmsg.ListOffsets.Int16()); most < 7 {
+				return nil, fmt.Errorf("broker %d can't say a topic's newest time: it needs Kafka 3.0", v.NodeID)
+			}
+		}
+		return adm.ListMaxTimestampOffsets(ctx, topics...)
+	}
+	// One topic a request, here and in rights: one that is refused fails the whole request.
+	c.configs = func(ctx context.Context, topic string) (map[string]string, error) {
+		rcs, err := adm.DescribeTopicConfigs(ctx, topic)
+		if err != nil {
+			return nil, err
+		}
+		rc, err := rcs.On(topic, nil)
+		if err = errors.Join(err, rc.Err); err != nil {
+			return nil, err
+		}
+		values := map[string]string{}
+		for _, kv := range rc.Configs {
+			values[kv.Key] = kv.MaybeValue()
+		}
+		return values, nil
+	}
+	c.rights = func(ctx context.Context, topic string) ([]kadm.ACLOperation, error) {
+		md, err := adm.Metadata(kadm.WithAuthorizedOps(ctx), topic)
+		if err != nil {
+			return nil, err
+		}
+		return md.Topics[topic].AuthorizedOperations, md.Topics[topic].Err
+	}
+	c.groups = func(ctx context.Context) (bool, error) {
+		_, err := adm.DescribeGroups(ctx, config.OwnGroupPrefix+"init-check")
+		return mayUseGroups(err)
+	}
+	c.firstRecords = func(ctx context.Context, rs replay.Ranges) (map[part][]time.Time, error) {
+		return readFirst(ctx, opts, rs)
+	}
+	c.window = func(ctx context.Context, topics []string, from, to time.Time) (replay.Ranges, []string, error) {
+		return replay.WindowOffsets(ctx, adm, topics, from, to)
+	}
+	return c, nil
+}
+
+// mayUseGroups is what DescribeGroups' error says: false without an error is "not authorized". A
+// broker refuses at FindCoordinator, so the refusal is in a *kadm.ShardErrors. A refusal of
+// DescribeGroups itself is a *kadm.AuthError. Both unwrap, as internal/run/groups.go uses.
+func mayUseGroups(err error) (bool, error) {
+	if errors.Is(err, kerr.GroupAuthorizationFailed) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// readFirst is the times of the first fewRecords records of each range that has two or more. It
+// reads with a client of its own, over the options that reach the cluster.
+func readFirst(ctx context.Context, opts []kgo.Opt, rs replay.Ranges) (map[part][]time.Time, error) {
+	const doing = "reading the first records of the window"
+	from, f := map[string]map[int32]kgo.Offset{}, few{map[part]replay.Range{}, map[part][]time.Time{}}
+	for name, ps := range rs {
+		for p, r := range ps {
+			if r.Start >= r.End {
+				continue
+			}
+			if from[name] == nil {
+				from[name] = map[int32]kgo.Offset{}
+			}
+			from[name][p], f.left[part{name, p}] = kgo.NewOffset().At(r.Start), r
+		}
+	}
+	cl, err := kgo.NewClient(slices.Concat(opts, []kgo.Opt{
+		kgo.ConsumePartitions(from),
+		kgo.KeepControlRecords(), // or a range that ends in a transaction marker never finishes
+		kgo.FetchMaxPartitionBytes(64 << 10),
+		kgo.ConsumeResetOffset(kgo.NoResetOffset()),
+	})...)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", doing, err)
+	}
+	defer cl.Close()
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
+	for len(f.left) > 0 {
+		fetches := cl.PollFetches(ctx)
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("%s: no answer in %d s", doing, int(readTimeout.Seconds()))
+		}
+		if errs := fetches.Errors(); len(errs) > 0 {
+			return nil, fmt.Errorf("%s: %s: %w", doing, part{errs[0].Topic, errs[0].Partition}, errs[0].Err)
+		}
+		cl.RemoveConsumePartitions(f.take(fetches.Records()))
+	}
+	for p, times := range f.first {
+		if len(times) < 2 {
+			delete(f.first, p)
+		}
+	}
+	return f.first, nil
+}
+
+// few is what readFirst has so far: the ranges it still reads, and the first records' times.
+type few struct {
+	left  map[part]replay.Range
+	first map[part][]time.Time
+}
+
+// take adds records, each partition's in log order, and gives the partitions that are done: those with
+// fewRecords, and those at the end of their range. In a compacted log the offset End-1 can be missing.
+func (f *few) take(records []*kgo.Record) map[string][]int32 {
+	done := map[string][]int32{}
+	for _, rec := range records {
+		p := part{rec.Topic, rec.Partition}
+		r, reading := f.left[p]
+		if !reading {
+			continue
+		}
+		if rec.Offset < r.End && !rec.Attrs.IsControl() {
+			f.first[p] = append(f.first[p], rec.Timestamp)
+		}
+		if len(f.first[p]) == fewRecords || rec.Offset >= r.End-1 {
+			delete(f.left, p)
+			done[p.topic] = append(done[p.topic], p.p)
+		}
+	}
+	return done
+}

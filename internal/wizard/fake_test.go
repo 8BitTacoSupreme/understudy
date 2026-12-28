@@ -1,13 +1,31 @@
 package wizard
 
 import (
+	"context"
 	"slices"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kadm"
 
+	"github.com/8BitTacoSupreme/understudy/internal/config"
+	"github.com/8BitTacoSupreme/understudy/internal/kadmin"
 	"github.com/8BitTacoSupreme/understudy/internal/replay"
 )
+
+// fakeCluster is one broker, b1, and no topic. Its ID is MkU3.
+func fakeCluster() *cluster {
+	return &cluster{
+		id:      "MkU3",
+		brokers: []kadmin.Broker{{ID: 1, Host: "b1.example.net", Port: 9092}},
+		topics:  map[string]topic{},
+		close:   func() {},
+	}
+}
+
+// connectTo is an Options.connect that reaches c, whatever the answers were.
+func connectTo(c *cluster) func(context.Context, *config.Cluster, func(string) string) (*cluster, error) {
+	return func(context.Context, *config.Cluster, func(string) string) (*cluster, error) { return c, nil }
+}
 
 // fakeLog is a topic's partitions, each its records' stamps in log order. at answers as a broker
 // does: the first record in log order stamped at or after ms, else the end offset with -1.
