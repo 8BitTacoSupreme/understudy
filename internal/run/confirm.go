@@ -66,7 +66,12 @@ func confirm(ctx context.Context, out io.Writer, in io.Reader, key, id string, p
 // background it writes nothing but one line saying so, and only without stty tostop; it asks
 // as soon as the run is back (fg), within the same wait, and asks again if it is moved there
 // while it waits. A wait that ends in the background is no answer, and says so.
-func confirmBrokerLoss(ctx context.Context, out io.Writer, in io.Reader, key string, broker *int32, flag bool, wait time.Duration) (by, notRun string, err error) {
+//
+// left brings the line that says a broker has left while the prompt is up (watch.leaveLine), and
+// each line that takes its place. A second restart would then take two down, so it says so at once,
+// in the background too, as the run's progress lines are, and from then on the newest line is the
+// question: it never asks for a restart again.
+func confirmBrokerLoss(ctx context.Context, out io.Writer, in io.Reader, key string, broker *int32, left <-chan string, flag bool, wait time.Duration) (by, notRun string, err error) {
 	if flag {
 		return "flag", "", nil
 	}
@@ -74,7 +79,8 @@ func confirmBrokerLoss(ctx context.Context, out io.Writer, in io.Reader, key str
 	if broker != nil {
 		which = fmt.Sprintf(" (broker %d, as tests.brokerLoss.broker says)", *broker)
 	}
-	const ask = "Type broker-loss when you are about to restart it: "
+	ask := "Type broker-loss when you are about to restart it: "
+	question := fmt.Sprintf("Broker loss: restart one broker of cluster %s now%s.\nUnderstudy restarts nothing; it watches cluster metadata and measures.\n%s", key, which, ask)
 	// Any other reader (a test's) is always in the foreground.
 	foreground, tostop := func() bool { return true }, func() bool { return true }
 	if t, ok := in.(*tty); ok {
@@ -114,7 +120,7 @@ func confirmBrokerLoss(ctx context.Context, out io.Writer, in io.Reader, key str
 	for {
 		switch fg := foreground(); {
 		case fg && !asked:
-			fmt.Fprintf(out, "Broker loss: restart one broker of cluster %s now%s.\nUnderstudy restarts nothing; it watches cluster metadata and measures.\n%s", key, which, ask)
+			fmt.Fprint(out, question)
 			asked, away = true, false
 		case !fg && !away:
 			if !tostop() {
@@ -135,6 +141,10 @@ func confirmBrokerLoss(ctx context.Context, out io.Writer, in io.Reader, key str
 			fmt.Fprintln(out)
 			return "", "no answer at the prompt", nil
 		case <-poll.C:
+		case line := <-left:
+			ask = line + "\n"
+			question = "\n" + ask // the last line written may still be open
+			fmt.Fprint(out, question)
 		case a := <-answer:
 			typed := strings.TrimSpace(a.line)
 			switch {

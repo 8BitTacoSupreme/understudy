@@ -1,0 +1,245 @@
+# Mutations for understudy run [test...] (M6 6.3): a failed session's exit code, the watch on broker-loss's 1x step, test names and the flags they set, broker-loss alone with its health check, its preflight, report and rerun, the CLI and the live known answers.
+# Columns (TAB-separated): file, old, new, package[, tags[, go test args]].
+# Rows tagged integration need the 3-broker lab, UNDERSTUDY_IT_LAB3=1 and UNDERSTUDY_IT_BOOTSTRAP as make it-lab3 sets it; run them 3 times.
+
+# Task 1: a run that failed after preflight exits 1; a signal while the session opens aborts it.
+cmd/understudy/main.go	case r.Status == "failed":	case r.Status == "failed" && r.Reason == "":	./cmd/understudy/	unit	-run ^TestRunExitCodes$
+cmd/understudy/main.go	the run failed: %s\\n", r.Reason)	the run failed\\n")	./cmd/understudy/	unit	-run ^TestRunExitCodes$
+internal/run/replaymode.go	if ctx.Err() != nil {\n\t\t\tr.Status, r.Reason = "aborted"	if false {\n\t\t\tr.Status, r.Reason = "aborted"	./internal/run/	unit	-run ^TestMirrorAbortsWhenASignalComesAsTheSessionOpens$
+internal/run/replaymode.go	"stopped by signal while the session opened: "+err.Error()	err.Error()	./internal/run/	unit	-run ^TestMirrorAbortsWhenASignalComesAsTheSessionOpens$
+
+# Task 2: broker-loss's 1x step is watched until a broker leaves.
+internal/run/brokerloss.go	if ended {\n\t\treturn e.loadLost(f, err)	if ended && false {\n\t\treturn e.loadLost(f, err)	./internal/run/	unit	-run ^TestWatchBrokerLossStopsWhenTheLoadDoes$
+internal/run/brokerloss.go	withdraw()\n\t\t\t<-answered	withdraw()	./internal/run/	unit	-run ^TestWatchBrokerLossStopsWhenTheLoadDoes$
+internal/run/brokerloss.go	step <- err // for awaitStep\n\t\t\tif w.Left {	if w.Left {	./internal/run/	unit	-run ^TestWatchBrokerLossStopsWhenTheLoadDoes$
+internal/run/brokerloss.go	if w.Left {\n\t\t\t\tstep = nil	if false {\n\t\t\t\tstep = nil	./internal/run/	unit	-run ^TestWatchBrokerLossRunsOnWhenTheLoadEndsAfterTheLeave$
+internal/run/brokerloss.go	step <- err // for awaitStep\n\t\t\tif ctx.Err() != nil {	if ctx.Err() != nil {	./internal/run/	unit	-run ^TestWatchBrokerLossStopsWhenTheLoadDoes$
+internal/run/brokerloss.go	f.NotRun += ": " + err.Error()	_ = err	./internal/run/	unit	-run ^TestWatchBrokerLossStopsWhenTheLoadDoes$
+internal/run/brokerloss.go	e.logf("broker-loss: the 1x load has stopped: don't restart a broker")	// say nothing	./internal/run/	unit	-run ^TestWatchBrokerLossStopsWhenTheLoadDoes$
+internal/run/brokerloss.go	case err = <-step:\n\t\tstep <- err	case err = <-step:	./internal/run/	unit	-run ^TestWatchBrokerLossStopsWhenTheLoadDoes$
+internal/run/brokerloss.go	e.watchBrokerLoss(ctx, stepDone, polls, bl, f, w)	e.watchBrokerLoss(ctx, nil, polls, bl, f, w)	./internal/run/	unit	-run ^TestBrokerLossWithdrawsItsPromptWhenTheLoadStops$
+# Task 2: a signal ends the 1x step too; with the step's end read first, it is still a signal.
+internal/run/brokerloss.go	<-answered // so nothing is asked after loadLost's line\n\t\t\tif ctx.Err() != nil {	<-answered // so nothing is asked after loadLost's line\n\t\t\tif false {	./internal/run/	unit	-run ^TestWatchBrokerLossSignalThatEndsTheLoad$
+internal/run/brokerloss.go	step <- err // for awaitStep\n\t\t\tif ctx.Err() != nil {	step <- err // for awaitStep\n\t\t\tif false {	./internal/run/	unit	-run ^TestWatchBrokerLossSignalThatEndsTheLoad$
+
+# Task 3: the names, the flags they set, and what is refused with them.
+internal/config/config.go	on("keep-up"), on("catch-up")	t.KeepUp.Enabled, on("catch-up")	./internal/config/	unit	-run ^TestWithTests$
+internal/config/config.go	if *t.CatchUp.Enabled || *t.NoLoss.Enabled {	if *t.CatchUp.Enabled {	./internal/config/	unit	-run ^TestWithTests$
+internal/config/config.go	if *t.CatchUp.Enabled || *t.NoLoss.Enabled {	if *t.NoLoss.Enabled {	./internal/config/	unit	-run ^TestWithTests$
+internal/config/config.go	on("no-loss"), on("broker-loss")	on("no-loss"), t.BrokerLoss.Enabled	./internal/config/	unit	-run ^TestWithTests$
+internal/config/config.go	{"catch-up", t.CatchUp.Enabled}, {"broker-loss", t.BrokerLoss.Enabled}, 	{"broker-loss", t.BrokerLoss.Enabled}, {"catch-up", t.CatchUp.Enabled}, 	./internal/config/	unit	-run ^TestWithTests$
+internal/config/config.go	if x.on != nil && *x.on {	if x.on == nil || *x.on {	./internal/config/	unit	-run ^TestWithTests$
+internal/config/config.go	return c.Tests.KeepUp.Enabled == nil || *c.Tests.KeepUp.Enabled	return c.Tests.KeepUp.Enabled != nil && *c.Tests.KeepUp.Enabled	./internal/config/	unit	-run ^TestWithTests$
+internal/config/config.go	if !slices.Contains(TestNames, n) {	if false {	./internal/config/	unit	-run ^TestCheckTestNames$
+internal/config/config.go	"unknown test %q: the tests are %s", n, strings.Join(TestNames, ", ")	"unknown test %q", n	./internal/config/	unit	-run ^TestCheckTestNames$
+internal/config/config.go	id.Output = Output{}\n\treturn	id.Output, id.Tests.BrokerLoss.Enabled = Output{}, nil\n\treturn	./internal/config/	unit	-run ^TestHashCoversEachTestFlag$
+
+# Task 4: broker-loss alone, and the check at 1x that lets it ask.
+internal/config/config.go	alone := *c.Tests.BrokerLoss.Enabled && !*c.Tests.CatchUp.Enabled && !*c.Tests.NoLoss.Enabled	alone := *c.Tests.BrokerLoss.Enabled && !*c.Tests.CatchUp.Enabled	./internal/config/	unit	-run ^TestUnsupportedSelections$
+internal/config/config.go	alone := *c.Tests.BrokerLoss.Enabled && !*c.Tests.CatchUp.Enabled && !*c.Tests.NoLoss.Enabled	alone := *c.Tests.BrokerLoss.Enabled && !*c.Tests.NoLoss.Enabled	./internal/config/	unit	-run ^TestUnsupportedSelections$
+internal/config/config.go	case alone && c.Source.Mode == "mirror":	case alone:	./internal/config/	unit	-run ^TestUnsupportedSelections$
+internal/run/brokerloss.go	if f.NotRun = e.baselineHealth(ctx, s, stepDone, start, end); f.NotRun != "" {\n\t\t\treturn\n\t\t}	_ = e.baselineHealth(ctx, s, stepDone, start, end)	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
+internal/run/brokerloss.go	var judgeBaseline = judge	var judgeBaseline = func(Step, float64, lagRule) StepVerdict { return StepVerdict{Status: "pass"} }	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
+internal/run/brokerloss.go	if v.Status == "pass" {	if v.Status != "fail" {	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
+internal/run/brokerloss.go	+ v.Reasons[0]	+ v.Reasons[len(v.Reasons)-1]	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
+internal/run/brokerloss.go	stepVerdict(serr, nil, judgeBaseline(	stepVerdict(nil, serr, judgeBaseline(	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
+internal/run/brokerloss.go	end.Add(e.scrapeTimeout() + 200*time.Millisecond)	end	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
+internal/run/brokerloss.go	select {\n\tcase <-ctx.Done():\n\t\treturn ""\n\tcase <-time.After(time.Until(end.Add(	select {\n\tcase <-time.After(time.Until(end.Add(	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
+internal/run/brokerloss.go	ended, err := stepEnded(step)\n\tif ctx.Err() != nil {	ended, err := stepEnded(step)\n\tif false {	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
+internal/run/brokerloss.go	if e.r.KeepUp == nil {\n\t\t\tf.NotRun = notHealthy(	if false {\n\t\t\tf.NotRun = notHealthy(	./internal/run/	unit	-run ^TestBrokerLossAloneStopsWhenTheGroupResetFails$
+internal/run/brokerloss.go	low := 1.0 // without	low := 0.0 // without	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
+internal/run/brokerloss.go	e.r.measured(st)	// nothing	./internal/run/	unit	-run ^TestBrokerLossAloneMeasuresItsBaselineMinute$
+internal/run/brokerloss.go	WindowStart: end.Add(-e.baseline()).UTC()	WindowStart: started.UTC()	./internal/run/	unit	-run ^TestBrokerLossAloneMeasuresItsBaselineMinute$
+internal/run/brokerloss.go	r.E2E.Window, r.E2E.Seconds = st.E2E, max(0, z-a)	r.E2E.Seconds = max(0, z-a)	./internal/run/	unit	-run ^TestBrokerLossAloneMeasuresItsBaselineMinute$
+internal/run/brokerloss.go	slices.Min(slices.Collect(maps.Values(r.Preflight.RTTFloorMs)))	slices.Max(slices.Collect(maps.Values(r.Preflight.RTTFloorMs)))	./internal/run/	unit	-run ^TestBrokerLossAloneMeasuresItsBaselineMinute$
+internal/run/brokerloss.go	r.Brokers, r.Nodes, r.ObservedGroups, r.Reconcile = st.Brokers, st.Nodes, st.ObservedGroups, st.Reconcile	r.Brokers, r.Nodes, r.ObservedGroups = st.Brokers, st.Nodes, st.ObservedGroups	./internal/run/	unit	-run ^TestBrokerLossAloneMeasuresItsBaselineMinute$
+internal/run/replaymode.go	r.Notes = append(r.Notes, brokerLossAloneNote)	// no note	./internal/run/	unit	-run ^TestBrokerLossAloneMeasuresItsBaselineMinute$
+internal/run/replaymode.go	if ladder {\n\t\tr.KeepUp =	if true {\n\t\tr.KeepUp =	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
+internal/run/replaymode.go	if ladder {\n\t\tm.keepUpStopped	if m.keepUpStopped = false; true {\n\t\tm.keepUpStopped	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
+internal/run/replaymode.go	if !ladder {\n\t\t\tbl, f := e.newBrokerLoss()	if false {\n\t\t\tbl, f := e.newBrokerLoss()	./internal/run/	unit	-run ^TestBrokerLossAloneWhenTheSessionDoesNotOpen$
+internal/run/replaymode.go	f.NotRun = "the session didn't open: " + err.Error()	f.NotRun = err.Error()	./internal/run/	unit	-run ^TestBrokerLossAloneWhenTheSessionDoesNotOpen$
+internal/run/brokerloss.go	stepSweep(s.j, false)	// no sweep	./internal/run/	unit	-run ^TestBrokerLossAloneSweepsTheMatcher$
+internal/run/session.go	if r.KeepUp == nil { // no step swept	if false { // no step swept	./internal/run/	unit	-run ^TestBrokerLossAloneSweepsTheMatcher$
+# Task 4: a signal that comes as the check's wait ends is a signal, not a cluster that failed at 1x.
+internal/run/brokerloss.go	if ctx.Err() != nil { // it ends the step too	if false { // it ends the step too	./internal/run/	unit	-run ^TestBrokerLossAloneSignalIsNotAnUnhealthyCluster$
+# Task 4: the baseline is judged by the config's limits, with the lag rule off when the group is, and has a rate.
+internal/run/brokerloss.go	judgeBaseline(st, *e.cfg	judgeBaseline(st, 2**e.cfg	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
+internal/run/brokerloss.go	lagRule{On: s.group != nil	lagRule{On: true	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
+internal/run/brokerloss.go	float64(st.E2E.Records) / float64(z-a)	float64(st.E2E.Records)	./internal/run/	unit	-run ^TestBrokerLossAloneMeasuresItsBaselineMinute$
+
+# Task 4: a leave while the prompt is up is said at once, once, and only then. The last row says it in the wait, after the answer.
+internal/run/brokerloss.go	if w.Left {\n\t\t\tif line := w.leaveLine(last)	if false {\n\t\t\tif line := w.leaveLine(last)	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
+internal/run/brokerloss.go	if line := w.leaveLine(last); line != said {	if line := w.leaveLine(last); line != said || true {	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
+internal/run/brokerloss.go	if w.Left {\n\t\t\tif line := w.leaveLine(last)	if true {\n\t\t\tif line := w.leaveLine(last)	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
+internal/run/brokerloss.go	left <- line	e.logf("\\n%s", line)	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
+internal/run/confirm.go	question = "\\n" + ask	question = ask	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
+internal/run/brokerloss.go	type broker-loss if this is the restart to measure", w.Watched)	type broker-loss if this is the restart to measure", w.initial[0])	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
+internal/run/brokerloss.go	add(p)\n\t\tcase err := <-step:	add(p)\n\t\t\tif w.Left {\n\t\t\t\te.logf("broker-loss: broker %d has left", w.Watched)\n\t\t\t}\n\t\tcase err := <-step:	./internal/run/	unit	-run ^TestWatchBrokerLossSaysABrokerLeftAtThePrompt$
+# Task 4: after a leave the prompt never asks for a restart again: back from the background, after an empty line, and with the leave there to read as it starts. The last row waits for the foreground to say it.
+internal/run/confirm.go	question = "\\n" + ask // the last line written may still be open\n\t\t\tfmt.Fprint(out, question)	fmt.Fprint(out, "\\n"+ask)	./internal/run/	unit	-run ^TestWatchBrokerLossNeverAsksAgainAfterALeave$
+internal/run/confirm.go	ask = line + "\\n"	ask := line + "\\n"	./internal/run/	unit	-run ^TestWatchBrokerLossNeverAsksAgainAfterALeave$
+internal/run/brokerloss.go	left <- line	e.logf("\\n%s", line)	./internal/run/	unit	-run ^TestWatchBrokerLossNeverAsksAgainAfterALeave$/a_leave_to_read
+internal/run/confirm.go	fmt.Fprint(out, question)\n\t\tcase a := <-answer:	if foreground() {\n\t\t\t\tfmt.Fprint(out, question)\n\t\t\t}\n\t\tcase a := <-answer:	./internal/run/	unit	-run ^TestWatchBrokerLossNeverAsksAgainAfterALeave$
+
+# Task 4b: a signal that comes while the baseline is checked is a signal, whatever is read first.
+internal/run/brokerloss.go	// Read before ctx: a step that a signal ended is then always seen with the signal.\n\t_, serr := stepEnded(step)\n\tif ctx.Err() != nil { // it ends the step too, which would read as a replay error\n\t\treturn ""\n\t}	if ctx.Err() != nil {\n\t\treturn ""\n\t}\n\t_, serr := stepEnded(step)	./internal/run/	unit	-run ^TestBrokerLossAloneSignalWhileTheCheckRuns$
+# Task 4b: the leave's line asks for broker-loss only when that can measure the leave, and a leave it can't measure still gets the verdict it had.
+internal/run/brokerloss.go	case w.GoneAtStart: // first	case false: // first	./internal/run/	unit	-run ^TestWatchBrokerLossNeverAsksAgainAfterALeave$
+internal/run/brokerloss.go	case w.GoneAtStart: // first	case w.GoneAtStart && !w.WrongBroker: // first	./internal/run/	unit	-run ^TestWatchBrokerLossNeverAsksAgainAfterALeave$
+internal/run/brokerloss.go	case w.WrongBroker:	case false:	./internal/run/	unit	-run ^TestWatchBrokerLossNeverAsksAgainAfterALeave$
+internal/run/brokerloss.go	f.GoneAtStart = w.GoneAtStart	f.GoneAtStart = false	./internal/run/	unit	-run ^TestWatchBrokerLossNeverAsksAgainAfterALeave$
+internal/run/brokerloss.go	w.Watched, w.Left, w.WrongBroker, w.OtherLeft	w.Watched, w.Left, false, w.OtherLeft	./internal/run/	unit	-run ^TestWatchBrokerLossNeverAsksAgainAfterALeave$
+# Task 4b: a baseline that never ran isn't described: no note, no start and no p99 reason. After a ladder a failed reset still has both, from before the reset.
+internal/run/replaymode.go	if !r.WindowEnd.IsZero() { // set by measured	if true { // set by measured	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
+internal/run/replaymode.go	if !r.WindowEnd.IsZero() { // set by measured	if true { // set by measured	./internal/run/	unit	-run ^TestBrokerLossAloneGatedHasNoBaselineNote$
+internal/run/brokerloss.go	began := time.Now().UTC()	began := time.Now().UTC()\n\tbl.BaselineStarted = began	./internal/run/	unit	-run ^TestBrokerLossAloneStopsWhenTheGroupResetFails$
+internal/run/brokerloss.go	began := time.Now().UTC()	began := time.Now().UTC()\n\tf.Baseline = window.Value{Why: "stopped during the baseline"}	./internal/run/	unit	-run ^TestBrokerLossAloneStopsWhenTheGroupResetFails$
+internal/run/brokerloss.go	bl.BaselineStarted = began	_, bl.BaselineStarted = began, time.Now().UTC()	./internal/run/	unit	-run ^TestBrokerLossAfterALadderRunsOnWhenTheGroupResetFails$
+internal/run/brokerloss.go	f.Baseline = window.Value{Why: "stopped during the baseline"}	// no reason	./internal/run/	unit	-run ^TestBrokerLossAfterALadderRunsOnWhenTheGroupResetFails$
+# Task 4b: what a ladder run keeps: a failed reset is inconclusive, and the close doesn't sweep. And the baseline's lag is judged when the group is on.
+internal/run/brokerloss.go	if e.r.KeepUp == nil {\n\t\t\tf.NotRun = notHealthy(	if true {\n\t\t\tf.NotRun = notHealthy(	./internal/run/	unit	-run ^TestBrokerLossAfterALadderRunsOnWhenTheGroupResetFails$
+internal/run/session.go	if r.KeepUp == nil { // no step swept	if true { // no step swept	./internal/run/	unit	-run ^TestSessionCloseSweepsOnlyWithoutALadder$
+internal/run/session.go	if r.KeepUp == nil { // no step swept	if false { // no step swept	./internal/run/	unit	-run ^TestSessionCloseSweepsOnlyWithoutALadder$
+internal/run/brokerloss.go	lagRule{On: s.group != nil	lagRule{On: false	./internal/run/	unit	-run ^TestBrokerLossAloneJudgesLagWhenTheGroupIsOn$
+internal/run/brokerloss.go	lagRule{On: s.group != nil	lagRule{On: true	./internal/run/	unit	-run ^TestBrokerLossAloneJudgesLagWhenTheGroupIsOn$
+# Task 4b: WithTests gives the config flags of its own, so a copy made before keeps the file's.
+internal/config/config.go	on := func(name string) *bool { b := slices.Contains(names, name); return &b }\n\tt := &c.Tests\n\tt.KeepUp.Enabled, t.CatchUp.Enabled, t.NoLoss.Enabled, t.BrokerLoss.Enabled = on("keep-up"), on("catch-up"), on("no-loss"), on("broker-loss")	on := func(name string) bool { return slices.Contains(names, name) }\n\tt := &c.Tests\n\t*t.KeepUp.Enabled, *t.CatchUp.Enabled, *t.NoLoss.Enabled, *t.BrokerLoss.Enabled = on("keep-up"), on("catch-up"), on("no-loss"), on("broker-loss")	./internal/config/	unit	-run ^TestWithTests$
+
+# Task 6: preflight for broker-loss alone.
+internal/run/replaymode.go	w.Length > sure {	w.Length < sure {	./internal/run/	unit	-run ^TestPreflightBaseline$
+internal/run/replaymode.go	n := passes * ranges.Offsets()	n := 0 * passes	./internal/run/	unit	-run ^TestPreflightBaseline$
+internal/run/replaymode.go	at, rest := after%length, dur%length	at, rest := 0*after, dur%length	./internal/run/	unit	-run ^TestPreflightBaseline$
+internal/run/replaymode.go	parts = []loopPart{{at, length}, {0, end - length}}	parts = []loopPart{{at, length}}	./internal/run/	unit	-run ^TestPreflightBaseline$
+internal/run/replaymode.go	if n == 0 {\n\t\terr :=	if n < 0 {\n\t\terr :=	./internal/run/	unit	-run ^TestPreflightBaseline$
+internal/run/replaymode.go	min(r.End, w.End)-max(r.Start, w.Start)	r.End-r.Start+0*w.End	./internal/run/	unit	-run ^TestPreflightBaseline$
+internal/run/conditions.go	if !e.cfg.KeepUpOn() {	if false {	./internal/run/	unit	-run ^TestPreflightSkipsConditionsWithoutKeepUp$
+internal/run/brokerloss.go	if c.Alone {\n\t\t\treturn "fail"	if c.Alone {\n\t\t\treturn "warn"	./internal/run/	unit	-run ^TestBrokerLossCheck$
+internal/run/brokerloss.go	if c.Alone {	if true {	./internal/run/	unit	-run ^TestBrokerLossCheck$
+internal/window/coverage.go	"under-replicated partitions", "ISR shrinks (IsrShrinksPerSec)"}	"ISR shrinks (IsrShrinksPerSec)"}	./internal/window/	unit	-run ^TestJudgedIsWhatAStepCantPassWithout$
+internal/window/coverage.go	if slices.Contains(judged, m) {	if slices.Contains(judged, m) || true {	./internal/window/	unit	-run ^TestJudgedIsWhatAStepCantPassWithout$
+# Task 6: broker-loss alone on three brokers passes; a rerun's minute is cut to the recorded offsets at both ends and never counts below none; offsets that can't be read are an error.
+internal/run/brokerloss.go	if r := brokerLossTargetReason(c.Bootstrap, len(c.Brokers)); r != "" {	if r := brokerLossTargetReason(c.Bootstrap, len(c.Brokers)); r != "" || c.Alone {	./internal/run/	unit	-run ^TestBrokerLossCheck$
+internal/run/replaymode.go	max(r.Start, w.Start)	(r.Start + 0*w.Start)	./internal/run/	unit	-run ^TestPreflightBaseline$
+internal/run/replaymode.go	n += max(0, min(r.End, w.End)-max(r.Start, w.Start))	n += min(r.End, w.End) - max(r.Start, w.Start)	./internal/run/	unit	-run ^TestPreflightBaseline$
+internal/run/replaymode.go	e.check("baseline", "fail", "%v", err)\n\t\t\treturn err	e.check("baseline", "fail", "%v", err)\n\t\t\treturn nil	./internal/run/	unit	-run ^TestPreflightBaseline$
+# Task 7: the report and the rerun.
+internal/report/markdown.go	r.Config.Tests.Names()...	nil...	./internal/report/	unit	-run ^TestMarkdownReproducesTheTestsThatWereOn$
+internal/report/markdown.go	headline(p, r)\n\t\t}\n\t\tbrokerLossMarkdown(p, r)	headline(p, r)\n\t\t}	./internal/report/	unit	-run ^TestMarkdownBrokerLossAlone$
+internal/report/markdown.go	on != nil && !*on {	on != nil && !*on && false {	./internal/report/	unit	-run ^TestMarkdownBrokerLossAlone$
+internal/report/markdown.go	on != nil && !*on {	on == nil {	./internal/report/	unit	-run ^TestMarkdownBrokerLoss$
+internal/rerun/rerun.go	if cd := r.Config.KeepUpConditions(); r.Config.KeepUpOn() && cd	if cd := r.Config.KeepUpConditions(); cd	./internal/rerun/	unit	-run ^TestPrepareAcceptsAbortedAndFailedRuns$
+# A broker-loss alone with no measured minute has no window to describe; a run with keep-up on, and a measured one, keep theirs.
+internal/report/markdown.go	!r.Config.KeepUpOn() && r.WindowEnd.IsZero()	!r.Config.KeepUpOn() && r.WindowEnd.IsZero() && false	./internal/report/	unit	-run ^TestMarkdownBrokerLossAloneUnmeasured$
+internal/report/markdown.go	!r.Config.KeepUpOn() && r.WindowEnd.IsZero()	!r.Config.KeepUpOn()	./internal/report/	unit	-run ^TestMarkdownBrokerLossAlone$
+internal/report/markdown.go	!r.Config.KeepUpOn() && r.WindowEnd.IsZero()	r.WindowEnd.IsZero()	./internal/report/	unit	-run ^TestRebuildsSchema12FoldersByteForByte$
+internal/report/markdown.go	if !unmeasured {	if true {	./internal/report/	unit	-run ^TestMarkdownBrokerLossAloneUnmeasured$
+internal/report/markdown.go	win = length\n	_ = length\n	./internal/report/	unit	-run ^TestMarkdownBrokerLossAloneUnmeasured$
+# Task 8: the command.
+cmd/understudy/main.go	args = fs.Args()[1:]	args = nil	./cmd/understudy/	unit	-run ^TestRunTakesTestNames$
+cmd/understudy/main.go	if len(names) > 0 {\n\t\tcfg.WithTests(names)	if false {\n\t\tcfg.WithTests(names)	./cmd/understudy/	unit	-run ^TestRunTakesTestNames$
+cmd/understudy/main.go	if len(names) > 0 {\n\t\tcfg.WithTests(names)	if true {\n\t\tcfg.WithTests(names)	./cmd/understudy/	unit	-run ^TestRunTakesTestNames$
+cmd/understudy/main.go	ConfigPath: path, Tests: names}	ConfigPath: path}	./cmd/understudy/	unit	-run ^TestRunTakesTestNames$
+cmd/understudy/main.go	if err := config.CheckTestNames(names); err != nil {	if err := config.CheckTestNames(names); err != nil && false {	./cmd/understudy/	unit	-run ^(TestRunRefusesAnUnknownTest|TestUsageErrors)$
+cmd/understudy/main.go	o.ConfirmBrokerLoss = confirmTest == "broker-loss"	o.ConfirmBrokerLoss = false && confirmTest == "broker-loss"	./cmd/understudy/	unit	-run ^TestRunPassesConfirmBrokerLoss$
+cmd/understudy/main.go	(tests are named on understudy run)	(naming tests to run is not built yet)	./cmd/understudy/	unit	-run ^TestRunRefusesAnUnknownTest$
+cmd/understudy/main.go	if cfg == nil {\n\t\treturn 1	if cfg == nil {\n\t\treturn 2	./cmd/understudy/	unit	-run ^TestCommandsDefaultToUnderstudyYAML$
+cmd/understudy/main.go	strings.Join(config.TestNames, ", "))\n\t\tfs.PrintDefaults()	strings.Join(config.TestNames, ", "))	./cmd/understudy/	unit	-run ^TestRunHelpSaysWhatNamingATestDoes$
+cmd/understudy/main.go	; catch-up and no-loss bring keep-up with them	; nothing else runs	./cmd/understudy/	unit	-run ^TestRunHelpSaysWhatNamingATestDoes$
+cmd/understudy/main.go	  run       [test…] 	  run       	./cmd/understudy/	unit	-run ^TestRunHelpSaysWhatNamingATestDoes$
+cmd/understudy/main.go	if confirmTest != "" && !*cfg.Tests.BrokerLoss.Enabled {	if false {	./cmd/understudy/	unit	-run ^TestRunRefusesConfirmWithoutBrokerLoss$
+cmd/understudy/main.go	case r.KeepUp == nil && r.BrokerLoss != nil && r.BrokerLoss.Status == "not run":	case r.BrokerLoss != nil && r.BrokerLoss.Status == "not run":	./cmd/understudy/	unit	-run ^TestRunExitCodes$
+cmd/understudy/main.go	r.BrokerLoss.Status == "not run":	r.BrokerLoss.Status == "not started":	./cmd/understudy/	unit	-run ^TestRunExitCodes$
+cmd/understudy/main.go	case r.KeepUp == nil && r.BrokerLoss != nil && r.BrokerLoss.Status == "not run":	case r.KeepUp == nil && r.BrokerLoss != nil && r.BrokerLoss.Status != "pass":	./cmd/understudy/	unit	-run ^TestRunExitCodes$
+internal/run/engine.go	if n == "catch-up" || n == "no-loss" {	if n == "catch-up" {	./internal/run/	unit	-run ^TestTestsDetail$
+internal/run/engine.go	if slices.Contains(on, "keep-up") && !slices.Contains(named, "keep-up") {	if slices.Contains(on, "keep-up") {	./internal/run/	unit	-run ^TestTestsDetail$
+# Task 8: a run that failed with no keep-up section exits 1 too, a broker-loss alone that a signal ended still exits 3, and run's --cluster is its own.
+cmd/understudy/main.go	case r.Status == "failed":	case r.Status == "failed" && r.KeepUp != nil:	./cmd/understudy/	unit	-run ^TestRunExitCodes$
+cmd/understudy/main.go	case r.Status == "aborted":	case r.Status == "aborted" && r.KeepUp != nil:	./cmd/understudy/	unit	-run ^TestRunExitCodes$
+cmd/understudy/main.go	cfg := readConfig(path, cluster, stderr)	cfg := readConfig(path, "", stderr)	./cmd/understudy/	unit	-run ^TestRunPassesItsCluster$
+# Fix wave: broker-loss alone reads the cluster's metadata right before it asks: only a whole cluster is asked about, the reason says what isn't whole, and after a ladder nothing changes. The good poll is the watch's first, and failed ones are counted.
+internal/run/brokerloss.go	if e.r.KeepUp == nil && !e.clusterWhole(	if false && !e.clusterWhole(	./internal/run/	unit	-run ^TestBrokerLossAloneAsksOnlyAWholeCluster$
+internal/run/brokerloss.go	if e.r.KeepUp == nil && !e.clusterWhole(	if !e.clusterWhole(	./internal/run/	unit	-run ^TestBrokerLossWithdrawsItsPromptWhenTheLoadStops$
+internal/run/brokerloss.go	case len(gone) == 1:	case false:	./internal/run/	unit	-run ^TestBrokerLossAloneAsksOnlyAWholeCluster$
+internal/run/brokerloss.go	case len(gone) > 1:	case false:	./internal/run/	unit	-run ^TestBrokerLossAloneAsksOnlyAWholeCluster$
+internal/run/brokerloss.go	return "broker " + ids[0] + " is out of the cluster"	return "a broker is out of the cluster"	./internal/run/	unit	-run ^TestBrokerLossAloneAsksOnlyAWholeCluster$
+internal/run/brokerloss.go	case short == 1:	case false:	./internal/run/	unit	-run ^TestBrokerLossAloneAsksOnlyAWholeCluster$
+internal/run/brokerloss.go	case short > 1:	case false:	./internal/run/	unit	-run ^TestBrokerLossAloneAsksOnlyAWholeCluster$
+internal/run/brokerloss.go	if p.Err == nil {\n\t\t\tif f.NotRun = w.notWhole(p)	if true {\n\t\t\tif f.NotRun = w.notWhole(p)	./internal/run/	unit	-run ^TestBrokerLossAloneAsksOnlyAWholeCluster$
+internal/run/brokerloss.go	if p.At.Sub(began) >= maxPollGap {	if p.At.Sub(began) >= 2*maxPollGap {	./internal/run/	unit	-run ^TestBrokerLossAloneAsksOnlyAWholeCluster$
+internal/run/brokerloss.go	succeeded in %s: %v", Span(maxPollGap), p.Err)	succeeded in %s: %v", Span(maxPollGap), "unknown")	./internal/run/	unit	-run ^TestBrokerLossAloneAsksOnlyAWholeCluster$
+internal/run/brokerloss.go	w.add(p) // only counted	// not counted	./internal/run/	unit	-run ^TestBrokerLossAloneAsksOnlyAWholeCluster$
+internal/run/brokerloss.go	w.add(p)\n\t\t\treturn true	return true	./internal/run/	unit	-run ^TestBrokerLossAloneThroughARestart$
+internal/run/brokerloss.go	case <-ctx.Done():\n\t\tcase err := <-step:\n\t\t\tstep <- err // for mayAsk	case err := <-step:\n\t\t\tstep <- err // for mayAsk	./internal/run/	unit	-run ^TestClusterWholeEndsOnASignal$
+internal/run/brokerloss.go	case err := <-step:\n\t\t\tstep <- err // for mayAsk\n	// the step isn't read\n	./internal/run/	unit	-run ^TestBrokerLossAloneAsksOnlyAWholeCluster$
+internal/run/brokerloss.go	step <- err // for mayAsk	_ = err	./internal/run/	unit	-run ^TestClusterWholePutsTheStepsEndBack$
+# Fix wave: a signal between the reads of ctx and of the step's end, right before anything is asked, is a signal.
+internal/run/brokerloss.go	ended, err := stepEnded(step)\n\tif ctx.Err() != nil {\n\t\tf.Signal = true\n\t\treturn false\n\t}\n	if ctx.Err() != nil {\n\t\tf.Signal = true\n\t\treturn false\n\t}\n\tended, err := stepEnded(step)\n	./internal/run/	unit	-run ^TestWatchBrokerLossSignalBetweenItsReads$
+# Fix wave: the leave's line is worked out on every poll and said again when it changes. A line not read yet is replaced. Two brokers out, and a metadata gap, open or over, can't be measured.
+internal/run/brokerloss.go	line != said {	said == "" {	./internal/run/	unit	-run ^TestWatchBrokerLossSaysWhenALeaveCantBeMeasured$
+internal/run/brokerloss.go	case len(w.OtherLeft) > 0, max(w.LongestGap, last.Sub(w.lastGood)) > maxPollGap:	case max(w.LongestGap, last.Sub(w.lastGood)) > maxPollGap:	./internal/run/	unit	-run ^TestWatchBrokerLossSaysWhenALeaveCantBeMeasured$
+internal/run/brokerloss.go	case len(w.OtherLeft) > 0, max(w.LongestGap, last.Sub(w.lastGood)) > maxPollGap:	case len(w.OtherLeft) > 0, w.LongestGap > maxPollGap:	./internal/run/	unit	-run ^TestWatchBrokerLossSaysWhenALeaveCantBeMeasured$
+internal/run/brokerloss.go	case len(w.OtherLeft) > 0, max(w.LongestGap, last.Sub(w.lastGood)) > maxPollGap:	case len(w.OtherLeft) > 0, last.Sub(w.lastGood) > maxPollGap:	./internal/run/	unit	-run ^TestWatchBrokerLossSaysWhenALeaveCantBeMeasured$
+internal/run/brokerloss.go	select {\n\t\t\t\tcase <-left: // not read yet, and no longer true\n\t\t\t\tdefault:\n\t\t\t\t}\n\t\t\t\tleft <- line // never blocks: only this loop sends	select {\n\t\t\t\tcase left <- line:\n\t\t\t\tdefault:\n\t\t\t\t}	./internal/run/	unit	-run ^TestWatchBrokerLossSaysWhenALeaveCantBeMeasured$
+# Fix wave: a prompt that ends unconfirmed says that a broker was out, only when one was; with one out, the run doesn't say that it waits for one to leave; and a signal while a not-run broker-loss waits for stuck sends is a signal.
+internal/run/brokerloss.go	if w.Left {\n\t\t\tf.NotRun += 	if false {\n\t\t\tf.NotRun += 	./internal/run/	unit	-run ^TestWatchBrokerLossSaysWhenALeaveCantBeMeasured$
+internal/run/brokerloss.go	if w.Left {\n\t\t\tf.NotRun += 	if true {\n\t\t\tf.NotRun += 	./internal/run/	unit	-run ^TestWatchBrokerLossDeclined$
+internal/run/brokerloss.go	if !w.Left {\n\t\te.logf("broker-loss: waiting up to	if true {\n\t\te.logf("broker-loss: waiting up to	./internal/run/	unit	-run ^TestWatchBrokerLossLeaveBeforeTheConfirmation$
+internal/run/brokerloss.go	if !w.Left {\n\t\te.logf("broker-loss: waiting up to	if false {\n\t\te.logf("broker-loss: waiting up to	./internal/run/	unit	-run ^TestBrokerLossAloneAsksOnlyAWholeCluster$
+internal/run/brokerloss.go	return f.Signal || ctx.Err() != nil	return f.Signal	./internal/run/	unit	-run ^TestBrokerLossSignalWhileStuckSendsHoldANotRun$
+# Fix wave: a load that dies after the leave is no pass, and the load is a steady 1x that is planned to outlast every wait.
+internal/run/brokerloss.go	f.Err = "replay error during broker-loss: " + err.Error()	_ = err	./internal/run/	unit	-run ^TestBrokerLossAloneThroughARestart$
+internal/run/brokerloss.go	s.rp.StepUntil(ctx, until, 1, length+	s.rp.StepUntil(ctx, until, 2, length+	./internal/run/	unit	-run ^TestBrokerLossAloneLoadIsSteadyAndLongEnough$
+internal/run/brokerloss.go	length+brokerLossAnswerWait+e.leaveWait()+	length+e.leaveWait()+	./internal/run/	unit	-run ^TestBrokerLossAloneLoadIsSteadyAndLongEnough$
+internal/run/brokerloss.go	length+brokerLossAnswerWait+e.leaveWait()+	length+brokerLossAnswerWait+	./internal/run/	unit	-run ^TestBrokerLossAloneLoadIsSteadyAndLongEnough$
+internal/run/brokerloss.go	length+brokerLossAnswerWait+e.leaveWait()+	brokerLossAnswerWait+e.leaveWait()+	./internal/run/	unit	-run ^TestBrokerLossAloneLoadIsSteadyAndLongEnough$
+internal/run/brokerloss.go	+f.Limit+e.interval()+	+e.interval()+	./internal/run/	unit	-run ^TestBrokerLossAloneLoadIsSteadyAndLongEnough$
+# Fix wave: what the check, the refusals, preflight and the note say.
+internal/run/brokerloss.go	if v.Status == "fail" {	if v.Status != "" {	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
+internal/run/brokerloss.go	if v.Status == "fail" {	if false {	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
+internal/run/brokerloss.go	or, on a run, leave broker-loss out (don't name it, or set enabled: false)	or set tests.brokerLoss.enabled: false	./internal/run/	unit	-run ^TestBrokerLossCheck$
+internal/run/noloss.go	stop it, or, on a run, leave no-loss out (don't name it, or set enabled: false)	stop it, or set tests.noLoss.enabled: false to run anyway	./internal/run/	unit	-run ^TestEndsMoved$
+internal/run/replaymode.go	(a new run can start its window at the peak)	(start the window at the peak)	./internal/run/	unit	-run ^TestPreflightBaseline$
+internal/run/replaymode.go	"Broker-loss was the only test on, so there was no keep-up ladder: 	"Broker-loss ran alone, with no keep-up ladder: 	./internal/run/	unit	-run ^TestBrokerLossAloneNote$
+internal/run/replaymode.go	the run asks for the restart only if that minute passes the checks	it had to pass the checks	./internal/run/	unit	-run ^TestBrokerLossAloneNote$
+internal/run/replaymode.go	 Where the Broker loss section has a table, its baseline and peak are the worst single second's p99, so they differ from the whole minute's p99. E2E is	 E2E is	./internal/run/	unit	-run ^TestBrokerLossAloneNote$
+internal/run/engine.go	"tests on: "	"this run does "	./internal/run/	unit	-run ^TestTestsDetail$
+internal/run/replaymode.go	which the check at 1× judges: no run could pass it	which broker-loss is judged on: no run could pass its check at 1×	./internal/run/	unit	-run ^TestPreflightBaseline$
+internal/run/replaymode.go	which the check at 1× judges; the window averages	which broker-loss is judged on; the window averages	./internal/run/	unit	-run ^TestPreflightBaseline$
+internal/run/replaymode.go	if r > 0 && r < 0.05 {	if false {	./internal/run/	unit	-run ^TestPreflightBaseline$
+internal/run/replaymode.go	if r > 0 && r < 0.05 {	if r < 0.05 {	./internal/run/	unit	-run ^TestRecordRate$
+internal/run/replaymode.go	if r > 0 && r < 0.05 {	if r > 0 && r <= 0.05 {	./internal/run/	unit	-run ^TestRecordRate$
+internal/run/engine.go	if id != "" {	if true {	./internal/run/	unit	-run ^TestLackDetail$
+# Fix wave: the measured minute has its brokers, nodes and observed groups, and preflight counts a window's whole passes and the remainder.
+internal/run/brokerloss.go	r.Reconcile = st.Brokers, st.Nodes, st.ObservedGroups, 	r.Reconcile = nil, st.Nodes, st.ObservedGroups, 	./internal/run/	unit	-run ^TestMeasuredPutsTheWholeStepOnTheResult$
+internal/run/brokerloss.go	r.Reconcile = st.Brokers, st.Nodes, st.ObservedGroups, 	r.Reconcile = st.Brokers, nil, st.ObservedGroups, 	./internal/run/	unit	-run ^TestMeasuredPutsTheWholeStepOnTheResult$
+internal/run/brokerloss.go	r.Reconcile = st.Brokers, st.Nodes, st.ObservedGroups, 	r.Reconcile = st.Brokers, st.Nodes, nil, 	./internal/run/	unit	-run ^TestMeasuredPutsTheWholeStepOnTheResult$
+internal/run/replaymode.go	return int64(dur / length), parts	if rest > 0 {\n\t\treturn 0, parts\n\t}\n\treturn int64(dur / length), parts	./internal/run/	unit	-run ^TestPreflightBaseline$
+# Fix wave: validate says when broker-loss runs alone, in place of the ladder and of the events at its multiples, and only then.
+cmd/understudy/main.go	if alone { // no ladder	if false { // no ladder	./cmd/understudy/	unit	-run ^TestValidateSaysWhenBrokerLossRunsAlone$
+cmd/understudy/main.go	!alone && cd != nil	cd != nil	./cmd/understudy/	unit	-run ^TestValidateSaysWhenBrokerLossRunsAlone$
+cmd/understudy/main.go	alone := !cfg.KeepUpOn() && *cfg.Tests.BrokerLoss.Enabled	alone := *cfg.Tests.BrokerLoss.Enabled	./cmd/understudy/	unit	-run ^TestValidateSaysWhenBrokerLossRunsAlone$
+cmd/understudy/main.go	alone := !cfg.KeepUpOn() && *cfg.Tests.BrokerLoss.Enabled	alone := !cfg.KeepUpOn()	./cmd/understudy/	unit	-run ^TestValidateSaysWhenBrokerLossRunsAlone$
+# Fix wave: the refusals' advice also works once a test is named, and --confirm's value is checked before the file is read.
+cmd/understudy/main.go	name broker-loss too, or, with no test named, enable it in the file	name it (understudy run broker-loss --confirm broker-loss), or enable it in the file	./cmd/understudy/	unit	-run ^TestRunRefusesConfirmWithoutBrokerLoss$
+internal/config/config.go	name keep-up too, or, with no test named, set enabled: true	name keep-up too, or set enabled: true	./internal/config/	unit	-run ^TestUnsupportedSelections$
+cmd/understudy/main.go	if !checkConfirm("run", confirmTest, stderr) {\n\t\treturn 2\n\t}\n\tcfg := readConfig(path, cluster, stderr)\n\tif cfg == nil {\n\t\treturn 1\n\t}	cfg := readConfig(path, cluster, stderr)\n\tif cfg == nil {\n\t\treturn 1\n\t}\n\tif !checkConfirm("run", confirmTest, stderr) {\n\t\treturn 2\n\t}	./cmd/understudy/	unit	-run ^TestRunChecksConfirmBeforeItReadsTheFile$
+# Fix wave: the report's no-loss clause follows no-loss's own flag, an unmeasured run says so under Gaps, only broker-loss alone does, and with no broker gone nobody is said to have restarted one.
+internal/report/markdown.go	on != nil && !*on {	on != nil {	./internal/report/	unit	-run ^TestMarkdownBrokerLossNoLossClause$
+internal/report/markdown.go	if on := r.Config.Tests.NoLoss.Enabled; on	if on := r.Config.Tests.KeepUp.Enabled; on	./internal/report/	unit	-run ^TestMarkdownBrokerLossNoLossClause$
+internal/report/markdown.go	case unmeasured:	case false:	./internal/report/	unit	-run ^TestMarkdownBrokerLossAloneUnmeasured$
+internal/report/markdown.go	case unmeasured:	case r.WindowEnd.IsZero():	./internal/report/	unit	-run ^TestRebuildsSchema12FoldersByteForByte$
+internal/report/markdown.go	if bl.LeftBroker == nil {	if false {	./internal/report/	unit	-run ^TestMarkdownBrokerLoss$
+internal/report/markdown.go	if bl.LeftBroker == nil {	if true {	./internal/report/	unit	-run ^TestMarkdownBrokerLoss$
+# Task 9: live, on the 3-broker lab.
+internal/run/brokerloss.go	if f.NotRun = e.baselineHealth(ctx, s, stepDone, start, end); f.NotRun != "" {\n\t\t\treturn\n\t\t}	_ = e.baselineHealth(ctx, s, stepDone, start, end)	./internal/run/	integration	-run ^TestLab3BrokerLossAloneNotRunWhenTheBaselineFails$
+internal/run/engine.go	if len(e.o.Tests) > 0 {	if false {	./internal/run/	integration	-run ^TestLab3BrokerLossAlone$
+internal/run/engine.go	e.check("tests", "pass", 	defer e.check("tests", "pass", 	./internal/run/	integration	-run ^TestLab3BrokerLossAlone$
+internal/run/brokerloss.go	r.Brokers, r.Nodes, r.ObservedGroups, r.Reconcile = st.Brokers, 	r.Brokers, r.Nodes, r.ObservedGroups, r.Reconcile = nil, 	./internal/run/	integration	-run ^TestLab3BrokerLossAlone$
+internal/run/engine.go	case alone && len(lack) > 0:	case len(lack) > 99:	./internal/run/	integration	-run ^TestLab3BrokerLossAlonePreflight$
+internal/run/engine.go	case alone && len(lack) > 0:	case len(lack) > 0:	./internal/run/	integration	-run ^TestLab3BrokerLossAlonePreflight$
+internal/run/engine.go	if len(blind) > 0 {	if false {	./internal/run/	integration	-run ^TestLab3BrokerLossAlonePreflight$
+internal/run/replaymode.go	if !cfg.KeepUpOn() {\n\t\terr := e.preflightBaseline(	if false {\n\t\terr := e.preflightBaseline(	./internal/run/	integration	-run ^TestLab3BrokerLossAlonePreflight$
+internal/run/replaymode.go	if !cfg.KeepUpOn() {\n\t\terr := e.preflightBaseline(	if true {\n\t\terr := e.preflightBaseline(	./internal/run/	integration	-run ^TestLab3BrokerLossAlonePreflight$
+# Fix wave: live, the load is 1x, and the quota's verdict is a real fail.
+internal/run/brokerloss.go	s.rp.StepUntil(ctx, until, 1, length+	s.rp.StepUntil(ctx, until, 2, length+	./internal/run/	integration	-run ^TestLab3BrokerLossAlone$
+internal/run/brokerloss.go	if v.Status == "fail" {	if false {	./internal/run/	integration	-run ^TestLab3BrokerLossAloneNotRunWhenTheBaselineFails$

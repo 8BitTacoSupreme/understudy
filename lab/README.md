@@ -75,5 +75,5 @@ The same thing happens on any real broker host where the exporter is attached th
 ```bash
 make it          # seeds Java-produced batches (lab/seed-java-batches.sh), then runs the -tags integration tests natively
 make it-s390x    # the same tests under s390x qemu, from inside the lab network
-make it-lab3     # broker-loss's live tests (TestLab3*): each restarts or stops broker-2 and waits for full ISR, about 6 min
+make it-lab3     # broker-loss's live tests and shadow's rack tests (TestLab3*): three restart or stop broker-2 and wait for full ISR, about 8 min
 ```

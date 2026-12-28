@@ -2,6 +2,7 @@ package window
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/8BitTacoSupreme/understudy/internal/scrape"
 )
@@ -35,6 +36,20 @@ var brokerSeries = []expected{
 	{"broker id (app-info)", appInfo, nil},
 	{"GC time (jvm_gc_collection_seconds)", gcSeconds, nil},
 	{"JVM version (jvm_runtime_info)", jvmInfo, nil},
+}
+
+// judged are the brokerSeries a step is judged by: with one of them unknown, no step passes.
+var judged = []string{"request-handler idle (RequestHandlerAvgIdlePercent)", "under-replicated partitions", "ISR shrinks (IsrShrinksPerSec)"}
+
+// Judged is what of missing (BrokerCoverage's) keeps a step from passing.
+func Judged(missing []string) []string {
+	var out []string
+	for _, m := range missing {
+		if slices.Contains(judged, m) {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 // BrokerCoverage lists which expected broker series a scrape has and which it lacks,

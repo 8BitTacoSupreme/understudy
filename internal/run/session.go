@@ -57,6 +57,9 @@ var newProducer = replay.NewProducer
 // groupStartWait bounds StartGroup: every replayAs partition assigned, every member joined.
 const groupStartWait = 60 * time.Second
 
+// openSession is engine.openSession: a test replaces it to run mirror on a session of its own.
+var openSession = (*engine).openSession
+
 // openSession starts the observer at the replayAs topics' current end, before anything is
 // sent, with Understudy's consumer group committed at that same end, then the producer, the
 // replayer and the scraper.
@@ -173,8 +176,10 @@ func (s *session) close(r *Result) {
 	if s.adm != nil {
 		s.adm.Close()
 	}
-	if err := s.prod.Close(10 * time.Second); err != nil {
-		r.Notes = append(r.Notes, "producer close: "+err.Error())
+	if s.prod != nil {
+		if err := s.prod.Close(10 * time.Second); err != nil {
+			r.Notes = append(r.Notes, "producer close: "+err.Error())
+		}
 	}
 	if s.tail != nil {
 		s.tail.Close()
@@ -187,6 +192,9 @@ func (s *session) close(r *Result) {
 	s.stopObserver()
 	s.owg.Wait()
 
+	if r.KeepUp == nil { // no step swept: baselineHealth did last, up to a whole broker-loss ago
+		stepSweep(s.j, false)
+	}
 	r.Replay.Foreign, r.Replay.Missed = s.j.Totals()
 	r.Replay.Impossible = s.j.Impossible()
 	if r.Replay.Foreign > 0 {

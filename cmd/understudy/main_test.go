@@ -571,7 +571,7 @@ func TestVersionNamesTargetPlatform(t *testing.T) {
 }
 
 func TestUsageErrors(t *testing.T) {
-	for _, args := range [][]string{{"run", "--bogus"}, {"run", "keep-up"}, {"validate", "-c"}, {"preflight", "--test", "x.yaml"},
+	for _, args := range [][]string{{"run", "--bogus"}, {"run", "brokerloss"}, {"validate", "-c"}, {"preflight", "--test", "x.yaml"},
 		// Only run sends load, so only run takes --confirm-target.
 		{"run", "--confirm-target"}, {"preflight", "--confirm-target=lab"}, {"validate", "--confirm-target", "lab"}} {
 		var out, errOut bytes.Buffer
@@ -622,7 +622,7 @@ func TestRunPassesConfirmBrokerLoss(t *testing.T) {
 	t.Setenv("UNDERSTUDY_WINDOW_FROM", "2026-12-05T10:00:00Z")
 	t.Setenv("UNDERSTUDY_WINDOW_TO", "2026-12-05T10:03:00Z")
 	var out, errOut bytes.Buffer
-	code := run([]string{"run", "-c", "../../lab/m2-keepup.yaml", "--confirm", "broker-loss"}, &out, &errOut)
+	code := run([]string{"run", "-c", "../../lab/m4-brokerloss.yaml", "--confirm", "broker-loss"}, &out, &errOut)
 	if code != 1 || !got.ConfirmBrokerLoss || !strings.Contains(errOut.String(), "stopped by the test") {
 		t.Errorf("run --confirm broker-loss: exit %d, Options.ConfirmBrokerLoss %v, stderr %q", code, got.ConfirmBrokerLoss, errOut.String())
 	}
@@ -641,6 +641,16 @@ func TestRunConfirmTakesOnlyBrokerLoss(t *testing.T) {
 	code := run([]string{"run", "-c", "../../lab/m2-keepup.yaml", "--confirm", "keep-up"}, &out, &errOut)
 	if code != 2 || called || !strings.Contains(errOut.String(), "understudy run: --confirm takes only broker-loss") {
 		t.Errorf("run --confirm keep-up: exit %d, executed %v, stderr %q", code, called, errOut.String())
+	}
+}
+
+// --confirm's value is checked before the config file is read: this one doesn't exist, and
+// reading it first would exit 1 for the file.
+func TestRunChecksConfirmBeforeItReadsTheFile(t *testing.T) {
+	var out, errOut bytes.Buffer
+	code := run([]string{"run", "--confirm", "keep-up", "-c", filepath.Join(t.TempDir(), "gone.yaml")}, &out, &errOut)
+	if want := "understudy run: --confirm takes only broker-loss\n"; code != 2 || out.Len() != 0 || errOut.String() != want {
+		t.Errorf("run --confirm keep-up on a missing file: exit %d, stdout %q, stderr %q; want 2, nothing and %q", code, out.String(), errOut.String(), want)
 	}
 }
 
@@ -719,6 +729,155 @@ func TestRunExitsZeroWhenBrokerLossFails(t *testing.T) {
 	}
 }
 
+// labWindow sets the two variables lab/m2-keepup.yaml reads its window from.
+func labWindow(t *testing.T) {
+	t.Helper()
+	t.Setenv("UNDERSTUDY_WINDOW_FROM", "2026-12-05T10:00:00Z")
+	t.Setenv("UNDERSTUDY_WINDOW_TO", "2026-12-05T10:03:00Z")
+}
+
+// How a run ends sets its exit code and what stderr says; the results folder is written
+// either way. A run that failed after preflight (its session, or observe's lag sampler,
+// didn't open) returns no error, so only its status can say it measured nothing. Broker-loss
+// that didn't run measured nothing when it was the only test: with a ladder there is a result.
+func TestRunExitCodes(t *testing.T) {
+	brokerLoss := func(status string) *zrun.BrokerLoss { return &zrun.BrokerLoss{Status: status, Verdict: "v"} }
+	for _, c := range []struct {
+		name string
+		r    zrun.Result
+		code int
+		says string
+	}{
+		{"failed", zrun.Result{Status: "failed", Reason: "end offsets of [t]: refused", KeepUp: &zrun.KeepUp{}}, 1,
+			"understudy: the run failed: end offsets of [t]: refused\n"},
+		{"failed with no keep-up", zrun.Result{Status: "failed", Reason: "lag sampler: refused"}, 1,
+			"understudy: the run failed: lag sampler: refused\n"},
+		{"broker-loss alone, not run", zrun.Result{Status: "complete", BrokerLoss: brokerLoss("not run")}, 1, ""},
+		{"broker-loss alone, failed", zrun.Result{Status: "complete", BrokerLoss: brokerLoss("fail")}, 0, ""},
+		{"broker-loss after a ladder, not run", zrun.Result{Status: "complete", KeepUp: &zrun.KeepUp{Verdict: "k"}, BrokerLoss: brokerLoss("not run")}, 0, ""},
+		{"broker-loss alone, not run for a signal", zrun.Result{Status: "aborted", BrokerLoss: brokerLoss("not run")}, 3, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			execute = func(_ context.Context, o zrun.Options) (*zrun.Result, error) {
+				o.Config.Output.Dir = dir
+				r := c.r
+				r.RunID, r.Config = "r1", o.Config
+				return &r, nil
+			}
+			t.Cleanup(func() { execute = zrun.Execute })
+			labWindow(t)
+			var out, errOut bytes.Buffer
+			if code := run([]string{"run", "-c", "../../lab/m2-keepup.yaml"}, &out, &errOut); code != c.code || errOut.String() != c.says {
+				t.Errorf("exit %d, stderr %q; want %d, stderr %q", code, errOut.String(), c.code, c.says)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "r1", "run.json")); err != nil {
+				t.Errorf("run.json was not written: %v", err)
+			}
+		})
+	}
+}
+
+const runUsage = "usage: understudy run [test…] [-c FILE] [--cluster NAME] [--confirm-target NAME] [--confirm broker-loss]\n"
+
+// run takes test names before, between and after its flags (D1). The tests named are the only
+// ones on, whatever the file enables; with none named, the file's flags stand (D2).
+func TestRunTakesTestNames(t *testing.T) {
+	labWindow(t)
+	const file = "../../lab/m2-keepup.yaml" // keep-up and no-loss are on in it
+	for _, c := range []struct{ args, named, on string }{
+		{"-c " + file, "", "keep-up no-loss"},
+		{"broker-loss -c " + file, "broker-loss", "broker-loss"},
+		{"-c " + file + " broker-loss", "broker-loss", "broker-loss"},
+		{"no-loss -c " + file + " broker-loss --cluster laptop-docker keep-up", "no-loss broker-loss keep-up", "keep-up broker-loss no-loss"},
+		{"catch-up catch-up --config=" + file, "catch-up catch-up", "keep-up catch-up"},
+		// --confirm takes the word after it, so this names broker-loss once.
+		{"--confirm broker-loss broker-loss -c " + file, "broker-loss", "broker-loss"},
+		{"-c " + file + " -- keep-up", "keep-up", "keep-up"},
+	} {
+		got, calls := seen(t)
+		var out, errOut bytes.Buffer
+		run(append([]string{"run"}, strings.Fields(c.args)...), &out, &errOut)
+		if *calls != 1 {
+			t.Errorf("run %s: execute called %d times, stderr %q; want it to reach execute once", c.args, *calls, errOut.String())
+			continue
+		}
+		named, on := strings.Join(got.Tests, " "), strings.Join(got.Config.Tests.Names(), " ")
+		if named != c.named || on != c.on || got.ConfigPath != file {
+			t.Errorf("run %s: named %q, on %q, config path %q; want %q, %q, %q", c.args, named, on, got.ConfigPath, c.named, c.on, file)
+		}
+	}
+}
+
+// run's --cluster picks the target: dropped, the load would go to the cluster the file names.
+func TestRunPassesItsCluster(t *testing.T) {
+	_, cfg := rerunFolder(t)
+	got, calls := seen(t)
+	var out, errOut bytes.Buffer
+	run([]string{"run", "keep-up", "-c", cfg, "--cluster", "lab2"}, &out, &errOut)
+	if *calls != 1 || got.Config.Target.Cluster != "lab2" {
+		t.Errorf("run keep-up --cluster lab2: execute called %d times, options %+v, stderr %q; want target lab2", *calls, *got, errOut.String())
+	}
+}
+
+// An unknown test is a usage error, found before the config file is read: this one doesn't
+// exist. preflight and validate take no test names.
+func TestRunRefusesAnUnknownTest(t *testing.T) {
+	_, calls := seen(t)
+	for _, c := range []struct {
+		args []string
+		says string
+	}{
+		{[]string{"run", "keep-up", "-c", filepath.Join(t.TempDir(), "gone.yaml"), "brokerloss"},
+			`understudy run: unknown test "brokerloss": the tests are keep-up, catch-up, no-loss, broker-loss` + "\n" + runUsage},
+		{[]string{"preflight", "keep-up"}, `understudy preflight: unexpected argument "keep-up" (tests are named on understudy run)` + "\n"},
+		{[]string{"validate", "keep-up"}, `understudy validate: unexpected argument "keep-up" (tests are named on understudy run)` + "\n"},
+	} {
+		var out, errOut bytes.Buffer
+		if code := run(c.args, &out, &errOut); code != 2 || out.Len() != 0 || errOut.String() != c.says {
+			t.Errorf("run(%q): exit %d, stdout %q, stderr %q; want 2, nothing and %q", c.args, code, out.String(), errOut.String(), c.says)
+		}
+	}
+	if *calls != 0 {
+		t.Errorf("execute was called %d times, want none", *calls)
+	}
+}
+
+func TestRunHelpSaysWhatNamingATestDoes(t *testing.T) {
+	var out, errOut bytes.Buffer
+	code := run([]string{"run", "-h"}, &out, &errOut)
+	want := runUsage + "Naming tests (keep-up, catch-up, no-loss, broker-loss) runs only those, whatever the file enables; catch-up and no-loss bring keep-up with them.\n" +
+		"  -c string\n"
+	if code != 2 || out.Len() != 0 || !strings.HasPrefix(errOut.String(), want) || !strings.Contains(errOut.String(), "\n  -confirm string\n") {
+		t.Errorf("run -h: exit %d, stdout %q, stderr\n%s\nwant 2, nothing, -confirm, and it to start with\n%s", code, out.String(), errOut.String(), want)
+	}
+	out.Reset()
+	run([]string{"help"}, &out, &errOut)
+	if line := "\n  run       [test…] [-c FILE] "; !strings.Contains(out.String(), line) {
+		t.Errorf("help: no %q in\n%s", line, out.String())
+	}
+}
+
+// --confirm broker-loss on a run that won't do broker-loss is refused (D5). Ignored, it would
+// cost hours of ladder with no broker-loss after it. The advice fits both runs below: a name
+// wins over the file, so enabling broker-loss there helps only a run that names no test.
+func TestRunRefusesConfirmWithoutBrokerLoss(t *testing.T) {
+	labWindow(t)
+	const want = "understudy run: --confirm broker-loss, but this run won't do broker-loss: name broker-loss too, or, with no test named, enable it in the file\n"
+	for _, args := range []string{
+		"-c ../../lab/m2-keepup.yaml",             // off in the file
+		"keep-up -c ../../lab/m4-brokerloss.yaml", // on in the file, but not named
+	} {
+		_, calls := seen(t)
+		var out, errOut bytes.Buffer
+		code := run(append([]string{"run", "--confirm", "broker-loss"}, strings.Fields(args)...), &out, &errOut)
+		if code != 2 || out.Len() != 0 || errOut.String() != want || *calls != 0 {
+			t.Errorf("run --confirm broker-loss %s: exit %d, stdout %q, stderr %q, execute called %d times; want 2, nothing, %q and none",
+				args, code, out.String(), errOut.String(), *calls, want)
+		}
+	}
+}
+
 // validate prints one line for the test and one for the cluster, each with its hash.
 func validateLines(t *testing.T, args ...string) (test, cluster string) {
 	t.Helper()
@@ -774,6 +933,53 @@ func TestValidatePrintsEachEventInStepTime(t *testing.T) {
 	const want = "event    events[0]: pause at 30s for 10s of step time: holds 10s of the recorded window at 1x, 20s at 2x, 30s at 3x, 50s at 5x"
 	if !strings.Contains(out.String(), "\n"+want+"\n") {
 		t.Errorf("validate (exit %d): stdout\n%s\nwant the line\n%s\nstderr %q", code, out.String(), want, errOut.String())
+	}
+}
+
+// With keep-up off and broker-loss on there is no ladder: validate says so in its place, and
+// prints nothing about the events at each multiple. Any other file prints both, also one with
+// neither test on, which no run takes.
+func TestValidateSaysWhenBrokerLossRunsAlone(t *testing.T) {
+	labWindow(t)
+	b, err := os.ReadFile("../../lab/m2-keepup.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const ladder = "keep-up [1 2 3 5] × 5 min after 1 min warmup"
+	for _, c := range []struct {
+		keepUp, brokerLoss string
+		plan               string
+		events, code       int
+	}{
+		{"false", "true", "broker-loss alone at 1×, after 1 min warmup", 0, 0},
+		{"true", "true", ladder, 1, 0},
+		{"false", "false", ladder, 1, 1},
+	} {
+		body := string(b)
+		for _, r := range [][2]string{
+			{"    loop: true\n", "    loop: true\n    events:\n      - at: 30s\n        pause: 10s\n"},
+			{"  keepUp:\n", "  keepUp:\n    enabled: " + c.keepUp + "\n"},
+			{"  noLoss:\n    enabled: true\n", "  noLoss:\n    enabled: false\n  brokerLoss:\n    enabled: " + c.brokerLoss + "\n"},
+		} {
+			if n := strings.Count(body, r[0]); n != 1 {
+				t.Fatalf("fixture edit: %q occurs %d times in lab/m2-keepup.yaml, need exactly 1", r[0], n)
+			}
+			body = strings.Replace(body, r[0], r[1], 1)
+		}
+		path := filepath.Join(t.TempDir(), "alone.yaml")
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var out, errOut bytes.Buffer
+		code := run([]string{"validate", "-c", path}, &out, &errOut)
+		test, rest, _ := strings.Cut(out.String(), "\n")
+		if want := "  m2-keepup (mirror, topics [understudy.m1.datagen], " + c.plan + ")"; code != c.code || !strings.HasSuffix(test, want) {
+			t.Errorf("keep-up %s, broker-loss %s: validate exits %d, stderr %q, and its test line is\n%s\nwant %d, and it to end\n%s",
+				c.keepUp, c.brokerLoss, code, errOut.String(), test, c.code, want)
+		}
+		if n := strings.Count(rest, "\nevent "); n != c.events {
+			t.Errorf("keep-up %s, broker-loss %s: validate prints %d event lines, want %d:\n%s", c.keepUp, c.brokerLoss, n, c.events, out.String())
+		}
 	}
 }
 

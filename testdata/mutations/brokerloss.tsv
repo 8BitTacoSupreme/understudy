@@ -99,10 +99,10 @@ internal/run/replaymode.go	t.Before(cmp.Or(bl.TailStarted, bl.EndedAt))	t.Before
 internal/run/replaymode.go	t.Before(cmp.Or(bl.LeftAt, bl.EndedAt))	t.Before(bl.LeftAt)	./internal/run/	unit	-run TestStepPhaseLabelsBrokerLoss
 # Task 5a-3: engine.brokerLoss's gate, the prompt, wait and event on a feed of polls, the event window's facts, and the result.
 # The rest of engine.brokerLoss (the step, the baseline, the poller's client, the windows it passes) needs the 3-broker lab: 5b's rows.
-internal/run/brokerloss.go	if f.NotRun = brokerLossGate(e.cluster.Brokers, len(brokers), r.KeepUp.CapacityLow); f.NotRun == "" {	if f.NotRun = ""; f.NotRun == "" {	./internal/run/	unit	-run TestBrokerLossNotRunWhenGated
+internal/run/brokerloss.go	if f.NotRun = brokerLossGate(e.cluster.Brokers, len(brokers), low); f.NotRun == "" {	if _ = low; f.NotRun == "" {	./internal/run/	unit	-run TestBrokerLossNotRunWhenGated
 internal/run/brokerloss.go	brokerLossGate(e.cluster.Brokers, len(brokers),	brokerLossGate(nil, len(brokers),	./internal/run/	unit	-run TestBrokerLossNotRunWhenGated
-internal/run/brokerloss.go	e.cluster.Brokers, len(brokers), r.KeepUp.CapacityLow)	e.cluster.Brokers, 3, r.KeepUp.CapacityLow)	./internal/run/	unit	-run TestBrokerLossNotRunWhenGated
-internal/run/brokerloss.go	len(brokers), r.KeepUp.CapacityLow); f.NotRun	len(brokers), 1); f.NotRun	./internal/run/	unit	-run TestBrokerLossNotRunWhenGated
+internal/run/brokerloss.go	e.cluster.Brokers, len(brokers), low)	e.cluster.Brokers, 3, low)	./internal/run/	unit	-run TestBrokerLossNotRunWhenGated
+internal/run/brokerloss.go	len(brokers), low); f.NotRun	len(brokers), max(low, 1)); f.NotRun	./internal/run/	unit	-run TestBrokerLossNotRunWhenGated
 internal/run/brokerloss.go	id := int32(*b)\n\treturn &id	id := int32(*b) + 1\n\treturn &id	./internal/run/	unit	-run TestBrokerLossNotRunWhenGated
 internal/run/brokerloss.go	for {\n\t\t\tselect {\n\t\t\tcase out <- poll(pctx):	for {\n\t\t\t<-tick.C\n\t\t\tselect {\n\t\t\tcase out <- poll(pctx):	./internal/run/	unit	-run TestPollEvery
 internal/run/brokerloss.go	case <-tick.C:	case <-time.After(0):	./internal/run/	unit	-run TestPollEvery

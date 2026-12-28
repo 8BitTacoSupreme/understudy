@@ -409,7 +409,7 @@
     "tests": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Omit a test to use its defaults; set `enabled: false` to skip it.",
+      "description": "Omit a test to use its defaults; set `enabled: false` to skip it. `understudy run <test>` runs the tests it names, whatever enabled says.",
       "properties": {
         "keepUp": {
           "type": "object",

@@ -96,7 +96,8 @@ func missingTopics(ctx context.Context, adm *kadm.Client, topics []string) []str
 
 // preflightReplay runs the replay's own checks: the source topics, the guards
 // (ADR-0004), the window's offsets, whether every step fits in the window, and
-// source.conditions against the run's timing.
+// source.conditions against the run's timing. Without keep-up the last two give way to the
+// minute the check at 1x judges (preflightBaseline).
 func (e *engine) preflightReplay(ctx context.Context, adm *kadm.Client, dst *kadmin.Cluster) error {
 	cfg := e.cfg
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -169,8 +170,16 @@ func (e *engine) preflightReplay(ctx context.Context, adm *kadm.Client, dst *kad
 	sched := sessionWindow(from, to)
 	tm := e.timing()
 	// Every step must replay the whole window at least once, so each multiple sees the same
-	// traffic.
-	if err := sched.CheckSameTraffic(tm.Step, slices.Min(cfg.Tests.KeepUp.Multiples)); err != nil {
+	// traffic. Broker-loss alone has no steps to compare: its baseline minute must hold records.
+	if !cfg.KeepUpOn() {
+		err := e.preflightBaseline(ranges, sched, func(from, to time.Time) (replay.Ranges, error) {
+			rs, _, err := replay.WindowOffsets(ctx, srcAdm, names, from, to) // retention's notes are windowRanges' to give
+			return rs, err
+		})
+		if err != nil {
+			return err
+		}
+	} else if err := sched.CheckSameTraffic(tm.Step, slices.Min(cfg.Tests.KeepUp.Multiples)); err != nil {
 		e.check("window length", "fail", "%v", err)
 		return err
 	}
@@ -193,6 +202,71 @@ func (e *engine) preflightReplay(ctx context.Context, adm *kadm.Client, dst *kad
 		SameCluster:    same, Routes: a.Routes(), WindowOffsets: ranges, WindowRecords: ranges.Offsets(),
 		Producer: replay.ProducerSettings(cfg.Target.Producer, cfg.Target.Timestamps), Reader: replay.ReaderSettings()}
 	return nil
+}
+
+// preflightBaseline checks what broker-loss's 1x step sends when there is no ladder: how much of
+// the window w is certain to be replayed, and the records in the minute that the check at 1x judges
+// (baselineHealth). That is always the same recorded minute, the one after the warmup in the looped
+// window. ranges are the window's offsets, and offsets resolves a part of it.
+func (e *engine) preflightBaseline(ranges replay.Ranges, w replay.Schedule, offsets func(from, to time.Time) (replay.Ranges, error)) error {
+	warmup, base := e.timing().Warmup, e.baseline()
+	if sure := warmup + base; w.Length > sure {
+		e.check("window length", "warn", "the window is %s long, and broker-loss alone replays it from its start: only its first %s is certain to be replayed, so a later peak may never be sent (a new run can start its window at the peak)", Span(w.Length), Span(sure))
+	}
+	passes, parts := loopedParts(warmup, base, w.Length)
+	n := passes * ranges.Offsets()
+	for _, p := range parts {
+		rs, err := offsets(w.From.Add(p.from), w.From.Add(p.to))
+		if err != nil {
+			e.check("baseline", "fail", "%v", err)
+			return err
+		}
+		n += within(rs, ranges)
+	}
+	if n == 0 {
+		err := fmt.Errorf("the window has no records in the %s after the %s warmup, which the check at 1× judges: no run could pass it", Span(base), Span(warmup))
+		e.check("baseline", "fail", "%v", err)
+		return err
+	}
+	e.check("baseline", "pass", "%s in the %s after the %s warmup, which the check at 1× judges; the window averages %s",
+		recordRate(n, base), Span(base), Span(warmup), recordRate(ranges.Offsets(), w.Length))
+	return nil
+}
+
+// recordRate is n records over d. A few in a long time aren't 0.0, which would read as none.
+func recordRate(n int64, d time.Duration) string {
+	r := float64(n) / d.Seconds()
+	if r > 0 && r < 0.05 {
+		return "under 0.1 records/s"
+	}
+	return fmt.Sprintf("%.1f records/s", r)
+}
+
+// loopPart is a part of the window, from its start.
+type loopPart struct{ from, to time.Duration }
+
+// loopedParts is what a window of length, replayed at 1x and looped, sends in [after, after+dur)
+// of its replay: whole passes, and the parts of the window that make up the rest.
+func loopedParts(after, dur, length time.Duration) (passes int64, parts []loopPart) {
+	at, rest := after%length, dur%length
+	if end := at + rest; end > length {
+		parts = []loopPart{{at, length}, {0, end - length}}
+	} else if rest > 0 {
+		parts = []loopPart{{at, end}}
+	}
+	return int64(dur / length), parts
+}
+
+// within counts the offsets of rs that are in window: a rerun's window is the recorded one, and
+// the topic's timestamps may resolve to other offsets now.
+func within(rs, window replay.Ranges) (n int64) {
+	for t, ps := range rs {
+		for p, r := range ps {
+			w := window[t][p]
+			n += max(0, min(r.End, w.End)-max(r.Start, w.Start))
+		}
+	}
+	return n
 }
 
 // windowRanges is the window's offsets: on a run, resolved from source.window's timestamps,
@@ -262,23 +336,39 @@ func (m mirrorOrder) abortReason() string {
 }
 
 // mirror runs the replay modes, mirror and shadow: the enabled tests in order on one session,
-// keep-up, catch-up, broker-loss, then no-loss.
+// keep-up, catch-up, broker-loss, then no-loss. With keep-up off there is no ladder, and
+// broker-loss is the only test on (Config.Unsupported).
 func (e *engine) mirror(ctx context.Context) {
 	r := e.r
 	r.E2E.Clock = r.Preflight.Clock
-	// Before the session opens, so a run that can't open one still reports as keep-up.
+	// Before the session opens, so a run that can't open one still reports as keep-up. Without
+	// a ladder it leaves a broker-loss that wasn't run instead.
 	tm := e.timing()
-	r.KeepUp = &KeepUp{WarmupSeconds: tm.Warmup.Seconds(), StepSeconds: tm.Step.Seconds()}
+	ladder := e.cfg.KeepUpOn()
+	if ladder {
+		r.KeepUp = &KeepUp{WarmupSeconds: tm.Warmup.Seconds(), StepSeconds: tm.Step.Seconds()}
+	}
 	c := e.cfg.Target.Consumers
 	r.Consumer = &ConsumerInfo{Group: ownGroup(e.cfg, r.RunID), Members: *c.Members, MaxHeld: groupCap(*c.Members), CommitIntervalMs: *c.CommitIntervalMs}
-	s, err := e.openSession(ctx)
+	s, err := openSession(e, ctx)
 	if err != nil {
 		r.Status, r.Reason, r.Finished = "failed", err.Error(), time.Now().UTC()
+		if ctx.Err() != nil {
+			r.Status, r.Reason = "aborted", "stopped by signal while the session opened: "+err.Error()
+		}
+		if !ladder {
+			bl, f := e.newBrokerLoss()
+			f.NotRun = "the session didn't open: " + err.Error()
+			bl.Status, bl.Verdict, bl.Reasons = judgeBrokerLoss(f)
+			r.BrokerLoss = bl
+		}
 		return
 	}
 	t := e.cfg.Tests
 	m := mirrorOrder{catchUpOn: *t.CatchUp.Enabled, brokerLossOn: *t.BrokerLoss.Enabled, noLossOn: *t.NoLoss.Enabled}
-	m.keepUpStopped = e.keepUp(ctx, s)
+	if ladder {
+		m.keepUpStopped = e.keepUp(ctx, s)
+	}
 	if m.catchUp() {
 		m.catchUpStopped = e.catchUp(ctx, s)
 	}
@@ -300,7 +390,19 @@ func (e *engine) mirror(ctx context.Context) {
 	if m.noLossStopped {
 		r.NoLoss.Status, r.NoLoss.Verdict = "inconclusive", "⚠️ No-loss: stopped by signal before the check finished."
 	}
-	r.Series = series(s.sc.ticks(), e.jmx, e.node, r.Preflight.JMXBroker, s.obs.Seconds(), s.stats.Seconds(), stepPhase(r.KeepUp.Steps, r.CatchUp, r.BrokerLoss), e.topics)
+	var steps []Step
+	if ladder {
+		steps = r.KeepUp.Steps
+	}
+	r.Series = series(s.sc.ticks(), e.jmx, e.node, r.Preflight.JMXBroker, s.obs.Seconds(), s.stats.Seconds(), stepPhase(steps, r.CatchUp, r.BrokerLoss), e.topics)
+	const totalTime = "Broker TotalTimeMs is rounded to whole ms per request by Kafka (RequestChannel.scala), so sub-ms requests count as 0."
+	if !ladder {
+		if !r.WindowEnd.IsZero() { // set by measured: the note describes that window
+			r.Notes = append(r.Notes, brokerLossAloneNote)
+		}
+		r.Notes = append(r.Notes, totalTime)
+		return
+	}
 	lagNote := fmt.Sprintf("Consumer lag: Understudy's own consumer group (%s) reads the replayAs topics through every step and drops what it reads, committing every target.consumers.commitIntervalMs, so it measures how well the cluster serves fetches, not how fast an application processes. Each scrape tick samples its committed lag (end offset minus commit, summed over partitions). A step's lag grew when the least-squares slope over the window is above thresholds.maxLagGrowthPerMin (records per minute) and the last sample is above what one commit interval explains (the landed rate times the commit interval). That fails the step when another check failed or a broker throttled Understudy's consumer for at least 5%% of the window; otherwise the step is inconclusive, since Understudy's consumer may be the limit. Each step starts the group at the topics' end; a rebalance in the window makes the lag check inconclusive. Groups in target.observeGroups are sampled the same way and reported, never judged.", r.Consumer.Group)
 	if r.Consumer.Group == "" {
 		lagNote = "Understudy's consumer group was off (target.consumers.members: 0): consumer lag was not judged."
@@ -309,9 +411,13 @@ func (e *engine) mirror(ctx context.Context) {
 		modeNote(e.cfg.Source.Mode),
 		"A step passes when Understudy kept the schedule, E2E p99 stayed under the threshold, no produce failed, every broker's request handlers were at least 20% idle, and no partition was under-replicated or shrank its ISR. Host steal over 5%, a missing measurement, or Understudy itself falling behind make a step inconclusive. A step that fell behind while a broker returned throttle time for at least 5% of the window fails instead: a client quota or a cluster limit held it back.",
 		lagNote,
-		"Broker TotalTimeMs is rounded to whole ms per request by Kafka (RequestChannel.scala), so sub-ms requests count as 0.",
+		totalTime,
 	)
 }
+
+// brokerLossAloneNote is the run's first note when broker-loss ran without a ladder and its
+// baseline minute was measured.
+const brokerLossAloneNote = "Broker-loss was the only test on, so there was no keep-up ladder: Understudy replayed the window at 1× its recorded rate, from its start and looped, for the whole test. This report's measured window is the minute after the warmup: the run asks for the restart only if that minute passes the checks keep-up makes of a step. Where the Broker loss section has a table, its baseline and peak are the worst single second's p99, so they differ from the whole minute's p99. E2E is send to read, matched by partition and offset on Understudy's own clock (ADR-0004), so it includes the producer's linger and batching."
 
 // stepSweep ends a step's matching. With no-loss on it evicts nothing: no-loss decides what
 // was lost, unread, expired or foreign once the observer has drained, so a record read more

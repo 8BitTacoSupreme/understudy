@@ -48,6 +48,9 @@ type Options struct {
 	Seed uint64
 	// Rerun makes this run a rerun of the run it names (6.2). Nil for a run.
 	Rerun *Rerun
+	// Tests are the tests named on the command line; empty when none were. Config already has
+	// them on (WithTests): this only makes preflight say so.
+	Tests []string
 	// PreflightOnly stops after the checks: nothing is consumed or measured.
 	PreflightOnly bool
 	// ConfirmTarget is --confirm-target: the target cluster's key, given ahead for a run
@@ -190,6 +193,10 @@ func (e *engine) preflight(ctx context.Context) error {
 	e.logf("preflight: test %s (%s…) against cluster %s (%s…)", e.cfg.Name, e.r.TestHash[:12], e.r.Cluster, e.r.ClusterHash[:12])
 	e.logf("  bootstrap %v, jmx %v, node %v", cl.Brokers, e.jmx, e.node)
 
+	if len(e.o.Tests) > 0 {
+		e.check("tests", "pass", "%s", testsDetail(e.cfg.Tests.Names(), e.o.Tests))
+	}
+
 	pf.Observer = fingerprint.Self(e.o.Version)
 	e.check("observer", "pass", "%s %s/%s, %d CPUs, container=%v", pf.Observer.Hostname, pf.Observer.GOOS, pf.Observer.GOARCH, pf.Observer.NumCPU, pf.Observer.InContainer)
 
@@ -266,8 +273,9 @@ func (e *engine) preflight(ctx context.Context) error {
 		st, d := catchUpRetention(e.r.Tunings, e.topics, *e.cfg.Tests.CatchUp.BacklogMinutes, err == nil)
 		e.check("catch-up retention", st, "%s", d)
 	}
+	alone := mirror && !e.cfg.KeepUpOn() // broker-loss is the only test on (Config.Unsupported)
 	if mirror && *e.cfg.Tests.BrokerLoss.Enabled {
-		st, d := brokerLossCheck(brokerLossPre{Terminal: e.o.Prompt != nil, PreflightOnly: e.o.PreflightOnly, Flag: e.o.ConfirmBrokerLoss, Broker: e.brokerLossBroker(),
+		st, d := brokerLossCheck(brokerLossPre{Terminal: e.o.Prompt != nil, PreflightOnly: e.o.PreflightOnly, Alone: alone, Flag: e.o.ConfirmBrokerLoss, Broker: e.brokerLossBroker(),
 			Brokers: ids, Bootstrap: e.cluster.Brokers, Topics: cluster.Topics, Tunings: e.r.Tunings})
 		e.check("broker-loss", st, "%s", d)
 		// A fail refuses the run here, before anything is sent: with no terminal and no flag,
@@ -296,7 +304,7 @@ func (e *engine) preflight(ctx context.Context) error {
 	// Every endpoint must answer now: a run that starts blind can't be trusted to notice.
 	pf.JMXBroker = map[string]string{}
 	var nodes []window.Node
-	var failed []string
+	var failed, blind []string
 	for _, ep := range e.jmx {
 		s := scrape.Fetch(ctx, e.http, ep, e.scrapeTimeout(), maxScrapeBytes)
 		if s.Err != "" {
@@ -306,11 +314,16 @@ func (e *engine) preflight(ctx context.Context) error {
 		}
 		w := window.BrokerWindow([]*scrape.Snapshot{s}, nil)
 		pf.JMXBroker[ep] = w.ID
-		// Missing metrics never fail a run: their panels are empty and say why. The
-		// endpoint answering at all is what this check requires.
+		// Missing metrics don't fail a run with a ladder: their panels are empty and say why.
+		// The endpoint answering at all is what this check requires. Broker-loss alone also
+		// needs the metrics its check at 1x judges, since without them it never asks.
 		found, missing := window.BrokerCoverage(s, e.topics)
 		pf.BrokerMetrics = append(pf.BrokerMetrics, MetricCoverage{Endpoint: ep, Found: found, Missing: missing})
+		lack := window.Judged(missing)
 		switch {
+		case alone && len(lack) > 0:
+			blind = append(blind, ep)
+			e.check("jmx "+ep, "fail", "%s", lackDetail(w.ID, lack))
 		case len(missing) == 0:
 			e.check("jmx "+ep, "pass", "broker %s, all %d broker metrics found, %s", w.ID, len(found), w.JVM)
 		case len(found) == 0:
@@ -343,6 +356,9 @@ func (e *engine) preflight(ctx context.Context) error {
 	}
 	if len(failed) > 0 {
 		return fmt.Errorf("endpoints not answering: %v", failed)
+	}
+	if len(blind) > 0 {
+		return fmt.Errorf("endpoints without the broker metrics broker-loss's check needs: %v", blind)
 	}
 
 	pf.NTP = clock.MeasureNTP(cl.NTPServer, 5, e.o.NTPQuery)
@@ -377,6 +393,37 @@ func (e *engine) preflight(ctx context.Context) error {
 		return e.confirmTarget(ctx, cluster.ClusterID)
 	}
 	return nil
+}
+
+// lackDetail refuses broker-loss alone on a broker that doesn't export the metrics in lack. id is
+// "" when the endpoint doesn't say which broker it is.
+func lackDetail(id string, lack []string) string {
+	broker := "the broker"
+	if id != "" {
+		broker = "broker " + id
+	}
+	return fmt.Sprintf("%s doesn't export %s: broker-loss alone checks the cluster by them before it asks for the restart (export them with telemetry/kafka-broker-rules.yaml)",
+		broker, strings.Join(lack, "; "))
+}
+
+// testsDetail is the tests check: the tests that are on, and which of the named ones turned
+// keep-up on.
+func testsDetail(on, named []string) string {
+	d := "tests on: " + strings.Join(on, ", ")
+	if slices.Contains(on, "keep-up") && !slices.Contains(named, "keep-up") {
+		var by []string
+		for _, n := range on {
+			if n == "catch-up" || n == "no-loss" {
+				by = append(by, n)
+			}
+		}
+		need := "needs"
+		if len(by) > 1 {
+			need = "need"
+		}
+		d += fmt.Sprintf("; keep-up wasn't named, but %s %s its ladder", strings.Join(by, " and "), need)
+	}
+	return d
 }
 
 func (e *engine) interval() time.Duration { return config.ScrapeInterval }

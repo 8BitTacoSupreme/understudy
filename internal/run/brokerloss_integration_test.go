@@ -375,7 +375,7 @@ func TestLab3BrokerLossRefusedWithoutTerminalOrFlag(t *testing.T) {
 		t.Fatalf("err %v (status %q), want a preflight failure", err, r.Status)
 	}
 	want := Check{Name: "broker-loss", Status: "fail",
-		Detail: "there is no terminal to ask on: pass --confirm broker-loss to confirm the event ahead, or set tests.brokerLoss.enabled: false"}
+		Detail: "there is no terminal to ask on: pass --confirm broker-loss to confirm the event ahead, or, on a run, leave broker-loss out (don't name it, or set enabled: false)"}
 	if c := brokerLossPreflight(r); c != want {
 		t.Errorf("preflight broker-loss check %+v, want %+v", c, want)
 	}

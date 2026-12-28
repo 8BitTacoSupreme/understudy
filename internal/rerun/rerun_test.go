@@ -533,6 +533,21 @@ func TestPrepareAcceptsAbortedAndFailedRuns(t *testing.T) {
 			t.Errorf("Timing %+v, Seed %d; want the caller's %+v and no seed", o.Timing, o.Seed, want)
 		}
 	})
+	// No keep-up ran, so there is no seed to ask for: conditions shape its steps only.
+	t.Run("broker-loss alone, with jitter in the file", func(t *testing.T) {
+		r := recorded(t)
+		r.KeepUp = nil
+		r.Config.WithTests([]string{"broker-loss"})
+		r.TestHash = r.Config.Hash()
+		p, err := prepare(t, folder(t, r), current(t, recordedYAML), "")
+		if err != nil || p == nil {
+			t.Fatalf("Prepare = %v, %v; want a plan", p, err)
+		}
+		o := p.Options(run.Options{})
+		if got := o.Config.Tests.Names(); !slices.Equal(got, []string{"broker-loss"}) || o.ConfirmBrokerLoss {
+			t.Errorf("tests %q, ConfirmBrokerLoss %v; want broker-loss alone, unconfirmed", got, o.ConfirmBrokerLoss)
+		}
+	})
 	t.Run("failed before keep-up, no conditions", func(t *testing.T) {
 		r := recorded(t)
 		r.Status, r.KeepUp, r.Config.Source.Conditions = "failed", nil, nil

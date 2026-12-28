@@ -78,7 +78,7 @@ func Prepare(dir, configPath, cluster string, lookup func(string) (string, bool)
 		}
 	}
 	// Preflight draws a new seed for 0 (R9).
-	if cd := r.Config.KeepUpConditions(); cd != nil && cd.JitterMs > 0 {
+	if cd := r.Config.KeepUpConditions(); r.Config.KeepUpOn() && cd != nil && cd.JitterMs > 0 {
 		if k := r.KeepUp; k == nil || k.Seed == nil || *k.Seed == 0 {
 			return nil, fmt.Errorf("%s: source.conditions.jitterMs is %d, but the run stopped before keep-up recorded its seed (keep_up.seed): its jitter can't be repeated", p, cd.JitterMs)
 		}

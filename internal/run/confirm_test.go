@@ -151,7 +151,7 @@ func TestConfirmBrokerLoss(t *testing.T) {
 	run := func(in io.Reader, b *int32, flag bool, wait time.Duration, ctx context.Context) (string, string, error, string, time.Duration) {
 		var out bytes.Buffer
 		start := time.Now()
-		by, notRun, err := confirmBrokerLoss(ctx, &out, in, "lab", b, flag, wait)
+		by, notRun, err := confirmBrokerLoss(ctx, &out, in, "lab", b, nil, flag, wait)
 		return by, notRun, err, out.String(), time.Since(start)
 	}
 	bg := context.Background()
@@ -286,7 +286,7 @@ func TestConfirmBrokerLossInTheBackground(t *testing.T) {
 		done := make(chan result, 1)
 		go func() {
 			t0 := time.Now()
-			by, notRun, err := confirmBrokerLoss(ctx, out, term, "lab", nil, false, wait)
+			by, notRun, err := confirmBrokerLoss(ctx, out, term, "lab", nil, nil, false, wait)
 			done <- result{by, notRun, err, time.Since(t0)}
 		}()
 		return out, done
@@ -446,8 +446,11 @@ func TestBrokerLossCheck(t *testing.T) {
 			c.Bootstrap = []string{"pkc-ab12.us-east-1.aws.confluent.cloud:9092"}
 		}), "warn", []string{"a run won't do broker-loss: the target is Confluent Cloud"}},
 		{"one broker", with(func(c *brokerLossPre) { c.Brokers = []int32{11} }), "warn", []string{"a run won't do broker-loss: the cluster has one broker"}},
+		{"one broker, alone", with(func(c *brokerLossPre) { c.Brokers, c.Alone = []int32{11}, true }), "fail",
+			[]string{"broker-loss is the only test on, and a run can't do it: the cluster has one broker"}},
+		{"three brokers, alone", with(func(c *brokerLossPre) { c.Alone = true }), "pass", nil},
 		{"no terminal, no flag", with(func(c *brokerLossPre) { c.Terminal = false }), "fail",
-			[]string{"there is no terminal to ask on: pass --confirm broker-loss to confirm the event ahead, or set tests.brokerLoss.enabled: false"}},
+			[]string{"there is no terminal to ask on: pass --confirm broker-loss to confirm the event ahead, or, on a run, leave broker-loss out (don't name it, or set enabled: false)"}},
 		{"broker not listed", with(func(c *brokerLossPre) { c.Broker = b(14) }), "fail",
 			[]string{"tests.brokerLoss.broker 14 isn't in the cluster's broker list (11, 12, 13)"}},
 		{"RF 3 min ISR 3", with(func(c *brokerLossPre) {

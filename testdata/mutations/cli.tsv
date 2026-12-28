@@ -4,7 +4,7 @@
 cmd/understudy/main.go	fs.StringVar(path, "config", "understudy.yaml", "config file (same as -c)")	fs.StringVar(path, "config", "x.yaml", "config file (same as -c)")	./cmd/understudy/
 cmd/understudy/main.go	if fs.NArg() != 0 {	if false {	./cmd/understudy/
 cmd/understudy/main.go	if cluster != "" {	if false {	./cmd/understudy/
-cmd/understudy/main.go	fmt.Fprintln(stderr, err)\n\t\treturn nil, "", 1	fmt.Fprintln(stderr, err)\n\t\treturn nil, "", 2	./cmd/understudy/
+cmd/understudy/main.go	cfg == nil {\n\t\treturn nil, "", 1	cfg == nil {\n\t\treturn nil, "", 2	./cmd/understudy/
 cmd/understudy/main.go	if u := cfg.Unsupported(); len(u) > 0 {	if u := cfg.Unsupported(); len(u) > 99 {	./cmd/understudy/
 cmd/understudy/main.go	cl.Hash(), cfg.Target.Cluster	cfg.Hash(), cfg.Target.Cluster	./cmd/understudy/
 cmd/understudy/main.go	case "validate":	case "validate-x":	./cmd/understudy/

@@ -62,7 +62,14 @@ func Markdown(r *run.Result) string {
 		p("Rerun of `%s`.", o.RunID)
 		p("")
 	}
-	p("**Status:** %s · **Window:** %.0f s · **Isolation:** %s · **E2E clock:** %s", r.Status, windowSeconds(r), r.Preflight.Isolation.Tag, r.E2E.Clock.Status)
+	// Broker-loss alone that ended before its baseline minute was measured has a zero window,
+	// and the report describes none.
+	unmeasured := !r.Config.KeepUpOn() && r.WindowEnd.IsZero()
+	length := fmt.Sprintf("%.0f s", windowSeconds(r))
+	if unmeasured {
+		length = "not measured"
+	}
+	p("**Status:** %s · **Window:** %s · **Isolation:** %s · **E2E clock:** %s", r.Status, length, r.Preflight.Isolation.Tag, r.E2E.Clock.Status)
 	if r.Reason != "" {
 		p("")
 		p("> %s", r.Reason)
@@ -91,14 +98,19 @@ func Markdown(r *run.Result) string {
 	p("| Test | %s (`%s`, test hash `%s`) |", r.Config.Name, r.ConfigPath, short(r.TestHash))
 	p("| Cluster | %s (cluster hash `%s`, tag `%s`) |", r.Cluster, short(r.ClusterHash), environmentTag(r))
 	p("| Traffic | %s, generator config sha256 `%s` |", trafficKind(r), short(genSHA))
-	p("| Window | %s → %s (warmup %d min) |", r.WindowStart.Format("2006-01-02 15:04:05Z"), r.WindowEnd.Format("15:04:05Z"), warmup)
+	win := fmt.Sprintf("%s → %s (warmup %d min)", r.WindowStart.Format("2006-01-02 15:04:05Z"), r.WindowEnd.Format("15:04:05Z"), warmup)
+	if unmeasured {
+		win = length
+	}
+	p("| Window | %s |", win)
 	dirty := ""
 	if dirtyBuild(r) {
 		dirty = " · **built from uncommitted code: no commit reproduces this result**"
 	}
 	p("| Tool | %s%s |", r.Tool.Version, dirty)
 	p("")
-	how, note := "run", "Two runs ran the same test when their test hashes match."
+	// A plain run names the tests that were on: the same flags, so the same test.
+	how, note := strings.Join(append([]string{"run"}, r.Config.Tests.Names()...), " "), "Two runs ran the same test when their test hashes match."
 	if r.RerunOf != nil { // `run -c` can read another source cluster under the same test hash
 		how = fmt.Sprintf("rerun <results folder of %s>", r.RerunOf.RunID)
 		note = "The test and its window come from that run's run.json, the clusters from the config file."
@@ -120,7 +132,10 @@ func Markdown(r *run.Result) string {
 		catchUpMarkdown(p, r)
 		brokerLossMarkdown(p, r)
 	} else {
-		headline(p, r)
+		if !unmeasured {
+			headline(p, r)
+		}
+		brokerLossMarkdown(p, r)
 	}
 	observedGroupsMarkdown(p, r)
 
@@ -228,9 +243,12 @@ func Markdown(r *run.Result) string {
 	}
 	p("## Gaps")
 	p("")
-	if len(gaps) == 0 {
+	switch {
+	case unmeasured:
+		p("No window was measured.")
+	case len(gaps) == 0:
 		p("None: every window scrape succeeded.")
-	} else {
+	default:
 		p("Failed scrapes in the window. They are gaps, never zeros; window values span the successful scrapes.")
 		p("")
 		for _, g := range gaps {
@@ -308,7 +326,8 @@ func retriesClause(rp *run.ReplayInfo) string {
 	return ": the producer retries the rest without limit, so a broker going away delays sends rather than failing them"
 }
 
-// labelled is a list of per-endpoint windows with the step they belong to ("" in observe mode).
+// labelled is a list of per-endpoint windows with the step they belong to ("" without a keep-up
+// ladder: in observe mode, and for broker-loss alone).
 type labelled[T any] struct {
 	label string
 	items []T
@@ -662,7 +681,15 @@ func brokerLossMarkdown(p func(string, ...any), r *run.Result) {
 	if every := pollEvery(bl.PollIntervalMs); every != "" {
 		reads += " " + every
 	}
-	p("Understudy restarted nothing: the operator did, and Understudy watched. %s, uncached, and starts the clock at the first sign of the leave: the broker dropping out of every ISR it replicates, or out of the broker list. Full ISR means every partition of the replayAs topics, not the cluster's other topics; the scraped under-replicated count is beside it. Failed sends count only non-retriable errors%s. Leadership stays off the restarted broker until the cluster's preferred-leader election runs (leader.imbalance.check.interval.seconds, 300 s by default), and no-loss runs through that.", reads, retriesClause(r.Replay))
+	noLoss := ", and no-loss runs through that"
+	if on := r.Config.Tests.NoLoss.Enabled; on != nil && !*on {
+		noLoss = "" // it didn't run
+	}
+	who := "Understudy restarted nothing: the operator did, and Understudy watched."
+	if bl.LeftBroker == nil {
+		who = "Understudy restarts nothing; no broker left while it watched."
+	}
+	p("%s %s, uncached, and starts the clock at the first sign of the leave: the broker dropping out of every ISR it replicates, or out of the broker list. Full ISR means every partition of the replayAs topics, not the cluster's other topics; the scraped under-replicated count is beside it. Failed sends count only non-retriable errors%s. Leadership stays off the restarted broker until the cluster's preferred-leader election runs (leader.imbalance.check.interval.seconds, 300 s by default)%s.", who, reads, retriesClause(r.Replay), noLoss)
 	p("")
 }
 
@@ -717,7 +744,8 @@ func dist(l consume.Latency, prec int) string {
 	return fmt.Sprintf("%.*f / %.*f / %.*f / %.*f ms", prec, l.P50, prec, l.P90, prec, l.P99, prec, l.Max)
 }
 
-// headline is observe mode's one-window summary.
+// headline is the one-window summary of a run without a keep-up ladder: observe mode's window, or
+// broker-loss alone's baseline minute.
 func headline(p func(string, ...any), r *run.Result) {
 	e := r.E2E.Window
 	p("## Headline")
