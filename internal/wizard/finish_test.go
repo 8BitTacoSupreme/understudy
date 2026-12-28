@@ -1,0 +1,712 @@
+package wizard
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/twmb/franz-go/pkg/kadm"
+	"github.com/twmb/franz-go/pkg/kerr"
+
+	"github.com/8BitTacoSupreme/understudy/internal/replay"
+)
+
+const (
+	askTopics = "Topics to replay, by exact name, comma-separated, or part of a name to search"
+	askTarget = "The topic to replay orders into"
+	askPeak   = "Where to look for the peak: days back (1 to 31), a day (2026-11-30, UTC) or its start (2026-11-30T21:00:00Z) [7]"
+)
+
+// connected is a wizard after question 9, on c over PLAINTEXT, at noon and a quarter of a second.
+// answers are to question 15 and on. What it said before that is gone.
+func connected(t *testing.T, terminal bool, c *cluster, answers ...string) (w *wizard, out, errs *bytes.Buffer) {
+	t.Helper()
+	w, out, errs = script(t, Options{Terminal: terminal, connect: connectTo(c), Now: func() time.Time { return noon.Add(250 * time.Millisecond) }},
+		append([]string{"b1:9092,b2:9092", "PLAINTEXT", "MkU3"}, answers...)...)
+	if err := w.connect(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	return w, out, errs
+}
+
+// through asks question 15 and on, up to last.
+func through(w *wizard, last int) error {
+	for i, ask := range []func(context.Context) error{w.askTopics, w.askTargets, w.askPeak} {
+		if 15+i > last {
+			break
+		}
+		if err := ask(context.Background()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// afterReadable is what the window's notes say after the line on how long it stays readable. It
+// fails when one of them isn't on the screen, or not a comment in the file.
+func afterReadable(t *testing.T, w *wizard, out *bytes.Buffer) []string {
+	t.Helper()
+	file, err := render(w.page)
+	if err != nil {
+		t.Fatalf("the file: %v", err)
+	}
+	for _, note := range w.page.WindowNotes {
+		if !strings.Contains(out.String(), "\n"+note+"\n") {
+			t.Errorf("not on the screen: %s", note)
+		}
+		if !strings.Contains(string(file), "\n    # "+note+"\n") {
+			t.Errorf("not in the file: %s", note)
+		}
+	}
+	i := slices.IndexFunc(w.page.WindowNotes, func(note string) bool { return strings.HasPrefix(note, "Readable until about ") })
+	if i < 0 {
+		t.Fatalf("notes %q, want a window that is readable until some time", w.page.WindowNotes)
+	}
+	return w.page.WindowNotes[i+1:]
+}
+
+func one(stamps ...time.Time) fakeLog { return fakeLog{stamps} }
+
+func TestTopicQuestion(t *testing.T) {
+	record := one(noon.Add(-time.Hour))
+	logs := map[string]fakeLog{"orders": {{noon.Add(-time.Hour)}, {noon.Add(-2 * time.Hour)}}, "payments": record, "empty": {nil, nil},
+		"_schemas": record, "secret": record, "mm2-offset-syncs.ord.internal": record, "east.checkpoints.internal": record, "east.Ledger": record}
+	cl := func() *cluster {
+		c := clusterOf(logs)
+		c.topics["secret"] = topic{partitions: 1, rf: 1, internal: true}
+		return c
+	}
+
+	// A bad answer: asked again on a terminal, the end through a pipe.
+	broken := func(first func(kadm.ListedOffsets) error) func() *cluster { // the first answer is changed
+		return func() *cluster {
+			c := cl()
+			works := c.offsetsAt
+			c.offsetsAt = func(ctx context.Context, ms int64, topics ...string) (kadm.ListedOffsets, error) {
+				c.offsetsAt = works
+				l, _ := works(ctx, ms, topics...)
+				return l, first(l)
+			}
+			return c
+		}
+	}
+	down := kadm.ListedOffset{Topic: "orders", Partition: 1, Err: kerr.LeaderNotAvailable}
+	for _, tc := range []struct {
+		answer, reason string
+		c              func() *cluster
+	}{
+		{"orders,nope", `no topic "nope" is visible to this user`, cl},
+		{"orders,Payments", `no topic "Payments" is visible to this user`, cl},
+		{"orders,", `no topic "" is visible to this user`, cl},
+		{"_schemas", `"_schemas" is an internal topic`, cl},
+		{"secret", `"secret" is an internal topic`, cl},
+		{"east.checkpoints.internal", `"east.checkpoints.internal" is an internal topic`, cl},
+		{"orders, payments ,orders", `"orders" is named twice`, cl},
+		{"orders,empty", `"empty" holds no record`, cl},
+		{"orders", "offsets of the oldest records: no answer for orders[1]",
+			broken(func(l kadm.ListedOffsets) error { delete(l["orders"], 1); return nil })},
+		{"orders", "offsets of the oldest records: orders[1]: " + down.Err.Error(),
+			broken(func(l kadm.ListedOffsets) error { l["orders"][1] = down; return nil })},
+		{"orders", "offsets of the oldest records: orders[0]: " + down.Err.Error(),
+			broken(func(l kadm.ListedOffsets) error { l["orders"] = map[int32]kadm.ListedOffset{-1: down}; return nil })},
+		{"orders", "offsets of the oldest records: boom", broken(func(kadm.ListedOffsets) error { return errors.New("boom") })},
+	} {
+		w, out, errs := connected(t, true, tc.c(), tc.answer, "orders")
+		if err := through(w, 15); err != nil || errs.String() != tc.reason+"\n" || !slices.Equal(w.sources, []string{"orders"}) {
+			t.Errorf("%s on a terminal: took %q, %v, stderr %q; want %q, then orders", tc.answer, w.sources, err, errs, tc.reason)
+		}
+		if n := strings.Count(out.String(), askTopics+": "); n != 2 {
+			t.Errorf("%s on a terminal: asked %d times, want 2", tc.answer, n)
+		}
+		w, out, _ = connected(t, false, tc.c(), tc.answer, "orders")
+		if err := through(w, 15); message(err) != "the topics to replay: "+tc.reason || !slices.Equal(prompts(out), []string{askTopics}) {
+			t.Errorf("%s through a pipe: %v after %q, want %q", tc.answer, err, prompts(out), tc.reason)
+		}
+	}
+	w, out, _ := connected(t, false, cl(), "nope", "orders")
+	if err := through(w, 15); message(err) != `the topics to replay: no topic "nope" is visible to this user` {
+		t.Errorf("a name that isn't there, through a pipe: %v, stdout %q", err, out)
+	}
+
+	// What is taken, and what init says about it.
+	w, out, errs := connected(t, false, cl(), " orders ,east.Ledger")
+	err := through(w, 15)
+	want := askTopics + ": \n  orders  2 partitions, RF 3, not checked for Cluster Linking\n" +
+		`  east.Ledger  1 partition, RF 3, a likely mirror of "Ledger" from "east" (MirrorMaker 2)` + "\n"
+	if err != nil || out.String() != want || errs.Len() != 0 || len(w.todo) != 0 {
+		t.Errorf("two topics: %v, stdout %q, stderr %q, to do %q; want %q", err, out, errs, w.todo, want)
+	}
+	if want := []topicPair{{Name: "orders", Note: "not checked for Cluster Linking"},
+		{Name: "east.Ledger", Note: `a likely mirror of "Ledger" from "east" (MirrorMaker 2)`}}; !slices.Equal(w.page.Topics, want) {
+		t.Errorf("two topics: the file gets %q, want %q", w.page.Topics, want)
+	}
+}
+
+func TestTopicSearch(t *testing.T) {
+	record := one(noon.Add(-time.Hour))
+	logs := map[string]fakeLog{"payments": record, "_ord": record, "mm2-offset-syncs.ord.internal": record, "secret-ord": record}
+	for i := range 25 {
+		logs[fmt.Sprintf("ord-%02d", i)] = record
+	}
+	c := clusterOf(logs)
+	c.topics["secret-ord"] = topic{partitions: 1, rf: 1, internal: true}
+	list := func(names ...string) string {
+		s := ""
+		for _, name := range names {
+			s += "  " + name + "  1 partition, RF 3, not checked for Cluster Linking\n"
+		}
+		return s
+	}
+	twenty := slices.Sorted(maps.Keys(logs))[2:22] // after _ord and mm2-offset-syncs
+	for _, tc := range []struct{ part, want string }{
+		{"ORD", list(twenty...) + "25 topics match\n"},
+		{"d-1", list("ord-10", "ord-11", "ord-12", "ord-13", "ord-14", "ord-15", "ord-16", "ord-17", "ord-18", "ord-19") + "10 topics match\n"},
+		{"ay", list("payments") + "1 topic matches\n"},
+		{"xyz", `no topic visible to this user has "xyz" in its name` + "\n"},
+		{"_or", `no topic visible to this user has "_or" in its name, apart from internal ones` + "\n"},
+	} {
+		w, out, errs := connected(t, true, c, tc.part, "ord-07")
+		err := through(w, 15)
+		if want := askTopics + ": " + tc.want + askTopics + ": " + list("ord-07"); err != nil || out.String() != want || errs.Len() != 0 {
+			t.Errorf("%s: %v, stderr %q, stdout\n%s\nwant\n%s", tc.part, err, errs, out, want)
+		}
+		if !slices.Equal(w.sources, []string{"ord-07"}) {
+			t.Errorf("%s, then ord-07: took %q", tc.part, w.sources)
+		}
+	}
+}
+
+// With an alias proven and no topic under it, the mirrors have other names.
+func TestMirrorsUnderTheirOwnNames(t *testing.T) {
+	record := one(noon.Add(-time.Hour))
+	w, out, _ := connected(t, false, clusterOf(map[string]fakeLog{"orders": record, "east.checkpoints.internal": record, "east.heartbeats": record,
+		"west.checkpoints.internal": record, "west.orders": record}), "orders")
+	err := through(w, 15)
+	before, _, _ := strings.Cut(out.String(), askTopics)
+	if want := `MirrorMaker 2 copies from "east" to this cluster, but no topic is named east.…: its mirrors may keep their original names` + "\n"; err != nil || before != want {
+		t.Errorf("before question 15: %q, %v; want %q", before, err, want)
+	}
+}
+
+func TestReplayTargets(t *testing.T) {
+	record := one(noon.Add(-time.Hour))
+	six := fakeLog{record[0], nil, nil, nil, nil, nil}
+	logs := map[string]fakeLog{"orders": six, "payments": record, "bench.orders": six, "bench.small": record, "secret": record,
+		"_schemas": record, "east.checkpoints.internal": record, "linked": six, "promoted": six}
+	mirrors := &links{mirrors: map[string]mirror{"linked": {"dr", "orders", "ACTIVE"}, "promoted": {"dr", "orders", "STOPPED"}}}
+	begin := func(terminal bool, c *cluster, answers ...string) (*wizard, *bytes.Buffer, *bytes.Buffer) {
+		c.topics["secret"] = topic{partitions: 1, rf: 1, internal: true}
+		w, out, errs := connected(t, terminal, c, answers...)
+		w.links = mirrors
+		return w, out, errs
+	}
+
+	const notAName = "isn't a topic name"
+	for _, tc := range []struct{ answer, reason string }{
+		{"bench orders", notAName},
+		{"bench,orders", notAName},
+		{".", notAName},
+		{"..", notAName},
+		{strings.Repeat("a", 250), notAName},
+		{"orders", `"orders" is one of the topics to replay`},
+		{"payments", `"payments" is one of the topics to replay`},
+		{"secret", `"secret" is an internal topic`},
+		{"_schemas", `"_schemas" is an internal topic`},
+		{"_new", `"_new" is an internal topic`},
+		{"east.heartbeats", `"east.heartbeats" is an internal topic`},
+		{"east.orders", `"east.orders" is a likely mirror of "orders" from "east" (MirrorMaker 2)`},
+		{"linked", `"linked" is a mirror of "orders" over link "dr" (ACTIVE)`},
+	} {
+		w, _, errs := begin(true, clusterOf(logs), "orders,payments", tc.answer, "promoted", "bench.small")
+		if err := through(w, 16); err != nil || errs.String() != tc.reason+"\n" || w.page.Topics[0].ReplayAs != "promoted" || w.page.Topics[1].ReplayAs != "bench.small" {
+			t.Errorf("%s on a terminal: %q, %v, stderr %q; want %q, and asked again", tc.answer, w.page.Topics, err, errs, tc.reason)
+		}
+		w, _, _ = begin(false, clusterOf(logs), "orders,payments", tc.answer, "promoted", "bench.small")
+		if err := through(w, 16); message(err) != "the topic to replay orders into: "+tc.reason {
+			t.Errorf("%s through a pipe: %v, want %q", tc.answer, err, tc.reason)
+		}
+	}
+	w, out, _ := begin(false, clusterOf(logs), "orders,payments", "bench.orders", "bench.orders")
+	if err := through(w, 16); message(err) != `the topic to replay payments into: "bench.orders" is named twice` {
+		t.Errorf("one target for two topics: %v", err)
+	}
+	if want := []string{askTopics, askTarget, "The topic to replay payments into"}; !slices.Equal(prompts(out), want) {
+		t.Errorf("asked %q, want %q", prompts(out), want)
+	}
+
+	// What is left to do, in order.
+	const group = "give the user READ on consumer groups that start with understudy-"
+	boom := errors.New("boom")
+	may := func(ops map[string][]kadm.ACLOperation) func(context.Context, string) ([]kadm.ACLOperation, error) {
+		return func(_ context.Context, name string) ([]kadm.ACLOperation, error) { return ops[name], nil }
+	}
+	read, write := []kadm.ACLOperation{kadm.OpDescribe, kadm.OpRead}, []kadm.ACLOperation{kadm.OpDescribe, kadm.OpWrite}
+	for _, tc := range []struct {
+		name          string
+		change        func(*cluster)
+		answers       string // to 15 and 16
+		todo          []string
+		said, errored string // on stdout after the last question, on stderr
+	}{
+		{"nothing", nil, "orders|bench.orders", nil, "", ""},
+		{"a name of 249", nil, "orders|" + strings.Repeat("a", 249), []string{`create "` + strings.Repeat("a", 249) +
+			`", which doesn't exist or which your user may not see: kafka-topics --bootstrap-server b1:9092,b2:9092 --create --topic ` +
+			strings.Repeat("a", 249) + " --partitions 6 --replication-factor 3"}, "", ""},
+		{"a target that doesn't exist, and the group refused",
+			func(c *cluster) { c.groups = func(context.Context) (bool, error) { return false, nil } }, "orders|bench.new",
+			[]string{`create "bench.new", which doesn't exist or which your user may not see: kafka-topics --bootstrap-server b1:9092,b2:9092 --create --topic bench.new --partitions 6 --replication-factor 3`, group}, "", ""},
+		{"READ on a source, WRITE on its target",
+			func(c *cluster) {
+				c.rights = may(map[string][]kadm.ACLOperation{"orders": write, "bench.orders": read})
+			}, "orders|bench.orders",
+			[]string{`give the user READ on topic "orders"`, `give the user WRITE on topic "bench.orders"`}, "", ""},
+		{"READ on a target",
+			func(c *cluster) {
+				c.rights = may(map[string][]kadm.ACLOperation{"orders": read, "bench.orders": write})
+			}, "orders|bench.orders",
+			[]string{`give the user READ on topic "bench.orders"`}, "", ""},
+		{"both on a target",
+			func(c *cluster) { c.rights = may(map[string][]kadm.ACLOperation{"bench.orders": {kadm.OpDescribe}}) }, "orders|bench.orders",
+			[]string{`give the user READ on topic "bench.orders"`, `give the user WRITE on topic "bench.orders"`}, "", ""},
+		{"rights that the broker doesn't say", func(c *cluster) { c.rights = may(nil) }, "orders|bench.orders", nil, "", ""},
+		{"rights that can't be checked", func(c *cluster) {
+			c.rights = func(context.Context, string) ([]kadm.ACLOperation, error) { return nil, boom }
+			c.groups = func(context.Context) (bool, error) { return false, boom }
+		}, "orders|bench.orders", nil, "", `The rights to topic "orders" can't be checked: boom` + "\n" +
+			`The rights to topic "bench.orders" can't be checked: boom` + "\nThe rights to consumer groups can't be checked: boom\n"},
+		{"fewer partitions", nil, "orders|bench.small", nil,
+			"bench.small has 1 partition and orders has 6: keys are hashed again, so the replay's partition skew can differ from the source's\n", ""},
+		{"more partitions", nil, "payments|bench.orders", nil,
+			"bench.orders has 6 partitions and payments has 1: keys are hashed again, so the replay's partition skew can differ from the source's\n", ""},
+	} {
+		c := clusterOf(logs)
+		if tc.change != nil {
+			tc.change(c)
+		}
+		w, out, errs := begin(false, c, strings.Split(tc.answers, "|")...)
+		err := through(w, 16)
+		if err != nil || !slices.Equal(w.todo, tc.todo) || errs.String() != tc.errored {
+			t.Errorf("%s: %v, stderr %q, to do\n%s\nwant %q,\n%s", tc.name, err, errs, strings.Join(w.todo, "\n"), tc.errored, strings.Join(tc.todo, "\n"))
+		}
+		if _, said, _ := strings.Cut(out.String(), " into: \n"); said != tc.said {
+			t.Errorf("%s: says %q, want %q", tc.name, said, tc.said)
+		}
+	}
+
+	// Over anything but PLAINTEXT, kafka-topics needs a file with the login.
+	w, _, _ = script(t, Options{connect: connectTo(clusterOf(logs))}, "b1:9093", "SSL", "", "", "MkU3", "payments", "bench.new")
+	err := errors.Join(w.connect(context.Background()), through(w, 16))
+	want := []string{`create "bench.new", which doesn't exist or which your user may not see: kafka-topics --bootstrap-server b1:9093 ` +
+		"--create --topic bench.new --partitions 1 --replication-factor 3 --command-config client.properties"}
+	if err != nil || !slices.Equal(w.todo, want) {
+		t.Errorf("over SSL: %v, to do %q, want %q", err, w.todo, want)
+	}
+}
+
+// The peak of busyNight, with the default answer.
+func TestThePeakIsFound(t *testing.T) {
+	w, out, errs := connected(t, false, clusterOf(map[string]fakeLog{"orders": busyNight(), "bench.orders": {nil, nil}}), "orders", "bench.orders", "")
+	err := through(w, 17)
+	if err != nil || errs.Len() != 0 || len(w.todo) != 0 {
+		t.Errorf("%v, stderr %q, to do %q; want none of them", err, errs, w.todo)
+	}
+	if !slices.Equal(prompts(out), []string{askTopics, askTarget, askPeak}) {
+		t.Errorf("asked %q", prompts(out))
+	}
+	if w.page.From != "2026-11-30T21:00:00Z" || w.page.To != "2026-11-30T21:20:00Z" {
+		t.Errorf("window %s to %s, want 2026-11-30T21:00:00Z to 21:20", w.page.From, w.page.To)
+	}
+	_, said, _ := strings.Cut(out.String(), askPeak)
+	want := ": \n"
+	for _, done := range []int{58, 116, 174, 231, 289, 347, 404, 462, 520, 577} {
+		want += fmt.Sprintf("searched %d of 577 boundaries\n", done)
+	}
+	want += `The window is 2026-11-30T21:00:00Z to 2026-11-30T21:20:00Z: 200 records, 0.2/s on average.
+It is the busiest 20 min from 2026-11-29T12:00:00Z to 2026-12-01T12:00:00Z.
+Its busiest 5 min average 0.2/s. The median 20 min of that range average under 0.1/s.
+Readable until about 2026-12-07T21:00:00Z, when retention reaches its start.
+`
+	if said != want {
+		t.Errorf("says\n%s\nwant\n%s", said, want)
+	}
+	if extra := afterReadable(t, w, out); len(extra) != 0 {
+		t.Errorf("warnings %q, want none", extra)
+	}
+
+	// A long search's numbers have commas.
+	long := busyNight()
+	long[0] = append([]time.Time{noon.Add(-7 * 24 * time.Hour)}, long[0]...)
+	w, out, _ = connected(t, false, clusterOf(map[string]fakeLog{"orders": long}), "orders", "bench.orders", "7")
+	if err := through(w, 17); err != nil || !strings.Contains(out.String(), "\nsearched 202 of 2,017 boundaries\n") {
+		t.Errorf("a week: %v, stdout %q", err, out)
+	}
+}
+
+func TestSearchWarnings(t *testing.T) {
+	night := sampleStart.Add(windowLength) // the window's end
+	withConfig := func(name, key, value string) func(*cluster) {
+		return func(c *cluster) {
+			read := c.configs
+			c.configs = func(ctx context.Context, topic string) (map[string]string, error) {
+				values, err := read(ctx, topic)
+				if topic == name {
+					values[key] = value
+				}
+				return values, err
+			}
+		}
+	}
+	const cut = "orders[0]: the window starts at the oldest record still kept (offset 500): retention may have deleted its beginning"
+	// 150 records, a minute apart. The one at offset 100 is stamped two hours from now.
+	ahead := evenly(noon.Add(-150*time.Minute), noon, 5)
+	ahead[100] = noon.Add(2 * time.Hour)
+	ends := func(l fakeLog, some ...int) fakeLog { // these partitions hold nothing after the window
+		for _, p := range some {
+			l[p] = l[p][:slices.IndexFunc(l[p], func(t time.Time) bool { return !t.Before(night) })]
+		}
+		return l
+	}
+	four := func() fakeLog { return append(busyNight(), busyNight()...) }
+	for _, tc := range []struct {
+		name    string
+		logs    map[string]fakeLog
+		change  func(*cluster)
+		sources string
+		want    []string
+	}{
+		{"none", map[string]fakeLog{"orders": busyNight()}, nil, "orders", nil},
+		{"the run's own", map[string]fakeLog{"orders": busyNight()}, func(c *cluster) {
+			window := c.window
+			c.window = func(ctx context.Context, topics []string, from, to time.Time) (replay.Ranges, []string, error) {
+				rs, _, err := window(ctx, topics, from, to)
+				return rs, []string{cut}, err
+			}
+		}, "orders", []string{cut}},
+		{"no record", map[string]fakeLog{"orders": busyNight(), "payments": one(noon.Add(-48*time.Hour), noon.Add(-time.Hour))}, nil, "orders,payments",
+			[]string{`"payments" has no record in this window.`}},
+		{"compacted", map[string]fakeLog{"orders": busyNight(), "payments": busyNight()}, withConfig("orders", "cleanup.policy", "compact,delete"), "payments,orders",
+			[]string{`"orders" is compacted: the count is what was written, and less may be left.`}},
+		{"a mirror stamped when it was copied", map[string]fakeLog{"east.orders": busyNight(), "east.checkpoints.internal": one(noon)},
+			withConfig("east.orders", "message.timestamp.type", "LogAppendTime"), "east.orders",
+			[]string{`"east.orders" is a mirror stamped with LogAppendTime: the times are when it was copied, not when it was produced.`}},
+		{"a mirror that keeps its stamps", map[string]fakeLog{"east.orders": busyNight(), "east.checkpoints.internal": one(noon)}, nil, "east.orders", nil},
+		{"no mirror, stamped by the broker", map[string]fakeLog{"east.orders": busyNight()},
+			withConfig("east.orders", "message.timestamp.type", "LogAppendTime"), "east.orders", nil},
+		{"stamped later than now", map[string]fakeLog{"orders": {ahead}}, nil, "orders",
+			[]string{`"orders" holds a record stamped later than now: the search can't see the 50 records from it on.`}},
+		{"the last one stamped later than now", map[string]fakeLog{"orders": {append(slices.Clone(busyNight()[0]), noon.Add(2*time.Hour)), busyNight()[1]}}, nil, "orders",
+			[]string{`"orders" holds a record stamped later than now: the search can't see the 1 record from it on.`}},
+		{"stamped half a minute later than now", map[string]fakeLog{"orders": {append(slices.Clone(busyNight()[0]), noon.Add(30*time.Second)), busyNight()[1]}}, nil, "orders", nil},
+		// Ten records come in to orders[0] after each of the two calls: they aren't hidden.
+		{"on a live topic", map[string]fakeLog{"orders": {busyNight()[0], append(slices.Clone(busyNight()[0]), noon.Add(2*time.Hour))}}, func(c *cluster) {
+			came, ends, at := int64(0), c.ends, c.offsetsAt
+			live := func(l kadm.ListedOffsets) kadm.ListedOffsets {
+				o := l["orders"][0]
+				o.Offset += came
+				l["orders"][0] = o
+				came += 10
+				return l
+			}
+			c.ends = func(ctx context.Context, topics ...string) (kadm.ListedOffsets, error) {
+				l, err := ends(ctx, topics...)
+				return live(l), err
+			}
+			c.offsetsAt = func(ctx context.Context, ms int64, topics ...string) (kadm.ListedOffsets, error) {
+				l, err := at(ctx, ms, topics...)
+				if ms > noon.UnixMilli() {
+					l = live(l)
+				}
+				return l, err
+			}
+		}, "orders", []string{`"orders" holds a record stamped later than now: the search can't see the 1 record from it on.`}},
+		{"nothing after the window", map[string]fakeLog{"orders": ends(four(), 0, 1, 3)}, nil, "orders",
+			[]string{`"orders": 3 partitions have records in this window and none after it. If a transaction marker ends one, a run can't finish it.`}},
+		{"nothing after it in one partition", map[string]fakeLog{"orders": append(ends(busyNight(), 1), one(noon.Add(-48*time.Hour))...)}, nil, "orders",
+			[]string{`"orders": 1 partition has records in this window and none after it. If a transaction marker ends it, a run can't finish it.`}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := clusterOf(tc.logs)
+			if tc.change != nil {
+				tc.change(c)
+			}
+			targets := strings.Split(strings.ReplaceAll(tc.sources, "east.", ""), ",")
+			for i := range targets {
+				targets[i] = "bench." + targets[i]
+			}
+			w, out, errs := connected(t, false, c, slices.Concat([]string{tc.sources}, targets, []string{""})...)
+			if err := through(w, 17); err != nil || errs.Len() != 0 {
+				t.Fatalf("%v, stderr %q; want neither", err, errs)
+			}
+			if got := afterReadable(t, w, out); !slices.Equal(got, tc.want) {
+				t.Errorf("warnings\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(tc.want, "\n"))
+			}
+		})
+	}
+}
+
+// Someone reads question 17 for ten minutes, or the search takes that long. The records that come in
+// meanwhile aren't stamped later than now.
+func TestALiveTopicIsNotStampedAhead(t *testing.T) {
+	live := busyNight()
+	for p := range live {
+		live[p] = append(slices.Clone(live[p]), evenly(noon, noon.Add(10*time.Minute), 5)...)
+	}
+	w, out, _ := connected(t, false, clusterOf(map[string]fakeLog{"orders": live}), "orders", "bench.orders", "")
+	calls := 0
+	w.o.Now = func() time.Time {
+		if calls++; calls == 1 {
+			return noon
+		}
+		return noon.Add(10 * time.Minute)
+	}
+	if err := through(w, 17); err != nil {
+		t.Fatal(err)
+	}
+	if got := afterReadable(t, w, out); len(got) != 0 {
+		t.Errorf("warnings %q, want none", got)
+	}
+	if !strings.Contains(w.page.WindowNotes[1], " to 2026-12-01T12:00:00Z.") {
+		t.Errorf("%q, want the range to end at the now that question 17 started with", w.page.WindowNotes[1])
+	}
+}
+
+func TestAGivenStart(t *testing.T) {
+	const line = "Its first record in orders[0] is stamped 2026-12-01T11:20:00Z, and the next older one 2026-12-01T10:50:05Z: " +
+		"the records behind it that are older than the window would all be sent at once. Check the start you gave."
+	const unchecked = "The window's first records can't be read (boom): init can't check for records stamped ahead.\n"
+	log := aheadLog()
+	log[0][len(log[0])-1] = noon.Add(2 * time.Hour) // the search's warning, which nothing says here
+	for _, tc := range []struct {
+		name, start   string
+		change        func(*cluster)
+		warnings      []string
+		said, errored string
+	}{
+		{"at a record stamped ahead", "2026-12-01T11:20:00Z", nil, []string{line}, "", ""},
+		{"in another zone", "2026-12-01T12:20:00+01:00", nil, []string{line}, "", ""},
+		{"and the check fails", "2026-12-01T11:20:00Z", func(c *cluster) {
+			c.firstRecords = func(context.Context, replay.Ranges) (map[part][]time.Time, error) { return nil, errors.New("boom") }
+		}, nil, "", unchecked},
+		{"without READ", "2026-12-01T11:20:00Z", func(c *cluster) {
+			c.rights = func(context.Context, string) ([]kadm.ACLOperation, error) {
+				return []kadm.ACLOperation{kadm.OpWrite}, nil
+			}
+		}, nil, `without READ on "orders", init can't check for records stamped ahead` + "\n", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := clusterOf(map[string]fakeLog{"orders": log})
+			if tc.change != nil {
+				tc.change(c)
+			}
+			w, out, errs := connected(t, false, c, "orders", "bench.orders", tc.start)
+			if err := through(w, 17); err != nil || errs.String() != tc.errored {
+				t.Fatalf("%v, stderr %q; want %q and init goes on", err, errs, tc.errored)
+			}
+			if w.page.From != "2026-12-01T11:20:00Z" || w.page.To != "2026-12-01T11:40:00Z" {
+				t.Errorf("window %s to %s, want the 20 minutes asked for", w.page.From, w.page.To)
+			}
+			if got := afterReadable(t, w, out); !slices.Equal(got, tc.warnings) {
+				t.Errorf("warnings %q, want %q", got, tc.warnings)
+			}
+			_, said, _ := strings.Cut(out.String(), askPeak+": \n")
+			if want := tc.said + strings.Join(w.page.WindowNotes, "\n") + "\n"; said != want {
+				t.Errorf("says %q, want %q: nothing is searched", said, want)
+			}
+		})
+	}
+}
+
+func TestWithoutREAD(t *testing.T) {
+	const line = " init can't check for records stamped ahead\n"
+	unknown := ""
+	for _, name := range []string{"orders", "payments", "bench.orders", "bench.payments"} {
+		unknown += fmt.Sprintf("The rights to topic %q can't be checked: boom\n", name)
+	}
+	only := func(denied ...string) func(context.Context, string) ([]kadm.ACLOperation, error) {
+		return func(_ context.Context, name string) ([]kadm.ACLOperation, error) {
+			if slices.Contains(denied, name) {
+				return []kadm.ACLOperation{kadm.OpDescribe}, nil
+			}
+			return []kadm.ACLOperation{kadm.OpDescribe, kadm.OpRead, kadm.OpWrite}, nil
+		}
+	}
+	refusal := fmt.Errorf("reading the first records of the window: payments[0]: %w", kerr.TopicAuthorizationFailed)
+	for _, tc := range []struct {
+		name    string
+		rights  func(context.Context, string) ([]kadm.ACLOperation, error)
+		refuses []string // topics, when their first records are read
+		reads   int      // of first records, 0 when READ is known to be missing
+		said    string
+		todo    []string
+		errored string
+	}{
+		{"on one", only("payments"), nil, 0, `without READ on "payments",` + line, []string{`give the user READ on topic "payments"`}, ""},
+		{"on both", only("payments", "orders"), nil, 0, `without READ on "orders" and "payments",` + line,
+			[]string{`give the user READ on topic "orders"`, `give the user READ on topic "payments"`}, ""},
+		// The rights are unknown, and the read is refused: once for both, then once each.
+		{"found out", func(context.Context, string) ([]kadm.ACLOperation, error) { return nil, nil }, []string{"payments"}, 3,
+			`without READ on "payments",` + line, []string{`give the user READ on topic "payments"`}, ""},
+		{"not known", func(context.Context, string) ([]kadm.ACLOperation, error) { return nil, errors.New("boom") }, nil, 1, "", nil, unknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := clusterOf(map[string]fakeLog{"orders": busyNight(), "payments": busyNight(), "bench.orders": {nil, nil}, "bench.payments": {nil, nil}})
+			c.rights = tc.rights
+			reads, read := 0, c.firstRecords
+			c.firstRecords = func(ctx context.Context, rs replay.Ranges) (map[part][]time.Time, error) {
+				reads++
+				for name := range rs {
+					if slices.Contains(tc.refuses, name) {
+						return nil, refusal
+					}
+				}
+				return read(ctx, rs)
+			}
+			w, out, errs := connected(t, false, c, "orders,payments", "bench.orders", "bench.payments", "1")
+			err := through(w, 17)
+			if err != nil || errs.String() != tc.errored || w.page.From != "2026-11-30T21:00:00Z" {
+				t.Errorf("window from %q, %v, stderr %q; want 2026-11-30T21:00:00Z and %q", w.page.From, err, errs, tc.errored)
+			}
+			if !slices.Equal(w.todo, tc.todo) || reads != tc.reads {
+				t.Errorf("to do %q after %d reads, want %q after %d", w.todo, reads, tc.todo, tc.reads)
+			}
+			if want := "searched 289 of 289 boundaries\n" + tc.said + "The window is "; !strings.Contains(out.String(), want) {
+				t.Errorf("says %q, want in it %q", out, want)
+			}
+		})
+	}
+}
+
+func TestAFailedSearch(t *testing.T) {
+	at := func(h int) time.Time { return noon.Add(-time.Duration(h) * time.Hour) }
+	gap := fakeLog{{at(72), at(2)}, {at(70), at(3)}} // nothing on November 29 and 30
+	const none = "the chosen topics hold no record there"
+	const back = "Come back after 2026-12-01T12:05:00Z"
+	boom := errors.New("boom")
+	fails := func(context.Context, ...string) (kadm.ListedOffsets, error) { return nil, boom }
+	failsAt := func(at time.Time) func(*cluster) {
+		return func(c *cluster) {
+			asked := c.offsetsAt
+			c.offsetsAt = func(ctx context.Context, ms int64, topics ...string) (kadm.ListedOffsets, error) {
+				if ms == at.UnixMilli() {
+					return nil, boom
+				}
+				return asked(ctx, ms, topics...)
+			}
+		}
+	}
+	for _, tc := range []struct {
+		name, answer string
+		log          fakeLog
+		change       func(*cluster)
+		reason       string
+		ends         bool // init, on a terminal too
+	}{
+		{"a missing partition", "", busyNight(), func(c *cluster) {
+			asked := c.offsetsAt
+			c.offsetsAt = func(ctx context.Context, ms int64, topics ...string) (kadm.ListedOffsets, error) {
+				l, err := asked(ctx, ms, topics...)
+				if ms == at(1).UnixMilli() {
+					delete(l["orders"], 1)
+				}
+				return l, err
+			}
+		}, "offsets at 2026-12-01T11:00:00Z: no answer for orders[1]", false},
+		{"no answer", "", busyNight(), func(c *cluster) {
+			starts := c.starts
+			c.starts = func(context.Context, ...string) (kadm.ListedOffsets, error) { c.starts = starts; return nil, boom }
+		}, "log start offsets: boom", false},
+		{"no end", "", busyNight(), func(c *cluster) { c.ends = fails }, "log end offsets: boom", false}, // a given start doesn't need it
+		{"no look past now", "", busyNight(), failsAt(noon.Add(time.Minute + 250*time.Millisecond)), "offsets at 2026-12-01T12:01:00.25Z: boom", false},
+		{"no look past the window", "2026-11-30T20:00:00Z", busyNight(), failsAt(sampleStart.Add(-40 * time.Minute)), "offsets at 2026-11-30T20:20:00Z: boom", false},
+		{"the run's own look", "", busyNight(), func(c *cluster) {
+			window := c.window
+			c.window = func(ctx context.Context, topics []string, from, to time.Time) (replay.Ranges, []string, error) {
+				c.window = window // it works from then on
+				return nil, nil, boom
+			}
+		}, "boom", false},
+		{"nothing left to replay", "", busyNight(), func(c *cluster) {
+			window := c.window
+			c.window = func(ctx context.Context, topics []string, from, to time.Time) (replay.Ranges, []string, error) {
+				c.window = window
+				return replay.Ranges{"orders": {0: {Start: 9, End: 9}, 1: {}}}, nil, nil
+			}
+		}, none + ": the newest is from 2026-12-01T11:59:00Z", false},
+		{"a refusal that doesn't come back", "", busyNight(), func(c *cluster) {
+			read := c.firstRecords
+			c.firstRecords = func(context.Context, replay.Ranges) (map[part][]time.Time, error) {
+				c.firstRecords = read
+				return nil, kerr.TopicAuthorizationFailed
+			}
+		}, kerr.TopicAuthorizationFailed.Error(), false},
+		{"a bad answer", "0", busyNight(), nil, "days back must be 1 to 31", false},
+		{"before the history", "2026-11-28", busyNight(), nil,
+			"no whole 5 minutes there: the chosen topics' history starts at 2026-11-29T12:00:00Z, and it is now 2026-12-01T12:00:00Z", false},
+		{"no record in the range", "2026-11-29", gap, nil, none + ": the newest is from 2026-12-01T10:00:00Z", false},
+		{"no record from the start on", "2026-11-28T11:00:00Z", busyNight(), nil, none + ": the newest is from 2026-12-01T11:59:00Z", false},
+		{"no record, and the newest unknown", "2026-11-29", gap, func(c *cluster) { c.newest = fails }, none, false},
+		{"no record, and none at all by now", "2026-11-29", gap, func(c *cluster) {
+			c.newest = func(ctx context.Context, topics ...string) (kadm.ListedOffsets, error) {
+				return c.offsetsAt(ctx, noon.UnixMilli(), topics...) // -1 for each
+			}
+		}, none, false},
+		{"too new", "", one(noon.Add(-3 * time.Minute)), nil,
+			"the chosen topics' history starts at 2026-12-01T11:57:00Z: there is no whole 5 minutes yet. " + back, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			begin := func(terminal bool, answers ...string) (*wizard, *bytes.Buffer, *bytes.Buffer) {
+				c := clusterOf(map[string]fakeLog{"orders": tc.log})
+				if tc.change != nil {
+					tc.change(c)
+				}
+				return connected(t, terminal, c, append([]string{"orders", "bench.orders"}, answers...)...)
+			}
+			failed := "where to look for the peak: " + tc.reason
+
+			w, out, _ := begin(false, tc.answer, "2026-11-30T21:00:00Z")
+			if err := through(w, 17); message(err) != failed || strings.Count(out.String(), askPeak) != 1 || w.page.From != "" {
+				t.Errorf("through a pipe: %v after %q, window from %q; want %q", err, prompts(out), w.page.From, failed)
+			}
+			second := "2026-11-30T21:00:00Z"
+			if len(tc.log[0]) < 10 {
+				second = "2026-12-01T10:00:00Z"
+			}
+			w, out, errs := begin(true, tc.answer, second)
+			err := through(w, 17)
+			asked := strings.Count(out.String(), askPeak)
+			if tc.ends && (message(err) != failed || asked != 1) {
+				t.Errorf("on a terminal: %v, asked %d times; want %q", err, asked, failed)
+			}
+			if !tc.ends && (err != nil || errs.String() != tc.reason+"\n" || asked != 2 || w.page.From != second) {
+				t.Errorf("on a terminal: %v, stderr %q, asked %d times, window from %q; want %q, then %s", err, errs, asked, w.page.From, tc.reason, second)
+			}
+		})
+	}
+}
+
+// Configs that can't be read aren't configs without a limit.
+func TestUnreadableConfigs(t *testing.T) {
+	c := clusterOf(map[string]fakeLog{"orders": busyNight(), "payments": busyNight()})
+	read := c.configs
+	c.configs = func(ctx context.Context, name string) (map[string]string, error) {
+		if name == "payments" {
+			return map[string]string{}, errors.New("boom")
+		}
+		return read(ctx, name)
+	}
+	w, out, errs := connected(t, false, c, "orders,payments", "bench.orders", "bench.payments", "1")
+	err := through(w, 17)
+	if want := `The configs of topic "payments" can't be read: boom` + "\n"; err != nil || errs.String() != want {
+		t.Errorf("%v, stderr %q; want %q and init goes on", err, errs, want)
+	}
+	if want := "How long it stays readable is unknown: the topics' configs can't be read."; !slices.Contains(w.page.WindowNotes, want) {
+		t.Errorf("notes %q, stdout %q; want %q", w.page.WindowNotes, out, want)
+	}
+}

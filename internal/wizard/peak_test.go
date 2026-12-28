@@ -802,6 +802,10 @@ The window is 2026-12-01T11:40:00Z to 2026-12-01T12:00:00Z: 120 records, 0.1/s o
 The rate from 2026-12-01T11:30:00Z to 2026-12-01T12:00:00Z is flat, so any busy 20 min would do. This is the newest one.
 Its busiest 5 min average 0.3/s. The median 20 min of that range average 0.3/s.
 Retention sets no limit on these topics.`},
+		{"a single record", asked(2, noLimit), replay.Ranges{"payments": {0: {Start: 5, End: 6}}, "orders": {0: {Start: 9, End: 9}}}, `
+The window you asked for is 2026-12-01T10:10:00Z to 2026-12-01T10:30:00Z: 1 record, under 0.1/s on average.
+"orders": 0 records; "payments": 1 record.
+Retention sets no limit on these topics.`},
 		{"no limit, records stamped ahead", picked(aheadGrid(t), noLimit, aheadLog().stamps), orders(480), `
 The window is 2026-12-01T10:10:00Z to 2026-12-01T10:30:00Z: 480 records, 0.4/s on average.
 It is the busiest 20 min from 2026-12-01T10:00:00Z to 2026-12-01T12:00:00Z, apart from what is passed over below.

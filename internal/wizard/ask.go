@@ -19,7 +19,7 @@ type asker struct {
 }
 
 // question is one line of init. check returns the answer as the file gets it. Its error repeats no
-// answer but a file's path, because people type a password at the wrong question.
+// answer but a file's path or a topic's name, because people type a password at the wrong question.
 type question struct {
 	name  string // in an error: "the CA file"
 	text  string

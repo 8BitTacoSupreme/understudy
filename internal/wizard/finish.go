@@ -1,0 +1,443 @@
+package wizard
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"math"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/twmb/franz-go/pkg/kadm"
+	"github.com/twmb/franz-go/pkg/kerr"
+
+	"github.com/8BitTacoSupreme/understudy/internal/config"
+	"github.com/8BitTacoSupreme/understudy/internal/replay"
+	"github.com/8BitTacoSupreme/understudy/internal/run"
+)
+
+const maxMatches = 20 // topics listed for one search
+
+var topicName = regexp.MustCompile(`^[a-zA-Z0-9._-]{1,249}$`)
+
+// askTopics is question 15, and the rights to the topics it takes (R2).
+func (w *wizard) askTopics(ctx context.Context) error {
+	names := slices.Collect(maps.Keys(w.c.topics))
+	w.as = aliases(names)
+	for _, a := range w.as {
+		if !slices.ContainsFunc(names, func(name string) bool { from, _, _ := mirrorOf(w.as, name); return from == a }) {
+			fmt.Fprintf(w.o.Out, "MirrorMaker 2 copies from %q to this cluster, but no topic is named %s.…: its mirrors may keep their original names\n", a, a)
+		}
+	}
+	for w.sources == nil { // a search takes no topic
+		_, err := w.q.ask(question{name: "the topics to replay", text: "Topics to replay, by exact name, comma-separated, or part of a name to search",
+			check: func(v string) (answer string, err error) {
+				w.sources, err = w.take(ctx, v)
+				return v, err
+			}})
+		if err != nil {
+			return err
+		}
+	}
+	for _, name := range w.sources {
+		note, _ := label(w.as, w.links, name)
+		w.page.Topics = append(w.page.Topics, topicPair{Name: name, Note: note})
+		fmt.Fprintln(w.o.Out, w.about(name))
+		if !w.may(ctx, name, kadm.OpRead) {
+			w.unread = append(w.unread, name)
+		}
+	}
+	return nil
+}
+
+// take is the topics that an answer to question 15 names. On a terminal, one that isn't a visible
+// topic is a search: it lists the matches and takes none.
+func (w *wizard) take(ctx context.Context, answer string) ([]string, error) {
+	names := strings.Split(answer, ",")
+	for i := range names {
+		name := strings.TrimSpace(names[i])
+		_, visible := w.c.topics[name]
+		switch {
+		case !visible && len(names) == 1 && w.o.Terminal:
+			w.search(name)
+			return nil, nil
+		case !visible:
+			return nil, fmt.Errorf("no topic %q is visible to this user", name)
+		case w.internal(name):
+			return nil, fmt.Errorf("%q is an internal topic", name)
+		case slices.Contains(names[:i], name):
+			return nil, fmt.Errorf("%q is named twice", name)
+		}
+		names[i] = name
+	}
+	oldest, err := w.offsets(ctx, names, "offsets of the oldest records", w.after(0))
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range names {
+		if _, some := stamped(oldest[name]); !some {
+			return nil, fmt.Errorf("%q holds no record", name)
+		}
+	}
+	w.oldest = oldest
+	return names, nil
+}
+
+// search lists the topics with s in their names.
+func (w *wizard) search(s string) {
+	var found []string
+	internal := ""
+	for _, name := range slices.Sorted(maps.Keys(w.c.topics)) {
+		switch {
+		case !strings.Contains(strings.ToLower(name), strings.ToLower(s)):
+		case w.internal(name):
+			internal = ", apart from internal ones"
+		default:
+			found = append(found, name)
+		}
+	}
+	for _, name := range found[:min(len(found), maxMatches)] {
+		fmt.Fprintln(w.o.Out, w.about(name))
+	}
+	switch len(found) {
+	case 0:
+		fmt.Fprintf(w.o.Out, "no topic visible to this user has %q in its name%s\n", s, internal)
+	case 1:
+		fmt.Fprintln(w.o.Out, "1 topic matches")
+	default:
+		fmt.Fprintln(w.o.Out, count(len(found), "topic"), "match")
+	}
+}
+
+// internal reports a topic that init neither lists nor takes.
+func (w *wizard) internal(name string) bool {
+	return w.c.topics[name].internal || strings.HasPrefix(name, "_") || ownTopic(w.as, name)
+}
+
+// about is the line on a visible topic.
+func (w *wizard) about(name string) string {
+	t := w.c.topics[name]
+	text, _ := label(w.as, w.links, name)
+	return fmt.Sprintf("  %s  %s, RF %d, %s", name, count(t.partitions, "partition"), t.rf, text)
+}
+
+// may reports whether the user has each of ops on a topic, as far as the broker says. One that is
+// missing is left to do.
+func (w *wizard) may(ctx context.Context, name string, ops ...kadm.ACLOperation) bool {
+	has, err := w.c.rights(ctx, name)
+	if err != nil {
+		fmt.Fprintf(w.o.Err, "The rights to topic %q can't be checked: %v\n", name, err)
+		return true
+	}
+	all := true
+	for _, op := range ops {
+		if len(has) > 0 && !slices.Contains(has, op) {
+			all = false
+			w.lacks(op, name)
+		}
+	}
+	return all
+}
+
+func (w *wizard) lacks(op kadm.ACLOperation, name string) {
+	w.todo = append(w.todo, fmt.Sprintf("give the user %s on topic %q", op, name))
+}
+
+// askTargets is question 16, once for each topic, and the rights to the targets and to groups.
+func (w *wizard) askTargets(ctx context.Context) error {
+	for i, source := range w.sources {
+		target, err := w.q.ask(question{name: "the topic to replay " + source + " into", text: "The topic to replay " + source + " into", check: w.target})
+		if err != nil {
+			return err
+		}
+		w.page.Topics[i].ReplayAs = target
+		from := w.c.topics[source]
+		to, visible := w.c.topics[target]
+		if !visible {
+			login := ""
+			if w.conn.protocol != "PLAINTEXT" {
+				login = " --command-config client.properties"
+			}
+			w.todo = append(w.todo, fmt.Sprintf("create %q, which doesn't exist or which your user may not see: "+
+				"kafka-topics --bootstrap-server %s --create --topic %s --partitions %d --replication-factor %d%s",
+				target, w.conn.bootstrap, target, from.partitions, from.rf, login))
+			continue
+		}
+		if to.partitions != from.partitions { // preflight's warning
+			fmt.Fprintf(w.o.Out, "%s has %s and %s has %s: keys are hashed again, so the replay's partition skew can differ from the source's\n",
+				target, count(to.partitions, "partition"), source, run.Thousands(int64(from.partitions)))
+		}
+		w.may(ctx, target, kadm.OpRead, kadm.OpWrite)
+	}
+	switch may, err := w.c.groups(ctx); {
+	case err != nil:
+		fmt.Fprintf(w.o.Err, "The rights to consumer groups can't be checked: %v\n", err)
+	case !may:
+		w.todo = append(w.todo, "give the user READ on consumer groups that start with "+config.OwnGroupPrefix)
+	}
+	return nil
+}
+
+// target checks an answer to question 16.
+func (w *wizard) target(v string) (string, error) {
+	text, isMirror := label(w.as, w.links, v)
+	switch {
+	case !topicName.MatchString(v) || v == "." || v == "..":
+		return "", errors.New("isn't a topic name")
+	case slices.Contains(w.sources, v):
+		return "", fmt.Errorf("%q is one of the topics to replay", v)
+	case w.internal(v):
+		return "", fmt.Errorf("%q is an internal topic", v)
+	case slices.ContainsFunc(w.page.Topics, func(t topicPair) bool { return t.ReplayAs == v }):
+		return "", fmt.Errorf("%q is named twice", v)
+	case isMirror:
+		return "", fmt.Errorf("%q is %s", v, text)
+	}
+	return v, nil
+}
+
+// askPeak is question 17. A failed search is a bad answer to it.
+func (w *wizard) askPeak(ctx context.Context) error {
+	now := w.o.Now().UTC().Truncate(time.Second) // the same for the whole question
+	_, err := w.q.ask(question{name: "where to look for the peak",
+		text: "Where to look for the peak: days back (1 to 31), a day (2026-11-30, UTC) or its start (2026-11-30T21:00:00Z)", def: "7",
+		check: func(v string) (string, error) {
+			l, err := parseLookback(v, now)
+			if err == nil {
+				err = w.findPeak(ctx, l, now)
+			}
+			if _, tooNew := errors.AsType[tooNewError](err); tooNew {
+				err = fatal{err} // no other answer helps
+			}
+			return v, err
+		}})
+	return err
+}
+
+// findPeak searches where l says, or takes the start it gives (R4), and fills the page's window.
+func (w *wizard) findPeak(ctx context.Context, l lookback, now time.Time) error {
+	configs := map[string]map[string]string{}
+	for _, name := range w.sources {
+		c, err := w.c.configs(ctx, name)
+		if err != nil {
+			fmt.Fprintf(w.o.Err, "The configs of topic %q can't be read: %v\n", name, err)
+			c = nil // unknown, not "no limit"
+		}
+		configs[name] = c
+	}
+	starts, err := w.offsets(ctx, w.sources, "log start offsets", w.c.starts)
+	if err != nil {
+		return err
+	}
+	keep := retentionOf(configs, starts, w.oldest)
+
+	searched := l.start.IsZero()
+	p := &peak{from: l.start, to: l.start.Add(windowLength)}
+	if searched {
+		if p, err = w.searchPeak(ctx, l, now, keep); err != nil {
+			return w.orNewest(ctx, err)
+		}
+	}
+	rs, notes, err := w.c.window(ctx, w.sources, p.from, p.to)
+	switch {
+	case err != nil:
+		return err
+	case rs.Offsets() == 0:
+		return w.orNewest(ctx, errNoRecords)
+	}
+	if err := (replay.Schedule{From: p.from, Length: p.to.Sub(p.from)}).CheckSameTraffic(windowLength, 1); err != nil {
+		return err
+	}
+	if !searched {
+		if p, err = given(ctx, rs, l.start, now, keep, w.firstRecords); err != nil {
+			fmt.Fprintf(w.o.Err, "The window's first records can't be read (%v): init can't check for records stamped ahead.\n", err)
+		}
+	}
+	warnings, err := w.warnings(ctx, configs, rs, p.to, searched)
+	if err != nil {
+		return err
+	}
+
+	if len(w.unread) > 0 {
+		var names []string
+		for _, name := range w.unread {
+			names = append(names, fmt.Sprintf("%q", name))
+		}
+		fmt.Fprintf(w.o.Out, "without READ on %s, init can't check for records stamped ahead\n", strings.Join(names, " and "))
+	}
+	w.page.From, w.page.To = stamp(p.from), stamp(p.to)
+	w.page.WindowNotes = slices.Concat(p.lines(rs), notes, warnings)
+	for _, note := range w.page.WindowNotes {
+		fmt.Fprintln(w.o.Out, note)
+	}
+	return nil
+}
+
+func (w *wizard) searchPeak(ctx context.Context, l lookback, now time.Time, keep retention) (*peak, error) {
+	oldest := map[string]time.Time{}
+	for _, name := range w.sources {
+		oldest[name], _ = stamped(w.oldest[name])
+	}
+	start, end, err := l.span(oldest, now)
+	if err != nil {
+		return nil, err
+	}
+	list := func(ctx context.Context, ms int64) (kadm.ListedOffsets, error) {
+		return w.c.offsetsAt(ctx, ms, w.sources...)
+	}
+	g, err := sample(ctx, list, w.parts(w.sources), start, end, func(done, calls int) {
+		fmt.Fprintf(w.o.Out, "searched %s of %s boundaries\n", run.Thousands(int64(done)), run.Thousands(int64(calls)))
+	})
+	if err != nil {
+		return nil, err
+	}
+	return pick(ctx, g, now, keep, w.firstRecords)
+}
+
+// firstRecords is the cluster's. Without READ on one of the topics it reads nothing, and nothing is
+// checked. A refusal shows that READ is missing where the broker didn't say it before: which topic
+// it is about is in no field, so each is then read by itself.
+func (w *wizard) firstRecords(ctx context.Context, rs replay.Ranges) (map[part][]time.Time, error) {
+	if len(w.unread) > 0 {
+		return nil, nil
+	}
+	first, err := w.c.firstRecords(ctx, rs)
+	if !errors.Is(err, kerr.TopicAuthorizationFailed) {
+		return first, err
+	}
+	for _, name := range w.sources {
+		if _, err := w.c.firstRecords(ctx, replay.Ranges{name: rs[name]}); errors.Is(err, kerr.TopicAuthorizationFailed) {
+			w.unread = append(w.unread, name)
+			w.lacks(kadm.OpRead, name)
+		}
+	}
+	if len(w.unread) > 0 {
+		return nil, nil
+	}
+	return nil, err
+}
+
+// orNewest adds the time of the newest record to errNoRecords, on brokers that can say it (R14).
+func (w *wizard) orNewest(ctx context.Context, err error) error {
+	if !errors.Is(err, errNoRecords) {
+		return err
+	}
+	l, _ := w.offsets(ctx, w.sources, "newest records", w.c.newest)
+	newest := int64(-1) // an empty partition's
+	l.Each(func(o kadm.ListedOffset) { newest = max(newest, o.Timestamp) })
+	if newest < 0 { // no answer, or no record left
+		return err
+	}
+	return fmt.Errorf("%w: the newest is from %s", err, stamp(time.UnixMilli(newest)))
+}
+
+// warnings is what else to know about the window rs, which ends at to. None of them makes the search
+// fail, but a call without an answer does.
+func (w *wizard) warnings(ctx context.Context, configs map[string]map[string]string, rs replay.Ranges, to time.Time, searched bool) ([]string, error) {
+	after, err := w.offsets(ctx, w.sources, "offsets at "+stamp(to), w.after(to.UnixMilli()))
+	if err != nil {
+		return nil, err
+	}
+	unseen := map[string]int64{} // records that a record stamped later than now hides from the search
+	if searched {
+		// The ends first: a record that comes in between the two calls isn't counted. The clock is read
+		// again, because a live topic's newest records are later than the now of the question.
+		ends, err := w.offsets(ctx, w.sources, "log end offsets", w.c.ends)
+		if err != nil {
+			return nil, err
+		}
+		later := w.o.Now().Add(slack)
+		ahead, err := w.offsets(ctx, w.sources, "offsets at "+stamp(later), w.after(later.UnixMilli()))
+		if err != nil {
+			return nil, err
+		}
+		ends.Each(func(end kadm.ListedOffset) {
+			unseen[end.Topic] += max(0, end.Offset-ahead[end.Topic][end.Partition].Offset)
+		})
+	}
+
+	var out []string
+	add := func(format string, args ...any) { out = append(out, fmt.Sprintf(format, args...)) }
+	for _, name := range w.sources {
+		last := 0 // partitions whose log ends with the window
+		for p, r := range rs[name] {
+			if r.End > r.Start && after[name][p].Timestamp == -1 {
+				last++
+			}
+		}
+		if (replay.Ranges{name: rs[name]}).Offsets() == 0 {
+			add("%q has no record in this window.", name)
+		}
+		if strings.Contains(configs[name]["cleanup.policy"], "compact") {
+			add("%q is compacted: the count is what was written, and less may be left.", name)
+		}
+		if _, _, mirrored := mirrorOf(w.as, name); mirrored && configs[name]["message.timestamp.type"] == "LogAppendTime" {
+			add("%q is a mirror stamped with LogAppendTime: the times are when it was copied, not when it was produced.", name)
+		}
+		if n := unseen[name]; n > 0 {
+			add("%q holds a record stamped later than now: the search can't see the %s from it on.", name, count(int(n), "record"))
+		}
+		switch {
+		case last == 1:
+			add("%q: 1 partition has records in this window and none after it. If a transaction marker ends it, a run can't finish it.", name)
+		case last > 1:
+			add("%q: %s have records in this window and none after it. If a transaction marker ends one, a run can't finish it.", name, count(last, "partition"))
+		}
+	}
+	return out, nil
+}
+
+type listing = func(ctx context.Context, topics ...string) (kadm.ListedOffsets, error)
+
+// after lists each partition's first offset stamped at or after ms, or its end offset.
+func (w *wizard) after(ms int64) listing {
+	return func(ctx context.Context, topics ...string) (kadm.ListedOffsets, error) {
+		return w.c.offsetsAt(ctx, ms, topics...)
+	}
+}
+
+// offsets is what list says about topics, with an answer for every partition. what is for an error.
+func (w *wizard) offsets(ctx context.Context, topics []string, what string, list listing) (kadm.ListedOffsets, error) {
+	l, err := list(ctx, topics...)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", what, err)
+	}
+	for _, p := range w.parts(topics) {
+		o, ok := l.Lookup(p.topic, p.p)
+		if !ok {
+			o, ok = l.Lookup(p.topic, -1) // kadm gives a topic's own error there
+		}
+		switch {
+		case !ok:
+			return nil, fmt.Errorf("%s: no answer for %s", what, p)
+		case o.Err != nil:
+			return nil, fmt.Errorf("%s: %s: %w", what, p, o.Err)
+		}
+	}
+	return l, nil
+}
+
+// parts is every partition of topics.
+func (w *wizard) parts(topics []string) []part {
+	var ps []part
+	for _, name := range topics {
+		for p := range w.c.topics[name].partitions {
+			ps = append(ps, part{name, int32(p)})
+		}
+	}
+	return ps
+}
+
+// stamped is the time of a topic's oldest record, given each partition's. false: it holds none.
+func stamped(oldest map[int32]kadm.ListedOffset) (time.Time, bool) {
+	ms := int64(math.MaxInt64)
+	for _, o := range oldest {
+		if o.Timestamp != -1 {
+			ms = min(ms, o.Timestamp)
+		}
+	}
+	return time.UnixMilli(ms), ms != math.MaxInt64
+}

@@ -407,12 +407,12 @@ func (p *peak) lines(rs replay.Ranges) []string {
 	if asked {
 		what = "The window you asked for"
 	}
-	add("%s is %s to %s: %s records, %s on average.", what, stamp(p.from), stamp(p.to),
-		run.Thousands(rs.Offsets()), rate(float64(rs.Offsets()), length))
+	add("%s is %s to %s: %s, %s on average.", what, stamp(p.from), stamp(p.to),
+		count(int(rs.Offsets()), "record"), rate(float64(rs.Offsets()), length))
 	if len(rs) > 1 {
 		var each []string
 		for _, topic := range slices.Sorted(maps.Keys(rs)) {
-			each = append(each, fmt.Sprintf("%q: %s records", topic, run.Thousands(replay.Ranges{topic: rs[topic]}.Offsets())))
+			each = append(each, fmt.Sprintf("%q: %s", topic, count(int(replay.Ranges{topic: rs[topic]}.Offsets()), "record")))
 		}
 		add("%s.", strings.Join(each, "; "))
 	}

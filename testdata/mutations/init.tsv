@@ -154,7 +154,7 @@ internal/wizard/peak.go	if end.After(last) {	if end.After(last) && false {	./int
 internal/wizard/peak.go	if start.Add(bucket).After(end) {	if start.Add(bucket).After(end) && false {	./internal/wizard/	unit	-run ^TestLookback$
 internal/wizard/peak.go	if start.Add(bucket).After(end) {	if !start.Add(bucket).Before(end) {	./internal/wizard/	unit	-run ^TestLookback$
 internal/wizard/peak.go	what, stamp(p.from), stamp(p.to),	what, stamp(p.to), stamp(p.to),	./internal/wizard/	unit	-run ^TestPeakLines$
-internal/wizard/peak.go	run.Thousands(rs.Offsets()), rate(	run.Thousands(p.records), rate(	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	count(int(rs.Offsets()), "record"), rate(	count(int(p.records), "record"), rate(	./internal/wizard/	unit	-run ^TestPeakLines$
 internal/wizard/peak.go	what = "The window you asked for"	what = "The window"	./internal/wizard/	unit	-run ^TestPeakLines$
 internal/wizard/peak.go	if len(rs) > 1 {	if len(rs) > 2 {	./internal/wizard/	unit	-run ^TestPeakLines$
 internal/wizard/peak.go	replay.Ranges{topic: rs[topic]}.Offsets()	rs.Offsets()	./internal/wizard/	unit	-run ^TestPeakLines$
@@ -339,3 +339,101 @@ internal/wizard/cluster.go	if err = errors.Join(err, rc.Err); err != nil {	if er
 internal/wizard/cluster.go	return nil, fmt.Errorf("%s: no answer in %d s", doing, int(readTimeout.Seconds()))	return f.first, nil	./internal/wizard/	unit	-run ^TestReadFirstRunsOutOfTime$
 internal/wizard/cluster.go	return fmt.Errorf("%s%w", before, code)	return fmt.Errorf("%s%w", before[:0], code)	./internal/wizard/	unit	-run ^(TestPLAINErrorsSayWhereTheyFailed|TestDialNeverRepeatsThePassword)$
 internal/wizard/cluster.go	if !found {	if !found && false {	./internal/wizard/	unit	-run ^TestWithoutMessage$
+
+# Task 6a: the topics, the replay targets and the peak.
+internal/wizard/finish.go	return from == a })	return from != "" })	./internal/wizard/	unit	-run ^TestMirrorsUnderTheirOwnNames$
+internal/wizard/finish.go	const maxMatches = 20	const maxMatches = 21	./internal/wizard/	unit	-run ^TestTopicSearch$
+internal/wizard/finish.go	strings.Contains(strings.ToLower(name), strings.ToLower(s))	strings.Contains(name, s)	./internal/wizard/	unit	-run ^TestTopicSearch$
+internal/wizard/finish.go	case w.internal(name):\n\t\t\tinternal =	case w.internal(name) && false:\n\t\t\tinternal =	./internal/wizard/	unit	-run ^TestTopicSearch$
+internal/wizard/finish.go	internal = ", apart from internal ones"	internal = ""	./internal/wizard/	unit	-run ^TestTopicSearch$
+internal/wizard/finish.go	"1 topic matches"	"1 topics match"	./internal/wizard/	unit	-run ^TestTopicSearch$
+internal/wizard/finish.go	!visible && len(names) == 1 && w.o.Terminal:	!visible && len(names) == 1:	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	!visible && len(names) == 1 && w.o.Terminal:	!visible && w.o.Terminal:	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	case !visible:\n	case !visible && false:\n	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	case w.internal(name):\n\t\t\treturn nil, fmt	case w.internal(name) && false:\n\t\t\treturn nil, fmt	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	case slices.Contains(names[:i], name):	case slices.Contains(names[:0], name):	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	name := strings.TrimSpace(names[i])	name := names[i]	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	names[i] = name\n	_ = name\n	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	!some {	!some && false {	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	return w.c.topics[name].internal ||	return false ||	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	strings.HasPrefix(name, "_") ||	false ||	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	|| ownTopic(w.as, name)	|| false	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	topicPair{Name: name, Note: note}	topicPair{Name: name, Note: note[:0]}	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	fmt.Fprintln(w.o.Out, w.about(name))\n\t\tif	if	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	if o.Timestamp != -1 {	if o.Timestamp != -2 {	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	\tcase !ok:\n	\tcase !ok && false:\n	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	o, ok = l.Lookup(p.topic, -1)	o, ok = l.Lookup(p.topic, p.p)	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	\tcase o.Err != nil:\n	\tcase o.Err != nil && false:\n	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	return nil, fmt.Errorf("%s: %w", what, err)	_ = what	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	range w.c.topics[name].partitions {	range min(1, w.c.topics[name].partitions) {	./internal/wizard/	unit	-run ^TestTopicQuestion$
+internal/wizard/finish.go	if !w.may(ctx, name, kadm.OpRead) {	if !w.may(ctx, name, kadm.OpWrite) {	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	len(has) > 0 && !slices.Contains(has, op)	!slices.Contains(has, op)	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	fmt.Fprintf(w.o.Err, "The rights to topic	fmt.Fprintf(w.o.Out, "The rights to topic	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	if w.conn.protocol != "PLAINTEXT" {	if w.conn.protocol == "PLAINTEXT" {	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	target, from.partitions, from.rf, login)	target, from.rf, from.partitions, login)	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	if to.partitions != from.partitions {	if to.partitions < from.partitions {	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	if to.partitions != from.partitions {	if to.partitions > from.partitions {	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	w.may(ctx, target, kadm.OpRead, kadm.OpWrite)	w.may(ctx, target, kadm.OpRead)	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	w.may(ctx, target, kadm.OpRead, kadm.OpWrite)	w.may(ctx, target, kadm.OpWrite)	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	w.may(ctx, target, kadm.OpRead, kadm.OpWrite)	w.may(ctx, target, kadm.OpWrite, kadm.OpRead)	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	case !may:	case may:	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	case err != nil:\n\t\tfmt.Fprintf(w.o.Err, "The rights to consumer	case err != nil && false:\n\t\tfmt.Fprintf(w.o.Err, "The rights to consumer	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	[a-zA-Z0-9._-]{1,249}$	[a-zA-Z0-9._-]{1,250}$	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	[a-zA-Z0-9._-]{1,249}$	[a-zA-Z0-9._-]{1,248}$	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	!topicName.MatchString(v) ||	false ||	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	|| v == "." ||	||	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	|| v == "..":	:	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	case slices.Contains(w.sources, v):	case slices.Contains(w.sources[:0], v):	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	case w.internal(v):	case w.internal(v) && false:	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	return t.ReplayAs == v }	return t.Name == v }	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	case isMirror:	case isMirror && false:	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	def: "7",	def: "1",	./internal/wizard/	unit	-run ^TestThePeakIsFound$
+internal/wizard/finish.go	w.oldest = oldest\n	_ = oldest\n	./internal/wizard/	unit	-run ^TestThePeakIsFound$
+internal/wizard/finish.go	ms = min(ms, o.Timestamp)	if ms == math.MaxInt64 || o.Timestamp > ms {\n\t\t\t\tms = o.Timestamp\n\t\t\t}	./internal/wizard/	unit	-run ^TestThePeakIsFound$
+internal/wizard/finish.go	run.Thousands(int64(done)), run.Thousands(int64(calls))	fmt.Sprint(done), fmt.Sprint(calls)	./internal/wizard/	unit	-run ^TestThePeakIsFound$
+internal/wizard/finish.go	CheckSameTraffic(windowLength, 1)	CheckSameTraffic(windowLength-1, 1)	./internal/wizard/	unit	-run ^TestThePeakIsFound$
+internal/wizard/finish.go	w.page.From, w.page.To = stamp(p.from), stamp(p.to)	w.page.From, w.page.To = stamp(p.to), stamp(p.from)	./internal/wizard/	unit	-run ^TestThePeakIsFound$
+internal/wizard/finish.go	fmt.Fprintln(w.o.Out, note)	_ = note	./internal/wizard/	unit	-run ^TestThePeakIsFound$
+internal/wizard/finish.go	p.lines(rs), notes, warnings)	p.lines(rs), notes[:0], warnings)	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	p.lines(rs), notes, warnings)	p.lines(rs), notes, warnings[:0])	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	p.lines(rs), notes, warnings)	warnings, p.lines(rs), notes)	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	.Offsets() == 0 {	.Offsets() < 0 {	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	["cleanup.policy"], "compact")	["cleanup.policy"], "compacted")	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	mirrored && configs[name]	(mirrored || true) && configs[name]	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	["message.timestamp.type"] == "LogAppendTime"	["message.timestamp.type"] != ""	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	n := unseen[name]; n > 0 {	n := unseen[name]; n > 1 {	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	w.o.Now().Add(slack)	w.o.Now().Add(0)	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	+= max(0, end.Offset-ahead[end.Topic][end.Partition].Offset)	+= end.Offset-ahead[end.Topic][end.Partition].Offset	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	ends, err := w.offsets(ctx, w.sources, "log end offsets", w.c.ends)\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tlater := w.o.Now().Add(slack)\n\t\tahead, err := w.offsets(ctx, w.sources, "offsets at "+stamp(later), w.after(later.UnixMilli()))	later := w.o.Now().Add(slack)\n\t\tahead, err := w.offsets(ctx, w.sources, "offsets at "+stamp(later), w.after(later.UnixMilli()))\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tends, err := w.offsets(ctx, w.sources, "log end offsets", w.c.ends)	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	r.End > r.Start && after	r.End >= r.Start && after	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	&& after[name][p].Timestamp == -1 {	&& after[name][p].Timestamp != 0 {	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	case last == 1:	case last == 1 && false:	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	case last > 1:	case last > 3:	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	w.o.Now().Add(slack)	w.o.Now().Add(slack - 10*time.Minute)	./internal/wizard/	unit	-run ^TestALiveTopicIsNotStampedAhead$
+internal/wizard/finish.go	if searched {\n\t\t// The ends first	if searched || true {\n\t\t// The ends first	./internal/wizard/	unit	-run ^TestAGivenStart$
+internal/wizard/finish.go	fmt.Fprintf(w.o.Err, "The window's first records can't be read (%v): init can't check for records stamped ahead.\\n", err)	return err	./internal/wizard/	unit	-run ^TestAGivenStart$
+internal/wizard/finish.go	searched := l.start.IsZero()	searched := true	./internal/wizard/	unit	-run ^TestAGivenStart$
+internal/wizard/finish.go	if len(w.unread) > 0 {\n\t\tvar names	if false {\n\t\tvar names	./internal/wizard/	unit	-run ^TestWithoutREAD$
+internal/wizard/finish.go	strings.Join(names, " and ")	strings.Join(names, ", ")	./internal/wizard/	unit	-run ^TestWithoutREAD$
+internal/wizard/finish.go	w.unread = append(w.unread, name)\n\t\t}\n	_ = name\n\t\t}\n	./internal/wizard/	unit	-run ^TestWithoutREAD$
+internal/wizard/finish.go	if len(w.unread) > 0 {\n\t\treturn nil, nil\n\t}\n\tfirst	if false {\n\t\treturn nil, nil\n\t}\n\tfirst	./internal/wizard/	unit	-run ^TestWithoutREAD$
+internal/wizard/finish.go	if !errors.Is(err, kerr.TopicAuthorizationFailed) {	if !errors.Is(err, kerr.TopicAuthorizationFailed) || true {	./internal/wizard/	unit	-run ^TestWithoutREAD$
+internal/wizard/finish.go	w.lacks(kadm.OpRead, name)\n	// nothing to do\n	./internal/wizard/	unit	-run ^TestWithoutREAD$
+internal/wizard/finish.go	w.c.firstRecords(ctx, replay.Ranges{name: rs[name]})	w.c.firstRecords(ctx, rs)	./internal/wizard/	unit	-run ^TestWithoutREAD$
+internal/wizard/finish.go	return true\n\t}\n\tall := true	return false\n\t}\n\tall := true	./internal/wizard/	unit	-run ^TestWithoutREAD$
+internal/wizard/finish.go	.Truncate(time.Second) // the same	.Truncate(time.Millisecond) // the same	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/finish.go	err = fatal{err}	_ = fatal{err}	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/finish.go	"log start offsets", w.c.starts)\n\tif err != nil {	"log start offsets", w.c.starts)\n\tif err != nil && false {	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/finish.go	w.c.ends)\n\t\tif err != nil {	w.c.ends)\n\t\tif err != nil && false {	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/finish.go	w.after(later.UnixMilli()))\n\t\tif err != nil {	w.after(later.UnixMilli()))\n\t\tif err != nil && false {	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/finish.go	w.after(to.UnixMilli()))\n\tif err != nil {	w.after(to.UnixMilli()))\n\tif err != nil && false {	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/finish.go	case err != nil:\n\t\treturn err\n	case err != nil && false:\n\t\treturn err\n	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/finish.go	case rs.Offsets() == 0:	case rs.Offsets() < 0:	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/finish.go	if !errors.Is(err, errNoRecords) {	if false {	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/finish.go	newest = max(newest, o.Timestamp)	newest = min(newest, o.Timestamp)	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/finish.go	if newest < 0 {	if false {	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/finish.go	return nil, nil\n\t}\n\treturn nil, err\n	return nil, nil\n\t}\n\treturn nil, nil\n	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/finish.go	c = nil // unknown	_ = c // unknown	./internal/wizard/	unit	-run ^TestUnreadableConfigs$
+internal/wizard/finish.go	fmt.Fprintf(w.o.Err, "The configs	fmt.Fprintf(w.o.Out, "The configs	./internal/wizard/	unit	-run ^TestUnreadableConfigs$
+internal/wizard/peak.go	count(int(rs.Offsets()), "record"), rate(	run.Thousands(rs.Offsets())+" records", rate(	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	count(int(replay.Ranges{topic: rs[topic]}.Offsets()), "record")	run.Thousands(replay.Ranges{topic: rs[topic]}.Offsets())+" records"	./internal/wizard/	unit	-run ^TestPeakLines$

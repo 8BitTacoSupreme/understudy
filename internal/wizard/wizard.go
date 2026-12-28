@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/twmb/franz-go/pkg/kadm"
+
 	"github.com/8BitTacoSupreme/understudy/internal/config"
 	"github.com/8BitTacoSupreme/understudy/internal/run"
 )
@@ -42,6 +44,11 @@ type wizard struct {
 	links *links
 	page  page     // what the file gets
 	todo  []string // what is left to do, in order
+
+	as      []string           // the MirrorMaker 2 source clusters that the topics' names prove
+	sources []string           // the topics to replay
+	oldest  kadm.ListedOffsets // their partitions' oldest records
+	unread  []string           // those without READ, whose first records can't be checked
 }
 
 func newWizard(o Options) *wizard {
