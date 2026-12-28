@@ -212,3 +212,17 @@ internal/wizard/file.go	dir := filepath.Dir(path)	dir := filepath.Dir(filepath.D
 internal/wizard/file.go	errors.Join(f.Close(), os.Remove(f.Name()))	f.Close()	./internal/wizard/	unit	-run ^TestCheckPath$
 internal/wizard/file.go	|os.O_EXCL, 0o600	|os.O_TRUNC, 0o600	./internal/wizard/	unit	-run ^TestCreate$
 internal/wizard/file.go	|os.O_EXCL, 0o600	|os.O_EXCL, 0o644	./internal/wizard/	unit	-run ^TestCreate$
+internal/wizard/file.go	\nname: {{j .Name}}	\nname: {{.Name}}	./internal/wizard/	unit	-run ^TestRenderedFileLoads$
+internal/wizard/file.go	replayAs: {{j .ReplayAs}}	replayAs: {{.ReplayAs}}	./internal/wizard/	unit	-run ^TestRenderedFileLoads$
+internal/wizard/file.go	bootstrap: {{j .Bootstrap}}	bootstrap: {{.Bootstrap}}	./internal/wizard/	unit	-run ^TestRenderedFileLoads$
+internal/wizard/file.go	certFile: {{j .Cert}}	certFile: {{.Cert}}	./internal/wizard/	unit	-run ^TestRenderedFileLoads$
+internal/wizard/file.go	keyFile: {{j .CertKey}}	keyFile: {{.CertKey}}	./internal/wizard/	unit	-run ^TestRenderedFileLoads$
+internal/wizard/file.go	        - {{j .}}	        - {{.}}	./internal/wizard/	unit	-run ^TestRenderedFileLoads$
+internal/wizard/file.go	\t\tos.Remove(path)\n	\t\t// kept\n	./internal/wizard/	unit	-run ^TestCreateLeavesNothingWhenTheWriteFails$
+internal/wizard/file.go	errors.Join(err, f.Close())	errors.Join(f.Close())	./internal/wizard/	unit	-run ^TestCreateLeavesNothingWhenTheWriteFails$
+internal/wizard/file.go	  #   jitterMs: 20	  #   jitterMS: 20	./internal/wizard/	unit	-run ^TestTheOtherCommentedBlocksLoad$
+internal/wizard/file.go	    #   prometheus: ["broker-1:9404"]	    #   prometeus: ["broker-1:9404"]	./internal/wizard/	unit	-run ^TestTheOtherCommentedBlocksLoad$
+internal/wizard/file.go	# production: true          #	# production: truely        #	./internal/wizard/	unit	-run ^TestTheOtherCommentedBlocksLoad$
+internal/wizard/file.go	# protocol: SASL_SSL      #	# protocol: SASL_SSLx     #	./internal/wizard/	unit	-run ^TestTheOtherCommentedBlocksLoad$
+internal/wizard/file.go	e.SetEscapeHTML(false)	e.SetEscapeHTML(true)	./internal/wizard/	unit	-run ^TestRenderedValuesKeepHTMLCharacters$
+internal/wizard/file.go	if !unicode.IsPrint(r) {	if !unicode.IsPrint(r) && r == 10 {	./internal/wizard/	unit	-run ^TestRenderRefusesABrokenComment$

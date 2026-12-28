@@ -2,12 +2,17 @@ package wizard
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -17,17 +22,17 @@ import (
 // full is a page with every field set. Some values would break out of a plain string or a comment.
 func full() page {
 	return page{
-		Made: "2026-12-28", Name: "month-end", Key: "bench", Bootstrap: "b1:9092,b2:9092", Protocol: "SASL_SSL",
+		Made: "2026-12-28", Name: "null", Key: "bench", Bootstrap: "[::1]:9092,b2:9092", Protocol: "SASL_SSL",
 		Mechanism: "SCRAM-SHA-512", User: `jo"hn: #1`, PasswordEnv: "UNDERSTUDY_PASSWORD",
-		CA: "/tmp/my ca #1.pem", Cert: "/tmp/client.pem", CertKey: "/tmp/client-key.pem",
+		CA: "/tmp/my ca #1.pem", Cert: "/tmp/my cert #1.pem", CertKey: "/tmp/my key #1.pem",
 		Production: true, ClusterID: "MkU3OEVBNTcwNTJENDM2Qk",
 		Topics: []topicPair{
 			{"orders", "bench.orders", fmt.Sprintf("a mirror of %q over link %q (ACTIVE)", "a\nproduction: false", "dr")},
-			{"payments", "bench.payments", ""},
+			{"payments", "null", ""},
 		},
 		WindowNotes: []string{"It is the busiest 20 min.", "Retention sets no limit on these topics."},
 		From:        "2026-11-30T21:00:00Z", To: "2026-11-30T21:20:00Z",
-		Metrics:      []string{"b1:9404", "http://b2:9404/metrics"},
+		Metrics:      []string{"[::1]:9404", "http://b2:9404/metrics"},
 		MetricsNotes: []string{fmt.Sprintf("%q is broker %q.", "b1:9404", "1\nproduction: false")},
 	}
 }
@@ -36,7 +41,7 @@ func full() page {
 var fullSecurity = config.Security{
 	Protocol: "SASL_SSL",
 	SASL:     &config.SASL{Mechanism: "SCRAM-SHA-512", Username: `jo"hn: #1`, PasswordEnv: "UNDERSTUDY_PASSWORD"},
-	TLS:      &config.TLS{CAFile: "/tmp/my ca #1.pem", CertFile: "/tmp/client.pem", KeyFile: "/tmp/client-key.pem"},
+	TLS:      &config.TLS{CAFile: "/tmp/my ca #1.pem", CertFile: "/tmp/my cert #1.pem", KeyFile: "/tmp/my key #1.pem"},
 }
 
 // asJSON is for a failure's text: %+v shows a pointer as an address.
@@ -81,14 +86,14 @@ func TestRenderedFileLoads(t *testing.T) {
 		what      string
 		got, want any
 	}{
-		{"name", c.Name, "month-end"},
+		{"name", c.Name, "null"},
 		{"mode", c.Source.Mode, "mirror"},
-		{"topics", c.Source.Topics, []config.Topic{{Name: "orders", ReplayAs: "bench.orders"}, {Name: "payments", ReplayAs: "bench.payments"}}},
+		{"topics", c.Source.Topics, []config.Topic{{Name: "orders", ReplayAs: "bench.orders"}, {Name: "payments", ReplayAs: "null"}}},
 		{"window", *c.Source.Window, config.Window{From: "2026-11-30T21:00:00Z", To: "2026-11-30T21:20:00Z"}},
-		{"brokers", cl.Brokers, []string{"b1:9092", "b2:9092"}},
+		{"brokers", cl.Brokers, []string{"[::1]:9092", "b2:9092"}},
 		{"production", *cl.Production, true},
 		{"security", cl.Security, fullSecurity},
-		{"metrics", cl.Metrics.Prometheus, []string{"http://b1:9404/metrics", "http://b2:9404/metrics"}},
+		{"metrics", cl.Metrics.Prometheus, []string{"http://[::1]:9404/metrics", "http://b2:9404/metrics"}},
 		{"target", c.Target.Cluster, "bench"},
 		{"allowClusterIds", c.Target.AllowClusterIDs, []string{"MkU3OEVBNTcwNTJENDM2Qk"}},
 	} {
@@ -195,6 +200,47 @@ func TestTheCommentedDefaultsAreTheDefaults(t *testing.T) {
 	}
 }
 
+// A person edits the file, so it shows &, < and > as they were typed.
+func TestRenderedValuesKeepHTMLCharacters(t *testing.T) {
+	p := full()
+	p.User = `R&D <svc>`
+	_, text, _ := loaded(t, p)
+	if line := `        username: "R&D <svc>"`; !slices.Contains(strings.Split(text, "\n"), line) {
+		t.Errorf("no line %s in\n%s", line, text)
+	}
+}
+
+// The blocks above the defaults that are comments load too, once their "# " is off.
+func TestTheOtherCommentedBlocksLoad(t *testing.T) {
+	p := full()
+	p.Metrics, p.MetricsNotes = nil, nil
+	b, err := render(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		first string
+		lines int
+	}{{"  # conditions:", 5}, {"    # metrics:", 2}, {"    # production: true", 1}, {"      # protocol: SASL_SSL", 1}} {
+		before, block, found := strings.Cut(string(b), "\n"+tc.first)
+		if !found {
+			t.Errorf("no %q", tc.first)
+			continue
+		}
+		lines := strings.Split(tc.first+block, "\n")
+		for i := range tc.lines {
+			lines[i] = strings.Replace(lines[i], "# ", "", 1)
+		}
+		path := filepath.Join(t.TempDir(), "understudy.yaml")
+		if err := os.WriteFile(path, []byte(before+"\n"+strings.Join(lines, "\n")), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := config.Load(path, nil); err != nil {
+			t.Errorf("%s: %v", tc.first, err)
+		}
+	}
+}
+
 func TestRenderRefusesABrokenComment(t *testing.T) {
 	const broken = "one\nproduction: false"
 	for _, tc := range []struct {
@@ -204,11 +250,14 @@ func TestRenderRefusesABrokenComment(t *testing.T) {
 		{"a window note", func(p *page) { p.WindowNotes = []string{broken} }},
 		{"a metrics note", func(p *page) { p.MetricsNotes = []string{broken} }},
 		{"a topic's note", func(p *page) { p.Topics[0].Note = broken }},
+		// YAML ends a comment at these too.
+		{"a carriage return", func(p *page) { p.WindowNotes = []string{"one\rproduction: false"} }},
+		{"U+2028", func(p *page) { p.WindowNotes = []string{"one\u2028production: false"} }},
 	} {
 		p := full()
 		tc.change(&p)
 		if b, err := render(p); err == nil || b != nil {
-			t.Errorf("%s with a newline: error %v and %d bytes, want an error and nothing", tc.name, err, len(b))
+			t.Errorf("%s with a line break: error %v and %d bytes, want an error and nothing", tc.name, err, len(b))
 		}
 	}
 }
@@ -269,5 +318,40 @@ func TestCreate(t *testing.T) {
 	}
 	if b, err := os.ReadFile(path); err != nil || string(b) != "one" {
 		t.Errorf("the file holds %q, error %v; want one", b, err)
+	}
+}
+
+// A file-size limit of one byte makes the write fail part way. The limit holds for a whole process,
+// and other tests write files, so the test runs itself again in a child.
+func TestCreateLeavesNothingWhenTheWriteFails(t *testing.T) {
+	const child = "UNDERSTUDY_TEST_WRITE_FAILS"
+	if os.Getenv(child) == "" {
+		exe, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(exe, "-test.run=^"+t.Name()+"$", "-test.v")
+		cmd.Env = append(os.Environ(), child+"=1")
+		out, err := cmd.CombinedOutput()
+		if err != nil || !strings.Contains(string(out), "--- PASS: "+t.Name()) {
+			t.Errorf("the child: %v\n%s", err, out)
+		}
+		return
+	}
+	signal.Ignore(syscall.SIGXFSZ) // or the write kills the process
+	var limit syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_FSIZE, &limit); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "understudy.yaml")
+	limit.Cur = 1
+	if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &limit); err != nil {
+		t.Fatal(err)
+	}
+	if err := create(path, []byte("one")); err == nil {
+		t.Error("a write that failed gives no error")
+	}
+	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the file is still there: Lstat says %v", err)
 	}
 }

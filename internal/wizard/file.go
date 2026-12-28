@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"text/template"
 	"unicode"
 
@@ -129,8 +130,11 @@ target:
 
 var fileTemplate = template.Must(template.New("understudy.yaml").Funcs(template.FuncMap{
 	"j": func(s string) (string, error) {
-		b, err := json.Marshal(s)
-		return string(b), err
+		var b strings.Builder
+		e := json.NewEncoder(&b)
+		e.SetEscapeHTML(false) // a person edits the file: & stays &
+		err := e.Encode(s)
+		return strings.TrimSuffix(b.String(), "\n"), err
 	},
 	"c": func(s string) (string, error) { // a newline would end the comment
 		for _, r := range s {
