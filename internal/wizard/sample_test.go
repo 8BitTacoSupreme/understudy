@@ -81,42 +81,101 @@ func TestSampleTellsEachTenth(t *testing.T) {
 	}
 }
 
+// ends is listed, with each answer the end of the log: no record was that late.
+func ends(offsets ...int64) kadm.ListedOffsets {
+	l := listed(offsets...)
+	for p, o := range l["orders"] {
+		o.Timestamp = -1
+		l["orders"][p] = o
+	}
+	return l
+}
+
+// A record that arrives between kadm's two requests for one boundary makes that end of the log too
+// high, and the next boundary answers with the record itself.
+func TestSampleTakesARecordThatArrivedInMidAnswer(t *testing.T) {
+	// orders[0] as seen on the lab; orders[1] stays quiet.
+	real0 := listed(0, 7)
+	arrived := listed(1, 7)
+	o := arrived["orders"][1]
+	o.Timestamp = -1
+	arrived["orders"][1] = o
+	answers := []kadm.ListedOffsets{real0, ends(1, 7), ends(1, 7), ends(1, 7), ends(2, 7), arrived}
+	calls := 0
+	list := func(context.Context, int64) (kadm.ListedOffsets, error) {
+		calls++
+		return answers[calls-1], nil
+	}
+	g, err := sample(context.Background(), list, ordersParts, sampleStart, sampleStart.Add(25*time.Minute),
+		func(int, int) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := [][]int64{{0, 7}, {1, 7}, {1, 7}, {1, 7}, {1, 7}, {1, 7}}; !reflect.DeepEqual(g.at, want) {
+		t.Errorf("at = %v, want %v", g.at, want)
+	}
+}
+
 func TestSampleStops(t *testing.T) {
-	missing := listed(130)
+	boom := errors.New("boom")
 	failed := listed(130, 7)
 	o := failed["orders"][1]
-	o.Err = errors.New("boom")
+	o.Err = boom
 	failed["orders"][1] = o
+	// kadm answers for a topic that is gone under partition -1.
+	gone := kadm.ListedOffsets{"orders": {-1: {Topic: "orders", Partition: -1, Err: boom}}}
+	first := listed(120, 7)
+	// The start isn't in UTC; the errors are.
+	start := sampleStart.In(time.FixedZone("", 3600))
 	for _, tc := range []struct {
-		name   string
-		second kadm.ListedOffsets
-		fail   error
-		want   string
+		name    string
+		answers []kadm.ListedOffsets // the last one stops the search
+		fail    error                // the last call's error
+		want    string
+		wraps   error
 	}{
-		{"the call fails", nil, errors.New("boom"), "offsets at 2026-11-30T21:05:00Z: boom"},
-		{"a partition is missing", missing, nil, "offsets at 2026-11-30T21:05:00Z: no answer for orders[1]"},
-		{"a partition has an error", failed, nil, "offsets at 2026-11-30T21:05:00Z: orders[1]: boom"},
-		{"an offset goes back", listed(90, 7), nil, "offsets at 2026-11-30T21:05:00Z: orders[0] went back from 120 to 90"},
+		{"the call fails", []kadm.ListedOffsets{first, nil}, boom,
+			"offsets at 2026-11-30T21:05:00Z: boom", boom},
+		{"a partition is missing", []kadm.ListedOffsets{first, listed(130)}, nil,
+			"offsets at 2026-11-30T21:05:00Z: no answer for orders[1]", nil},
+		{"a partition has an error", []kadm.ListedOffsets{first, failed}, nil,
+			"offsets at 2026-11-30T21:05:00Z: orders[1]: boom", boom},
+		{"the topic is gone", []kadm.ListedOffsets{first, gone}, nil,
+			"offsets at 2026-11-30T21:05:00Z: orders: boom", boom},
+		{"a record's offset goes back", []kadm.ListedOffsets{first, listed(90, 7)}, nil,
+			"offsets at 2026-11-30T21:05:00Z: orders[0] went back from 120 to 90", nil},
+		{"the end of the log goes down", []kadm.ListedOffsets{ends(120, 7), ends(90, 7)}, nil,
+			"offsets at 2026-11-30T21:05:00Z: orders[0] went back from 120 to 90", nil},
+		{"the end of the log is below a record", []kadm.ListedOffsets{first, ends(90, 7)}, nil,
+			"offsets at 2026-11-30T21:05:00Z: orders[0] went back from 120 to 90", nil},
+		{"back from the boundary just before", []kadm.ListedOffsets{listed(100, 7), listed(120, 7), listed(110, 7)}, nil,
+			"offsets at 2026-11-30T21:10:00Z: orders[0] went back from 120 to 110", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
 			list := func(context.Context, int64) (kadm.ListedOffsets, error) {
 				calls++
-				if calls == 2 {
-					return tc.second, tc.fail
+				switch {
+				case calls > len(tc.answers):
+					return nil, errors.New("one call too many")
+				case calls == len(tc.answers):
+					return tc.answers[calls-1], tc.fail
 				}
-				return listed(120, 7), nil
+				return tc.answers[calls-1], nil
 			}
-			g, err := sample(context.Background(), list, ordersParts, sampleStart, sampleStart.Add(15*time.Minute),
+			g, err := sample(context.Background(), list, ordersParts, start, start.Add(15*time.Minute),
 				func(int, int) {})
 			if err == nil || err.Error() != tc.want {
 				t.Errorf("error %v, want %q", err, tc.want)
 			}
+			if tc.wraps != nil && !errors.Is(err, tc.wraps) {
+				t.Errorf("error %v doesn't wrap %v", err, tc.wraps)
+			}
 			if g != nil {
 				t.Errorf("got a grid %v with the error", g.at)
 			}
-			if calls != 2 {
-				t.Errorf("%d calls, want it to stop at the second", calls)
+			if calls != len(tc.answers) {
+				t.Errorf("%d calls, want it to stop at call %d", calls, len(tc.answers))
 			}
 		})
 	}

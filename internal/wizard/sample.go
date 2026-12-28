@@ -37,6 +37,7 @@ func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
 func sample(ctx context.Context, list offsetsAt, parts []part, start, end time.Time, tenth func(done, calls int)) (*grid, error) {
 	g := &grid{start: start, parts: parts}
 	calls := int(end.Sub(start)/bucket) + 1
+	var last kadm.ListedOffsets // the answer for the boundary before
 	for done := 1; done <= calls; done++ {
 		t := start.Add(time.Duration(done-1) * bucket)
 		cctx, cancel := context.WithTimeout(ctx, callTimeout)
@@ -50,15 +51,23 @@ func sample(ctx context.Context, list offsetsAt, parts []part, start, end time.T
 			o, ok := got.Lookup(p.topic, p.p)
 			switch {
 			case !ok:
+				// kadm gives a topic's own error, such as a deleted topic's, under partition -1.
+				if all, _ := got.Lookup(p.topic, -1); all.Err != nil {
+					return nil, fmt.Errorf("offsets at %s: %s: %w", stamp(t), p.topic, all.Err)
+				}
 				return nil, fmt.Errorf("offsets at %s: no answer for %s", stamp(t), p)
 			case o.Err != nil:
 				return nil, fmt.Errorf("offsets at %s: %s: %w", stamp(t), p, o.Err)
 			case done > 1 && o.Offset < g.at[done-2][j]:
-				return nil, fmt.Errorf("offsets at %s: %s went back from %d to %d", stamp(t), p, g.at[done-2][j], o.Offset)
+				// A record that arrived between kadm's two requests made the end of the log before too high.
+				if was, _ := last.Lookup(p.topic, p.p); was.Timestamp != -1 || o.Timestamp == -1 {
+					return nil, fmt.Errorf("offsets at %s: %s went back from %d to %d", stamp(t), p, g.at[done-2][j], o.Offset)
+				}
+				g.at[done-2][j] = o.Offset
 			}
 			row[j] = o.Offset
 		}
-		g.at = append(g.at, row)
+		g.at, last = append(g.at, row), got
 		if done*10/calls > (done-1)*10/calls {
 			tenth(done, calls)
 		}

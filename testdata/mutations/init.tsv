@@ -11,3 +11,11 @@ internal/wizard/sample.go	case o.Err != nil:	case o.Err != nil && false:	./inter
 internal/wizard/sample.go	case done > 1 && o.Offset <	case done > 1 && false && o.Offset <	./internal/wizard/	unit	-run ^TestSampleStops$
 internal/wizard/sample.go	context.WithTimeout(ctx, callTimeout)	context.WithTimeout(ctx, 2*callTimeout)	./internal/wizard/	unit	-run ^TestSampleGivesUpOnACall$
 internal/wizard/sample.go	const bucket = 5 * time.Minute	const bucket = 10 * time.Minute	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitSamplesAWeek$
+internal/wizard/sample.go	was.Timestamp != -1 || o.Timestamp == -1	false && was.Timestamp != -1 || o.Timestamp == -1	./internal/wizard/	unit	-run ^TestSampleStops$
+internal/wizard/sample.go	was.Timestamp != -1 || o.Timestamp == -1	was.Timestamp != -1 || false && o.Timestamp == -1	./internal/wizard/	unit	-run ^TestSampleStops$
+internal/wizard/sample.go	g.at[done-2][j] = o.Offset	_ = o.Offset	./internal/wizard/	unit	-run ^TestSampleTakesARecordThatArrivedInMidAnswer$
+internal/wizard/sample.go	g.at, last = append(g.at, row), got	g.at, last = append(g.at, row), last	./internal/wizard/	unit	-run ^TestSampleTakesARecordThatArrivedInMidAnswer$
+internal/wizard/sample.go	o.Offset < g.at[done-2][j]:	o.Offset < g.at[0][j]:	./internal/wizard/	unit	-run ^TestSampleStops$
+internal/wizard/sample.go	t.UTC().Format	t.Format	./internal/wizard/	unit	-run ^TestSampleStops$
+internal/wizard/sample.go	all.Err != nil {	all.Err != nil && false {	./internal/wizard/	unit	-run ^TestSampleStops$
+internal/wizard/sample.go	fmt.Errorf("offsets at %s: %s: %w", stamp(t), p.topic, all.Err)	fmt.Errorf("offsets at %s: %s: %v", stamp(t), p.topic, all.Err)	./internal/wizard/	unit	-run ^TestSampleStops$
