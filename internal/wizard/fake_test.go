@@ -25,15 +25,15 @@ func (l fakeLog) at(topic string, ms int64) kadm.ListedOffsets {
 	return kadm.ListedOffsets{topic: ps}
 }
 
-// firstTwo is the stamps of the first two records in each of topic's ranges that has two.
-func (l fakeLog) firstTwo(topic string, rs replay.Ranges) map[part][2]time.Time {
-	two := map[part][2]time.Time{}
+// firstRecords is the stamps of the first records in each of topic's ranges that has two or more.
+func (l fakeLog) firstRecords(topic string, rs replay.Ranges) map[part][]time.Time {
+	first := map[part][]time.Time{}
 	for p, r := range rs[topic] {
 		if r.End-r.Start >= 2 {
-			two[part{topic, p}] = [2]time.Time{l[p][r.Start], l[p][r.Start+1]}
+			first[part{topic, p}] = l[p][r.Start:min(r.End, r.Start+fewRecords)]
 		}
 	}
-	return two
+	return first
 }
 
 // gridOf is a grid of one partition, orders[0], with counts records in its buckets.

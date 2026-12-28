@@ -22,6 +22,7 @@ const (
 	windowLength = 20 * time.Minute // tests.keepUp.stepMinutes × the lowest multiple, at the defaults (R18)
 	slack        = time.Minute      // a stamp further out of line than this is out of line
 	maxPassed    = 20               // windows passed over for a record stamped ahead
+	fewRecords   = 100              // records of each partition read to check a window
 )
 
 // lookback is question 17's answer. One field is set.
@@ -149,12 +150,13 @@ func (r retention) expiry(from, now time.Time) (until time.Time, tier int) {
 	return until, 0
 }
 
-// stamps are the times of the first two records in each range that has two.
-type stamps func(ctx context.Context, rs replay.Ranges) (map[part][2]time.Time, error)
+// stamps are the times of the first few records, in log order, in each range that has two or more.
+type stamps func(ctx context.Context, rs replay.Ranges) (map[part][]time.Time, error)
 
-// passed is a window whose first record in part is stamped (at) ahead of the next (next). The
-// broker answers with that record for every time between the two, so the search counts what the
-// partition received between them in the bucket after at.
+// passed is a window whose first record in part is stamped (at) ahead of most of those behind it.
+// next is the first of them that is older than the window. The broker answers with the first record
+// for every time between the two, so the search counts what the partition received between them in
+// the bucket that holds at.
 type passed struct {
 	from     time.Time
 	part     part
@@ -162,19 +164,28 @@ type passed struct {
 }
 
 // stampedAhead checks the window rs, which starts at from. nil: no partition starts it with a
-// record stamped ahead of the next, or firstTwo is nil (no READ, R2).
-func stampedAhead(ctx context.Context, firstTwo stamps, rs replay.Ranges, from time.Time) (*passed, error) {
-	if firstTwo == nil {
+// record stamped ahead of most of those behind it, or firstRecords is nil (no READ, R2). One record
+// behind it isn't enough: it can be of the same batch, stamped ahead too, or be a late one.
+func stampedAhead(ctx context.Context, firstRecords stamps, rs replay.Ranges, from time.Time) (*passed, error) {
+	if firstRecords == nil {
 		return nil, nil
 	}
-	two, err := firstTwo(ctx, rs)
+	first, err := firstRecords(ctx, rs)
 	if err != nil {
 		return nil, err
 	}
 	byName := func(a, b part) int { return cmp.Or(strings.Compare(a.topic, b.topic), cmp.Compare(a.p, b.p)) }
-	for _, tp := range slices.SortedFunc(maps.Keys(two), byName) { // the message is the same every time
-		if two[tp][1].Before(from.Add(-slack)) {
-			return &passed{from, tp, two[tp][0], two[tp][1]}, nil
+	for _, tp := range slices.SortedFunc(maps.Keys(first), byName) { // the message is the same every time
+		behind := first[tp][1:]
+		var older []time.Time
+		for i, t := range behind {
+			if t.Before(from.Add(-slack)) {
+				older = append(older, t)
+			}
+			// Most of them, from the ninth on: a quiet partition has few older ones before the window's own.
+			if n := i + 1; 2*len(older) > n && (n >= 9 || n == len(behind)) {
+				return &passed{from, tp, first[tp][0], older[0]}, nil
+			}
 		}
 	}
 	return nil, nil
@@ -246,7 +257,7 @@ func windows(counts []int64, n int) []candidate {
 }
 
 // pick is the busiest window of the grid that lasts long enough and is a real one.
-func pick(ctx context.Context, g *grid, now time.Time, keep retention, firstTwo stamps) (*peak, error) {
+func pick(ctx context.Context, g *grid, now time.Time, keep retention, firstRecords stamps) (*peak, error) {
 	counts := g.counts()
 	n := min(int(windowLength/bucket), len(counts)) // buckets in a window
 	all := windows(counts, n)
@@ -284,7 +295,7 @@ func pick(ctx context.Context, g *grid, now time.Time, keep retention, firstTwo 
 	p := &peak{searched: [2]time.Time{g.start, g.time(len(counts))}, middle: [2]int64{m1, m2}, keep: keep}
 	odd := map[int]bool{} // windows that start at a record stamped ahead
 	check := func(c candidate) (bad bool, err error) {
-		a, err := stampedAhead(ctx, firstTwo, g.ranges(c.first, n), g.time(c.first))
+		a, err := stampedAhead(ctx, firstRecords, g.ranges(c.first, n), g.time(c.first))
 		if a == nil {
 			return false, err
 		}
@@ -343,10 +354,10 @@ func pick(ctx context.Context, g *grid, now time.Time, keep retention, firstTwo 
 
 // given is the window the user gave the start of (R4): not searched, checked as pick checks one.
 // The peak is good with an error too: the error is stampedAhead's, and the check wasn't made.
-func given(ctx context.Context, rs replay.Ranges, from, now time.Time, keep retention, firstTwo stamps) (*peak, error) {
+func given(ctx context.Context, rs replay.Ranges, from, now time.Time, keep retention, firstRecords stamps) (*peak, error) {
 	p := &peak{from: from, to: from.Add(windowLength), keep: keep}
 	p.until, p.tier = keep.expiry(from, now)
-	ahead, err := stampedAhead(ctx, firstTwo, rs, from)
+	ahead, err := stampedAhead(ctx, firstRecords, rs, from)
 	if ahead != nil {
 		p.ahead = []passed{*ahead}
 	}
@@ -425,11 +436,11 @@ func (p *peak) lines(rs replay.Ranges) []string {
 	}
 	for _, a := range p.ahead {
 		if asked {
-			add("Its first record in %s is stamped %s, and the next %s: the records behind it that are older than the window would all be sent at once. Check the start you gave.",
+			add("Its first record in %s is stamped %s, and the next older one %s: the records behind it that are older than the window would all be sent at once. Check the start you gave.",
 				a.part, stamp(a.at), stamp(a.next))
 			continue
 		}
-		add("Passed over: the %s from %s, because %s starts it with a record stamped %s, and the next is stamped %s: the search can't see that partition's traffic between the two.",
+		add("Passed over: the %s from %s, because %s starts it with a record stamped %s, and the next older one is stamped %s: the search can't see that partition's traffic between the two.",
 			span, stamp(a.from), a.part, stamp(a.at), stamp(a.next))
 	}
 	return out

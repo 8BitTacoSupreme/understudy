@@ -86,6 +86,15 @@ internal/wizard/peak.go	if c.first != top.first {	if true {	./internal/wizard/	u
 internal/wizard/peak.go	from.Add(-slack)	from.Add(-time.Hour)	./internal/wizard/	unit	-run ^TestPickPassesOverARecordStampedAhead$
 internal/wizard/peak.go	from.Add(-slack)	from.Add(slack)	./internal/wizard/	unit	-run ^TestPickPassesOverARecordStampedAhead$
 internal/wizard/peak.go	if odd[c.first] ||	if false ||	./internal/wizard/	unit	-run ^TestPickPassesOverARecordStampedAhead$
+internal/wizard/peak.go	fewRecords   = 100	fewRecords   = 10	./internal/wizard/	unit	-run ^TestPickLooksBehindTheSecondRecord$
+internal/wizard/peak.go	range behind {	range behind[:1] {	./internal/wizard/	unit	-run ^TestPickLooksBehindTheSecondRecord$
+internal/wizard/peak.go	(n >= 9 || n == len(behind))	n > 0	./internal/wizard/	unit	-run ^TestPickLooksBehindTheSecondRecord$
+internal/wizard/peak.go	(n >= 9 || n == len(behind))	n == len(behind)	./internal/wizard/	unit	-run ^TestStampedAheadNeedsMostOfTheRecordsBehind$
+internal/wizard/peak.go	(n >= 9 || n == len(behind))	n >= 9	./internal/wizard/	unit	-run ^TestStampedAheadNeedsMostOfTheRecordsBehind$
+internal/wizard/peak.go	n >= 9 ||	n >= 7 ||	./internal/wizard/	unit	-run ^TestStampedAheadNeedsMostOfTheRecordsBehind$
+internal/wizard/peak.go	n >= 9 ||	n >= 10 ||	./internal/wizard/	unit	-run ^TestStampedAheadNeedsMostOfTheRecordsBehind$
+internal/wizard/peak.go	2*len(older) > n	2*len(older) >= n	./internal/wizard/	unit	-run ^TestStampedAheadNeedsMostOfTheRecordsBehind$
+internal/wizard/peak.go	first[tp][0], older[0]}	first[tp][0], older[len(older)-1]}	./internal/wizard/	unit	-run ^TestStampedAheadNeedsMostOfTheRecordsBehind$
 internal/wizard/peak.go	strings.Compare(a.topic, b.topic)	strings.Compare(b.topic, a.topic)	./internal/wizard/	unit	-run ^TestStampedAheadNamesTheFirstPartition$
 internal/wizard/peak.go	cmp.Compare(a.p, b.p)	cmp.Compare(b.p, a.p)	./internal/wizard/	unit	-run ^TestStampedAheadNamesTheFirstPartition$
 internal/wizard/peak.go	if !bad {\n\t\t\ttop	if !bad || true {\n\t\t\ttop	./internal/wizard/	unit	-run ^TestPickNamesABiggerWindowOnlyIfItIsReal$

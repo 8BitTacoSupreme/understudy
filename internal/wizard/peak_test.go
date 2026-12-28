@@ -46,38 +46,50 @@ var aheadStart = noon.Add(-24 * bucket)
 
 func boundary(i int) time.Time { return aheadStart.Add(time.Duration(i) * bucket) }
 
-// aheadLog is one partition with 60 records in each of 24 buckets, 120 in buckets 2 to 5. The first
-// record at or after boundary 10 is stamped 30 minutes later, at boundary 16.
-func aheadLog() fakeLog {
+// inOrder is one partition's 24 buckets of 60 records, 120 in the four from bucket peak on.
+func inOrder(peak int) []time.Time {
 	var records []time.Time
 	for i := range 24 {
 		n := 60
-		if i >= 2 && i <= 5 {
+		if i >= peak && i < peak+4 {
 			n = 120
 		}
 		for k := range n {
 			records = append(records, boundary(i).Add(time.Duration(k)*bucket/time.Duration(n)))
 		}
 	}
+	return records
+}
+
+// batchAhead is one partition with its peak in buckets 2 to 5. The first n records at or after
+// boundary 10 are stamped 30 minutes later, from boundary 16 on.
+func batchAhead(n int) fakeLog {
+	records := inOrder(2)
 	i := slices.IndexFunc(records, func(t time.Time) bool { return !t.Before(boundary(10)) })
-	records[i] = records[i].Add(30 * time.Minute)
+	for k := range n {
+		records[i+k] = records[i+k].Add(30 * time.Minute)
+	}
 	return fakeLog{records}
 }
 
-func (l fakeLog) stamps(_ context.Context, rs replay.Ranges) (map[part][2]time.Time, error) {
-	return l.firstTwo("orders", rs), nil
+func aheadLog() fakeLog { return batchAhead(1) }
+
+func (l fakeLog) stamps(_ context.Context, rs replay.Ranges) (map[part][]time.Time, error) {
+	return l.firstRecords("orders", rs), nil
 }
 
-// aheadGrid is aheadLog as the search samples it.
-func aheadGrid(t *testing.T) *grid {
+// searched is l as the search samples it.
+func (l fakeLog) searched(t *testing.T) *grid {
 	t.Helper()
-	list := func(_ context.Context, ms int64) (kadm.ListedOffsets, error) { return aheadLog().at("orders", ms), nil }
+	list := func(_ context.Context, ms int64) (kadm.ListedOffsets, error) { return l.at("orders", ms), nil }
 	g, err := sample(context.Background(), list, ordersParts[:1], aheadStart, noon, func(int, int) {})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return g
 }
+
+func aheadGrid(t *testing.T) *grid { t.Helper(); return aheadLog().searched(t) }
 
 // aheadRanges is the window from boundary i in aheadLog, as a run would read it.
 func aheadRanges(i int) replay.Ranges {
@@ -139,7 +151,7 @@ func TestPickCountsEveryPartition(t *testing.T) {
 		at:    [][]int64{{10, 0, 5}, {13, 0, 6}, {15, 4, 7}, {17, 8, 8}, {19, 12, 9}, {21, 16, 10}},
 	}
 	var read replay.Ranges
-	p, err := pick(context.Background(), g, noon, noLimit, func(_ context.Context, rs replay.Ranges) (map[part][2]time.Time, error) {
+	p, err := pick(context.Background(), g, noon, noLimit, func(_ context.Context, rs replay.Ranges) (map[part][]time.Time, error) {
 		read = rs
 		return nil, nil
 	})
@@ -183,7 +195,7 @@ func TestPickAndExpiry(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			reads := 0
 			p, err := pick(context.Background(), toNoon(tc.counts...), noon, tc.keep,
-				func(context.Context, replay.Ranges) (map[part][2]time.Time, error) {
+				func(context.Context, replay.Ranges) (map[part][]time.Time, error) {
 					reads++
 					return nil, nil
 				})
@@ -235,10 +247,78 @@ func TestPickPassesOverARecordStampedAhead(t *testing.T) {
 	}
 }
 
+// The second record alone doesn't show it: a fast clock moves a producer's whole batch, and a record can be late.
+func TestPickLooksBehindTheSecondRecord(t *testing.T) {
+	late := inOrder(12)
+	i := slices.IndexFunc(late, func(t time.Time) bool { return !t.Before(boundary(12)) })
+	late = slices.Insert(late, i+1, boundary(12).Add(-2*time.Hour))
+	for _, tc := range []struct {
+		name    string
+		log     fakeLog
+		at      int // the boundary the window starts at
+		records int64
+		ahead   int // windows passed over
+	}{
+		{"two records stamped ahead", batchAhead(2), 2, 480, 3},
+		{"ten records stamped ahead", batchAhead(10), 2, 480, 3},
+		{"a late record in second place", fakeLog{late}, 12, 481, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := pick(context.Background(), tc.log.searched(t), noon, noLimit, tc.log.stamps)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !p.from.Equal(boundary(tc.at)) || p.records != tc.records {
+				t.Errorf("window from %s with %d records, want %s with %d", stamp(p.from), p.records, stamp(boundary(tc.at)), tc.records)
+			}
+			if len(p.ahead) != tc.ahead {
+				t.Errorf("passed over %v, want %d windows", p.ahead, tc.ahead)
+			}
+		})
+	}
+}
+
+func TestStampedAheadNeedsMostOfTheRecordsBehind(t *testing.T) {
+	const older, inside = "o", "."
+	rep := strings.Repeat
+	for _, tc := range []struct {
+		name   string
+		behind string // the records behind the first, each older than the window or not
+		want   bool
+	}{
+		{"a quiet partition", rep(older, 5) + rep(inside, 94), true},
+		{"one fewer", rep(older, 4) + rep(inside, 95), false},
+		{"a batch of 50", rep(inside, 49) + rep(older, 50), true},
+		{"a batch of 51", rep(inside, 50) + rep(older, 49), false}, // a known limit
+		{"a late record", older + rep(inside, 98), false},
+		{"three records", older + inside, false},
+		{"two records", older, true},
+	} {
+		first := []time.Time{noon.Add(time.Second)}
+		for i, r := range tc.behind {
+			at := noon.Add(-2*time.Minute + time.Duration(i)*time.Millisecond)
+			if string(r) == inside {
+				at = noon
+			}
+			first = append(first, at)
+		}
+		var want *passed
+		if tc.want {
+			want = &passed{noon, part{"orders", 0}, first[0], first[1+strings.Index(tc.behind, older)]}
+		}
+		got, err := stampedAhead(context.Background(), func(context.Context, replay.Ranges) (map[part][]time.Time, error) {
+			return map[part][]time.Time{{"orders", 0}: first}, nil
+		}, nil, noon)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: got %+v and error %v, want %+v", tc.name, got, err, want)
+		}
+	}
+}
+
 func TestStampedAheadNamesTheFirstPartition(t *testing.T) {
-	ahead := [2]time.Time{noon, noon.Add(-time.Hour)}
-	a, err := stampedAhead(context.Background(), func(context.Context, replay.Ranges) (map[part][2]time.Time, error) {
-		return map[part][2]time.Time{{"payments", 0}: ahead, {"orders", 10}: ahead, {"orders", 2}: ahead, {"orders", 1}: {noon, noon}}, nil
+	ahead := []time.Time{noon, noon.Add(-time.Hour)}
+	a, err := stampedAhead(context.Background(), func(context.Context, replay.Ranges) (map[part][]time.Time, error) {
+		return map[part][]time.Time{{"payments", 0}: ahead, {"orders", 10}: ahead, {"orders", 2}: ahead, {"orders", 1}: {noon, noon}}, nil
 	}, nil, noon)
 	if err != nil || a == nil || a.part != (part{"orders", 2}) {
 		t.Errorf("got %+v and error %v, want orders[2]", a, err)
@@ -249,11 +329,11 @@ func TestPickNamesABiggerWindowOnlyIfItIsReal(t *testing.T) {
 	g := toNoon(threePeaks...)
 	const before = 24 // the bucket at now − 27 h
 	p, err := pick(context.Background(), g, noon, keepFor(30*time.Hour),
-		func(_ context.Context, rs replay.Ranges) (map[part][2]time.Time, error) {
+		func(_ context.Context, rs replay.Ranges) (map[part][]time.Time, error) {
 			if rs["orders"][0].Start >= g.at[before][0] {
 				return nil, nil
 			}
-			return map[part][2]time.Time{{"orders", 0}: {noon, noon.Add(-48 * time.Hour)}}, nil
+			return map[part][]time.Time{{"orders", 0}: {noon, noon.Add(-48 * time.Hour)}}, nil
 		})
 	if err != nil {
 		t.Fatal(err)
@@ -280,9 +360,9 @@ func TestPickGivesUpAfterTwenty(t *testing.T) {
 	}
 	calls := 0
 	_, err := pick(context.Background(), toNoon(counts...), noon, noLimit,
-		func(context.Context, replay.Ranges) (map[part][2]time.Time, error) {
+		func(context.Context, replay.Ranges) (map[part][]time.Time, error) {
 			calls++
-			return map[part][2]time.Time{{"orders", 0}: {noon, noon.Add(-48 * time.Hour)}}, nil
+			return map[part][]time.Time{{"orders", 0}: {noon, noon.Add(-48 * time.Hour)}}, nil
 		})
 	if calls != 20 {
 		t.Errorf("read %d windows' first records, want 20", calls)
@@ -316,12 +396,12 @@ func TestPickTakesTheBusiestRealWindowAfterTwenty(t *testing.T) {
 			g := toNoon(tc.counts...)
 			reads := 0
 			p, err := pick(context.Background(), g, noon, tc.keep,
-				func(_ context.Context, rs replay.Ranges) (map[part][2]time.Time, error) {
+				func(_ context.Context, rs replay.Ranges) (map[part][]time.Time, error) {
 					reads++
 					if rs["orders"][0].Start < g.at[tc.odd][0] {
 						return nil, nil
 					}
-					return map[part][2]time.Time{{"orders", 0}: {noon, noon.Add(-48 * time.Hour)}}, nil
+					return map[part][]time.Time{{"orders", 0}: {noon, noon.Add(-48 * time.Hour)}}, nil
 				})
 			if err != nil {
 				t.Fatal(err)
@@ -343,11 +423,11 @@ func TestPickTakesTheBusiestRealWindowAfterTwenty(t *testing.T) {
 // An empty window has no first record, so nothing calls it stamped ahead.
 func TestPickTakesNoEmptyWindow(t *testing.T) {
 	p, err := pick(context.Background(), toNoon(0, 0, 0, 0, 0, 10, 0, 0, 0, 0), noon, noLimit,
-		func(_ context.Context, rs replay.Ranges) (map[part][2]time.Time, error) {
+		func(_ context.Context, rs replay.Ranges) (map[part][]time.Time, error) {
 			if rs.Offsets() == 0 {
 				return nil, nil
 			}
-			return map[part][2]time.Time{{"orders", 0}: {noon, noon.Add(-48 * time.Hour)}}, nil
+			return map[part][]time.Time{{"orders", 0}: {noon, noon.Add(-48 * time.Hour)}}, nil
 		})
 	want := "the 4 busiest windows each start at a record stamped ahead of its neighbours: give the peak's start time instead"
 	if err == nil || err.Error() != want {
@@ -367,7 +447,7 @@ func TestPickStopsWhenACheckFails(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			reads := 0
 			p, err := pick(context.Background(), toNoon(threePeaks...), noon, keepFor(30*time.Hour),
-				func(context.Context, replay.Ranges) (map[part][2]time.Time, error) {
+				func(context.Context, replay.Ranges) (map[part][]time.Time, error) {
 					if reads++; reads == tc.fail {
 						return nil, boom
 					}
@@ -389,26 +469,26 @@ func TestGiven(t *testing.T) {
 	itself := []passed{{boundary(16), part{"orders", 0}, boundary(16), boundary(10).Add(5 * time.Second)}}
 	boom := errors.New("boom")
 	for _, tc := range []struct {
-		name     string
-		rs       replay.Ranges
-		from     time.Time
-		keep     time.Duration
-		firstTwo stamps
-		until    string
-		tier     int
-		ahead    []passed
-		err      error
+		name  string
+		rs    replay.Ranges
+		from  time.Time
+		keep  time.Duration
+		first stamps
+		until string
+		tier  int
+		ahead []passed
+		err   error
 	}{
 		{"stamped ahead", rs, boundary(16), 30 * time.Hour, aheadLog().stamps, "2026-12-02T17:20:00Z", 0, itself, nil},
 		{"and it goes soon", rs, boundary(16), 5 * time.Hour, aheadLog().stamps, "2026-12-01T16:20:00Z", 2, itself, nil},
 		{"in order", aheadRanges(2), boundary(2), 30 * time.Hour, aheadLog().stamps, "2026-12-02T16:10:00Z", 0, nil, nil},
 		{"no READ", rs, boundary(16), 30 * time.Hour, nil, "2026-12-02T17:20:00Z", 0, nil, nil},
 		{"the check fails", rs, boundary(16), 5 * time.Hour,
-			func(context.Context, replay.Ranges) (map[part][2]time.Time, error) { return nil, boom },
+			func(context.Context, replay.Ranges) (map[part][]time.Time, error) { return nil, boom },
 			"2026-12-01T16:20:00Z", 2, nil, boom},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p, err := given(ctx, tc.rs, tc.from, noon, keepFor(tc.keep), tc.firstTwo)
+			p, err := given(ctx, tc.rs, tc.from, noon, keepFor(tc.keep), tc.first)
 			if !errors.Is(err, tc.err) {
 				t.Errorf("error %v, want %v", err, tc.err)
 			}
@@ -538,8 +618,8 @@ func TestLookback(t *testing.T) {
 
 func TestPeakLines(t *testing.T) {
 	ctx := context.Background()
-	picked := func(g *grid, keep retention, firstTwo stamps) *peak {
-		p, err := pick(ctx, g, noon, keep, firstTwo)
+	picked := func(g *grid, keep retention, firstRecords stamps) *peak {
+		p, err := pick(ctx, g, noon, keep, firstRecords)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -597,13 +677,13 @@ The window is 2026-12-01T10:10:00Z to 2026-12-01T10:30:00Z: 480 records, 0.4/s o
 It is the busiest 20 min from 2026-12-01T10:00:00Z to 2026-12-01T12:00:00Z, apart from what is passed over below.
 Its busiest 5 min average 0.4/s. The median 20 min of that range average 0.2/s.
 Retention sets no limit on these topics.
-Passed over: the 20 min from 2026-12-01T11:20:00Z, because orders[0] starts it with a record stamped 2026-12-01T11:20:00Z, and the next is stamped 2026-12-01T10:50:05Z: the search can't see that partition's traffic between the two.
-Passed over: the 20 min from 2026-12-01T11:15:00Z, because orders[0] starts it with a record stamped 2026-12-01T11:20:00Z, and the next is stamped 2026-12-01T10:50:05Z: the search can't see that partition's traffic between the two.
-Passed over: the 20 min from 2026-12-01T11:10:00Z, because orders[0] starts it with a record stamped 2026-12-01T11:20:00Z, and the next is stamped 2026-12-01T10:50:05Z: the search can't see that partition's traffic between the two.`},
+Passed over: the 20 min from 2026-12-01T11:20:00Z, because orders[0] starts it with a record stamped 2026-12-01T11:20:00Z, and the next older one is stamped 2026-12-01T10:50:05Z: the search can't see that partition's traffic between the two.
+Passed over: the 20 min from 2026-12-01T11:15:00Z, because orders[0] starts it with a record stamped 2026-12-01T11:20:00Z, and the next older one is stamped 2026-12-01T10:50:05Z: the search can't see that partition's traffic between the two.
+Passed over: the 20 min from 2026-12-01T11:10:00Z, because orders[0] starts it with a record stamped 2026-12-01T11:20:00Z, and the next older one is stamped 2026-12-01T10:50:05Z: the search can't see that partition's traffic between the two.`},
 		{"a given start", asked, aheadRanges(16), `
 The window you asked for is 2026-12-01T11:20:00Z to 2026-12-01T11:40:00Z: 600 records, 0.5/s on average.
 Readable until about 2026-12-02T17:20:00Z, when retention reaches its start.
-Its first record in orders[0] is stamped 2026-12-01T11:20:00Z, and the next 2026-12-01T10:50:05Z: the records behind it that are older than the window would all be sent at once. Check the start you gave.`},
+Its first record in orders[0] is stamped 2026-12-01T11:20:00Z, and the next older one 2026-12-01T10:50:05Z: the records behind it that are older than the window would all be sent at once. Check the start you gave.`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			want := strings.Split(tc.want[1:], "\n")
