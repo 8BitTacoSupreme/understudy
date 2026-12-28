@@ -203,7 +203,7 @@ internal/wizard/file.go	#     stepMinutes: 20 	#     stepMinutes: 30 	./internal
 internal/wizard/peak.go	windowLength = 20 * time.Minute	windowLength = 25 * time.Minute	./internal/wizard/	unit	-run ^TestTheCommentedDefaultsAreTheDefaults$
 internal/wizard/file.go	    # {{c .}}\n{{- end}}\n    from:	    # {{.}}\n{{- end}}\n    from:	./internal/wizard/	unit	-run ^TestRenderRefusesABrokenComment$
 internal/wizard/file.go	      # {{c .}}\n{{- end}}\n      prometheus:	      # {{.}}\n{{- end}}\n      prometheus:	./internal/wizard/	unit	-run ^TestRenderRefusesABrokenComment$
-internal/wizard/file.go	   # {{c .}}{{end}}	   # {{.}}{{end}}	./internal/wizard/	unit	-run ^TestRenderRefusesABrokenComment$
+internal/wizard/file.go	{{with .Note}}   # {{c .}}{{end}}	{{with .Note}}   # {{.}}{{end}}	./internal/wizard/	unit	-run ^TestRenderRefusesABrokenComment$
 internal/wizard/file.go	return nil, err\n\t}\n\treturn b.Bytes(), nil	return b.Bytes(), err\n\t}\n\treturn b.Bytes(), nil	./internal/wizard/	unit	-run ^TestRenderRefusesABrokenComment$
 internal/wizard/file.go	return nil, err\n\t}\n\treturn c.Unsupported()	return nil, nil\n\t}\n\treturn c.Unsupported()	./internal/wizard/	unit	-run ^TestReadBackSaysWhyLoadRefuses$
 internal/wizard/file.go	os.Lstat(	os.Stat(	./internal/wizard/	unit	-run ^TestCheckPath$
@@ -373,7 +373,7 @@ internal/wizard/finish.go	if !w.may(ctx, name, kadm.OpRead) {	if !w.may(ctx, nam
 internal/wizard/finish.go	len(has) > 0 && !slices.Contains(has, op)	!slices.Contains(has, op)	./internal/wizard/	unit	-run ^TestReplayTargets$
 internal/wizard/finish.go	fmt.Fprintf(w.o.Err, "The rights to topic	fmt.Fprintf(w.o.Out, "The rights to topic	./internal/wizard/	unit	-run ^TestReplayTargets$
 internal/wizard/finish.go	if w.conn.protocol != "PLAINTEXT" {	if w.conn.protocol == "PLAINTEXT" {	./internal/wizard/	unit	-run ^TestReplayTargets$
-internal/wizard/finish.go	target, from.partitions, from.rf, login)	target, from.rf, from.partitions, login)	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	target, from.partitions, from.rf, more)	target, from.rf, from.partitions, more)	./internal/wizard/	unit	-run ^TestReplayTargets$
 internal/wizard/finish.go	if to.partitions != from.partitions {	if to.partitions < from.partitions {	./internal/wizard/	unit	-run ^TestReplayTargets$
 internal/wizard/finish.go	if to.partitions != from.partitions {	if to.partitions > from.partitions {	./internal/wizard/	unit	-run ^TestReplayTargets$
 internal/wizard/finish.go	w.may(ctx, target, kadm.OpRead, kadm.OpWrite)	w.may(ctx, target, kadm.OpRead)	./internal/wizard/	unit	-run ^TestReplayTargets$
@@ -590,13 +590,26 @@ internal/wizard/ask.go	case strings.Contains(v, "${"):	case strings.HasPrefix(v,
 internal/wizard/cluster.go	if id != nil && *id != md.Cluster {	if id != nil && *id != md.Cluster && false {	./internal/wizard/	unit	-run ^TestDialRefusesABrokerOfAnotherCluster$
 internal/wizard/cluster.go	b.NodeID, address(b.Host, b.Port), *id, cl.Bootstrap, md.Cluster)	b.NodeID, address(b.Host, b.Port), md.Cluster, cl.Bootstrap, *id)	./internal/wizard/	unit	-run ^TestDialRefusesABrokerOfAnotherCluster$
 internal/wizard/cluster.go	return resp.(*kmsg.MetadataResponse).ClusterID, nil	_ = resp\n\treturn nil, nil	./internal/wizard/	unit	-run ^TestDialRefusesABrokerOfAnotherCluster$
-internal/wizard/cluster.go	kc.Broker(int(broker)).Request(ctx, req)	kc.Broker(int(broker)).RetriableRequest(ctx, req)	./internal/wizard/	unit	-run ^TestDial$
+internal/wizard/cluster.go	return nil, err\n\t}\n\treturn resp	return nil, nil\n\t}\n\treturn resp	./internal/wizard/	unit	-run ^TestDial$
 internal/wizard/cluster.go	kc.Broker(int(broker)).Request(ctx, req)	kc.Request(ctx, req)	./internal/wizard/	unit	-run ^TestDialRefusesABrokerOfAnotherCluster$
 internal/wizard/cluster.go	if !printable(md.Cluster) {	if false {	./internal/wizard/	unit	-run ^TestDialRefusesWhatCannotBePrinted$
 internal/wizard/cluster.go	if !printable(b.Host) {	if false {	./internal/wizard/	unit	-run ^TestDialRefusesWhatCannotBePrinted$
 internal/wizard/cluster.go	if err != nil && dctx.Err() != nil {	if false {	./internal/wizard/	unit	-run ^TestDialWithoutAnAnswer$
 internal/wizard/cluster.go	if err != nil && dctx.Err() != nil {	if err != nil {	./internal/wizard/	unit	-run ^TestDial$
 internal/wizard/wizard.go	"Connecting to", conn.bootstrap)	"Connecting to", conn.protocol)	./internal/wizard/	unit	-run ^TestConnectionQuestions$
+internal/wizard/finish.go	shellWord(w.conn.bootstrap)	w.conn.bootstrap	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	if largest > defaultLargest {	if largest >= defaultLargest {	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	if largest > defaultLargest {	if largest > defaultLargest && false {	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	fmt.Sprintf(" --config max.message.bytes=%d", largest)	fmt.Sprintf(" --config max.message.bytes=%d", largest)[:0]	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	n > 0 && n < largest {	n < largest {	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	n > 0 && n < largest {	n > 0 && n <= largest {	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	n > 0 && n < largest {	n > 0 && n < largest && false {	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	stamped(oldest[target]); some {	stamped(oldest[target]); some && false {	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	fmt.Fprintf(w.o.Err, "Whether topic	fmt.Fprintf(w.o.Out, "Whether topic	./internal/wizard/	unit	-run ^TestReplayTargets$
+internal/wizard/finish.go	fmt.Fprintln(w.o.Out, w.page.Topics[i].Holds)	_ = i	./internal/wizard/	unit	-run ^TestAUsedTargetIsSaidInTheFile$
+internal/wizard/file.go	{{j .ReplayAs}}{{with .Holds}}   # {{c .}}{{end}}	{{j .ReplayAs}}	./internal/wizard/	unit	-run ^TestAUsedTargetIsSaidInTheFile$
+internal/wizard/file.go	{{with .Holds}}   # {{c .}}{{end}}	{{with .Holds}}   # {{.}}{{end}}	./internal/wizard/	unit	-run ^TestRenderRefusesABrokenComment$
+internal/wizard/file.go	  #   batchBytes: 131072 	  #   batchByte: 131072 	./internal/wizard/	unit	-run ^TestTheOtherCommentedBlocksLoad$
 
 # Task 7: live, on the all-in-one lab. TestACLInit's rows need the throwaway broker (UNDERSTUDY_IT_ACL_*): without it the
 # test is skipped, and they SURVIVE.

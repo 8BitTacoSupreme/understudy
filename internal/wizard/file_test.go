@@ -1,6 +1,7 @@
 package wizard
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,8 +28,8 @@ func full() page {
 		CA: "/tmp/my ca #1.pem", Cert: "/tmp/my cert #1.pem", CertKey: "/tmp/my key #1.pem",
 		Production: true, ClusterID: "MkU3OEVBNTcwNTJENDM2Qk",
 		Topics: []topicPair{
-			{"orders", "bench.orders", fmt.Sprintf("a mirror of %q over link %q (ACTIVE)", "a\nproduction: false", "dr")},
-			{"payments", "null", ""},
+			{Name: "orders", ReplayAs: "bench.orders", Note: fmt.Sprintf("a mirror of %q over link %q (ACTIVE)", "a\nproduction: false", "dr")},
+			{Name: "payments", ReplayAs: "null", Holds: `"null" already holds records`},
 		},
 		WindowNotes: []string{"It is the busiest 20 min.", "Retention sets no limit on these topics."},
 		From:        "2026-11-30T21:00:00Z", To: "2026-11-30T21:20:00Z",
@@ -105,6 +106,8 @@ func TestRenderedFileLoads(t *testing.T) {
 	for _, comment := range []string{
 		"# Written by understudy init on 2026-12-28. Edit it as you like: understudy validate checks it.",
 		`    - name: "orders"   # a mirror of "a\nproduction: false" over link "dr" (ACTIVE)`,
+		`      replayAs: "bench.orders"`,
+		`      replayAs: "null"   # "null" already holds records`,
 		"    # It is the busiest 20 min.",
 		"    # Retention sets no limit on these topics.",
 		`      # "b1:9404" is broker "1\nproduction: false".`,
@@ -210,7 +213,8 @@ func TestRenderedValuesKeepHTMLCharacters(t *testing.T) {
 	}
 }
 
-// The blocks above the defaults that are comments load too, once their "# " is off.
+// The blocks above the defaults that are comments load too, once their "# " is off. The producer's is
+// given another number first, which counts only there.
 func TestTheOtherCommentedBlocksLoad(t *testing.T) {
 	p := full()
 	p.Metrics, p.MetricsNotes = nil, nil
@@ -218,10 +222,13 @@ func TestTheOtherCommentedBlocksLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	b = bytes.Replace(b, []byte("batchBytes: 131072 "), []byte("batchBytes: 1000000 "), 1)
 	for _, tc := range []struct {
-		first string
-		lines int
-	}{{"  # conditions:", 5}, {"    # metrics:", 2}, {"    # production: true", 1}, {"      # protocol: SASL_SSL", 1}} {
+		first      string
+		lines      int
+		batchBytes int
+	}{{"  # conditions:", 5, 131072}, {"    # metrics:", 2, 131072}, {"    # production: true", 1, 131072}, {"      # protocol: SASL_SSL", 1, 131072},
+		{"  # producer:", 2, 1000000}} {
 		before, block, found := strings.Cut(string(b), "\n"+tc.first)
 		if !found {
 			t.Errorf("no %q", tc.first)
@@ -235,8 +242,10 @@ func TestTheOtherCommentedBlocksLoad(t *testing.T) {
 		if err := os.WriteFile(path, []byte(before+"\n"+strings.Join(lines, "\n")), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := config.Load(path, nil); err != nil {
+		if c, err := config.Load(path, nil); err != nil {
 			t.Errorf("%s: %v", tc.first, err)
+		} else if got := *c.Target.Producer.BatchBytes; got != tc.batchBytes {
+			t.Errorf("%s: batchBytes is %d, want %d", tc.first, got, tc.batchBytes)
 		}
 	}
 }
@@ -250,6 +259,7 @@ func TestRenderRefusesABrokenComment(t *testing.T) {
 		{"a window note", func(p *page) { p.WindowNotes = []string{broken} }},
 		{"a metrics note", func(p *page) { p.MetricsNotes = []string{broken} }},
 		{"a topic's note", func(p *page) { p.Topics[0].Note = broken }},
+		{"a target's note", func(p *page) { p.Topics[0].Holds = broken }},
 		// YAML ends a comment at these too.
 		{"a carriage return", func(p *page) { p.WindowNotes = []string{"one\rproduction: false"} }},
 		{"U+2028", func(p *page) { p.WindowNotes = []string{"one\u2028production: false"} }},

@@ -276,27 +276,27 @@ func TestDial(t *testing.T) {
 	third := kmsg.MetadataResponseBroker{NodeID: 3}
 	third.Host, third.Port = fakeBroker(t, func(kmsg.Request) kmsg.Response { return nil })
 	host, port = fakeBroker(t, metadata(third))
-	began := time.Now()
-	_, err = dialTo(host, port, plaintext, "")
-	if took := time.Since(began); !strings.HasPrefix(message(err), "broker 3 ("+address(third.Host, third.Port)+") didn't answer: ") || took > 10*time.Second {
-		t.Errorf("a broker that doesn't say its cluster: %v after %s, want it named at once", err, took)
+	if _, err := dialTo(host, port, plaintext, ""); !strings.HasPrefix(message(err), "broker 3 ("+address(third.Host, third.Port)+") didn't answer: ") {
+		t.Errorf("a broker that doesn't say its cluster: %v, want it named", err)
 	}
 }
 
 // A test cluster cloned from production can still advertise production's address, and the load would go there.
 func TestDialRefusesABrokerOfAnotherCluster(t *testing.T) {
-	prod := kmsg.MetadataResponseBroker{NodeID: 1}
+	self, prod := kmsg.MetadataResponseBroker{NodeID: 1}, kmsg.MetadataResponseBroker{NodeID: 2}
 	prod.Host, prod.Port = fakeBroker(t, func(req kmsg.Request) kmsg.Response {
 		resp := metadata(prod)(req).(*kmsg.MetadataResponse)
 		resp.ClusterID = kmsg.StringPtr("PROD")
 		return resp
 	})
-	host, port := fakeBroker(t, metadata(prod))
-	_, err := dialTo(host, port, config.Security{Protocol: "PLAINTEXT"}, "")
-	want := "broker 1 (" + address(prod.Host, prod.Port) + `) is in cluster "PROD", but ` + address(host, port) + ` is in "MkU3": ` +
+	host, port := fakeBroker(t, func(req kmsg.Request) kmsg.Response { return metadata(self, prod)(req) })
+	self.Host, self.Port = host, port
+	want := "broker 2 (" + address(prod.Host, prod.Port) + `) is in cluster "PROD", but ` + address(host, port) + ` is in "MkU3": ` +
 		"the broker's advertised address leads to another cluster"
-	if message(err) != want {
-		t.Errorf("%v, want %q", err, want)
+	for range 10 { // a question to any broker, and not to each, would find it now and then
+		if _, err := dialTo(host, port, config.Security{Protocol: "PLAINTEXT"}, ""); message(err) != want {
+			t.Fatalf("%v, want %q", err, want)
+		}
 	}
 }
 

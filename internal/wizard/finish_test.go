@@ -212,8 +212,8 @@ func TestMirrorsUnderTheirOwnNames(t *testing.T) {
 func TestReplayTargets(t *testing.T) {
 	record := one(noon.Add(-time.Hour))
 	six := fakeLog{record[0], nil, nil, nil, nil, nil}
-	logs := map[string]fakeLog{"orders": six, "payments": record, "bench.orders": six, "bench.small": record, "secret": record,
-		"_schemas": record, "east.checkpoints.internal": record, "linked": six, "promoted": six}
+	logs := map[string]fakeLog{"orders": six, "payments": record, "bench.orders": make(fakeLog, 6), "bench.small": {nil}, "bench.used": six,
+		"secret": record, "_schemas": record, "east.checkpoints.internal": record, "linked": six, "promoted": six}
 	mirrors := &links{mirrors: map[string]mirror{"linked": {"dr", "orders", "ACTIVE"}, "promoted": {"dr", "orders", "STOPPED"}}}
 	begin := func(terminal bool, c *cluster, answers ...string) (*wizard, *bytes.Buffer, *bytes.Buffer) {
 		c.topics["secret"] = topic{partitions: 1, rf: 1, internal: true}
@@ -262,6 +262,22 @@ func TestReplayTargets(t *testing.T) {
 		return func(_ context.Context, name string) ([]kadm.ACLOperation, error) { return ops[name], nil }
 	}
 	read, write := []kadm.ACLOperation{kadm.OpDescribe, kadm.OpRead}, []kadm.ACLOperation{kadm.OpDescribe, kadm.OpWrite}
+	takes := func(largest map[string]string) func(*cluster) { // max.message.bytes. One that isn't there can't be read
+		return func(c *cluster) {
+			c.configs = func(_ context.Context, name string) (map[string]string, error) {
+				if largest[name] == "" {
+					return nil, boom
+				}
+				return map[string]string{"max.message.bytes": largest[name]}, nil
+			}
+		}
+	}
+	const raise = "orders takes batches of up to 5,000,000 bytes, but the replay's producer refuses a record above target.producer.batchBytes (131,072): " +
+		"raise that if orders holds larger records\n"
+	createNew := func(more string) []string {
+		return []string{`create "bench.new", which doesn't exist or which your user may not see: ` +
+			"kafka-topics --bootstrap-server b1:9092,b2:9092 --create --topic bench.new --partitions 6 --replication-factor 3" + more}
+	}
 	for _, tc := range []struct {
 		name          string
 		change        func(*cluster)
@@ -299,6 +315,27 @@ func TestReplayTargets(t *testing.T) {
 			"bench.small has 1 partition and orders has 6: keys are hashed again, so the replay's partition skew can differ from the source's\n", ""},
 		{"more partitions", nil, "payments|bench.orders", nil,
 			"bench.orders has 6 partitions and payments has 1: keys are hashed again, so the replay's partition skew can differ from the source's\n", ""},
+		{"a target with records of its own", nil, "orders|bench.used", nil,
+			`"bench.used" already holds records: a run adds its own to them, and whatever reads that topic gets them` + "\n", ""},
+		{"records that can't be looked for", func(c *cluster) {
+			works := c.offsetsAt
+			c.offsetsAt = func(ctx context.Context, ms int64, topics ...string) (kadm.ListedOffsets, error) {
+				if slices.Contains(topics, "bench.used") {
+					return nil, boom
+				}
+				return works(ctx, ms, topics...)
+			}
+		}, "orders|bench.used", nil, "", `Whether topic "bench.used" holds records can't be checked: offsets of the oldest records: boom` + "\n"},
+		{"larger batches, and no target yet", takes(map[string]string{"orders": "5000000"}), "orders|bench.new",
+			createNew(" --config max.message.bytes=5000000"), raise, ""},
+		{"Kafka's default, and no target yet", takes(map[string]string{"orders": "1048588"}), "orders|bench.new", createNew(""), "", ""},
+		{"larger batches than the target takes", takes(map[string]string{"orders": "5000000", "bench.orders": "1048588"}), "orders|bench.orders", nil,
+			raise + "bench.orders refuses batches above 1,048,588 bytes (max.message.bytes), and orders takes up to 5,000,000\n", ""},
+		{"a target below Kafka's default", takes(map[string]string{"orders": "1048588", "bench.orders": "500000"}), "orders|bench.orders", nil,
+			"bench.orders refuses batches above 500,000 bytes (max.message.bytes), and orders takes up to 1,048,588\n", ""},
+		{"the same on both", takes(map[string]string{"orders": "5000000", "bench.orders": "5000000"}), "orders|bench.orders", nil, raise, ""},
+		{"a target whose configs can't be read", takes(map[string]string{"orders": "1048588"}), "orders|bench.orders", nil, "", ""},
+		{"a source whose configs can't be read", takes(map[string]string{"bench.orders": "500000"}), "orders|bench.orders", nil, "", ""},
 	} {
 		c := clusterOf(logs)
 		if tc.change != nil {
@@ -321,6 +358,15 @@ func TestReplayTargets(t *testing.T) {
 		"--create --topic bench.new --partitions 1 --replication-factor 3 --command-config client.properties"}
 	if err != nil || !slices.Equal(w.todo, want) {
 		t.Errorf("over SSL: %v, to do %q, want %q", err, w.todo, want)
+	}
+
+	// zsh takes [::1] for a pattern, and refuses the line.
+	w, _, _ = script(t, Options{connect: connectTo(clusterOf(logs))}, "[::1]:9092", "PLAINTEXT", "MkU3", "payments", "bench.new")
+	err = errors.Join(w.connect(context.Background()), through(w, 16))
+	want = []string{`create "bench.new", which doesn't exist or which your user may not see: kafka-topics --bootstrap-server '[::1]:9092' ` +
+		"--create --topic bench.new --partitions 1 --replication-factor 3"}
+	if err != nil || !slices.Equal(w.todo, want) {
+		t.Errorf("an IPv6 address: %v, to do %q, want %q", err, w.todo, want)
 	}
 }
 

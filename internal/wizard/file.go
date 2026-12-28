@@ -14,8 +14,9 @@ import (
 	"github.com/8BitTacoSupreme/understudy/internal/config"
 )
 
-// topicPair is a source topic, the topic it is replayed into, and what a comment says about it.
-type topicPair struct{ Name, ReplayAs, Note string }
+// topicPair is a source topic, the topic it is replayed into, and what a comment says about each: Note
+// about the first, Holds about the second.
+type topicPair struct{ Name, ReplayAs, Note, Holds string }
 
 // page is what the file says. Every string is a value: quoting is the template's work.
 type page struct {
@@ -44,7 +45,7 @@ source:
   topics:
 {{- range .Topics}}
     - name: {{j .Name}}{{with .Note}}   # {{c .}}{{end}}
-      replayAs: {{j .ReplayAs}}
+      replayAs: {{j .ReplayAs}}{{with .Holds}}   # {{c .}}{{end}}
 {{- end}}
   window:
 {{- range .WindowNotes}}
@@ -105,6 +106,8 @@ clusters:
 target:
   cluster: {{j .Key}}
   allowClusterIds: [{{j .ClusterID}}]   # load goes only to these clusters. You approved this one
+  # producer:
+  #   batchBytes: 131072        # a record above this can't be replayed: raise it if a topic holds larger ones
 
 # These are the defaults. To change one, take the "# " off its whole block.
 # tests:

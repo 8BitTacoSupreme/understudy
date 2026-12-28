@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -156,20 +157,37 @@ func (w *wizard) askTargets(ctx context.Context) error {
 		}
 		w.page.Topics[i].ReplayAs = target
 		from := w.c.topics[source]
+		more, largest := "", w.largest(ctx, source)
+		if largest > defaultLargest {
+			more = fmt.Sprintf(" --config max.message.bytes=%d", largest)
+			fmt.Fprintf(w.o.Out, "%s takes batches of up to %s bytes, but the replay's producer refuses a record above target.producer.batchBytes (131,072): raise that if %[1]s holds larger records\n",
+				source, run.Thousands(largest))
+		}
 		to, visible := w.c.topics[target]
 		if !visible {
-			login := ""
 			if w.conn.protocol != "PLAINTEXT" {
-				login = " --command-config client.properties"
+				more += " --command-config client.properties"
 			}
 			w.todo = append(w.todo, fmt.Sprintf("create %q, which doesn't exist or which your user may not see: "+
 				"kafka-topics --bootstrap-server %s --create --topic %s --partitions %d --replication-factor %d%s",
-				target, w.conn.bootstrap, target, from.partitions, from.rf, login))
+				target, shellWord(w.conn.bootstrap), target, from.partitions, from.rf, more))
 			continue
 		}
 		if to.partitions != from.partitions { // preflight's warning
 			fmt.Fprintf(w.o.Out, "%s has %s and %s has %s: keys are hashed again, so the replay's partition skew can differ from the source's\n",
 				target, count(to.partitions, "partition"), source, run.Thousands(int64(from.partitions)))
+		}
+		if n := w.largest(ctx, target); n > 0 && n < largest {
+			fmt.Fprintf(w.o.Out, "%s refuses batches above %s bytes (max.message.bytes), and %s takes up to %s\n",
+				target, run.Thousands(n), source, run.Thousands(largest))
+		}
+		oldest, err := w.offsets(ctx, []string{target}, "offsets of the oldest records", w.after(0))
+		if err != nil {
+			fmt.Fprintf(w.o.Err, "Whether topic %q holds records can't be checked: %v\n", target, err)
+		}
+		if _, some := stamped(oldest[target]); some { // it can be somebody's, or a run's before
+			w.page.Topics[i].Holds = fmt.Sprintf("%q already holds records: a run adds its own to them, and whatever reads that topic gets them", target)
+			fmt.Fprintln(w.o.Out, w.page.Topics[i].Holds)
 		}
 		w.may(ctx, target, kadm.OpRead, kadm.OpWrite)
 	}
@@ -180,6 +198,15 @@ func (w *wizard) askTargets(ctx context.Context) error {
 		w.todo = append(w.todo, "give the user READ on consumer groups that start with "+config.OwnGroupPrefix)
 	}
 	return nil
+}
+
+const defaultLargest = 1048588 // Kafka's default for max.message.bytes
+
+// largest is a topic's max.message.bytes, 0 when it can't be read. Question 17 says so of a source.
+func (w *wizard) largest(ctx context.Context, topic string) int64 {
+	c, _ := w.c.configs(ctx, topic)
+	n, _ := strconv.ParseInt(c["max.message.bytes"], 10, 64)
+	return n
 }
 
 // target checks an answer to question 16.

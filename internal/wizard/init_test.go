@@ -408,9 +408,10 @@ func TestInitWritesNothing(t *testing.T) {
 		{"a topic that isn't there", "", but(good, 6, "nope"), nil, nil, `the topics to replay: no topic "nope" is visible to this user`},
 		{"a topic into itself", "", but(good, 7, "orders"), nil, nil, `the topic to replay orders into: "orders" is one of the topics to replay`},
 		{"a failed search", "", good, func(c *cluster) {
-			c.offsetsAt = func(_ context.Context, ms int64, topics ...string) (kadm.ListedOffsets, error) {
+			works := c.offsetsAt
+			c.offsetsAt = func(ctx context.Context, ms int64, topics ...string) (kadm.ListedOffsets, error) {
 				if ms == 0 {
-					return busyNight().at("orders", ms), nil // question 15 asks for the oldest records
+					return works(ctx, ms, topics...) // questions 15 and 16 ask for the oldest records
 				}
 				return nil, kerr.LeaderNotAvailable
 			}
@@ -521,6 +522,16 @@ func TestAWarningReachesTheFile(t *testing.T) {
 	const warning = `"orders" is compacted: the count is what was written, and less may be left.`
 	if r.code != 0 || !strings.Contains(r.out.String(), "\n"+warning+"\n") || !strings.Contains(r.file, "\n    # "+warning+"\n") {
 		t.Errorf("exit %d, stdout %q; want 0 and %q, there and in\n%s", r.code, r.out, warning, r.file)
+	}
+}
+
+// A target that already holds records may be somebody's. After a first run it's normal, so nothing is left to do.
+func TestAUsedTargetIsSaidInTheFile(t *testing.T) {
+	c := clusterOf(map[string]fakeLog{"orders": busyNight(), "bench.orders": busyNight()})
+	r := initWith(t, Options{}, c, overPLAINTEXT(exporter(t, brokerMetrics(t)))...)
+	const note = `"bench.orders" already holds records: a run adds its own to them, and whatever reads that topic gets them`
+	if r.code != 0 || !strings.Contains(r.out.String(), "\n"+note+"\n") || !strings.Contains(r.file, "\n      replayAs: \"bench.orders\"   # "+note+"\n") {
+		t.Errorf("exit %d, stdout %q; want 0 and %q, there and in\n%s", r.code, r.out, note, r.file)
 	}
 }
 
