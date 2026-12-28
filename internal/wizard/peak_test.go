@@ -584,11 +584,14 @@ func TestRetentionOf(t *testing.T) {
 	starts := kadm.ListedOffsets{
 		"orders":   {0: {Offset: 500}, 1: {Offset: 0}},
 		"payments": {0: {Offset: 9}},
+		"audit":    {0: {Offset: 7}, 1: {Offset: 8}},
 	}
 	oldest := kadm.ListedOffsets{
 		"orders":   {0: {Offset: 500, Timestamp: old(30)}, 1: {Offset: 0, Timestamp: old(10)}},
 		"payments": {0: {Offset: 9, Timestamp: -1}}, // every record is deleted
+		"audit":    {0: {Offset: 7, Timestamp: old(20)}, 1: {Offset: 8, Timestamp: old(40)}},
 	}
+	orders0 := cut{part{"orders", 0}, time.UnixMilli(old(30))}
 	const week, day, gib = "604800000", "86400000", "1073741824"
 	for _, tc := range []struct {
 		name    string
@@ -597,7 +600,10 @@ func TestRetentionOf(t *testing.T) {
 	}{
 		{"by time", map[string]map[string]string{"orders": config("delete", week, "-1")}, keepFor(168 * time.Hour)},
 		{"by size too", map[string]map[string]string{"orders": config("delete", week, gib)},
-			retention{known: true, limited: true, keep: 168 * time.Hour, oldest: []time.Time{time.UnixMilli(old(30))}}},
+			retention{known: true, limited: true, keep: 168 * time.Hour, cut: []cut{orders0}}},
+		{"by size, three partitions", map[string]map[string]string{"orders": config("delete", "-1", gib), "audit": config("delete", "-1", gib)},
+			retention{known: true, cut: []cut{
+				{part{"audit", 0}, time.UnixMilli(old(20))}, {part{"audit", 1}, time.UnixMilli(old(40))}, orders0}}},
 		{"by size, with no record left", map[string]map[string]string{"payments": config("delete", "-1", gib)}, noLimit},
 		{"no limit", map[string]map[string]string{"orders": config("delete", "-1", "-1")}, noLimit},
 		{"longer than a Duration", map[string]map[string]string{"orders": config("delete", "9223372036854775807", "-1")}, noLimit},
@@ -608,8 +614,10 @@ func TestRetentionOf(t *testing.T) {
 		{"a topic's configs can't be read", map[string]map[string]string{"orders": config("delete", week, "-1"), "payments": nil}, retention{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := retentionOf(tc.configs, starts, oldest); !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("got %+v, want %+v", got, tc.want)
+			for range 50 { // a map's order changes
+				if got := retentionOf(tc.configs, starts, oldest); !reflect.DeepEqual(got, tc.want) {
+					t.Fatalf("got %+v, want %+v", got, tc.want)
+				}
 			}
 		})
 	}
@@ -635,12 +643,12 @@ func TestExpiryTiers(t *testing.T) {
 
 func TestExpiryBySize(t *testing.T) {
 	const h = time.Hour
-	ago := func(ds ...time.Duration) []time.Time {
-		var ts []time.Time
-		for _, d := range ds {
-			ts = append(ts, noon.Add(-d))
+	ago := func(ds ...time.Duration) []cut {
+		var cuts []cut
+		for i, d := range ds {
+			cuts = append(cuts, cut{part{"orders", int32(i)}, noon.Add(-d)})
 		}
-		return ts
+		return cuts
 	}
 	from := noon.Add(-10 * h)
 	for _, tc := range []struct {
@@ -649,12 +657,12 @@ func TestExpiryBySize(t *testing.T) {
 		until time.Time
 		tier  int
 	}{
-		{"by size, before time", retention{known: true, limited: true, keep: 168 * h, oldest: ago(30 * h)}, noon.Add(20 * h), 1},
-		{"by time, before size", retention{known: true, limited: true, keep: 12 * h, oldest: ago(30 * h)}, noon.Add(2 * h), 2},
-		{"the partition that goes first", retention{known: true, oldest: ago(50*h, 30*h, 40*h)}, noon.Add(20 * h), 1},
-		{"the oldest record is in the window", retention{known: true, oldest: ago(10*h - windowLength + time.Second)}, noon.Add(-windowLength + time.Second), 2},
-		{"the window ends at the oldest record", retention{known: true, oldest: ago(10*h - windowLength)}, time.Time{}, 0},
-		{"an age with milliseconds", retention{known: true, oldest: ago(30*h - 123*time.Millisecond)}, noon.Add(20*h - time.Second), 1},
+		{"by size, before time", retention{known: true, limited: true, keep: 168 * h, cut: ago(30 * h)}, noon.Add(20 * h), 1},
+		{"by time, before size", retention{known: true, limited: true, keep: 12 * h, cut: ago(30 * h)}, noon.Add(2 * h), 2},
+		{"the partition that goes first", retention{known: true, cut: ago(50*h, 30*h, 40*h)}, noon.Add(20 * h), 1},
+		{"the oldest record is in the window", retention{known: true, cut: ago(10*h - windowLength + time.Second)}, noon.Add(-windowLength + time.Second), 2},
+		{"the window ends at the oldest record", retention{known: true, cut: ago(10*h - windowLength)}, time.Time{}, 0},
+		{"an age with milliseconds", retention{known: true, cut: ago(30*h - 123*time.Millisecond)}, noon.Add(20*h - time.Second), 1},
 	} {
 		if until, tier := tc.r.expiry(from, from.Add(windowLength), noon); !until.Equal(tc.until) || tier != tc.tier {
 			t.Errorf("%s: until %s, tier %d; want %s, %d", tc.name, stamp(until), tier, stamp(tc.until), tc.tier)
@@ -744,11 +752,14 @@ func TestPeakLines(t *testing.T) {
 		}
 		return p
 	}
-	orders := func(n int64) replay.Ranges { return replay.Ranges{"orders": {0: {Start: 7, End: 7 + n}}} }
-	asked, err := given(ctx, aheadRanges(16), boundary(16), noon, keepFor(30*time.Hour), aheadLog().stamps)
-	if err != nil {
-		t.Fatal(err)
+	asked := func(i int, keep retention) *peak {
+		p, err := given(ctx, aheadRanges(i), boundary(i), noon, keep, aheadLog().stamps)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
 	}
+	orders := func(n int64) replay.Ranges { return replay.Ranges{"orders": {0: {Start: 7, End: 7 + n}}} }
 	for _, tc := range []struct {
 		name string
 		p    *peak
@@ -799,7 +810,22 @@ Retention sets no limit on these topics.
 Passed over: the 20 min from 2026-12-01T11:20:00Z, because orders[0] starts it with a record stamped 2026-12-01T11:20:00Z, and the next older one is stamped 2026-12-01T10:50:05Z: the search can't see that partition's traffic between the two.
 Passed over: the 20 min from 2026-12-01T11:15:00Z, because orders[0] starts it with a record stamped 2026-12-01T11:20:00Z, and the next older one is stamped 2026-12-01T10:50:05Z: the search can't see that partition's traffic between the two.
 Passed over: the 20 min from 2026-12-01T11:10:00Z, because orders[0] starts it with a record stamped 2026-12-01T11:20:00Z, and the next older one is stamped 2026-12-01T10:50:05Z: the search can't see that partition's traffic between the two.`},
-		{"a given start", asked, aheadRanges(16), `
+		{"no limit yet, and a partition is cut", picked(toNoon(planted(29, map[int]int64{20: 50, 4: 100})...),
+			retention{known: true, cut: []cut{{part{"orders", 3}, noon.Add(-11 * time.Hour)}}}, nil), orders(200), `
+The window is 2026-11-30T16:00:00Z to 2026-11-30T16:20:00Z: 200 records, 0.2/s on average.
+It is the busiest 20 min from 2026-11-30T07:00:00Z to 2026-12-01T12:00:00Z that stays readable for 24 hours.
+Its busiest 5 min average 0.2/s. The median 20 min of that range average under 0.1/s.
+Retention sets no limit on this window yet: retention.bytes hasn't cut a partition that holds its records.
+The window lacks what 1 partition received, because retention has cut it: orders[3] goes back only to 2026-12-01T01:00:00Z.
+Passed over, because it goes sooner (about 2026-12-01T19:00:00Z): the 20 min from 2026-12-01T08:00:00Z, 400 records, 0.3/s on average.`},
+		// orders[0] holds records of the window's, and orders[1]'s start at its end.
+		{"a given start, and three partitions are cut", asked(2, retention{known: true, cut: []cut{
+			{part{"orders", 0}, boundary(1)}, {part{"orders", 1}, boundary(6)},
+			{part{"orders", 2}, boundary(13).Add(250 * time.Millisecond)}, {part{"orders", 3}, boundary(12)}}}), aheadRanges(2), `
+The window you asked for is 2026-12-01T10:10:00Z to 2026-12-01T10:30:00Z: 480 records, 0.4/s on average.
+Readable until about 2026-12-01T12:05:00Z, when retention reaches its start. A default run can take 5.7 hours: start it soon.
+The window lacks what 3 partitions received, because retention has cut them: orders[2], for one, goes back only to 2026-12-01T11:05:00Z.`},
+		{"a given start", asked(16, keepFor(30*time.Hour)), aheadRanges(16), `
 The window you asked for is 2026-12-01T11:20:00Z to 2026-12-01T11:40:00Z: 600 records, 0.5/s on average.
 Readable until about 2026-12-02T17:20:00Z, when retention reaches its start.
 Its first record in orders[0] is stamped 2026-12-01T11:20:00Z, and the next older one 2026-12-01T10:50:05Z: the records behind it that are older than the window would all be sent at once. Check the start you gave.`},

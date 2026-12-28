@@ -120,9 +120,9 @@ internal/wizard/peak.go	return p, err\n	return p, errors.Unwrap(err)\n	./interna
 internal/wizard/peak.go	to: from.Add(windowLength)	to: from.Add(2 * windowLength)	./internal/wizard/	unit	-run ^TestGiven$
 internal/wizard/peak.go	keep.expiry(from, p.to, now)	keep.expiry(now, p.to, now)	./internal/wizard/	unit	-run ^TestGiven$
 internal/wizard/peak.go	keep.expiry(from, p.to, now)	keep.expiry(from, from, now)	./internal/wizard/	unit	-run ^TestExpiryBySize$
-internal/wizard/peak.go	now.Sub(oldest).Truncate(time.Second)	now.Sub(oldest)	./internal/wizard/	unit	-run ^TestExpiryBySize$
-internal/wizard/peak.go	oldest.Before(to) &&	true &&	./internal/wizard/	unit	-run ^TestExpiryBySize$
-internal/wizard/peak.go	oldest.Before(to) &&	!oldest.After(to) &&	./internal/wizard/	unit	-run ^TestExpiryBySize$
+internal/wizard/peak.go	now.Sub(c.oldest).Truncate(time.Second)	now.Sub(c.oldest)	./internal/wizard/	unit	-run ^TestExpiryBySize$
+internal/wizard/peak.go	c.oldest.Before(to) &&	true &&	./internal/wizard/	unit	-run ^TestExpiryBySize$
+internal/wizard/peak.go	c.oldest.Before(to) &&	!c.oldest.After(to) &&	./internal/wizard/	unit	-run ^TestExpiryBySize$
 internal/wizard/peak.go	until.IsZero() || goes.Before(until)	goes.Before(until)	./internal/wizard/	unit	-run ^TestExpiryBySize$
 internal/wizard/peak.go	until.IsZero() || goes.Before(until)	until.IsZero() || goes.After(until)	./internal/wizard/	unit	-run ^TestExpiryBySize$
 internal/wizard/peak.go	keep < r.keep	keep > r.keep	./internal/wizard/	unit	-run ^TestRetentionOf$
@@ -134,6 +134,9 @@ internal/wizard/peak.go	&& ms <= most {	&& most > 0 {	./internal/wizard/	unit	-r
 internal/wizard/peak.go	err != nil || size < 0 {	err != nil || size < -1 {	./internal/wizard/	unit	-run ^TestRetentionOf$
 internal/wizard/peak.go	start.Offset > 0	start.Offset >= 0	./internal/wizard/	unit	-run ^TestRetentionOf$
 internal/wizard/peak.go	 && o.Timestamp >= 0 {	 {	./internal/wizard/	unit	-run ^TestRetentionOf$
+internal/wizard/peak.go	r.cut = append(r.cut, cut{part{topic, p}, time.UnixMilli(o.Timestamp)})	r.cut = []cut{{part{topic, p}, time.UnixMilli(o.Timestamp)}}	./internal/wizard/	unit	-run ^TestRetentionOf$
+internal/wizard/peak.go	cut{part{topic, p},	cut{part{topic, 0},	./internal/wizard/	unit	-run ^TestRetentionOf$
+internal/wizard/peak.go	slices.SortFunc(r.cut, func(a, b cut) int { return byName(a.part, b.part) })	// not sorted	./internal/wizard/	unit	-run ^TestRetentionOf$
 internal/wizard/peak.go	n < 1 || n > 31	n < 0 || n > 31	./internal/wizard/	unit	-run ^TestLookback$
 internal/wizard/peak.go	n < 1 || n > 31	n < 1 || n > 32	./internal/wizard/	unit	-run ^TestLookback$
 internal/wizard/peak.go	if day.After(now) {	if day.After(now) && false {	./internal/wizard/	unit	-run ^TestLookback$
@@ -168,6 +171,15 @@ internal/wizard/peak.go	rate(float64(p.busiest), bucket)	rate(float64(p.busiest)
 internal/wizard/peak.go	float64(p.middle[0]+p.middle[1])/2	float64(p.middle[0]+p.middle[1])/1	./internal/wizard/	unit	-run ^TestPeakLines$
 internal/wizard/peak.go	case !p.keep.known:	case !p.keep.known && false:	./internal/wizard/	unit	-run ^TestPeakLines$
 internal/wizard/peak.go	case p.until.IsZero():	case p.until.IsZero() && false:	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case p.until.IsZero():	case !p.keep.limited:	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case p.until.IsZero() && len(p.keep.cut) > 0:	case p.until.IsZero() && len(p.keep.cut) > 9:	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	if c.oldest.Before(p.to) {	if !c.oldest.After(p.to) {	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	if c.oldest.Before(p.to) {	if false {	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	if lacking++; c.oldest.After(latest.oldest) {	if lacking++; true {	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	stamp(latest.oldest.Truncate(time.Second))	stamp(latest.oldest)	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case lacking == 1:	case lacking == 9:	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case lacking == 1:	case lacking > 0:	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case lacking > 1:	case lacking > 9:	./internal/wizard/	unit	-run ^TestPeakLines$
 internal/wizard/peak.go	case p.tier == 2:\n\t\tadd	case p.tier == 9:\n\t\tadd	./internal/wizard/	unit	-run ^TestPeakLines$
 internal/wizard/peak.go	if b := p.bigger; b != nil {	if b := p.bigger; b != nil && false {	./internal/wizard/	unit	-run ^TestPeakLines$
 internal/wizard/peak.go	stamp(b.until),	stamp(b.from),	./internal/wizard/	unit	-run ^TestPeakLines$

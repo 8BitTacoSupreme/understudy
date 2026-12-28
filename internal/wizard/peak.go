@@ -98,7 +98,17 @@ type retention struct {
 	known   bool // every chosen topic's configs were read
 	limited bool // by time
 	keep    time.Duration
-	oldest  []time.Time // the oldest record of each partition that retention.bytes may cut
+	cut     []cut // by name, so that lines says the same every time
+}
+
+// cut is a partition that retention.bytes may cut, and that records have gone from.
+type cut struct {
+	part   part
+	oldest time.Time // its oldest record
+}
+
+func byName(a, b part) int {
+	return cmp.Or(strings.Compare(a.topic, b.topic), cmp.Compare(a.p, b.p))
 }
 
 // retentionOf reads the topics' configs, nil where they can't be read. starts is where each
@@ -125,10 +135,11 @@ func retentionOf(configs map[string]map[string]string, starts, oldest kadm.Liste
 		for p, start := range starts[topic] {
 			// Records have gone from a log that starts above 0.
 			if o, ok := oldest.Lookup(topic, p); ok && start.Offset > 0 && o.Timestamp >= 0 {
-				r.oldest = append(r.oldest, time.UnixMilli(o.Timestamp))
+				r.cut = append(r.cut, cut{part{topic, p}, time.UnixMilli(o.Timestamp)})
 			}
 		}
 	}
+	slices.SortFunc(r.cut, func(a, b cut) int { return byName(a.part, b.part) })
 	return r
 }
 
@@ -138,10 +149,10 @@ func (r retention) expiry(from, to, now time.Time) (until time.Time, tier int) {
 	if r.limited {
 		until = from.Add(r.keep)
 	}
-	for _, oldest := range r.oldest {
+	for _, c := range r.cut {
 		// That partition's records go at about the oldest one's age. It holds none of an earlier window's.
-		age := now.Sub(oldest).Truncate(time.Second) // records are stamped in milliseconds
-		if goes := from.Add(age); oldest.Before(to) && (until.IsZero() || goes.Before(until)) {
+		age := now.Sub(c.oldest).Truncate(time.Second) // records are stamped in milliseconds
+		if goes := from.Add(age); c.oldest.Before(to) && (until.IsZero() || goes.Before(until)) {
 			until = goes
 		}
 	}
@@ -181,7 +192,6 @@ func stampedAhead(ctx context.Context, firstRecords stamps, rs replay.Ranges, fr
 	if err != nil {
 		return nil, err
 	}
-	byName := func(a, b part) int { return cmp.Or(strings.Compare(a.topic, b.topic), cmp.Compare(a.p, b.p)) }
 	for _, tp := range slices.SortedFunc(maps.Keys(first), byName) { // the message is the same every time
 		behind := first[tp][1:]
 		var older []time.Time
@@ -432,12 +442,31 @@ func (p *peak) lines(rs replay.Ranges) []string {
 	switch {
 	case !p.keep.known:
 		add("How long it stays readable is unknown: the topics' configs can't be read.")
+	case p.until.IsZero() && len(p.keep.cut) > 0:
+		add("Retention sets no limit on this window yet: retention.bytes hasn't cut a partition that holds its records.")
 	case p.until.IsZero():
 		add("Retention sets no limit on these topics.")
 	case p.tier == 2:
 		add("Readable until about %s, when retention reaches its start. A default run can take 5.7 hours: start it soon.", stamp(p.until))
 	default:
 		add("Readable until about %s, when retention reaches its start.", stamp(p.until))
+	}
+	lacking, latest := 0, cut{} // the cut partitions that hold nothing as old as the window, and the latest of them
+	for _, c := range p.keep.cut {
+		if c.oldest.Before(p.to) {
+			continue
+		}
+		if lacking++; c.oldest.After(latest.oldest) {
+			latest = c
+		}
+	}
+	goesBackTo := stamp(latest.oldest.Truncate(time.Second)) // records are stamped in milliseconds
+	switch {
+	case lacking == 1:
+		add("The window lacks what 1 partition received, because retention has cut it: %s goes back only to %s.", latest.part, goesBackTo)
+	case lacking > 1:
+		add("The window lacks what %d partitions received, because retention has cut them: %s, for one, goes back only to %s.",
+			lacking, latest.part, goesBackTo)
 	}
 	if b := p.bigger; b != nil {
 		add("Passed over, because it goes sooner (about %s): the %s from %s, %s records, %s on average.", stamp(b.until),
