@@ -49,8 +49,14 @@ func endpoints(answer string, brokers []kadmin.Broker) ([]string, error) {
 			if err != nil {
 				return nil, errEndpoint
 			}
-			// user:pw: Load takes it, but no scrape can, and it would be on the screen and in the file.
-			if _, err := url.Parse(u); err != nil {
+			// user:pw, svc:#pw: Load takes them, and they would be on the screen and in the file.
+			if strings.Contains(e, "://") {
+				// url.Parse cuts at # and ? before it looks at the port, so a login passes for a host.
+				p, _ := url.Parse(u) // MetricsURL has parsed it
+				if strings.HasSuffix(p.Host, ":") || strings.Contains(e, "#") || p.Path == "" && p.RawQuery != "" {
+					return nil, errEndpoint
+				}
+			} else if _, err := hostPorts(e); err != nil {
 				return nil, errEndpoint
 			}
 			// b1:9404 and http://b1:9404/metrics are one endpoint, and a run would count it twice.
@@ -68,7 +74,7 @@ const probeTimeout = 4 * time.Second // a run's, at its default scrape interval
 type probed struct {
 	url    string   // as the file has it
 	broker string   // the broker ID it reports, "" if none
-	err    string   // why it didn't answer
+	err    string   // why it gave no metrics
 	judged []string // missing metrics that every step is judged by
 	other  int      // the other missing metrics
 }

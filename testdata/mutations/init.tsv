@@ -237,7 +237,7 @@ internal/wizard/ask.go	case strings.Contains(v, "${"):	case strings.Contains(v, 
 internal/wizard/ask.go	case !printable(v):	case false:	./internal/wizard/	unit	-run ^TestAnswer$
 internal/wizard/ask.go	return utf8.ValidString(s) &&	return (true || utf8.ValidString(s)) &&	./internal/wizard/	unit	-run ^TestAnswer$
 internal/wizard/ask.go	return "", errors.New("an answer is needed")	return "", nil	./internal/wizard/	unit	-run ^TestAnswer$
-internal/wizard/ask.go	if !a.terminal {	if a.terminal {	./internal/wizard/	unit	-run ^TestConnectionQuestions$
+internal/wizard/ask.go	if !a.terminal || err != nil {	if a.terminal || err != nil {	./internal/wizard/	unit	-run ^TestConnectionQuestions$
 internal/wizard/ask.go	if !a.terminal || errors.As(err, &f) {	if errors.As(err, &f) {	./internal/wizard/	unit	-run ^TestBadAnswers$
 internal/wizard/ask.go	if !a.terminal || errors.As(err, &f) {	if !a.terminal || errors.As(err, &f) && false {	./internal/wizard/	unit	-run ^TestAPasswordTypedForItsVariable$
 internal/wizard/ask.go	cmp.Or(q.shown, q.def)	cmp.Or(q.def, q.shown)	./internal/wizard/	unit	-run ^TestAFailedConnectionStartsAgain$
@@ -470,19 +470,19 @@ internal/wizard/wizard.go	if w.c != nil { // open	if w.c != nil && w.page.Name !
 internal/wizard/wizard.go	"understudy init: %v\\nnothing written\\n"	"understudy init: %v\\n"	./internal/wizard/	unit	-run ^TestInitWritesNothing$
 internal/wizard/wizard.go	nothing written\\n", err)\n\t\treturn 1	nothing written\\n", err)\n\t\treturn 0	./internal/wizard/	unit	-run ^TestInitWritesNothing$
 internal/wizard/wizard.go	if len(w.todo) > 0 {	if len(w.todo) > 1 {	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
-internal/wizard/endpoints.go	if _, err := url.Parse(u); err != nil {	if _, err := url.Parse(u); false && err != nil {	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
+internal/wizard/endpoints.go	_, err := hostPorts(e); err != nil {	_, err := hostPorts(e); false && err != nil {	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
 internal/wizard/finish.go	_, err := w.q.ask(question{name: "the Prometheus endpoints"	if len(w.as) > 0 {\n\t\treturn nil\n\t}\n\t_, err := w.q.ask(question{name: "the Prometheus endpoints"	./internal/wizard/	unit	-run ^TestTheQuestionsDoNotDependOnTheCluster$
 internal/wizard/finish.go	endpoints(v, w.c.brokers)	endpoints(v, nil)	./internal/wizard/	unit	-run ^TestAPortForEveryBroker$
 internal/wizard/finish.go	w.todo = append(w.todo, "give metrics.prometheus	_ = append(w.todo, "give metrics.prometheus	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
-internal/wizard/finish.go	w.todo = append(w.todo, fmt.Sprintf("%q doesn't answer	_ = append(w.todo, fmt.Sprintf("%q doesn't answer	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
-internal/wizard/finish.go	w.todo = append(w.todo, fmt.Sprintf("%q doesn't answer	w.todo = append(w.todo, note("%q doesn't answer	./internal/wizard/	unit	-run ^TestEndpointNotes$
+internal/wizard/finish.go	w.todo = append(w.todo, fmt.Sprintf("%q gives no metrics	_ = append(w.todo, fmt.Sprintf("%q gives no metrics	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
+internal/wizard/finish.go	w.todo = append(w.todo, fmt.Sprintf("%q gives no metrics	w.todo = append(w.todo, note("%q gives no metrics	./internal/wizard/	unit	-run ^TestEndpointNotes$
 internal/wizard/finish.go	w.todo = slices.Concat(blind, w.todo)	w.todo = slices.Concat(w.todo, blind)	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
 internal/wizard/finish.go	note("%q is broker %q.", p.url, p.broker)	note("%q is broker %s.", p.url, p.broker)	./internal/wizard/	unit	-run ^TestMetricsNotes$
 internal/wizard/finish.go	if p.broker == "" {	if false {	./internal/wizard/	unit	-run ^TestEndpointNotes$
 internal/wizard/finish.go	them = "them"	them = "it"	./internal/wizard/	unit	-run ^TestEndpointNotes$
 internal/wizard/finish.go	case p.other == 1:	case false:	./internal/wizard/	unit	-run ^TestEndpointNotes$
 internal/wizard/finish.go	case p.other > 1:	case p.other > 2:	./internal/wizard/	unit	-run ^TestEndpointNotes$
-internal/wizard/finish.go	note("No endpoint reports broker	_ = fmt.Sprintf("No endpoint reports broker	./internal/wizard/	unit	-run ^TestEndpointNotes$
+internal/wizard/finish.go	note(none, b.ID)	_ = fmt.Sprintf(none, b.ID)	./internal/wizard/	unit	-run ^TestEndpointNotes$
 internal/wizard/finish.go	range w.page.MetricsNotes {	range w.page.MetricsNotes[:0] {	./internal/wizard/	unit	-run ^TestEndpointNotes$
 internal/wizard/finish.go	text: "A name for this test", check: shortName})	text: "A name for this test", check: func(v string) (string, error) { return v, nil }})	./internal/wizard/	unit	-run ^TestBadAnswersToTheLastQuestions$
 internal/wizard/finish.go	w.o.Now().UTC().Format(	w.o.Now().Format(	./internal/wizard/	unit	-run ^TestInitWritesAFileThatLoads$
@@ -503,3 +503,13 @@ internal/wizard/finish.go	`^[\\pL\\pN_./,:@%+-]+$`	`^[\\pL\\pN_./,:@%+ -]+$`	./i
 internal/wizard/finish.go	strings.ReplaceAll(s, "'", `'\\''`)	strings.ReplaceAll(s, "'", `'`)	./internal/wizard/	unit	-run ^TestShellWord$
 internal/wizard/finish.go	slices.Concat(p.lines(rs), unchecked, notes, warnings)	slices.Concat(p.lines(rs), unchecked, notes, warnings[:0])	./internal/wizard/	unit	-run ^TestAWarningReachesTheFile$
 internal/wizard/finish.go	slices.Concat(p.lines(rs), unchecked, notes, warnings)	slices.Concat(p.lines(rs), notes, warnings)	./internal/wizard/	unit	-run ^TestInitWithAGivenStart$
+internal/wizard/finish.go	return p.err != "" })	return p.err != "" && false })	./internal/wizard/	unit	-run ^TestEndpointNotes$
+internal/wizard/finish.go	return p.err != "" })	return true })	./internal/wizard/	unit	-run ^TestEndpointNotes$
+internal/wizard/finish.go	(%s): check the address, and check it	(%s): check it	./internal/wizard/	unit	-run ^TestInitLeavesThingsToDo$
+internal/wizard/endpoints.go	if strings.Contains(e, "://") {	if false {	./internal/wizard/	unit	-run ^TestEndpoints$
+internal/wizard/endpoints.go	strings.HasSuffix(p.Host, ":") ||	false ||	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
+internal/wizard/endpoints.go	strings.Contains(e, "#") ||	false ||	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
+internal/wizard/endpoints.go	p.Path == "" && p.RawQuery != ""	false	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
+internal/wizard/endpoints.go	p.Path == "" && p.RawQuery != ""	p.RawQuery != ""	./internal/wizard/	unit	-run ^TestEndpoints$
+internal/wizard/finish.go	probe(ctx, &http.Client{}, w.page.Metrics)	probe(ctx, &http.Client{Transport: &http.Transport{}}, w.page.Metrics)	./internal/wizard/	unit	-run ^TestTheEndpointsAreReadAsARunReadsThem$
+internal/wizard/ask.go	if !a.terminal || err != nil {	if !a.terminal {	./internal/wizard/	unit	-run ^TestInitWritesNothing$

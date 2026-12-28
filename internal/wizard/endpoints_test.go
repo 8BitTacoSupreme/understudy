@@ -23,6 +23,8 @@ func TestEndpoints(t *testing.T) {
 		// One endpoint typed two ways stays as it was typed first.
 		"http://b1:9404/metrics, :9404": {"http://b1:9404/metrics", "b2:9404", "[::1]:9404"},
 		"https://m.example.net/kafka":   {"https://m.example.net/kafka"},
+		"[::1]:9404":                    {"[::1]:9404"},
+		"http://b1/m?job=kafka":         {"http://b1/m?job=kafka"},
 		" :1 ,\tm:2 ":                   {"b1:1", "b2:1", "[::1]:1", "m:2"},
 		":65535":                        {"b1:65535", "b2:65535", "[::1]:65535"},
 	} {
@@ -48,6 +50,20 @@ func TestEndpointsRefuse(t *testing.T) {
 		":x":                        form,
 		":70000":                    form,
 		"b1:9404,,b2:9404":          form,
+		// url.Parse cuts at # and ? before it looks at the port.
+		"svc:#pw-9f":     form,
+		"svc:?pw-9f":     form,
+		"svc:9404#pw-9f": form,
+		"b1:":            form, // it would be scraped on port 80
+		"svc:99999":      form,
+		// The same with a scheme: no port after the colon, a fragment, or a query without a path.
+		"http://svc:#pw-9f":      form,
+		"http://svc:?pw-9f":      form,
+		"http://svc:/pw-9f":      form,
+		"http://svc:9404#pw-9f":  form,
+		"http://svc:9404?pw-9f":  form,
+		"https://svc#pw-9f":      form,
+		"https://[::1]:/metrics": form,
 	} {
 		got, err := endpoints(answer, []kadmin.Broker{{ID: 1, Host: "b1"}})
 		if got != nil || err == nil || err.Error() != want {

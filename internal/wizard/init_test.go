@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -194,7 +195,10 @@ func TestInitLeavesThingsToDo(t *testing.T) {
 	lacks := func(ep string) string {
 		return fmt.Sprintf("%q lacks ISR shrinks (IsrShrinksPerSec), and every step is judged by it: its exporter must use telemetry/kafka-broker-rules.yaml", ep)
 	}
-	noAnswer := fmt.Sprintf(`"%s" doesn't answer from here (Get "http://%[1]s/metrics": dial tcp %[1]s: connect: connection refused): check it from the host that will run the test`, silent)
+	const check = "check the address, and check it from the host that will run the test"
+	noAnswer := fmt.Sprintf(`"%s" gives no metrics here (Get "http://%[1]s/metrics": dial tcp %[1]s: connect: connection refused): %s`, silent, check)
+	wrongPath := "http://" + broker + "/nothing"
+	notFound := fmt.Sprintf("%q gives no metrics here (HTTP 404): %s", wrongPath, check)
 	noGroup := func(c *cluster) { c.groups = func(context.Context) (bool, error) { return false, nil } }
 	readOnly := func(c *cluster) {
 		noGroup(c)
@@ -215,6 +219,7 @@ func TestInitLeavesThingsToDo(t *testing.T) {
 		{"a blind exporter", readOnly, "bench.orders", blind, []string{lacks(blind), `give the user WRITE on topic "bench.orders"`, group}},
 		{"a silent endpoint and two blind exporters", readOnly, "bench.orders", silent + "," + blind + ",http://" + blind + "/metrics?again",
 			[]string{lacks(blind), lacks("http://" + blind + "/metrics?again"), `give the user WRITE on topic "bench.orders"`, group, noAnswer}},
+		{"an address that gives a 404", noGroup, "bench.orders", wrongPath, []string{group, notFound}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := night()
@@ -223,7 +228,7 @@ func TestInitLeavesThingsToDo(t *testing.T) {
 			if got, want := r.after(askName), ending(r.path, tc.todo...); r.code != 1 || r.errs.Len() != 0 || got != want {
 				t.Errorf("exit %d, stderr %q, and the ending is\n%s\nwant 1, nothing and\n%s", r.code, r.errs, got, want)
 			}
-			// An endpoint that doesn't answer from here stays in the file.
+			// An endpoint that gives no metrics here stays in the file.
 			n := 0
 			if tc.endpoints != "" {
 				n = len(strings.Split(tc.endpoints, ","))
@@ -265,8 +270,7 @@ func TestEndpointNotes(t *testing.T) {
 		b.ID = id
 		c.brokers = append(c.brokers, b)
 	}
-	r := initWith(t, Options{}, c, overPLAINTEXT(strings.Join([]string{one, two, nameless, blind, closed.URL}, ","))...)
-	want := []string{
+	said := []string{
 		`"` + one + `" is broker "1".`,
 		`"` + two + `" is broker "2".`,
 		`"` + two + `" lacks 1 other metric: its panel will be empty.`,
@@ -275,14 +279,42 @@ func TestEndpointNotes(t *testing.T) {
 		`"` + blind + `" is broker "1".`,
 		`"` + blind + `" lacks under-replicated partitions; ISR shrinks (IsrShrinksPerSec), and every step is judged by them: its exporter must use telemetry/kafka-broker-rules.yaml`,
 		`"` + blind + `" lacks 1 other metric: its panel will be empty.`,
-		"No endpoint reports broker 3: its capacity can't be judged.",
-		"No endpoint reports broker 4: its capacity can't be judged.",
 	}
-	if got, _, _ := strings.Cut(r.after(askEndpoints), askName); got != strings.Join(want, "\n")+"\n" {
-		t.Errorf("on the screen\n%s\nwant\n%s", got, strings.Join(want, "\n"))
+	answering := []string{one, two, nameless, blind}
+	for _, tc := range []struct {
+		name            string
+		endpoints, none []string
+	}{
+		{"all answer", answering, []string{
+			"No endpoint reports broker 3: its capacity can't be judged.",
+			"No endpoint reports broker 4: its capacity can't be judged."}},
+		// The silent one may well report them from the host that runs the test.
+		{"one is silent", append(slices.Clone(answering), closed.URL), []string{
+			"No endpoint that answers from here reports broker 3.",
+			"No endpoint that answers from here reports broker 4."}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := initWith(t, Options{}, c, overPLAINTEXT(strings.Join(tc.endpoints, ","))...)
+			want := slices.Concat(said, tc.none)
+			if got, _, _ := strings.Cut(r.after(askEndpoints), askName); got != strings.Join(want, "\n")+"\n" {
+				t.Errorf("on the screen\n%s\nwant\n%s", got, strings.Join(want, "\n"))
+			}
+			if inFile := "\n    metrics:\n      # " + strings.Join(want, "\n      # ") + "\n      prometheus:\n"; !strings.Contains(r.file, inFile) {
+				t.Errorf("no\n%s\nin\n%s", inFile, r.file)
+			}
+		})
 	}
-	if inFile := "\n    metrics:\n      # " + strings.Join(want, "\n      # ") + "\n      prometheus:\n"; !strings.Contains(r.file, inFile) {
-		t.Errorf("no\n%s\nin\n%s", inFile, r.file)
+}
+
+// A run reads the endpoints with the default transport, which takes the proxy settings. So does init.
+// It puts its own in http.DefaultTransport, so it can't be parallel.
+func TestTheEndpointsAreReadAsARunReadsThem(t *testing.T) {
+	was, used := http.DefaultTransport, 0
+	http.DefaultTransport = roundTrip(func(r *http.Request) (*http.Response, error) { used++; return was.RoundTrip(r) })
+	t.Cleanup(func() { http.DefaultTransport = was })
+	r := initWith(t, Options{}, night(), overPLAINTEXT(exporter(t, brokerMetrics(t)))...)
+	if r.code != 0 || used != 1 {
+		t.Errorf("exit %d, the default transport was used %d times; want 0 and 1", r.code, used)
 	}
 }
 
@@ -348,6 +380,10 @@ func TestInitWritesNothing(t *testing.T) {
 			r := initWith(t, Options{Terminal: terminal}, night(), good[:i]...)
 			if want := "understudy init: " + question + ": the input ended here\nnothing written\n"; r.code != 1 || r.errs.String() != want || r.file != "" {
 				t.Errorf("input that ends after %d answers, terminal %t: exit %d, stderr %q, file %q; want 1, %q and none", i, terminal, r.code, r.errs, r.file, want)
+			}
+			// Ctrl-D leaves the cursor after the prompt, and the error gets a line of its own.
+			if terminal && !strings.HasSuffix(r.out.String(), "\n") {
+				t.Errorf("input that ends after %d answers on a terminal: stdout ends in %q, want a newline", i, r.out)
 			}
 		}
 	}

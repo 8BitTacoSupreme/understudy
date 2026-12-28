@@ -472,7 +472,7 @@ func (w *wizard) askEndpoints(ctx context.Context) error {
 	ps := probe(ctx, &http.Client{}, w.page.Metrics)
 	for _, p := range ps {
 		if p.err != "" {
-			w.todo = append(w.todo, fmt.Sprintf("%q doesn't answer from here (%s): check it from the host that will run the test", p.url, p.err))
+			w.todo = append(w.todo, fmt.Sprintf("%q gives no metrics here (%s): check the address, and check it from the host that will run the test", p.url, p.err))
 			continue
 		}
 		if p.broker == "" {
@@ -496,8 +496,12 @@ func (w *wizard) askEndpoints(ctx context.Context) error {
 		}
 	}
 	w.todo = slices.Concat(blind, w.todo)
+	none := "No endpoint reports broker %d: its capacity can't be judged."
+	if slices.ContainsFunc(ps, func(p probed) bool { return p.err != "" }) {
+		none = "No endpoint that answers from here reports broker %d." // the test's host may reach one that does
+	}
 	for _, b := range unreported(ps, w.c.brokers) {
-		note("No endpoint reports broker %d: its capacity can't be judged.", b.ID)
+		note(none, b.ID)
 	}
 	for _, line := range w.page.MetricsNotes {
 		fmt.Fprintln(w.o.Out, line)

@@ -40,8 +40,8 @@ func (a *asker) ask(q question) (string, error) {
 	for {
 		fmt.Fprint(a.out, prompt+": ")
 		line, err := a.in.ReadString('\n')
-		if !a.terminal {
-			fmt.Fprintln(a.out) // nobody typed a newline
+		if !a.terminal || err != nil {
+			fmt.Fprintln(a.out) // no Enter ended the prompt's line: a script, or Ctrl-D
 		}
 		if err != nil && line == "" {
 			return "", fmt.Errorf("%s: the input ended here", q.name)
