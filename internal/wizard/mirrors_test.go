@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -126,11 +127,26 @@ func TestMirrorListRefuses(t *testing.T) {
 		"a login page":             "<html>",
 		"no list":                  `{"kind":"KafkaCluster"}`,
 		"a row without its status": `{"data":[{"link_name":"dr","mirror_topic_name":"orders"}]}`,
+		"a status that is no name": `{"data":[{"link_name":"dr","mirror_topic_name":"orders","mirror_status":"not ACTIVE"}]}`,
 	} {
 		l, err := list(t, serve(t, answer(body)).URL, "", "")
 		if l != nil || !errors.Is(err, errNotAList) {
 			t.Errorf("%s: %+v, %v, want errNotAList", name, l, err)
 		}
+	}
+}
+
+// An answer that stops halfway isn't a wrong URL, so init says what stopped it.
+func TestMirrorListCutOff(t *testing.T) {
+	body := mirrorBody("null", [3]string{"dr", "orders", "ACTIVE"})
+	srv := serve(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		// The server closes the connection short of the length it announced.
+		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+		io.WriteString(w, body[:len(body)/2])
+	}))
+	l, err := list(t, srv.URL, "", "")
+	if l != nil || !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Errorf("%+v, %v, want io.ErrUnexpectedEOF", l, err)
 	}
 }
 

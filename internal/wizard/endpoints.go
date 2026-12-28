@@ -26,7 +26,7 @@ var (
 // endpoints is the metrics endpoints that an answer names, as the file has them: :PORT stands for
 // that port on every broker's host.
 func endpoints(answer string, brokers []kadmin.Broker) ([]string, error) {
-	var out []string
+	var out, urls []string // urls is out as Load has it
 	for _, item := range strings.Split(answer, ",") {
 		item = strings.TrimSpace(item)
 		// user:pw@host:9404 has no scheme and would pass the config's host:port check.
@@ -44,11 +44,13 @@ func endpoints(answer string, brokers []kadmin.Broker) ([]string, error) {
 			}
 		}
 		for _, e := range each {
-			if _, err := config.MetricsURL(e); err != nil {
+			u, err := config.MetricsURL(e)
+			if err != nil {
 				return nil, errEndpoint
 			}
-			if !slices.Contains(out, e) {
-				out = append(out, e)
+			// b1:9404 and http://b1:9404/metrics are one endpoint, and a run would count it twice.
+			if !slices.Contains(urls, u) {
+				out, urls = append(out, e), append(urls, u)
 			}
 		}
 	}

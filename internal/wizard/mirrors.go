@@ -85,7 +85,11 @@ func mirrorList(ctx context.Context, hc *http.Client, base, clusterID, user, pas
 			Status string `json:"mirror_status"`
 		} `json:"data"`
 	}
-	if json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(&page) != nil || page.Data == nil {
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
+	if err != nil {
+		return nil, err // cut off, which says nothing about what the answer is
+	}
+	if json.Unmarshal(body, &page) != nil || page.Data == nil {
 		return nil, errNotAList // "data": [] is a list; no data at all isn't
 	}
 	l := &links{mirrors: map[string]mirror{}, more: page.Metadata.Next != nil}

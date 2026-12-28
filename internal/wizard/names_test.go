@@ -12,8 +12,10 @@ func TestMirrorMakerNames(t *testing.T) {
 		t.Errorf("aliases = %v, want %v", as, want)
 	}
 	// Two topics that prove one alias give it once.
-	if got := aliases([]string{"mm2-configs.east.internal", "east.checkpoints.internal"}); !slices.Equal(got, []string{"east"}) {
-		t.Errorf("aliases = %v, want [east]", got)
+	// mm2-configs alone proves west.
+	got := aliases([]string{"mm2-configs.west.internal", "mm2-status.east.internal", "east.checkpoints.internal"})
+	if !slices.Equal(got, []string{"east", "west"}) {
+		t.Errorf("aliases = %v, want [east west]", got)
 	}
 	// The cases below hold whatever aliases gave.
 	as = []string{"eu.west", "east"}

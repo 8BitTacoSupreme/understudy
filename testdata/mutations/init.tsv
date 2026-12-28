@@ -49,11 +49,17 @@ internal/wizard/endpoints.go	if strings.Contains(item, "@") {	if false {	./inter
 internal/wizard/endpoints.go	err != nil || n == 0 {	err != nil || n == 0 && false {	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
 internal/wizard/endpoints.go	strconv.ParseUint(port, 10, 16)	strconv.ParseUint(port, 10, 32)	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
 internal/wizard/endpoints.go	item = strings.TrimSpace(item)	item = strings.TrimSpace(item)\n\t\tif item == "" {\n\t\t\tcontinue\n\t\t}	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
-internal/wizard/endpoints.go	if _, err := config.MetricsURL(e); err != nil {	if false {	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
+internal/wizard/endpoints.go	u, err := config.MetricsURL(e)\n\t\t\tif err != nil {	u, err := config.MetricsURL(e)\n\t\t\tif err != nil && false {	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
 internal/wizard/endpoints.go	item = strings.TrimSpace(item)	item = strings.Clone(item)	./internal/wizard/	unit	-run ^TestEndpoints$
-internal/wizard/endpoints.go	if !slices.Contains(out, e) {	if true {	./internal/wizard/	unit	-run ^TestEndpoints$
+internal/wizard/endpoints.go	if !slices.Contains(urls, u) {	if true {	./internal/wizard/	unit	-run ^TestEndpoints$
+internal/wizard/endpoints.go	slices.Contains(urls, u)	slices.Contains(out, e)	./internal/wizard/	unit	-run ^TestEndpoints$
 internal/wizard/endpoints.go	u, _ := config.MetricsURL(ep)	u := ep	./internal/wizard/	unit	-run ^TestProbe$
 internal/wizard/endpoints.go	p.judged = window.Judged(missing)	p.judged = missing	./internal/wizard/	unit	-run ^TestProbe$
 internal/wizard/endpoints.go	p.other = len(missing) - len(p.judged)	p.other = 0	./internal/wizard/	unit	-run ^TestProbe$
 internal/wizard/endpoints.go	p.broker == strconv.Itoa(int(b.ID))	p.broker == strconv.Itoa(int(b.ID)) && false	./internal/wizard/	unit	-run ^TestProbe$
 internal/wizard/endpoints.go	slices.DeleteFunc(slices.Clone(brokers),	slices.DeleteFunc(brokers,	./internal/wizard/	unit	-run ^TestProbe$
+internal/wizard/mirrors.go	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))\n\tif err != nil {	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))\n\tif err != nil && false {	./internal/wizard/	unit	-run ^TestMirrorListCutOff$
+internal/wizard/endpoints.go	wg.Go(func() {	func(f func()) { f() }(func() {	./internal/wizard/	unit	-run ^TestProbeGivesUp$
+internal/wizard/endpoints.go	const probeTimeout = 4 * time.Second	const probeTimeout = 40 * time.Second	./internal/wizard/	unit	-run ^TestProbeGivesUp$
+internal/wizard/names.go	offsets|status|configs	offsets|status	./internal/wizard/	unit	-run ^TestMirrorMakerNames$
+internal/wizard/mirrors.go	`^[A-Z_]+$`	`.`	./internal/wizard/	unit	-run ^TestMirrorListRefuses$

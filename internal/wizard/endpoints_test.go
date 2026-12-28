@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/8BitTacoSupreme/understudy/internal/kadmin"
 )
@@ -16,11 +18,13 @@ func TestEndpoints(t *testing.T) {
 	brokers := []kadmin.Broker{{ID: 1, Host: "b1"}, {ID: 2, Host: "b2"}, {ID: 3, Host: "b1"}, {ID: 4, Host: "::1"}}
 	all := []string{"b1:9404", "b2:9404", "[::1]:9404"}
 	for answer, want := range map[string][]string{
-		":9404":                       all,
-		"b1:9404, :9404":              all,
-		"https://m.example.net/kafka": {"https://m.example.net/kafka"},
-		" :1 ,\tm:2 ":                 {"b1:1", "b2:1", "[::1]:1", "m:2"},
-		":65535":                      {"b1:65535", "b2:65535", "[::1]:65535"},
+		":9404":          all,
+		"b1:9404, :9404": all,
+		// One endpoint typed two ways stays as it was typed first.
+		"http://b1:9404/metrics, :9404": {"http://b1:9404/metrics", "b2:9404", "[::1]:9404"},
+		"https://m.example.net/kafka":   {"https://m.example.net/kafka"},
+		" :1 ,\tm:2 ":                   {"b1:1", "b2:1", "[::1]:1", "m:2"},
+		":65535":                        {"b1:65535", "b2:65535", "[::1]:65535"},
 	} {
 		got, err := endpoints(answer, brokers)
 		if err != nil || !slices.Equal(got, want) {
@@ -49,6 +53,33 @@ func TestEndpointsRefuse(t *testing.T) {
 			t.Errorf("endpoints(%q) = %q, %v, want %q", answer, got, err, want)
 		}
 	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestProbeGivesUp(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		silent := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+			<-r.Context().Done()
+			return nil, r.Context().Err()
+		})}
+		began := time.Now()
+		ps := probe(context.Background(), silent, []string{"b1:9404", "b2:9404", "b3:9404"})
+		// Each gets 4 s, and all are fetched at once.
+		if got := time.Since(began); got != 4*time.Second {
+			t.Errorf("gave up after %s, want 4s", got)
+		}
+		for i, p := range ps {
+			if p.err == "" {
+				t.Errorf("endpoint %d: no error from one that never answers", i)
+			}
+		}
+		if len(ps) != 3 {
+			t.Errorf("%d answers for 3 endpoints", len(ps))
+		}
+	})
 }
 
 func TestProbe(t *testing.T) {
