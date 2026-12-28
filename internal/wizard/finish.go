@@ -313,7 +313,7 @@ func (w *wizard) searchPeak(ctx context.Context, l lookback, now time.Time, keep
 	for _, name := range w.sources {
 		oldest[name], _ = stamped(w.oldest[name])
 	}
-	start, end, err := l.span(oldest, now)
+	start, end, young, err := l.span(oldest, now)
 	if err != nil {
 		return nil, err
 	}
@@ -326,7 +326,12 @@ func (w *wizard) searchPeak(ctx context.Context, l lookback, now time.Time, keep
 	if err != nil {
 		return nil, err
 	}
-	return pick(ctx, g, now, keep, w.firstRecords)
+	p, err := pick(ctx, g, now, keep, w.firstRecords)
+	if err != nil {
+		return nil, err
+	}
+	p.young = young
+	return p, nil
 }
 
 // firstRecords is the cluster's, for the topics with READ: only those are checked. A refusal shows
@@ -371,6 +376,9 @@ func (w *wizard) orNewest(ctx context.Context, err error) error {
 	l.Each(func(o kadm.ListedOffset) { newest = max(newest, o.Timestamp) })
 	if newest < 0 { // no answer, or no record left
 		return err
+	}
+	if t := time.UnixMilli(newest); t.After(w.o.Now().Add(slack)) {
+		return fmt.Errorf("no record found there: one is stamped %s, later than now, and a search by time can't see the records after it", stamp(t))
 	}
 	return fmt.Errorf("%w: the newest is from %s", err, stamp(time.UnixMilli(newest)))
 }

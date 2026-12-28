@@ -55,18 +55,23 @@ func parseLookback(s string, now time.Time) (lookback, error) {
 	return lookback{start: start}, nil
 }
 
-// span is the range to search, both ends on the grid. oldest is each topic's oldest record.
-func (l lookback) span(oldest map[string]time.Time, now time.Time) (start, end time.Time, err error) {
+// span is the range to search, both ends on the grid. oldest is each topic's oldest record. young is
+// the topic without which the range would start earlier: "" if none would.
+func (l lookback) span(oldest map[string]time.Time, now time.Time) (start, end time.Time, young string, err error) {
 	up := func(t time.Time) time.Time { return t.Add(bucket - 1).Truncate(bucket) }
 	var history time.Time // of all the topics together: it starts where the latest topic's does
-	for _, t := range oldest {
+	var next time.Time    // where it would start without that topic
+	var latest string
+	for name, t := range oldest {
 		if t.After(history) {
-			history = t
+			history, next, latest = t, history, name
+		} else if t.After(next) {
+			next = t
 		}
 	}
 	first, last := up(history), now.Truncate(bucket)
 	if first.Add(bucket).After(last) {
-		return start, end, tooNewError{history, first.Add(bucket)}
+		return start, end, "", tooNewError{history, first.Add(bucket)}
 	}
 	start, end = l.day, l.day.Add(24*time.Hour)
 	if l.days > 0 {
@@ -74,15 +79,18 @@ func (l lookback) span(oldest map[string]time.Time, now time.Time) (start, end t
 	}
 	if start.Before(first) {
 		start = first
+		if !next.IsZero() && up(next).Before(first) {
+			young = latest
+		}
 	}
 	if end.After(last) {
 		end = last
 	}
 	if start.Add(bucket).After(end) {
-		return start, end, fmt.Errorf("no whole 5 minutes there: the chosen topics' history starts at %s, and it is now %s",
+		return start, end, "", fmt.Errorf("no whole 5 minutes there: the chosen topics' history starts at %s, and it is now %s",
 			stamp(history), stamp(now))
 	}
-	return start, end, nil
+	return start, end, young, nil
 }
 
 // tooNewError says that there is no whole bucket at all yet.
@@ -262,6 +270,7 @@ type bigger struct { // a busier window passed over because it expires sooner
 type peak struct {
 	from, to time.Time
 	searched [2]time.Time // zero: the user gave the start
+	young    string       // span's
 	records  int64        // in the window, as the search counted them
 	best     int64        // in the busiest real window
 	busiest  int64        // in the window's busiest bucket
@@ -493,6 +502,10 @@ func (p *peak) lines(rs replay.Ranges) []string {
 		add("%s.", why)
 		add("Its busiest 5 min average %s. The median %s of that range average %s.", rate(float64(p.busiest), bucket),
 			span, rate(float64(p.middle[0]+p.middle[1])/2, length))
+		if p.young != "" {
+			add("That range starts with the oldest record of %q, and another topic goes back further: to look further back, start init again without %q.",
+				p.young, p.young)
+		}
 	}
 
 	switch {

@@ -715,6 +715,35 @@ func TestAGivenStartThatNothingChecks(t *testing.T) {
 	}
 }
 
+// audit's history starts after orders' peak, so the search doesn't get there: init says why, and how to.
+func TestAYoungTopicCutsTheSearchShort(t *testing.T) {
+	const line = `That range starts with the oldest record of "audit", and another topic goes back further: to look further back, start init again without "audit".`
+	quiet := func(hours int) fakeLog { return one(evenly(noon.Add(-time.Duration(hours)*time.Hour), noon, 1)...) }
+	for _, tc := range []struct {
+		name  string
+		audit fakeLog
+		days  string
+		from  string
+		said  bool
+	}{
+		{"it starts after the peak", quiet(8), "7", "2026-12-01T11:40:00Z", true},
+		{"it covers the day asked for", quiet(13), "2026-12-01", "2026-12-01T11:40:00Z", false},
+		{"it is as old as the other", quiet(48), "7", "2026-11-30T21:00:00Z", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, out, errs := connected(t, false, clusterOf(map[string]fakeLog{"orders": busyNight(), "audit": tc.audit}),
+				"orders,audit", "bench.orders", "bench.audit", tc.days)
+			if err := through(w, 17); err != nil || errs.Len() != 0 {
+				t.Fatalf("%v, stderr %q; want neither", err, errs)
+			}
+			afterReadable(t, w, out) // each note is on the screen and in the file
+			if said := slices.Contains(w.page.WindowNotes, line); w.page.From != tc.from || said != tc.said {
+				t.Errorf("window from %s, want %s; notes\n%s\nwant the line on audit: %t", w.page.From, tc.from, strings.Join(w.page.WindowNotes, "\n"), tc.said)
+			}
+		})
+	}
+}
+
 // orders[2] has two records in the peak, and the second is twelve minutes late: no reason to pass it over.
 func TestALateRecordOnAQuietPartition(t *testing.T) {
 	at := func(m int) time.Time { return sampleStart.Add(time.Duration(m) * time.Minute) }
@@ -985,6 +1014,13 @@ func TestAFailedSearch(t *testing.T) {
 			"no whole 5 minutes there: the chosen topics' history starts at 2026-11-29T12:00:00Z, and it is now 2026-12-01T12:00:00Z", false},
 		{"no record in the range", "2026-11-29", gap, nil, none + ": the newest is from 2026-12-01T10:00:00Z", false},
 		{"no record from the start on", "2026-11-28T11:00:00Z", busyNight(), nil, none + ": the newest is from 2026-12-01T11:59:00Z", false},
+		// A record stamped a year ahead comes before the one that the day received.
+		{"no record that a search can see", "2026-11-30", fakeLog{{at(72), noon.Add(365 * 24 * time.Hour), at(20)}, {at(71), at(2)}}, nil,
+			"no record found there: one is stamped 2027-12-01T12:00:00Z, later than now, and a search by time can't see the records after it", false},
+		// The clock is 250 ms past noon.
+		{"no record, and the newest a minute ahead", "2026-11-29", fakeLog{{at(72), at(2), noon.Add(time.Minute)}}, nil, none + ": the newest is from 2026-12-01T12:01:00Z", false},
+		{"no record, and the newest over a minute ahead", "2026-11-29", fakeLog{{at(72), at(2), noon.Add(61 * time.Second)}}, nil,
+			"no record found there: one is stamped 2026-12-01T12:01:01Z, later than now, and a search by time can't see the records after it", false},
 		{"no record, and the newest unknown", "2026-11-29", gap, func(c *cluster) { c.newest = fails }, none, false},
 		{"no record, and none at all by now", "2026-11-29", gap, func(c *cluster) {
 			c.newest = func(ctx context.Context, topics ...string) (kadm.ListedOffsets, error) {

@@ -406,14 +406,14 @@ internal/wizard/finish.go	["cleanup.policy"], "compact")	["cleanup.policy"], "co
 internal/wizard/finish.go	mirrored && configs[name]	(mirrored || true) && configs[name]	./internal/wizard/	unit	-run ^TestSearchWarnings$
 internal/wizard/finish.go	["message.timestamp.type"] == "LogAppendTime"	["message.timestamp.type"] != ""	./internal/wizard/	unit	-run ^TestSearchWarnings$
 internal/wizard/finish.go	n := unseen[name]; n > 0 {	n := unseen[name]; n > 1 {	./internal/wizard/	unit	-run ^TestSearchWarnings$
-internal/wizard/finish.go	w.o.Now().Add(slack)	w.o.Now().Add(0)	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	later := w.o.Now().Add(slack)	later := w.o.Now().Add(0)	./internal/wizard/	unit	-run ^TestSearchWarnings$
 internal/wizard/finish.go	+= max(0, end.Offset-ahead[end.Topic][end.Partition].Offset)	+= end.Offset-ahead[end.Topic][end.Partition].Offset	./internal/wizard/	unit	-run ^TestSearchWarnings$
 internal/wizard/finish.go	ends, err := w.offsets(ctx, w.sources, "log end offsets", w.c.ends)\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tlater := w.o.Now().Add(slack)\n\t\tahead, err := w.offsets(ctx, w.sources, "offsets at "+stamp(later), w.after(later.UnixMilli()))	later := w.o.Now().Add(slack)\n\t\tahead, err := w.offsets(ctx, w.sources, "offsets at "+stamp(later), w.after(later.UnixMilli()))\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tends, err := w.offsets(ctx, w.sources, "log end offsets", w.c.ends)	./internal/wizard/	unit	-run ^TestSearchWarnings$
 internal/wizard/finish.go	r.End > r.Start && after	r.End >= r.Start && after	./internal/wizard/	unit	-run ^TestSearchWarnings$
 internal/wizard/finish.go	&& after[name][p].Timestamp == -1 {	&& after[name][p].Timestamp != 0 {	./internal/wizard/	unit	-run ^TestSearchWarnings$
 internal/wizard/finish.go	case last == 1:	case last == 1 && false:	./internal/wizard/	unit	-run ^TestSearchWarnings$
 internal/wizard/finish.go	case last > 1:	case last > 3:	./internal/wizard/	unit	-run ^TestSearchWarnings$
-internal/wizard/finish.go	w.o.Now().Add(slack)	w.o.Now().Add(slack - 10*time.Minute)	./internal/wizard/	unit	-run ^TestALiveTopicIsNotStampedAhead$
+internal/wizard/finish.go	later := w.o.Now().Add(slack)	later := w.o.Now().Add(slack - 10*time.Minute)	./internal/wizard/	unit	-run ^TestALiveTopicIsNotStampedAhead$
 internal/wizard/finish.go	if searched {\n\t\t// The ends first	if searched || true {\n\t\t// The ends first	./internal/wizard/	unit	-run ^TestAGivenStart$
 internal/wizard/finish.go	fmt.Fprintf(w.o.Err, "The window's first records can't be read: %v\\n", err)	return err	./internal/wizard/	unit	-run ^TestAGivenStart$
 internal/wizard/finish.go	searched := l.start.IsZero()	searched := true	./internal/wizard/	unit	-run ^TestAGivenStart$
@@ -568,6 +568,16 @@ internal/wizard/peak.go	return false, uncheckable(g.time(c.first), now, err)	ret
 internal/wizard/peak.go	if from.Add(windowLength).After(now) {	if false {	./internal/wizard/	unit	-run ^TestPickStopsWhenACheckFails$
 internal/wizard/peak.go	if from.Add(windowLength).After(now) {	if !from.Add(windowLength).Before(now) {	./internal/wizard/	unit	-run ^TestPickStopsWhenACheckFails$
 internal/wizard/cluster.go	kgo.FetchMaxPartitionBytes(256 << 10)	kgo.FetchMaxPartitionBytes(64 << 10)	./internal/wizard/	unit	-run ^TestReadFirstTakesLargeBatches$
+internal/wizard/finish.go	t.After(w.o.Now().Add(slack)) {	t.After(w.o.Now().Add(slack)) && false {	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/finish.go	t.After(w.o.Now().Add(slack)) {	t.After(w.o.Now()) {	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/finish.go	t.After(w.o.Now().Add(slack)) {	t.After(w.o.Now().Add(2 * slack)) {	./internal/wizard/	unit	-run ^TestAFailedSearch$
+internal/wizard/peak.go	if !next.IsZero() && up(next).Before(first) {	if !next.IsZero() {	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	if !next.IsZero() && up(next).Before(first) {	if up(next).Before(first) {	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	history, next, latest = t, history, name	history, latest = t, name	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	} else if t.After(next) {	} else if false {	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	if t.After(history) {	if true || t.After(history) {	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/finish.go	p.young = young	_ = young	./internal/wizard/	unit	-run ^TestAYoungTopicCutsTheSearchShort$
+internal/wizard/peak.go	if p.young != "" {	if p.young != "" && false {	./internal/wizard/	unit	-run ^TestAYoungTopicCutsTheSearchShort$
 
 # Task 7: live, on the all-in-one lab. TestACLInit's rows need the throwaway broker (UNDERSTUDY_IT_ACL_*): without it the
 # test is skipped, and they SURVIVE.

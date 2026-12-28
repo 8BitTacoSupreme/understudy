@@ -819,6 +819,8 @@ func TestLookback(t *testing.T) {
 
 	now := at("2026-12-01T12:03:20Z")
 	both := map[string]time.Time{"orders": at("2026-11-28T10:02:00Z"), "payments": at("2026-11-29T09:58:30Z")}
+	near := map[string]time.Time{"orders": at("2026-11-29T09:55:01Z"), "payments": at("2026-11-29T09:58:30Z")}
+	three := map[string]time.Time{"audit": at("2026-11-25T08:00:00Z"), "orders": at("2026-11-29T09:55:01Z"), "payments": at("2026-11-29T09:58:30Z")}
 	from := func(s string) map[string]time.Time { return map[string]time.Time{"orders": at(s)} }
 	day := func(s string) lookback { return lookback{day: at(s + "T00:00:00Z")} }
 	for _, tc := range []struct {
@@ -826,27 +828,32 @@ func TestLookback(t *testing.T) {
 		l      lookback
 		oldest map[string]time.Time
 		want   string // the span, or the error
+		young  string // the topic without which it would start earlier
 	}{
-		{"days before the history", lookback{days: 7}, both, "2026-11-29T10:00:00Z to 2026-12-01T12:00:00Z"},
-		{"days inside it", lookback{days: 1}, both, "2026-11-30T12:05:00Z to 2026-12-01T12:00:00Z"},
-		{"a day", day("2026-11-30"), both, "2026-11-30T00:00:00Z to 2026-12-01T00:00:00Z"},
-		{"the day the history starts", day("2026-11-29"), both, "2026-11-29T10:00:00Z to 2026-11-30T00:00:00Z"},
-		{"today", day("2026-12-01"), both, "2026-12-01T00:00:00Z to 2026-12-01T12:00:00Z"},
+		{"days before the history", lookback{days: 7}, both, "2026-11-29T10:00:00Z to 2026-12-01T12:00:00Z", "payments"},
+		{"days before the history, and the other's starts with it", lookback{days: 7}, near, "2026-11-29T10:00:00Z to 2026-12-01T12:00:00Z", ""},
+		{"only the third goes back further", lookback{days: 7}, three, "2026-11-29T10:00:00Z to 2026-12-01T12:00:00Z", ""},
+		{"days inside it", lookback{days: 1}, both, "2026-11-30T12:05:00Z to 2026-12-01T12:00:00Z", ""},
+		{"a day", day("2026-11-30"), both, "2026-11-30T00:00:00Z to 2026-12-01T00:00:00Z", ""},
+		{"the day the history starts", day("2026-11-29"), both, "2026-11-29T10:00:00Z to 2026-11-30T00:00:00Z", "payments"},
+		{"today", day("2026-12-01"), both, "2026-12-01T00:00:00Z to 2026-12-01T12:00:00Z", ""},
 		{"a day before the history", day("2026-11-28"), both,
-			"no whole 5 minutes there: the chosen topics' history starts at 2026-11-29T09:58:30Z, and it is now 2026-12-01T12:03:20Z"},
-		{"one whole bucket", lookback{days: 7}, from("2026-12-01T11:55:00Z"), "2026-12-01T11:55:00Z to 2026-12-01T12:00:00Z"},
+			"no whole 5 minutes there: the chosen topics' history starts at 2026-11-29T09:58:30Z, and it is now 2026-12-01T12:03:20Z", ""},
+		{"one whole bucket", lookback{days: 7}, from("2026-12-01T11:55:00Z"), "2026-12-01T11:55:00Z to 2026-12-01T12:00:00Z", ""},
 	} {
-		start, end, err := tc.l.span(tc.oldest, now)
-		got := stamp(start) + " to " + stamp(end)
-		if err != nil {
-			got = err.Error()
-		}
-		if got != tc.want {
-			t.Errorf("%s: got %s, want %s", tc.name, got, tc.want)
+		for range 50 { // a map's order changes
+			start, end, young, err := tc.l.span(tc.oldest, now)
+			got := stamp(start) + " to " + stamp(end)
+			if err != nil {
+				got, young = err.Error(), ""
+			}
+			if got != tc.want || young != tc.young {
+				t.Fatalf("%s: got %s, cut short by %q, want %s, %q", tc.name, got, young, tc.want, tc.young)
+			}
 		}
 	}
 
-	_, _, err := lookback{days: 7}.span(from("2026-12-01T11:57:12Z"), now)
+	_, _, _, err := lookback{days: 7}.span(from("2026-12-01T11:57:12Z"), now)
 	want := "the chosen topics' history starts at 2026-12-01T11:57:12Z: there is no whole 5 minutes yet. Come back after 2026-12-01T12:05:00Z"
 	if tooNew, ok := errors.AsType[tooNewError](err); !ok || tooNew.Error() != want {
 		t.Errorf("error %v, want tooNewError: %s", err, want)
