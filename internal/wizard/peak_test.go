@@ -221,6 +221,45 @@ func TestPickAndExpiry(t *testing.T) {
 	}
 }
 
+// orders has retention.ms and retention.bytes, and orders[1] was emptied before: its log starts above 0.
+func TestPickWithRetentionBySize(t *testing.T) {
+	const h = time.Hour
+	for _, tc := range []struct {
+		name    string
+		ms      string
+		oldest  time.Duration // how long before noon orders[1]'s oldest record is stamped
+		back    time.Duration // how long before noon the window starts
+		records int64
+		until   time.Time
+		tier    int
+	}{
+		{"it holds one new record", "604800000", 10 * time.Minute, 28 * h, 400, noon.Add(140 * h), 0},
+		{"its oldest is stamped later than now", "604800000", -48 * h, 28 * h, 400, noon.Add(140 * h), 0},
+		{"it is cut at 30 hours", "604800000", 30 * h, 4 * h, 120, noon.Add(26 * h), 0},
+		{"all go soon, the newest first", "18000000", 10 * time.Minute, 30 * time.Minute, 40, noon.Add(4*h + 30*time.Minute), 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			keep := retentionOf(
+				map[string]map[string]string{"orders": {"cleanup.policy": "delete", "retention.ms": tc.ms, "retention.bytes": "1073741824"}},
+				kadm.ListedOffsets{"orders": {0: {Offset: 0}, 1: {Offset: 5}}},
+				kadm.ListedOffsets{"orders": {
+					0: {Offset: 0, Timestamp: noon.Add(-29 * h).UnixMilli()},
+					1: {Offset: 5, Timestamp: noon.Add(-tc.oldest).UnixMilli()},
+				}})
+			p, err := pick(context.Background(), toNoon(threePeaks...), noon, keep, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if from := noon.Add(-tc.back); !p.from.Equal(from) || p.records != tc.records {
+				t.Errorf("window from %s with %d records, want %s with %d", stamp(p.from), p.records, stamp(from), tc.records)
+			}
+			if !p.until.Equal(tc.until) || p.tier != tc.tier {
+				t.Errorf("until %s, tier %d; want %s, %d", stamp(p.until), p.tier, stamp(tc.until), tc.tier)
+			}
+		})
+	}
+}
+
 func TestPickPassesOverARecordStampedAhead(t *testing.T) {
 	g := aheadGrid(t)
 	want := []int64{60, 60, 120, 120, 120, 120, 60, 60, 60, 60, 0, 0, 0, 0, 0, 0, 420, 60, 60, 60, 60, 60, 60, 60}
@@ -495,7 +534,7 @@ func TestGiven(t *testing.T) {
 			if !p.from.Equal(tc.from) || !p.to.Equal(tc.from.Add(20*time.Minute)) {
 				t.Errorf("window %s to %s, want 20 minutes from %s", stamp(p.from), stamp(p.to), stamp(tc.from))
 			}
-			if stamp(p.until) != tc.until || p.tier != tc.tier || p.keep != keepFor(tc.keep) {
+			if stamp(p.until) != tc.until || p.tier != tc.tier || !reflect.DeepEqual(p.keep, keepFor(tc.keep)) {
 				t.Errorf("until %s, tier %d, keep %+v; want %s, %d, %s", stamp(p.until), p.tier, p.keep, tc.until, tc.tier, tc.keep)
 			}
 			if !reflect.DeepEqual(p.ahead, tc.ahead) {
@@ -528,8 +567,8 @@ func TestRetentionOf(t *testing.T) {
 		want    retention
 	}{
 		{"by time", map[string]map[string]string{"orders": config("delete", week, "-1")}, keepFor(168 * time.Hour)},
-		{"by size too", map[string]map[string]string{"orders": config("delete", week, gib)}, keepFor(30 * time.Hour)},
-		{"by size, but time is shorter", map[string]map[string]string{"orders": config("delete", day, gib)}, keepFor(24 * time.Hour)},
+		{"by size too", map[string]map[string]string{"orders": config("delete", week, gib)},
+			retention{known: true, limited: true, keep: 168 * time.Hour, oldest: []time.Time{time.UnixMilli(old(30))}}},
 		{"by size, with no record left", map[string]map[string]string{"payments": config("delete", "-1", gib)}, noLimit},
 		{"no limit", map[string]map[string]string{"orders": config("delete", "-1", "-1")}, noLimit},
 		{"longer than a Duration", map[string]map[string]string{"orders": config("delete", "9223372036854775807", "-1")}, noLimit},
@@ -540,10 +579,42 @@ func TestRetentionOf(t *testing.T) {
 		{"a topic's configs can't be read", map[string]map[string]string{"orders": config("delete", week, "-1"), "payments": nil}, retention{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := retentionOf(tc.configs, starts, oldest, noon); got != tc.want {
+			if got := retentionOf(tc.configs, starts, oldest); !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("got %+v, want %+v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestExpiryBySize(t *testing.T) {
+	const h = time.Hour
+	ago := func(ds ...time.Duration) []time.Time {
+		var ts []time.Time
+		for _, d := range ds {
+			ts = append(ts, noon.Add(-d))
+		}
+		return ts
+	}
+	from := noon.Add(-10 * h)
+	for _, tc := range []struct {
+		name  string
+		r     retention
+		until time.Time
+		tier  int
+	}{
+		{"by size, before time", retention{known: true, limited: true, keep: 168 * h, oldest: ago(30 * h)}, noon.Add(20 * h), 1},
+		{"by time, before size", retention{known: true, limited: true, keep: 12 * h, oldest: ago(30 * h)}, noon.Add(2 * h), 2},
+		{"the partition that goes first", retention{known: true, oldest: ago(50*h, 30*h, 40*h)}, noon.Add(20 * h), 1},
+		{"the oldest record is in the window", retention{known: true, oldest: ago(10*h - windowLength + time.Second)}, noon.Add(-windowLength + time.Second), 2},
+		{"the window ends at the oldest record", retention{known: true, oldest: ago(10*h - windowLength)}, time.Time{}, 0},
+	} {
+		if until, tier := tc.r.expiry(from, from.Add(windowLength), noon); !until.Equal(tc.until) || tier != tc.tier {
+			t.Errorf("%s: until %s, tier %d; want %s, %d", tc.name, stamp(until), tier, stamp(tc.until), tc.tier)
+		}
+		p, err := given(context.Background(), nil, from, noon, tc.r, nil)
+		if err != nil || !p.until.Equal(tc.until) || p.tier != tc.tier {
+			t.Errorf("%s, a given start: until %s, tier %d, error %v; want %s, %d", tc.name, stamp(p.until), p.tier, err, stamp(tc.until), tc.tier)
+		}
 	}
 }
 
@@ -650,7 +721,7 @@ Readable until about 2026-12-01T22:00:00Z, when retention reaches its start.
 Passed over, because it goes sooner (about 2026-12-01T14:00:00Z): the 20 min from 2026-11-30T18:00:00Z, 400 records, 0.3/s on average.`},
 		{"all go soon", picked(toNoon(peakGone...), keepFor(5*time.Hour), nil), orders(40), `
 The window is 2026-12-01T11:15:00Z to 2026-12-01T11:35:00Z: 40 records, under 0.1/s on average.
-No 20 min from 2026-12-01T07:00:00Z to 2026-12-01T12:00:00Z with a tenth of the busiest one's records stays readable for 6 hours. This is the newest one.
+No 20 min from 2026-12-01T07:00:00Z to 2026-12-01T12:00:00Z with a tenth of the busiest one's records stays readable for 6 hours. This one lasts longest.
 Its busiest 5 min average under 0.1/s. The median 20 min of that range average under 0.1/s.
 Readable until about 2026-12-01T16:15:00Z, when retention reaches its start. A default run can take 5.7 hours: start it soon.
 Passed over, because it goes sooner (about 2026-12-01T13:00:00Z): the 20 min from 2026-12-01T08:00:00Z, 400 records, 0.3/s on average.`},

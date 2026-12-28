@@ -78,7 +78,10 @@ internal/wizard/peak.go	if rs[p.topic] == nil {	if true {	./internal/wizard/	uni
 internal/wizard/peak.go	End: g.at[i+n][j]	End: g.at[i+1][j]	./internal/wizard/	unit	-run ^TestPickCountsEveryPartition$
 internal/wizard/peak.go	left < 24*time.Hour	left < 2*time.Hour	./internal/wizard/	unit	-run ^TestPickAndExpiry$
 internal/wizard/peak.go	left < 6*time.Hour	left < time.Hour	./internal/wizard/	unit	-run ^TestPickAndExpiry$
-internal/wizard/peak.go	case ta == 2 ||	case ta == 9 ||	./internal/wizard/	unit	-run ^TestPickAndExpiry$
+internal/wizard/peak.go	case ta == 2:	case ta == 9:	./internal/wizard/	unit	-run ^TestPickAndExpiry$
+internal/wizard/peak.go	until: until[top.first]	until: until[chosen.first]	./internal/wizard/	unit	-run ^TestPickAndExpiry$
+internal/wizard/peak.go	return until[b.first].Compare(until[a.first])	return b.first - a.first	./internal/wizard/	unit	-run ^TestPickWithRetentionBySize$
+internal/wizard/peak.go	g.time(i), g.time(i+n), now)	g.time(i), g.time(i), now)	./internal/wizard/	unit	-run ^TestPickWithRetentionBySize$
 internal/wizard/peak.go	if !p.flat && top.records	if !flat && top.records	./internal/wizard/	unit	-run ^TestPickAndExpiry$
 internal/wizard/peak.go	top.records > chosen.records	top.records >= chosen.records	./internal/wizard/	unit	-run ^TestPickAndExpiry$
 internal/wizard/peak.go	c.records*10 < top.records {	c.records*10 < top.records && false {	./internal/wizard/	unit	-run ^TestPickAndExpiry$
@@ -109,7 +112,12 @@ internal/wizard/peak.go	bad, err := check(c); err != nil {	bad, err := check(c);
 internal/wizard/peak.go	if ahead != nil {	if ahead != nil && false {	./internal/wizard/	unit	-run ^TestGiven$
 internal/wizard/peak.go	return p, err\n	return p, errors.Unwrap(err)\n	./internal/wizard/	unit	-run ^TestGiven$
 internal/wizard/peak.go	to: from.Add(windowLength)	to: from.Add(2 * windowLength)	./internal/wizard/	unit	-run ^TestGiven$
-internal/wizard/peak.go	p.until, p.tier = keep.expiry(from, now)	p.until, p.tier = keep.expiry(now, now)	./internal/wizard/	unit	-run ^TestGiven$
+internal/wizard/peak.go	keep.expiry(from, p.to, now)	keep.expiry(now, p.to, now)	./internal/wizard/	unit	-run ^TestGiven$
+internal/wizard/peak.go	keep.expiry(from, p.to, now)	keep.expiry(from, from, now)	./internal/wizard/	unit	-run ^TestExpiryBySize$
+internal/wizard/peak.go	oldest.Before(to) &&	true &&	./internal/wizard/	unit	-run ^TestExpiryBySize$
+internal/wizard/peak.go	oldest.Before(to) &&	!oldest.After(to) &&	./internal/wizard/	unit	-run ^TestExpiryBySize$
+internal/wizard/peak.go	until.IsZero() || goes.Before(until)	goes.Before(until)	./internal/wizard/	unit	-run ^TestExpiryBySize$
+internal/wizard/peak.go	until.IsZero() || goes.Before(until)	until.IsZero() || goes.After(until)	./internal/wizard/	unit	-run ^TestExpiryBySize$
 internal/wizard/peak.go	keep < r.keep	keep > r.keep	./internal/wizard/	unit	-run ^TestRetentionOf$
 internal/wizard/peak.go	if c == nil {	if c == nil && false {	./internal/wizard/	unit	-run ^TestRetentionOf$
 internal/wizard/peak.go	if !strings.Contains(c["cleanup.policy"], "delete") {	if c["cleanup.policy"] != "delete" {	./internal/wizard/	unit	-run ^TestRetentionOf$
@@ -152,7 +160,7 @@ internal/wizard/peak.go	g.time(len(counts))}	g.time(n)}	./internal/wizard/	unit	
 internal/wizard/peak.go	rate(float64(p.busiest), bucket)	rate(float64(p.busiest), length)	./internal/wizard/	unit	-run ^TestPeakLines$
 internal/wizard/peak.go	float64(p.middle[0]+p.middle[1])/2	float64(p.middle[0]+p.middle[1])/1	./internal/wizard/	unit	-run ^TestPeakLines$
 internal/wizard/peak.go	case !p.keep.known:	case !p.keep.known && false:	./internal/wizard/	unit	-run ^TestPeakLines$
-internal/wizard/peak.go	case !p.keep.limited:	case !p.keep.limited && false:	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case p.until.IsZero():	case p.until.IsZero() && false:	./internal/wizard/	unit	-run ^TestPeakLines$
 internal/wizard/peak.go	case p.tier == 2:\n\t\tadd	case p.tier == 9:\n\t\tadd	./internal/wizard/	unit	-run ^TestPeakLines$
 internal/wizard/peak.go	if b := p.bigger; b != nil {	if b := p.bigger; b != nil && false {	./internal/wizard/	unit	-run ^TestPeakLines$
 internal/wizard/peak.go	stamp(b.until),	stamp(b.from),	./internal/wizard/	unit	-run ^TestPeakLines$

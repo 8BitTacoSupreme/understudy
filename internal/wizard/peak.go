@@ -93,22 +93,18 @@ func (e tooNewError) Error() string {
 		stamp(e.oldest), stamp(e.back))
 }
 
-// retention is how long a record stays readable, the lowest over the chosen partitions.
+// retention is how long the chosen topics' records stay readable.
 type retention struct {
 	known   bool // every chosen topic's configs were read
-	limited bool
+	limited bool // by time
 	keep    time.Duration
+	oldest  []time.Time // the oldest record of each partition that retention.bytes may cut
 }
 
 // retentionOf reads the topics' configs, nil where they can't be read. starts is where each
 // partition's log starts, oldest its oldest record.
-func retentionOf(configs map[string]map[string]string, starts, oldest kadm.ListedOffsets, now time.Time) retention {
+func retentionOf(configs map[string]map[string]string, starts, oldest kadm.ListedOffsets) retention {
 	r := retention{known: true}
-	limit := func(keep time.Duration) {
-		if !r.limited || keep < r.keep {
-			r.limited, r.keep = true, keep
-		}
-	}
 	for topic, c := range configs {
 		if c == nil {
 			return retention{}
@@ -119,28 +115,38 @@ func retentionOf(configs map[string]map[string]string, starts, oldest kadm.Liste
 		// A Duration holds 292 years. More, such as the largest int64, is no limit.
 		const most = math.MaxInt64 / int64(time.Millisecond)
 		if ms, err := strconv.ParseInt(c["retention.ms"], 10, 64); err == nil && ms >= 0 && ms <= most {
-			limit(time.Duration(ms) * time.Millisecond)
+			if keep := time.Duration(ms) * time.Millisecond; !r.limited || keep < r.keep {
+				r.limited, r.keep = true, keep
+			}
 		}
 		if size, err := strconv.ParseInt(c["retention.bytes"], 10, 64); err != nil || size < 0 {
 			continue
 		}
 		for p, start := range starts[topic] {
-			// Records have gone from a log that starts above 0: the next go at about the oldest one's age.
+			// Records have gone from a log that starts above 0.
 			if o, ok := oldest.Lookup(topic, p); ok && start.Offset > 0 && o.Timestamp >= 0 {
-				limit(now.Sub(time.UnixMilli(o.Timestamp)))
+				r.oldest = append(r.oldest, time.UnixMilli(o.Timestamp))
 			}
 		}
 	}
 	return r
 }
 
-// expiry is when a window that starts at from goes, zero without a limit, and its tier: 0 when it
+// expiry is when the window from from to to goes, zero without a limit, and its tier: 0 when it
 // stays readable for 24 hours, 1 for 6, else 2, too short for the longest default run (5.7).
-func (r retention) expiry(from, now time.Time) (until time.Time, tier int) {
-	if !r.limited {
-		return time.Time{}, 0
+func (r retention) expiry(from, to, now time.Time) (until time.Time, tier int) {
+	if r.limited {
+		until = from.Add(r.keep)
 	}
-	until = from.Add(r.keep)
+	for _, oldest := range r.oldest {
+		// That partition's records go at about the oldest one's age. It holds none of an earlier window's.
+		if goes := from.Add(now.Sub(oldest)); oldest.Before(to) && (until.IsZero() || goes.Before(until)) {
+			until = goes
+		}
+	}
+	if until.IsZero() {
+		return until, 0
+	}
 	switch left := until.Sub(now); {
 	case left < 6*time.Hour:
 		return until, 2
@@ -269,19 +275,22 @@ func pick(ctx context.Context, g *grid, now time.Time, keep retention, firstReco
 		return nil, errNoRecords
 	}
 	flat := len(all) > 1 && best*20 < (m1+m2)*11 // the best is under 1.1 × the median
-	tier := func(c candidate) int {              // the lowest first
-		_, t := keep.expiry(g.time(c.first), now)
-		return t
+	// By a window's first bucket.
+	until, tier := make([]time.Time, len(all)), make([]int, len(all))
+	for i := range all {
+		until[i], tier[i] = keep.expiry(g.time(i), g.time(i+n), now)
 	}
 	busy := func(c candidate) bool { return flat && c.records*11 >= best*10 }
 	order := slices.Clone(all)
 	slices.SortStableFunc(order, func(a, b candidate) int {
-		ta, tb := tier(a), tier(b)
+		ta, tb := tier[a.first], tier[b.first]
 		if ta != tb {
-			return ta - tb
+			return ta - tb // the lowest first
 		}
 		switch {
-		case ta == 2 || busy(a) && busy(b): // in tier 2 the newest lasts longest
+		case ta == 2:
+			return until[b.first].Compare(until[a.first]) // the one that lasts longest
+		case busy(a) && busy(b):
 			return b.first - a.first // the newest
 		case busy(a) != busy(b):
 			if busy(a) {
@@ -342,12 +351,11 @@ func pick(ctx context.Context, g *grid, now time.Time, keep retention, firstReco
 
 	p.from, p.to, p.records = g.time(chosen.first), g.time(chosen.first+n), chosen.records
 	p.busiest = slices.Max(counts[chosen.first : chosen.first+n])
-	p.until, p.tier = keep.expiry(p.from, now)
+	p.until, p.tier = until[chosen.first], tier[chosen.first]
 	// A quiet window can be taken when every busy one goes soon. After maxPassed it is top, not the newest.
 	p.flat = busy(*chosen) && len(p.ahead) < maxPassed
 	if !p.flat && top.records > chosen.records {
-		p.bigger = &bigger{from: g.time(top.first), records: top.records}
-		p.bigger.until, _ = keep.expiry(p.bigger.from, now)
+		p.bigger = &bigger{from: g.time(top.first), until: until[top.first], records: top.records}
 	}
 	return p, nil
 }
@@ -356,7 +364,7 @@ func pick(ctx context.Context, g *grid, now time.Time, keep retention, firstReco
 // The peak is good with an error too: the error is stampedAhead's, and the check wasn't made.
 func given(ctx context.Context, rs replay.Ranges, from, now time.Time, keep retention, firstRecords stamps) (*peak, error) {
 	p := &peak{from: from, to: from.Add(windowLength), keep: keep}
-	p.until, p.tier = keep.expiry(from, now)
+	p.until, p.tier = keep.expiry(from, p.to, now)
 	ahead, err := stampedAhead(ctx, firstRecords, rs, from)
 	if ahead != nil {
 		p.ahead = []passed{*ahead}
@@ -406,7 +414,7 @@ func (p *peak) lines(rs replay.Ranges) []string {
 			why = fmt.Sprintf("The rate from %s is flat, so any busy %s would do. This is the newest one", searched, span)
 		case p.records == p.best: // no window counted more, or each that did is in ahead
 		case p.tier == 2:
-			why = fmt.Sprintf("No %s from %s with a tenth of the busiest one's records stays readable for 6 hours. This is the newest one", span, searched)
+			why = fmt.Sprintf("No %s from %s with a tenth of the busiest one's records stays readable for 6 hours. This one lasts longest", span, searched)
 		case p.tier == 1:
 			why += " that stays readable for 6 hours"
 		default:
@@ -423,7 +431,7 @@ func (p *peak) lines(rs replay.Ranges) []string {
 	switch {
 	case !p.keep.known:
 		add("How long it stays readable is unknown: the topics' configs can't be read.")
-	case !p.keep.limited:
+	case p.until.IsZero():
 		add("Retention sets no limit on these topics.")
 	case p.tier == 2:
 		add("Readable until about %s, when retention reaches its start. A default run can take 5.7 hours: start it soon.", stamp(p.until))
