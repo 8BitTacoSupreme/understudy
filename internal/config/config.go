@@ -844,7 +844,7 @@ func (c *Config) checkClusters(errs *fieldErrors, path string, lookup func(strin
 					continue
 				}
 				if normalize {
-					if v, err = metricsURL(v); err != nil {
+					if v, err = MetricsURL(v); err != nil {
 						errs.add(f, "%v", err)
 						continue
 					}
@@ -1232,8 +1232,8 @@ func expand(s string, lookup func(string) (string, bool)) (string, error) {
 	return out, nil
 }
 
-// metricsURL turns host:port into http://host:port/metrics and keeps http(s) URLs.
-func metricsURL(s string) (string, error) {
+// MetricsURL turns host:port into http://host:port/metrics and keeps http(s) URLs.
+func MetricsURL(s string) (string, error) {
 	if strings.Contains(s, "://") {
 		u, err := url.Parse(s)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {

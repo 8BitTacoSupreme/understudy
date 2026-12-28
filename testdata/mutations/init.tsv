@@ -23,3 +23,37 @@ internal/wizard/sample.go	if done > 2 && o.Offset < g.at[done-3][j] {	if done > 
 internal/wizard/sample.go	stamp(t), p, g.at[done-3][j], o.Offset)	stamp(t), p, g.at[done-2][j], o.Offset)	./internal/wizard/	unit	-run ^TestSampleStops$
 internal/wizard/sample.go	last.Lookup(p.topic, p.p)	last.Lookup(p.topic, 0)	./internal/wizard/	unit	-run ^TestSampleTakesARecordThatArrivedInMidAnswer$
 internal/wizard/sample.go	g.at[done-2][j] = o.Offset	g.at[done-2][0] = o.Offset	./internal/wizard/	unit	-run ^TestSampleTakesARecordThatArrivedInMidAnswer$
+
+# Task 2: names, the mirror list, the metrics endpoints.
+internal/wizard/names.go	mm2-(?:offsets|status|configs)	mm2-(?:offsets|status|configs|offset-syncs)	./internal/wizard/	unit	-run ^TestMirrorMakerNames$
+internal/wizard/names.go	len(y)-len(x)	len(x)-len(y)	./internal/wizard/	unit	-run ^TestMirrorMakerNames$
+internal/wizard/names.go	return ok && slices.Contains(as, a)	return ok || slices.Contains(as, a)	./internal/wizard/	unit	-run ^TestMirrorMakerNames$
+internal/wizard/names.go	if ownTopic(as, topic) {	if false {	./internal/wizard/	unit	-run ^TestMirrorMakerNames$
+internal/wizard/names.go	found && rest != ""	found	./internal/wizard/	unit	-run ^TestMirrorMakerNames$
+internal/wizard/names.go	return slices.Compact(as)	return as	./internal/wizard/	unit	-run ^TestMirrorMakerNames$
+internal/wizard/mirrors.go	"/links/-/mirrors"	"/links/mirrors"	./internal/wizard/	unit	-run ^TestMirrorList$
+internal/wizard/mirrors.go	more: page.Metadata.Next != nil	more: false	./internal/wizard/	unit	-run ^TestMirrorList$
+internal/wizard/mirrors.go	!ok || old.Status == stopped	!ok || old.Status != stopped	./internal/wizard/	unit	-run ^TestMirrorList$
+internal/wizard/mirrors.go	if listed && m.Status != stopped {	if listed {	./internal/wizard/	unit	-run ^TestMirrorList$
+internal/wizard/mirrors.go	if l == nil || l.more {	if l == nil {	./internal/wizard/	unit	-run ^TestMirrorList$
+internal/wizard/mirrors.go	if user != "" {	if false {	./internal/wizard/	unit	-run ^TestMirrorListSendsTheUser$
+internal/wizard/mirrors.go	if resp.StatusCode != http.StatusOK {	if resp.StatusCode >= 500 {	./internal/wizard/	unit	-run ^TestMirrorListSendsTheUser$
+internal/wizard/mirrors.go	return http.ErrUseLastResponse	return nil	./internal/wizard/	unit	-run ^TestMirrorListRefuses$
+internal/wizard/mirrors.go	 || page.Data == nil {	 {	./internal/wizard/	unit	-run ^TestMirrorListRefuses$
+internal/wizard/mirrors.go	if !statusName.MatchString(m.Status) {	if false {	./internal/wizard/	unit	-run ^TestMirrorListRefuses$
+internal/wizard/mirrors.go	if caFile != "" {	if caFile == "" {	./internal/wizard/	unit	-run ^TestRestClientTrustsItsCA$
+internal/wizard/mirrors.go	if !roots.AppendCertsFromPEM(pem) {	if !roots.AppendCertsFromPEM(pem) && false {	./internal/wizard/	unit	-run ^TestRestClientTrustsItsCA$
+internal/wizard/mirrors.go	20 * time.Second	40 * time.Second	./internal/wizard/	unit	-run ^TestRestClientTrustsItsCA$
+internal/wizard/mirrors.go	http.DefaultTransport.(*http.Transport).Clone()	&http.Transport{}	./internal/wizard/	unit	-run ^TestRestClientTrustsItsCA$
+internal/wizard/endpoints.go	if strings.Contains(item, "@") {	if false {	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
+internal/wizard/endpoints.go	err != nil || n == 0 {	err != nil || n == 0 && false {	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
+internal/wizard/endpoints.go	strconv.ParseUint(port, 10, 16)	strconv.ParseUint(port, 10, 32)	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
+internal/wizard/endpoints.go	item = strings.TrimSpace(item)	item = strings.TrimSpace(item)\n\t\tif item == "" {\n\t\t\tcontinue\n\t\t}	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
+internal/wizard/endpoints.go	if _, err := config.MetricsURL(e); err != nil {	if false {	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
+internal/wizard/endpoints.go	item = strings.TrimSpace(item)	item = strings.Clone(item)	./internal/wizard/	unit	-run ^TestEndpoints$
+internal/wizard/endpoints.go	if !slices.Contains(out, e) {	if true {	./internal/wizard/	unit	-run ^TestEndpoints$
+internal/wizard/endpoints.go	u, _ := config.MetricsURL(ep)	u := ep	./internal/wizard/	unit	-run ^TestProbe$
+internal/wizard/endpoints.go	p.judged = window.Judged(missing)	p.judged = missing	./internal/wizard/	unit	-run ^TestProbe$
+internal/wizard/endpoints.go	p.other = len(missing) - len(p.judged)	p.other = 0	./internal/wizard/	unit	-run ^TestProbe$
+internal/wizard/endpoints.go	p.broker == strconv.Itoa(int(b.ID))	p.broker == strconv.Itoa(int(b.ID)) && false	./internal/wizard/	unit	-run ^TestProbe$
+internal/wizard/endpoints.go	slices.DeleteFunc(slices.Clone(brokers),	slices.DeleteFunc(brokers,	./internal/wizard/	unit	-run ^TestProbe$

@@ -1,0 +1,115 @@
+package wizard
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/8BitTacoSupreme/understudy/internal/kadmin"
+)
+
+func TestEndpoints(t *testing.T) {
+	brokers := []kadmin.Broker{{ID: 1, Host: "b1"}, {ID: 2, Host: "b2"}, {ID: 3, Host: "b1"}, {ID: 4, Host: "::1"}}
+	all := []string{"b1:9404", "b2:9404", "[::1]:9404"}
+	for answer, want := range map[string][]string{
+		":9404":                       all,
+		"b1:9404, :9404":              all,
+		"https://m.example.net/kafka": {"https://m.example.net/kafka"},
+		" :1 ,\tm:2 ":                 {"b1:1", "b2:1", "[::1]:1", "m:2"},
+		":65535":                      {"b1:65535", "b2:65535", "[::1]:65535"},
+	} {
+		got, err := endpoints(answer, brokers)
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("endpoints(%q) = %q, %v, want %q", answer, got, err, want)
+		}
+	}
+}
+
+func TestEndpointsRefuse(t *testing.T) {
+	const (
+		user = "a URL with a user or password in it isn't allowed"
+		form = "must be host:port, an http(s) URL or :PORT, comma-separated"
+	)
+	for answer, want := range map[string]string{
+		"user:pw-9f@b1:9404":        user,
+		"http://u:pw-9f@b1/metrics": user,
+		"b1":                        form,
+		"ftp://b1/m":                form,
+		":0":                        form,
+		":x":                        form,
+		":70000":                    form,
+		"b1:9404,,b2:9404":          form,
+	} {
+		got, err := endpoints(answer, []kadmin.Broker{{ID: 1, Host: "b1"}})
+		if got != nil || err == nil || err.Error() != want {
+			t.Errorf("endpoints(%q) = %q, %v, want %q", answer, got, err, want)
+		}
+	}
+}
+
+func TestProbe(t *testing.T) {
+	fixture, err := os.ReadFile("../../testdata/scrape/aio-broker-arm64-a.prom")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// without is the fixture less the lines that hold s.
+	without := func(s string) string {
+		var out []string
+		for _, line := range strings.Split(string(fixture), "\n") {
+			if !strings.Contains(line, s) {
+				out = append(out, line)
+			}
+		}
+		return strings.Join(out, "\n")
+	}
+	exporter := func(body string) string {
+		return serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/metrics" {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+			io.WriteString(w, body)
+		})).URL
+	}
+	closed := serve(t, answer(""))
+	closed.Close()
+	eps := []string{
+		strings.TrimPrefix(exporter(string(fixture)), "http://"), // host:port, as init's file can have it
+		exporter(without("IsrShrinksPerSec")) + "/metrics",
+		closed.URL,
+		exporter(without(`name="LeaderCount"`)) + "/metrics",
+	}
+	ps := probe(context.Background(), &http.Client{}, eps)
+	if len(ps) != len(eps) {
+		t.Fatalf("%d answers for %d endpoints", len(ps), len(eps))
+	}
+	for i, want := range []struct {
+		broker string
+		fails  bool
+		judged []string
+		other  int
+	}{
+		{broker: "1"},
+		{broker: "1", judged: []string{"ISR shrinks (IsrShrinksPerSec)"}},
+		{fails: true},
+		{broker: "1", other: 1},
+	} {
+		p := ps[i]
+		if p.url != eps[i] || p.broker != want.broker || (p.err != "") != want.fails ||
+			!slices.Equal(p.judged, want.judged) || p.other != want.other {
+			t.Errorf("endpoint %d: %+v, want url %q and %+v", i, p, eps[i], want)
+		}
+	}
+	brokers := []kadmin.Broker{{ID: 1, Host: "b1"}, {ID: 2, Host: "b2"}}
+	if got := unreported(ps, brokers); !slices.Equal(got, brokers[1:]) {
+		t.Errorf("unreported = %v, want broker 2", got)
+	}
+	if brokers[0].ID != 1 || brokers[1].ID != 2 {
+		t.Errorf("unreported changed its caller's brokers: %v", brokers)
+	}
+}
