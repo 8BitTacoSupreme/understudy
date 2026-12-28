@@ -84,6 +84,7 @@ func TestAnswer(t *testing.T) {
 		{"the default where none is allowed", question{def: "x", none: true}, "\n", "x", ""},
 		{"a - where none isn't allowed", question{}, "-\n", "-", ""},
 		{"nothing", question{}, " \n", "", "an answer is needed"},
+		{"a variable inside", question{}, "b-${HOME}.corp:9092\n", "", "${ isn't allowed: the config file would expand it"},
 		{"a variable", question{}, "${HOME}\n", "", "${ isn't allowed: the config file would expand it"},
 		{"a dollar sign", question{}, "a$b\n", "a$b", ""},
 		{"a control character", question{}, "a\u0007\n", "", "it holds a character that can't be printed"},

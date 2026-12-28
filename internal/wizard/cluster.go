@@ -92,8 +92,7 @@ func dial(ctx context.Context, cl *config.Cluster, getenv func(string) string) (
 		c.topics[name] = t
 	}
 
-	type list = func(ctx context.Context, topics ...string) (kadm.ListedOffsets, error)
-	listed := func(ask list) list {
+	listed := func(ask listing) listing {
 		return func(ctx context.Context, topics ...string) (kadm.ListedOffsets, error) {
 			offsets, err := ask(ctx, topics...)
 			return offsets, unquoted(err)

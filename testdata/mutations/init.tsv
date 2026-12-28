@@ -314,7 +314,7 @@ internal/wizard/cluster.go	cl.Security.SASL.Mechanism == "PLAIN" {	cl.Security.S
 internal/wizard/cluster.go	adm.ListOffsetsAfterMilli(ctx, ms, topics...)\n\t\treturn offsets, unquoted(err)	adm.ListOffsetsAfterMilli(ctx, ms, topics...)\n\t\treturn offsets, err	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
 internal/wizard/cluster.go	listed(adm.ListStartOffsets)	adm.ListStartOffsets	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
 internal/wizard/cluster.go	listed(adm.ListEndOffsets)	adm.ListEndOffsets	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
-internal/wizard/cluster.go	c.newest = listed(func(	c.newest = list(func(	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
+internal/wizard/cluster.go	c.newest = listed(func(	c.newest = listing(func(	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
 internal/wizard/cluster.go	adm.DescribeTopicConfigs(ctx, topic)\n\t\tif err != nil {\n\t\t\treturn nil, unquoted(err)	adm.DescribeTopicConfigs(ctx, topic)\n\t\tif err != nil {\n\t\t\treturn nil, err	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
 internal/wizard/cluster.go	adm.Metadata(kadm.WithAuthorizedOps(ctx), topic)\n\t\tif err != nil {\n\t\t\treturn nil, unquoted(err)	adm.Metadata(kadm.WithAuthorizedOps(ctx), topic)\n\t\tif err != nil {\n\t\t\treturn nil, err	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
 internal/wizard/cluster.go	return false, unquoted(err)	return false, err	./internal/wizard/	unit	-run ^TestLaterCallsNeverRepeatThePassword$
@@ -578,6 +578,13 @@ internal/wizard/peak.go	} else if t.After(next) {	} else if false {	./internal/w
 internal/wizard/peak.go	if t.After(history) {	if true || t.After(history) {	./internal/wizard/	unit	-run ^TestLookback$
 internal/wizard/finish.go	p.young = young	_ = young	./internal/wizard/	unit	-run ^TestAYoungTopicCutsTheSearchShort$
 internal/wizard/peak.go	if p.young != "" {	if p.young != "" && false {	./internal/wizard/	unit	-run ^TestAYoungTopicCutsTheSearchShort$
+internal/wizard/cluster.go	most < 7	most < 6	./internal/wizard/	unit	-run ^TestAnOlderBrokersNewestTime$
+internal/wizard/cluster.go	most < 7	false && most < 7	./internal/wizard/	unit	-run ^TestAnOlderBrokersNewestTime$
+internal/wizard/finish.go	stamped(w.oldest[name])\n	stamped(w.oldest[w.sources[0]])\n	./internal/wizard/	unit	-run ^TestASecondTopicCountsToo$
+internal/wizard/finish.go	stamped(w.oldest[name])\n	stamped(w.oldest[w.sources[len(w.sources)-1]])\n	./internal/wizard/	unit	-run ^TestASecondTopicCountsToo$
+internal/wizard/finish.go	w.offsets(ctx, w.sources, "log start offsets"	w.offsets(ctx, w.sources[:1], "log start offsets"	./internal/wizard/	unit	-run ^TestASecondTopicCountsToo$
+internal/wizard/finish.go	w.offsets(ctx, w.sources, "log end offsets", w.c.ends)\n\t\tif	w.offsets(ctx, w.sources[:1], "log end offsets", w.c.ends)\n\t\tif	./internal/wizard/	unit	-run ^TestASecondTopicCountsToo$
+internal/wizard/ask.go	case strings.Contains(v, "${"):	case strings.HasPrefix(v, "${"):	./internal/wizard/	unit	-run ^TestAnswer$
 
 # Task 7: live, on the all-in-one lab. TestACLInit's rows need the throwaway broker (UNDERSTUDY_IT_ACL_*): without it the
 # test is skipped, and they SURVIVE.

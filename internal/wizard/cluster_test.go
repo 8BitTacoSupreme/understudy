@@ -514,6 +514,48 @@ func TestReadFirstTakesLargeBatches(t *testing.T) {
 	}
 }
 
+// A broker older than Kafka 3.0 isn't asked for a topic's newest time: it may answer with something else.
+func TestAnOlderBrokersNewestTime(t *testing.T) {
+	for _, tc := range []struct {
+		listOffsets int16 // the latest version the broker knows
+		want        string
+		asked       int32
+	}{
+		{6, "broker 1 can't say a topic's newest time: it needs Kafka 3.0", 0},
+		{7, "", 1},
+	} {
+		var asked atomic.Int32
+		self := kmsg.MetadataResponseBroker{NodeID: 1}
+		host, port := fakeBroker(t, func(req kmsg.Request) kmsg.Response {
+			ask, ok := req.(*kmsg.ListOffsetsRequest)
+			if !ok {
+				return metadata(self)(req)
+			}
+			asked.Add(1)
+			resp := ask.ResponseKind().(*kmsg.ListOffsetsResponse)
+			for _, topic := range ask.Topics {
+				answer := kmsg.ListOffsetsResponseTopic{Topic: topic.Topic}
+				for _, p := range topic.Partitions {
+					answer.Partitions = append(answer.Partitions, kmsg.ListOffsetsResponseTopicPartition{Partition: p.Partition, Offset: 4, Timestamp: 5})
+				}
+				resp.Topics = append(resp.Topics, answer)
+			}
+			return resp
+		}, tc.listOffsets)
+		self.Host, self.Port = host, port
+		c, err := dialTo(host, port, config.Security{Protocol: "PLAINTEXT"}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.close()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, err = c.newest(ctx, "orders"); message(err) != tc.want || min(asked.Load(), 1) != tc.asked {
+			t.Errorf("ListOffsets %d: error %v after %d requests; want %q and %d", tc.listOffsets, err, asked.Load(), tc.want, tc.asked)
+		}
+	}
+}
+
 // batchOf is a batch of n records with this value.
 func batchOf(n int, value []byte) []byte {
 	batch := kmsg.RecordBatch{Magic: 2, ProducerID: -1, NumRecords: int32(n), LastOffsetDelta: int32(n - 1)}

@@ -715,6 +715,45 @@ func TestAGivenStartThatNothingChecks(t *testing.T) {
 	}
 }
 
+// payments has the last day only, one partition cut by retention.bytes, and a record stamped later than
+// now. All of it counts, whichever topic is named first.
+func TestASecondTopicCountsToo(t *testing.T) {
+	logs := map[string]fakeLog{"orders": busyNight(), "payments": one(append(evenly(noon.Add(-24*time.Hour), noon, 5), noon.Add(2*time.Hour))...)}
+	for _, sources := range []string{"orders,payments", "payments,orders"} {
+		c := clusterOf(logs)
+		starts, read := c.starts, c.configs
+		c.starts = func(ctx context.Context, topics ...string) (kadm.ListedOffsets, error) {
+			l, err := starts(ctx, topics...)
+			if o, ok := l["payments"][0]; ok {
+				o.Offset = 7
+				l["payments"][0] = o
+			}
+			return l, err
+		}
+		c.configs = func(ctx context.Context, name string) (map[string]string, error) {
+			values, err := read(ctx, name)
+			if name == "payments" {
+				values["retention.bytes"] = "1000"
+			}
+			return values, err
+		}
+		w, _, _ := connected(t, false, c, sources, "bench.a", "bench.b", "")
+		if err := through(w, 17); err != nil {
+			t.Fatal(err)
+		}
+		notes := strings.Join(w.page.WindowNotes, "\n")
+		for _, want := range []string{
+			"It is the busiest 20 min from 2026-11-30T12:00:00Z to 2026-12-01T12:00:00Z.",
+			"Readable until about 2026-12-01T21:00:00Z",
+			`"payments" holds a record stamped later than now: the search can't see the 1 record from it on.`,
+		} {
+			if !strings.Contains(notes, want) {
+				t.Errorf("%s: no %q in\n%s", sources, want, notes)
+			}
+		}
+	}
+}
+
 // audit's history starts after orders' peak, so the search doesn't get there: init says why, and how to.
 func TestAYoungTopicCutsTheSearchShort(t *testing.T) {
 	const line = `That range starts with the oldest record of "audit", and another topic goes back further: to look further back, start init again without "audit".`
