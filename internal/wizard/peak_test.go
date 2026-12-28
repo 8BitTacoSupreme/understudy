@@ -354,6 +354,24 @@ func TestStampedAheadNeedsMostOfTheRecordsBehind(t *testing.T) {
 	}
 }
 
+// Two producers' clocks can be a little apart: a record up to a minute older than the window is in line.
+func TestStampedAheadAllowsAMinute(t *testing.T) {
+	for _, tc := range []struct {
+		back time.Duration // the second record's stamp before the window's start
+		want bool
+	}{
+		{60 * time.Second, false},
+		{61 * time.Second, true},
+	} {
+		a, err := stampedAhead(context.Background(), func(context.Context, replay.Ranges) (map[part][]time.Time, error) {
+			return map[part][]time.Time{{"orders", 0}: {noon, noon.Add(-tc.back)}}, nil
+		}, nil, noon)
+		if err != nil || (a != nil) != tc.want {
+			t.Errorf("%s before: got %+v and error %v, want it named: %t", tc.back, a, err, tc.want)
+		}
+	}
+}
+
 func TestStampedAheadNamesTheFirstPartition(t *testing.T) {
 	ahead := []time.Time{noon, noon.Add(-time.Hour)}
 	a, err := stampedAhead(context.Background(), func(context.Context, replay.Ranges) (map[part][]time.Time, error) {
@@ -474,6 +492,17 @@ func TestPickTakesNoEmptyWindow(t *testing.T) {
 	}
 }
 
+func TestPickWithOneFalseWindow(t *testing.T) {
+	p, err := pick(context.Background(), toNoon(3, 9), noon, noLimit,
+		func(context.Context, replay.Ranges) (map[part][]time.Time, error) {
+			return map[part][]time.Time{{"orders", 0}: {noon, noon.Add(-48 * time.Hour)}}, nil
+		})
+	want := "the busiest window starts at a record stamped ahead of its neighbours: give the peak's start time instead"
+	if err == nil || err.Error() != want {
+		t.Errorf("got %+v and error %v, want %q", p, err, want)
+	}
+}
+
 func TestPickStopsWhenACheckFails(t *testing.T) {
 	boom := errors.New("boom")
 	for _, tc := range []struct {
@@ -586,6 +615,24 @@ func TestRetentionOf(t *testing.T) {
 	}
 }
 
+func TestExpiryTiers(t *testing.T) {
+	from := noon.Add(-time.Hour)
+	for _, tc := range []struct {
+		left time.Duration
+		tier int
+	}{
+		{24 * time.Hour, 0},
+		{24*time.Hour - time.Second, 1},
+		{6 * time.Hour, 1},
+		{6*time.Hour - time.Second, 2},
+	} {
+		until, tier := keepFor(time.Hour+tc.left).expiry(from, from.Add(windowLength), noon)
+		if want := noon.Add(tc.left); !until.Equal(want) || tier != tc.tier {
+			t.Errorf("%s left: until %s, tier %d; want %s, %d", tc.left, stamp(until), tier, stamp(want), tc.tier)
+		}
+	}
+}
+
 func TestExpiryBySize(t *testing.T) {
 	const h = time.Hour
 	ago := func(ds ...time.Duration) []time.Time {
@@ -607,6 +654,7 @@ func TestExpiryBySize(t *testing.T) {
 		{"the partition that goes first", retention{known: true, oldest: ago(50*h, 30*h, 40*h)}, noon.Add(20 * h), 1},
 		{"the oldest record is in the window", retention{known: true, oldest: ago(10*h - windowLength + time.Second)}, noon.Add(-windowLength + time.Second), 2},
 		{"the window ends at the oldest record", retention{known: true, oldest: ago(10*h - windowLength)}, time.Time{}, 0},
+		{"an age with milliseconds", retention{known: true, oldest: ago(30*h - 123*time.Millisecond)}, noon.Add(20*h - time.Second), 1},
 	} {
 		if until, tier := tc.r.expiry(from, from.Add(windowLength), noon); !until.Equal(tc.until) || tier != tc.tier {
 			t.Errorf("%s: until %s, tier %d; want %s, %d", tc.name, stamp(until), tier, stamp(tc.until), tc.tier)

@@ -140,7 +140,8 @@ func (r retention) expiry(from, to, now time.Time) (until time.Time, tier int) {
 	}
 	for _, oldest := range r.oldest {
 		// That partition's records go at about the oldest one's age. It holds none of an earlier window's.
-		if goes := from.Add(now.Sub(oldest)); oldest.Before(to) && (until.IsZero() || goes.Before(until)) {
+		age := now.Sub(oldest).Truncate(time.Second) // records are stamped in milliseconds
+		if goes := from.Add(age); oldest.Before(to) && (until.IsZero() || goes.Before(until)) {
 			until = goes
 		}
 	}
@@ -267,9 +268,10 @@ func pick(ctx context.Context, g *grid, now time.Time, keep retention, firstReco
 	counts := g.counts()
 	n := min(int(windowLength/bucket), len(counts)) // buckets in a window
 	all := windows(counts, n)
-	slices.SortFunc(all, func(a, b candidate) int { // the most records first, the newest of equals first
+	byCount := func(a, b candidate) int { // the most records first, the newest of equals first
 		return cmp.Or(cmp.Compare(b.records, a.records), b.first-a.first)
-	})
+	}
+	slices.SortFunc(all, byCount)
 	best, m1, m2 := all[0].records, all[len(all)/2].records, all[(len(all)-1)/2].records
 	if best == 0 {
 		return nil, errNoRecords
@@ -292,13 +294,8 @@ func pick(ctx context.Context, g *grid, now time.Time, keep retention, firstReco
 			return until[b.first].Compare(until[a.first]) // the one that lasts longest
 		case busy(a) && busy(b):
 			return b.first - a.first // the newest
-		case busy(a) != busy(b):
-			if busy(a) {
-				return -1
-			}
-			return 1
 		}
-		return 0 // all's order
+		return byCount(a, b) // a busy one before a quiet one too: it holds more
 	})
 
 	p := &peak{searched: [2]time.Time{g.start, g.time(len(counts))}, middle: [2]int64{m1, m2}, keep: keep}
@@ -327,7 +324,11 @@ func pick(ctx context.Context, g *grid, now time.Time, keep retention, firstReco
 		}
 	}
 	if top == nil {
-		return nil, fmt.Errorf("the %d busiest windows each start at a record stamped ahead of its neighbours: give the peak's start time instead", len(p.ahead))
+		which := "the busiest window starts"
+		if len(p.ahead) > 1 {
+			which = fmt.Sprintf("the %d busiest windows each start", len(p.ahead))
+		}
+		return nil, fmt.Errorf("%s at a record stamped ahead of its neighbours: give the peak's start time instead", which)
 	}
 	p.best = top.records
 	var chosen *candidate
