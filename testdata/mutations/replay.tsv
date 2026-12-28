@@ -79,7 +79,7 @@ internal/replay/reader.go	kgo.ConsumeResetOffset(kgo.NoResetOffset()),	// franz-
 internal/replay/reader.go	if errors.Is(fe.Err, kerr.OffsetOutOfRange) {	if errors.Is(fe.Err, kerr.OffsetOutOfRange) && false {	./internal/replay/	unit	-run ^TestFetchErrSaysWhatHappened$
 internal/replay/reader.go	past it during the run: %w"	past it during the run: %v"	./internal/replay/	unit	-run ^TestFetchErrSaysWhatHappened$
 internal/replay/reader.go	"replay reader: %s[%d]: %w"	"replay reader: %s[%d]: %v"	./internal/replay/	unit	-run ^TestFetchErrSaysWhatHappened$
-internal/replay/reader.go	kgo.ConsumeResetOffset(kgo.NoResetOffset()),	// franz-go's default reset	./internal/replay/	integration	-run ^TestLiveStepFailsWhenTheSourceLosesTheWindow$
+internal/replay/reader.go	kgo.ConsumeResetOffset(kgo.NoResetOffset()),	// franz-go's default reset	./internal/replay/	integration	-run ^TestLiveStepFailsWhenTheSourceLosesRecordsMidPass$
 internal/replay/reader.go	return fetchErr(fe)	return fe.Err	./internal/replay/	integration	-run ^TestLiveStepFailsWhenTheSourceLosesTheWindow$
 # The same when franz-go moved the reader up to the log's start without an error (partition.lost): one row per condition.
 # The line in reader.pass that returns takeAll's error has no row: only a broker whose first metadata answer is an error reaches it.

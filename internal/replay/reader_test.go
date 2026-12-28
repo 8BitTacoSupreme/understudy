@@ -76,7 +76,7 @@ func TestReaderStartsAtTheWindowStart(t *testing.T) {
 
 // A record of the window that the log no longer holds is an error, never a skip to the log's
 // start: franz-go's default resumes there, and the step replays a fraction of the traffic.
-// TestLiveStepFailsWhenTheSourceLosesTheWindow shows both on a broker.
+// TestLiveStepFailsWhenTheSourceLosesRecordsMidPass shows both on a broker.
 func TestReaderNeverSkipsToTheLogStart(t *testing.T) {
 	rd, err := newReader([]kgo.Opt{kgo.SeedBrokers("127.0.0.1:1")}, Ranges{"t": {0: {Start: 5, End: 9}}}, readAheadBytes, new(atomic.Int64))
 	if err != nil {

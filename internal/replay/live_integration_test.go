@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1634,6 +1635,73 @@ func TestLiveStepFailsWhenTheSourceLosesTheWindow(t *testing.T) {
 	want := fmt.Sprintf("replay reader: %s[1]: the source no longer holds the window's next record: retention or a delete moved the log past it during the run: %v", src, kerr.OffsetOutOfRange)
 	if err.Error() != want || !errors.Is(err, kerr.OffsetOutOfRange) {
 		t.Errorf("after the delete, the step returned %q\nwant %q, wrapping OFFSET_OUT_OF_RANGE", err, want)
+	}
+}
+
+// The same loss in the middle of a pass, which only NoResetOffset catches: partition.lost judges
+// a pass's start, and franz-go's default would go on from the log's new start and skip the lost
+// records without an error. The share is one record, so the first fetch, a batch, fills it: the
+// partition is paused until its forwarder has handed that batch over. passStarted runs in the
+// forwarder, so the reader stays where it is while the test deletes. By then franz-go may have
+// asked for one batch more, so the cut is further on than that.
+func TestLiveStepFailsWhenTheSourceLosesRecordsMidPass(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	r := liveShaped(t, ctx)
+	defer r.prod.Close(10 * time.Second)
+	src := r.rp.Routes[0].Source
+	const n, batch = 1000, 100 // 2 ms apart: 2 s at 1x
+	recs := make([]*kgo.Record, n)
+	for i := range recs {
+		recs[i] = &kgo.Record{Topic: src, Partition: 1, Value: make([]byte, 100),
+			Timestamp: r.rp.Window.From.Add(time.Duration(i) * 2 * time.Millisecond)}
+	}
+	for b := range slices.Chunk(recs, batch) {
+		if err := r.cl.ProduceSync(ctx, b...).FirstErr(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rg := Range{Start: recs[0].Offset, End: recs[n-1].Offset + 1}
+	cut := rg.Start + n*3/4
+	r.rp.Ranges = Ranges{src: {1: rg}}
+	r.rp.Window = Schedule{From: r.rp.Window.From, Length: 3 * time.Second}
+	share := size(recs[0])
+	r.rp.readAheadBytes = 2 * share // one partition, two passes
+
+	adm := kadm.NewClient(r.cl)
+	var next, logStart int64 // the reader's next offset at the delete, and the log's start after it
+	var delErr error
+	r.rp.passStarted = func(_ string, _ int32, _ int, ready int64) {
+		next = rg.Start + ready/share
+		var del kadm.Offsets
+		del.AddOffset(src, 1, cut, -1)
+		rs, err := adm.DeleteRecords(ctx, del)
+		if err == nil {
+			err = rs.Error()
+		}
+		got, _ := rs.Lookup(src, 1)
+		logStart, delErr = got.LowWatermark, err
+	}
+	err := r.rp.Step(ctx, 1, 3*time.Second) // returns once the forwarder and the sender are done
+	sent, read := r.stats.Window(0, 1<<62).Sent, next-rg.Start
+	t.Logf("%s[1], range [%d, %d): the reader was at %d when the log's start moved to %d; the step sent %d of %d records and returned %v",
+		src, rg.Start, rg.End, next, logStart, sent, n, err)
+	if delErr != nil || logStart != cut || next <= rg.Start || next+batch > cut || cut >= rg.End {
+		t.Fatalf("setup: the delete (error %v) moved the log's start to %d with the reader at %d of [%d, %d); want it at %d, over a batch of %d past the reader, which has read some records",
+			delErr, logStart, next, rg.Start, rg.End, cut, batch)
+	}
+	if sent < read {
+		t.Fatalf("setup: the step sent %d of the %d records read before the delete and returned %v; want it to go on until it fetches again", sent, read, err)
+	}
+	if err == nil {
+		t.Fatalf("the step lost offsets [%d, %d) in mid-pass, returned no error and sent %d of the window's %d records; want an error", next, cut, sent, n)
+	}
+	want := fmt.Sprintf("replay reader: %s[1]: the source no longer holds the window's next record: retention or a delete moved the log past it during the run: %v", src, kerr.OffsetOutOfRange)
+	if err.Error() != want || !errors.Is(err, kerr.OffsetOutOfRange) {
+		t.Errorf("the step returned %q\nwant %q, wrapping OFFSET_OUT_OF_RANGE", err, want)
+	}
+	if sent > read+batch {
+		t.Errorf("the step sent %d records; want at most %d: what was read before the delete, and the batch franz-go may have asked for by then", sent, read+batch)
 	}
 }
 
