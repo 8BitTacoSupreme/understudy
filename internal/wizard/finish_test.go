@@ -553,6 +553,96 @@ func TestRetentionBytesCounts(t *testing.T) {
 	}
 }
 
+// A weekly batch began eight hours ago, and retention.ms had deleted last week's: both logs start above 0,
+// far below retention.bytes. The peak is their first hour's end, and it goes when retention.ms says.
+func TestAWeeklyBatchIsNotCutBySize(t *testing.T) {
+	began, busy := noon.Add(-8*time.Hour), noon.Add(-7*time.Hour)
+	batch := slices.Concat(evenly(began, busy, 5), evenly(busy, busy.Add(windowLength), 25), evenly(busy.Add(windowLength), noon, 5))
+	const guess = "init can't tell whether retention.bytes or retention.ms took a log's first records: that needs DESCRIBE on the cluster, " +
+		"and with tiered storage it can't be told at all. If it was retention.ms, a window with records of that log may stay readable longer than init says."
+	const (
+		peak  = "2026-12-01T05:00:00Z"
+		quiet = "2026-12-01T11:40:00Z" // the newest that lasts six hours, if the logs are cut
+	)
+	for _, tc := range []struct {
+		name        string
+		sizes       map[part]int64
+		set         string // a config that is true
+		from, until string
+		guessed     bool
+	}{
+		{"the sizes are known", map[part]int64{{"orders", 0}: 172_000, {"orders", 1}: 172_000}, "", peak, "2026-12-03T05:00:00Z", false},
+		{"one log is at the limit", map[part]int64{{"orders", 0}: 172_000, {"orders", 1}: 1 << 30}, "", quiet, "2026-12-01T19:40:00Z", false},
+		{"no size is known", nil, "", quiet, "2026-12-01T19:40:00Z", true},
+		{"one size is not known", map[part]int64{{"orders", 0}: 172_000}, "", quiet, "2026-12-01T19:40:00Z", true},
+		{"tiered storage", map[part]int64{{"orders", 0}: 172_000, {"orders", 1}: 172_000}, "remote.storage.enable", quiet, "2026-12-01T19:40:00Z", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := clusterOf(map[string]fakeLog{"orders": {batch, batch}})
+			c.starts = func(context.Context, ...string) (kadm.ListedOffsets, error) {
+				return kadm.ListedOffsets{"orders": {0: {Offset: 1200}, 1: {Offset: 1200}}}, nil
+			}
+			c.configs = func(context.Context, string) (map[string]string, error) {
+				return map[string]string{"cleanup.policy": "delete", "retention.ms": "172800000", "retention.bytes": "1073741824", tc.set: "true"}, nil
+			}
+			c.sizes = func(context.Context, ...string) map[part]int64 { return tc.sizes }
+			w, out, _ := connected(t, false, c, "orders", "bench.orders", "")
+			if err := through(w, 17); err != nil {
+				t.Fatal(err)
+			}
+			extra := afterReadable(t, w, out) // each note is on the screen and in the file
+			if w.page.From != tc.from {
+				t.Errorf("window from %s, want %s", w.page.From, tc.from)
+			}
+			if want := "Readable until about " + tc.until + ", when retention reaches its start."; !slices.Contains(w.page.WindowNotes, want) {
+				t.Errorf("notes %q, want %q", w.page.WindowNotes, want)
+			}
+			if slices.Contains(extra, guess) != tc.guessed {
+				t.Errorf("notes %q, want that init can't tell which limit it was: %t", extra, tc.guessed)
+			}
+		})
+	}
+}
+
+// Only where retention.bytes can cut a log is its size worth a question.
+func TestTheSizesAreAskedOnlyWhereTheyCount(t *testing.T) {
+	limits := func(policy, bytes string) map[string]string {
+		return map[string]string{"cleanup.policy": policy, "retention.ms": "604800000", "retention.bytes": bytes}
+	}
+	for _, tc := range []struct {
+		name             string
+		orders, payments map[string]string
+		asked            []string // the topics of each question
+	}{
+		{"no limit", limits("delete", "-1"), limits("delete", "-1"), nil},
+		{"compacted", limits("compact", "1000"), limits("delete", "-1"), nil},
+		{"the configs can't be read", nil, limits("delete", "-1"), nil},
+		{"one of two", limits("delete", "-1"), limits("compact,delete", "1000"), []string{"payments"}},
+		{"both", limits("delete", "0"), limits("delete", "1000"), []string{"orders payments"}},
+	} {
+		c := clusterOf(map[string]fakeLog{"orders": busyNight(), "payments": busyNight()})
+		c.configs = func(_ context.Context, name string) (map[string]string, error) {
+			values := map[string]map[string]string{"orders": tc.orders, "payments": tc.payments}[name]
+			if values == nil {
+				return nil, errors.New("boom")
+			}
+			return values, nil
+		}
+		var asked []string
+		c.sizes = func(ctx context.Context, topics ...string) map[part]int64 {
+			if ends, limited := ctx.Deadline(); !limited || time.Until(ends) > 30*time.Second {
+				t.Errorf("%s: the call may take until %s, want at most 30 s", tc.name, ends)
+			}
+			asked = append(asked, strings.Join(topics, " "))
+			return nil
+		}
+		w, _, _ := connected(t, false, c, "orders,payments", "bench.orders", "bench.payments", "1")
+		if err := through(w, 17); err != nil || !slices.Equal(asked, tc.asked) {
+			t.Errorf("%s: %v, asked for the sizes of %q, want %q", tc.name, err, asked, tc.asked)
+		}
+	}
+}
+
 func TestAGivenStart(t *testing.T) {
 	const line = "Its first record in orders[0] is stamped 2026-12-01T11:20:00Z, and the next older one 2026-12-01T10:50:05Z: " +
 		"the records behind it that are older than the window would all be sent at once. Check the start you gave."

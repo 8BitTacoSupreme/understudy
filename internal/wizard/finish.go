@@ -221,6 +221,7 @@ func (w *wizard) askPeak(ctx context.Context) error {
 // findPeak searches where l says, or takes the start it gives (R4), and fills the page's window.
 func (w *wizard) findPeak(ctx context.Context, l lookback, now time.Time) error {
 	configs := map[string]map[string]string{}
+	var bySize []string // the topics that retention.bytes can cut
 	for _, name := range w.sources {
 		c, err := w.c.configs(ctx, name)
 		if err != nil {
@@ -228,12 +229,21 @@ func (w *wizard) findPeak(ctx context.Context, l lookback, now time.Time) error 
 			c = nil // unknown, not "no limit"
 		}
 		configs[name] = c
+		if sizeLimit(c) >= 0 {
+			bySize = append(bySize, name)
+		}
 	}
 	starts, err := w.offsets(ctx, w.sources, "log start offsets", w.c.starts)
 	if err != nil {
 		return err
 	}
-	keep := retentionOf(configs, starts, w.oldest)
+	var sizes map[part]int64
+	if len(bySize) > 0 {
+		cctx, cancel := context.WithTimeout(ctx, callTimeout)
+		sizes = w.c.sizes(cctx, bySize...)
+		cancel()
+	}
+	keep := retentionOf(configs, starts, w.oldest, sizes, now)
 
 	searched := l.start.IsZero()
 	p := &peak{from: l.start, to: l.start.Add(windowLength)}

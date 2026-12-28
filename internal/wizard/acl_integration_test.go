@@ -128,6 +128,9 @@ func TestACLInit(t *testing.T) {
 		if may, err := c.groups(ctx); may || err != nil {
 			t.Errorf("groups: %t, %v; want a no", may, err)
 		}
+		if sizes := c.sizes(ctx, src); len(sizes) > 0 { // that needs DESCRIBE on the cluster
+			t.Errorf("the logs' sizes are %v, want none", sizes)
+		}
 		some := map[int32]replay.Range{0: {Start: 0, End: 10}}
 		if first, err := c.firstRecords(ctx, replay.Ranges{src: some}); err != nil || len(first[part{src, 0}]) != 10 {
 			t.Errorf("src's first records: %d, %v; want 10", len(first[part{src, 0}]), err)

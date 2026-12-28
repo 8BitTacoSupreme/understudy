@@ -131,10 +131,10 @@ internal/wizard/peak.go	if !strings.Contains(c["cleanup.policy"], "delete") {	if
 internal/wizard/peak.go	if !strings.Contains(c["cleanup.policy"], "delete") {	if false {	./internal/wizard/	unit	-run ^TestRetentionOf$
 internal/wizard/peak.go	ms >= 0 &&	ms >= -1 &&	./internal/wizard/	unit	-run ^TestRetentionOf$
 internal/wizard/peak.go	&& ms <= most {	&& most > 0 {	./internal/wizard/	unit	-run ^TestRetentionOf$
-internal/wizard/peak.go	err != nil || size < 0 {	err != nil || size < -1 {	./internal/wizard/	unit	-run ^TestRetentionOf$
+internal/wizard/peak.go	if limit < 0 {	if limit < -1 {	./internal/wizard/	unit	-run ^TestRetentionOf$
 internal/wizard/peak.go	start.Offset > 0	start.Offset >= 0	./internal/wizard/	unit	-run ^TestRetentionOf$
 internal/wizard/peak.go	 && o.Timestamp >= 0 {	 {	./internal/wizard/	unit	-run ^TestRetentionOf$
-internal/wizard/peak.go	r.cut = append(r.cut, cut{part{topic, p}, time.UnixMilli(o.Timestamp)})	r.cut = []cut{{part{topic, p}, time.UnixMilli(o.Timestamp)}}	./internal/wizard/	unit	-run ^TestRetentionOf$
+internal/wizard/peak.go	r.cut = append(r.cut, cut{part{topic, p}, at})	r.cut = []cut{{part{topic, p}, at}}	./internal/wizard/	unit	-run ^TestRetentionOf$
 internal/wizard/peak.go	cut{part{topic, p},	cut{part{topic, 0},	./internal/wizard/	unit	-run ^TestRetentionOf$
 internal/wizard/peak.go	slices.SortFunc(r.cut, func(a, b cut) int { return byName(a.part, b.part) })	// not sorted	./internal/wizard/	unit	-run ^TestRetentionOf$
 internal/wizard/peak.go	n < 1 || n > 31	n < 0 || n > 31	./internal/wizard/	unit	-run ^TestLookback$
@@ -162,8 +162,8 @@ internal/wizard/peak.go	if !asked {	if true {	./internal/wizard/	unit	-run ^Test
 internal/wizard/peak.go	case p.flat:	case p.flat && false:	./internal/wizard/	unit	-run ^TestPeakLines$
 internal/wizard/peak.go	case p.records == p.best:	case p.records == p.best && false:	./internal/wizard/	unit	-run ^TestPeakLines$
 internal/wizard/peak.go	case p.tier == 2:\n\t\t\twhy	case p.tier == 9:\n\t\t\twhy	./internal/wizard/	unit	-run ^TestPeakLines$
-internal/wizard/peak.go	case p.tier == 1:	case p.tier == 9:	./internal/wizard/	unit	-run ^TestPeakLines$
-internal/wizard/peak.go	why += " that stays readable for 24 hours"	why += ""	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	if p.tier == 1 {	if p.tier == 9 {	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	why += lasting	why += ""	./internal/wizard/	unit	-run ^TestPeakLines$
 internal/wizard/peak.go	if len(p.ahead) > 0 {	if len(p.ahead) > 9 {	./internal/wizard/	unit	-run ^TestPeakLines$
 internal/wizard/peak.go	slices.Max(counts[chosen.first : chosen.first+n])	slices.Max(counts)	./internal/wizard/	unit	-run ^TestPeakLines$
 internal/wizard/peak.go	g.time(len(counts))}	g.time(n)}	./internal/wizard/	unit	-run ^TestPeakLines$
@@ -451,8 +451,8 @@ internal/wizard/peak.go	count(int(replay.Ranges{topic: rs[topic]}.Offsets()), "r
 internal/wizard/finish.go	_, err := w.q.ask(question{name: "where to look for the peak",\n\t\ttext: "Where to look for the peak: days back (1 to 31), a day (2026-11-30, UTC) or its start (2026-11-30T21:00:00Z)", def: "7",\n\t\tcheck: func(v string) (string, error) {\n\t\t\tnow := w.o.Now().UTC().Truncate(time.Second)	now := w.o.Now().UTC().Truncate(time.Second)\n\t_, err := w.q.ask(question{name: "where to look for the peak",\n\t\ttext: "Where to look for the peak: days back (1 to 31), a day (2026-11-30, UTC) or its start (2026-11-30T21:00:00Z)", def: "7",\n\t\tcheck: func(v string) (string, error) {	./internal/wizard/	unit	-run ^TestEachAnswerHasItsOwnNow$
 internal/wizard/finish.go	note, _ := label(w.as, w.links, name)	note, _ := label(w.as, nil, name)	./internal/wizard/	unit	-run ^TestTopicQuestion$
 internal/wizard/finish.go	text, _ := label(w.as, w.links, name)	text, _ := label(w.as, nil, name)	./internal/wizard/	unit	-run ^TestTopicQuestion$
-internal/wizard/finish.go	retentionOf(configs, starts, w.oldest)	retentionOf(configs, kadm.ListedOffsets{"": starts[""]}, w.oldest)	./internal/wizard/	unit	-run ^TestRetentionBytesCounts$
-internal/wizard/finish.go	retentionOf(configs, starts, w.oldest)	retentionOf(configs, starts, kadm.ListedOffsets{"": starts[""]})	./internal/wizard/	unit	-run ^TestRetentionBytesCounts$
+internal/wizard/finish.go	retentionOf(configs, starts, w.oldest, sizes, now)	retentionOf(configs, kadm.ListedOffsets{"": starts[""]}, w.oldest, sizes, now)	./internal/wizard/	unit	-run ^TestRetentionBytesCounts$
+internal/wizard/finish.go	retentionOf(configs, starts, w.oldest, sizes, now)	retentionOf(configs, starts, kadm.ListedOffsets{"": starts[""]}, sizes, now)	./internal/wizard/	unit	-run ^TestRetentionBytesCounts$
 internal/wizard/finish.go	if len(names) > 1 {	if len(names) > len(w.sources) {	./internal/wizard/	unit	-run ^TestWithoutREAD$
 internal/wizard/finish.go	if len(names) > 1 {	if len(names) > 0 {	./internal/wizard/	unit	-run ^TestWithoutREAD$
 internal/wizard/finish.go	unchecked = append(unchecked, "The window's first records couldn't be read, so init didn't check them for records stamped ahead.")	_ = "The window's first records couldn't be read"	./internal/wizard/	unit	-run ^TestAGivenStart$
@@ -519,6 +519,34 @@ internal/wizard/ask.go	if !a.terminal || err != nil {	if !a.terminal {	./interna
 internal/wizard/endpoints.go	p, err := url.Parse(u)\n\t\t\tif err != nil {	p, err := url.Parse(u)\n\t\t\tif err != nil {\n\t\t\t\tp = &url.URL{Host: e}\n\t\t\t}\n\t\t\tif false {	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
 internal/wizard/endpoints.go	err != nil || p.Host != e {	err != nil {	./internal/wizard/	unit	-run ^TestEndpointsRefuse$
 
+# The final review's findings on the window: a log's size, records stamped ahead, what init says.
+internal/wizard/peak.go	if sized && size < limit {	if sized && size < limit && false {	./internal/wizard/	unit	-run ^TestAWeeklyBatchIsNotCutBySize$
+internal/wizard/peak.go	if sized && size < limit {	if sized && size <= limit {	./internal/wizard/	unit	-run ^TestRetentionOfALogsSize$
+internal/wizard/peak.go	if sized && size < limit {	if size < limit {	./internal/wizard/	unit	-run ^TestRetentionOfALogsSize$
+internal/wizard/peak.go	sized = sized && !tiered	_ = tiered	./internal/wizard/	unit	-run ^TestAWeeklyBatchIsNotCutBySize$
+internal/wizard/peak.go	c["remote.storage.enable"] == "true" ||	false ||	./internal/wizard/	unit	-run ^TestRetentionOfALogsSize$
+internal/wizard/peak.go	|| c["confluent.tier.enable"] == "true"	|| false	./internal/wizard/	unit	-run ^TestRetentionOfALogsSize$
+internal/wizard/peak.go	r.bySize = true	_ = r.bySize	./internal/wizard/	unit	-run ^TestRetentionOf$
+internal/wizard/peak.go	!sized && max(0, now.Sub(at)) < keep	max(0, now.Sub(at)) < keep	./internal/wizard/	unit	-run ^TestRetentionOfALogsSize$
+internal/wizard/peak.go	max(0, now.Sub(at)) < keep	max(0, now.Sub(at)) <= keep	./internal/wizard/	unit	-run ^TestRetentionOfALogsSize$
+internal/wizard/peak.go	max(0, now.Sub(at)) < keep	now.Sub(at) < keep	./internal/wizard/	unit	-run ^TestRetentionOfALogsSize$
+internal/wizard/peak.go	if err != nil || !strings.Contains(config["cleanup.policy"], "delete") {	if err != nil {	./internal/wizard/	unit	-run ^TestTheSizesAreAskedOnlyWhereTheyCount$
+internal/wizard/finish.go	if sizeLimit(c) >= 0 {	if true {	./internal/wizard/	unit	-run ^TestTheSizesAreAskedOnlyWhereTheyCount$
+internal/wizard/finish.go	if len(bySize) > 0 {	if true {	./internal/wizard/	unit	-run ^TestTheSizesAreAskedOnlyWhereTheyCount$
+internal/wizard/finish.go	w.c.sizes(cctx, bySize...)	w.c.sizes(cctx, bySize[:1]...)	./internal/wizard/	unit	-run ^TestTheSizesAreAskedOnlyWhereTheyCount$
+internal/wizard/finish.go	context.WithTimeout(ctx, callTimeout)\n\t\tsizes	context.WithCancel(ctx)\n\t\tsizes	./internal/wizard/	unit	-run ^TestTheSizesAreAskedOnlyWhereTheyCount$
+internal/wizard/finish.go	retentionOf(configs, starts, w.oldest, sizes, now)	retentionOf(configs, starts, w.oldest, func() map[part]int64 { _ = sizes; return nil }(), now)	./internal/wizard/	unit	-run ^TestAWeeklyBatchIsNotCutBySize$
+internal/wizard/cluster.go	sizes[p] = max(sizes[p], log.Size)	sizes[p] = log.Size	./internal/wizard/	unit	-run ^TestLogSizes$
+internal/wizard/cluster.go	dirs, _ := adm.DescribeAllLogDirs(ctx, logs)	dirs, err := adm.DescribeAllLogDirs(ctx, logs)\n\t\tif err != nil {\n\t\t\treturn nil\n\t\t}	./internal/wizard/	unit	-run ^TestLogSizes$
+internal/wizard/cluster.go	range c.topics[name].partitions {\n\t\t\t\tlogs.Add	range min(1, c.topics[name].partitions) {\n\t\t\t\tlogs.Add	./internal/wizard/	unit	-run ^TestLogSizes$
+internal/wizard/cluster.go	sizes := map[part]int64{}	sizes := map[part]int64{}\n\t\tfor name := range logs {\n\t\t\tsizes[part{name, 0}] = 0\n\t\t}	./internal/wizard/	unit	-run ^TestLogSizes$
+internal/wizard/peak.go	case p.flat && !p.keep.limited && len(p.keep.cut) == 0:	case p.flat:	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case p.flat && !p.keep.limited && len(p.keep.cut) == 0:	case p.flat && !p.keep.limited:	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case p.flat && p.tier == 2:	case p.flat && p.tier == 9:	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case p.until.IsZero() && p.keep.bySize:	case p.until.IsZero() && p.keep.bySize && false:	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	if p.keep.guessed {	if p.keep.guessed && false {	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	if p.keep.guessed {	if p.keep.bySize {	./internal/wizard/	unit	-run ^TestPeakLines$
+
 # Task 7: live, on the all-in-one lab. TestACLInit's rows need the throwaway broker (UNDERSTUDY_IT_ACL_*): without it the
 # test is skipped, and they SURVIVE.
 internal/wizard/peak.go	from.Add(-slack)	from.Add(-time.Hour)	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitFindsThePlantedPeak$
@@ -529,3 +557,5 @@ internal/wizard/cluster.go	return md.Topics[topic].AuthorizedOperations, md.Topi
 internal/wizard/cluster.go	return !slices.ContainsFunc(resp.	return true || !slices.ContainsFunc(resp.	./internal/wizard/	integration	-timeout 30m -run ^TestACLInit$
 internal/wizard/cluster.go	adm.DescribeTopicConfigs(ctx, topic)\n\t\tif err != nil {\n\t\t\treturn nil, unquoted(err)	adm.DescribeTopicConfigs(ctx, topic)\n\t\tif err != nil {\n\t\t\treturn map[string]string{}, nil	./internal/wizard/	integration	-timeout 30m -run ^TestACLInit$
 internal/wizard/cluster.go	"%s: %s: %w", doing, part	"%s: %s: %v", doing, part	./internal/wizard/	integration	-timeout 30m -run ^TestACLInit$
+internal/wizard/cluster.go	range c.topics[name].partitions {\n\t\t\t\tlogs.Add	range min(1, c.topics[name].partitions) {\n\t\t\t\tlogs.Add	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsACluster$
+internal/wizard/cluster.go	sizes := map[part]int64{}	sizes := map[part]int64{}\n\t\tfor name := range logs {\n\t\t\tsizes[part{name, 0}] = 0\n\t\t}	./internal/wizard/	integration	-timeout 30m -run ^TestACLInit$

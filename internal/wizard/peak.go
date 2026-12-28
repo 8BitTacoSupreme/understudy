@@ -99,9 +99,11 @@ type retention struct {
 	limited bool // by time
 	keep    time.Duration
 	cut     []cut // by name, so that lines says the same every time
+	bySize  bool  // a topic has retention.bytes
+	guessed bool  // a log in cut may have lost its records to retention.ms: nobody knows its size
 }
 
-// cut is a partition that retention.bytes may cut, and that records have gone from.
+// cut is a partition that retention.bytes cuts, as far as its log's size shows, and that records have gone from.
 type cut struct {
 	part   part
 	oldest time.Time // its oldest record
@@ -111,9 +113,18 @@ func byName(a, b part) int {
 	return cmp.Or(strings.Compare(a.topic, b.topic), cmp.Compare(a.p, b.p))
 }
 
+// sizeLimit is a topic's retention.bytes, under 0 where that cuts nothing.
+func sizeLimit(config map[string]string) int64 {
+	limit, err := strconv.ParseInt(config["retention.bytes"], 10, 64)
+	if err != nil || !strings.Contains(config["cleanup.policy"], "delete") {
+		return -1
+	}
+	return limit
+}
+
 // retentionOf reads the topics' configs, nil where they can't be read. starts is where each
-// partition's log starts, oldest its oldest record.
-func retentionOf(configs map[string]map[string]string, starts, oldest kadm.ListedOffsets) retention {
+// partition's log starts, oldest its oldest record, sizes its log's bytes where the brokers say them.
+func retentionOf(configs map[string]map[string]string, starts, oldest kadm.ListedOffsets, sizes map[part]int64, now time.Time) retention {
 	r := retention{known: true}
 	for topic, c := range configs {
 		if c == nil {
@@ -124,18 +135,30 @@ func retentionOf(configs map[string]map[string]string, starts, oldest kadm.Liste
 		}
 		// A Duration holds 292 years. More, such as the largest int64, is no limit.
 		const most = math.MaxInt64 / int64(time.Millisecond)
+		var keep time.Duration // 0 without a limit
 		if ms, err := strconv.ParseInt(c["retention.ms"], 10, 64); err == nil && ms >= 0 && ms <= most {
-			if keep := time.Duration(ms) * time.Millisecond; !r.limited || keep < r.keep {
+			if keep = time.Duration(ms) * time.Millisecond; !r.limited || keep < r.keep {
 				r.limited, r.keep = true, keep
 			}
 		}
-		if size, err := strconv.ParseInt(c["retention.bytes"], 10, 64); err != nil || size < 0 {
+		limit := sizeLimit(c)
+		if limit < 0 {
 			continue
 		}
+		r.bySize = true
+		tiered := c["remote.storage.enable"] == "true" || c["confluent.tier.enable"] == "true"
 		for p, start := range starts[topic] {
+			size, sized := sizes[part{topic, p}]
+			sized = sized && !tiered // of a tiered log, only the local part
+			if sized && size < limit {
+				continue // a broker cuts a log down to the limit and no further: this one lost its records to time
+			}
 			// Records have gone from a log that starts above 0.
 			if o, ok := oldest.Lookup(topic, p); ok && start.Offset > 0 && o.Timestamp >= 0 {
-				r.cut = append(r.cut, cut{part{topic, p}, time.UnixMilli(o.Timestamp)})
+				at := time.UnixMilli(o.Timestamp)
+				r.cut = append(r.cut, cut{part{topic, p}, at})
+				// Where the oldest record is as old as retention.ms, that ends each window first, whatever cut the log.
+				r.guessed = r.guessed || !sized && max(0, now.Sub(at)) < keep
 			}
 		}
 	}
@@ -419,17 +442,23 @@ func (p *peak) lines(rs replay.Ranges) []string {
 
 	if !asked {
 		searched := stamp(p.searched[0]) + " to " + stamp(p.searched[1])
-		why := fmt.Sprintf("It is the busiest %s from %s", span, searched)
+		why, flat := fmt.Sprintf("It is the busiest %s from %s", span, searched), fmt.Sprintf("The rate from %s is flat, so any busy %s would do. ", searched, span)
+		lasting := " that stays readable for 24 hours"
+		if p.tier == 1 {
+			lasting = " that stays readable for 6 hours"
+		}
 		switch {
-		case p.flat:
-			why = fmt.Sprintf("The rate from %s is flat, so any busy %s would do. This is the newest one", searched, span)
+		case p.flat && !p.keep.limited && len(p.keep.cut) == 0:
+			why = flat + "This is the newest one"
+		case p.flat && p.tier == 2:
+			why = flat + "This one lasts longest"
+		case p.flat: // a newer one can go sooner
+			why = flat + "This is the newest one" + lasting
 		case p.records == p.best: // no window counted more, or each that did is in ahead
 		case p.tier == 2:
 			why = fmt.Sprintf("No %s from %s with a tenth of the busiest one's records stays readable for 6 hours. This one lasts longest", span, searched)
-		case p.tier == 1:
-			why += " that stays readable for 6 hours"
 		default:
-			why += " that stays readable for 24 hours"
+			why += lasting
 		}
 		if len(p.ahead) > 0 {
 			why += ", apart from what is passed over below"
@@ -444,12 +473,18 @@ func (p *peak) lines(rs replay.Ranges) []string {
 		add("How long it stays readable is unknown: the topics' configs can't be read.")
 	case p.until.IsZero() && len(p.keep.cut) > 0:
 		add("Retention sets no limit on this window yet: retention.bytes hasn't cut a partition that holds its records.")
+	case p.until.IsZero() && p.keep.bySize:
+		add("Retention sets no limit on this window yet: retention.bytes hasn't cut these topics.")
 	case p.until.IsZero():
 		add("Retention sets no limit on these topics.")
 	case p.tier == 2:
 		add("Readable until about %s, when retention reaches its start. A default run can take 5.7 hours: start it soon.", stamp(p.until))
 	default:
 		add("Readable until about %s, when retention reaches its start.", stamp(p.until))
+	}
+	if p.keep.guessed {
+		add("init can't tell whether retention.bytes or retention.ms took a log's first records: that needs DESCRIBE on the cluster, " +
+			"and with tiered storage it can't be told at all. If it was retention.ms, a window with records of that log may stay readable longer than init says.")
 	}
 	lacking, latest := 0, cut{} // the cut partitions that hold nothing as old as the window, and the latest of them
 	for _, c := range p.keep.cut {

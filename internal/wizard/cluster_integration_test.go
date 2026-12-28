@@ -121,6 +121,11 @@ func TestLiveInitReadsACluster(t *testing.T) {
 		t.Fatalf("the log is %v, want %v: a record and its marker in partition 1", whole, want)
 	}
 
+	// Three batches, and two: a record's and its marker's.
+	if sizes := c.sizes(ctx, name); len(sizes) != 2 || sizes[part{name, 1}] <= 0 || sizes[part{name, 0}] <= sizes[part{name, 1}] {
+		t.Errorf("the logs' sizes are %v, want partition 0's above partition 1's, and both above 0", sizes)
+	}
+
 	began := time.Now()
 	first, err := c.firstRecords(ctx, replay.Ranges{name: whole})
 	took := time.Since(began)

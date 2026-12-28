@@ -39,6 +39,7 @@ type cluster struct {
 	configs              func(ctx context.Context, topic string) (map[string]string, error)
 	rights               func(ctx context.Context, topic string) ([]kadm.ACLOperation, error) // empty: unknown
 	groups               func(ctx context.Context) (bool, error)                              // false: "not authorized" for a group of Understudy's
+	sizes                func(ctx context.Context, topics ...string) map[part]int64           // each log's bytes, as far as the brokers say
 	firstRecords         stamps
 	window               func(ctx context.Context, topics []string, from, to time.Time) (replay.Ranges, []string, error)
 	close                func()
@@ -150,6 +151,23 @@ func dial(ctx context.Context, cl *config.Cluster, getenv func(string) string) (
 		return !slices.ContainsFunc(resp.(*kmsg.DescribeGroupsResponse).Groups, func(g kmsg.DescribeGroupsResponseGroup) bool {
 			return g.ErrorCode == kerr.GroupAuthorizationFailed.Code
 		}), nil
+	}
+	c.sizes = func(ctx context.Context, topics ...string) map[part]int64 {
+		logs := kadm.TopicsSet{} // must not be empty: that means every log there is
+		for _, name := range topics {
+			for p := range c.topics[name].partitions {
+				logs.Add(name, int32(p))
+			}
+		}
+		dirs, _ := adm.DescribeAllLogDirs(ctx, logs) // a broker that refuses, as without DESCRIBE on the cluster, isn't in dirs
+		sizes := map[part]int64{}
+		dirs.Each(func(d kadm.DescribedLogDir) {
+			d.Topics.Each(func(log kadm.DescribedLogDirPartition) {
+				p := part{log.Topic, log.Partition}
+				sizes[p] = max(sizes[p], log.Size) // the largest replica: one that catches up is smaller
+			})
+		})
+		return sizes
 	}
 	c.firstRecords = func(ctx context.Context, rs replay.Ranges) (map[part][]time.Time, error) {
 		first, err := readFirst(ctx, opts, rs)

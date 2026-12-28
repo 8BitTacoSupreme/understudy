@@ -97,6 +97,7 @@ func clusterOf(logs map[string]fakeLog) *cluster {
 		return []kadm.ACLOperation{kadm.OpRead, kadm.OpWrite, kadm.OpDescribe}, nil
 	}
 	c.groups = func(context.Context) (bool, error) { return true, nil }
+	c.sizes = func(context.Context, ...string) map[part]int64 { return nil }
 	c.firstRecords = func(_ context.Context, rs replay.Ranges) (map[part][]time.Time, error) {
 		first := map[part][]time.Time{}
 		for name := range rs {

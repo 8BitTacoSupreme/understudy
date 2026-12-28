@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -223,20 +224,22 @@ func TestPickAndExpiry(t *testing.T) {
 
 // orders has retention.ms and retention.bytes, and orders[1] was emptied before: its log starts above 0.
 func TestPickWithRetentionBySize(t *testing.T) {
-	const h = time.Hour
+	const h, gib = time.Hour, 1 << 30
 	for _, tc := range []struct {
 		name    string
 		ms      string
+		size    int64         // of orders[1]'s log. The limit is a GiB
 		oldest  time.Duration // how long before noon orders[1]'s oldest record is stamped
 		back    time.Duration // how long before noon the window starts
 		records int64
 		until   time.Time
 		tier    int
 	}{
-		{"it holds one new record", "604800000", 10 * time.Minute, 28 * h, 400, noon.Add(140 * h), 0},
-		{"its oldest is stamped later than now", "604800000", -48 * h, 28 * h, 400, noon.Add(140 * h), 0},
-		{"it is cut at 30 hours", "604800000", 30 * h, 4 * h, 120, noon.Add(26 * h), 0},
-		{"all go soon, the newest first", "18000000", 10 * time.Minute, 30 * time.Minute, 40, noon.Add(4*h + 30*time.Minute), 2},
+		{"it holds one new record", "604800000", gib, 10 * time.Minute, 28 * h, 400, noon.Add(140 * h), 0},
+		{"its oldest is stamped later than now", "604800000", gib, -48 * h, 28 * h, 400, noon.Add(140 * h), 0},
+		{"it is cut at 30 hours", "604800000", gib, 30 * h, 4 * h, 120, noon.Add(26 * h), 0},
+		{"time emptied it 30 hours ago", "604800000", gib - 1, 30 * h, 28 * h, 400, noon.Add(140 * h), 0},
+		{"all go soon, the newest first", "18000000", gib, 10 * time.Minute, 30 * time.Minute, 40, noon.Add(4*h + 30*time.Minute), 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			keep := retentionOf(
@@ -245,7 +248,8 @@ func TestPickWithRetentionBySize(t *testing.T) {
 				kadm.ListedOffsets{"orders": {
 					0: {Offset: 0, Timestamp: noon.Add(-29 * h).UnixMilli()},
 					1: {Offset: 5, Timestamp: noon.Add(-tc.oldest).UnixMilli()},
-				}})
+				}},
+				map[part]int64{{"orders", 1}: tc.size}, noon)
 			p, err := pick(context.Background(), toNoon(threePeaks...), noon, keep, nil)
 			if err != nil {
 				t.Fatal(err)
@@ -600,11 +604,12 @@ func TestRetentionOf(t *testing.T) {
 	}{
 		{"by time", map[string]map[string]string{"orders": config("delete", week, "-1")}, keepFor(168 * time.Hour)},
 		{"by size too", map[string]map[string]string{"orders": config("delete", week, gib)},
-			retention{known: true, limited: true, keep: 168 * time.Hour, cut: []cut{orders0}}},
+			retention{known: true, limited: true, keep: 168 * time.Hour, cut: []cut{orders0}, bySize: true, guessed: true}},
 		{"by size, three partitions", map[string]map[string]string{"orders": config("delete", "-1", gib), "audit": config("delete", "-1", gib)},
-			retention{known: true, cut: []cut{
+			retention{known: true, bySize: true, cut: []cut{
 				{part{"audit", 0}, time.UnixMilli(old(20))}, {part{"audit", 1}, time.UnixMilli(old(40))}, orders0}}},
-		{"by size, with no record left", map[string]map[string]string{"payments": config("delete", "-1", gib)}, noLimit},
+		{"by size, with no record left", map[string]map[string]string{"payments": config("delete", "-1", gib)}, retention{known: true, bySize: true}},
+		{"compacted, with a size", map[string]map[string]string{"orders": config("compact", "-1", gib)}, noLimit},
 		{"no limit", map[string]map[string]string{"orders": config("delete", "-1", "-1")}, noLimit},
 		{"longer than a Duration", map[string]map[string]string{"orders": config("delete", "9223372036854775807", "-1")}, noLimit},
 		{"compacted", map[string]map[string]string{"orders": config("compact", week, "-1")}, noLimit},
@@ -615,11 +620,62 @@ func TestRetentionOf(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for range 50 { // a map's order changes
-				if got := retentionOf(tc.configs, starts, oldest); !reflect.DeepEqual(got, tc.want) {
+				if got := retentionOf(tc.configs, starts, oldest, nil, noon); !reflect.DeepEqual(got, tc.want) {
 					t.Fatalf("got %+v, want %+v", got, tc.want)
 				}
 			}
 		})
+	}
+}
+
+// A broker cuts a log by size down to retention.bytes and no further, so a smaller log lost its records
+// to retention.ms. The log here starts above 0.
+func TestRetentionOfALogsSize(t *testing.T) {
+	const gib, unknown, week, age = 1 << 30, -1, 168 * time.Hour, 30 * time.Hour
+	for _, tc := range []struct {
+		name    string
+		size    int64
+		keep    time.Duration // retention.ms, 0 for no limit
+		age     time.Duration // the oldest record's
+		set     string        // a config that is true
+		cut     bool
+		guessed bool
+	}{
+		{"a byte below the limit", gib - 1, week, age, "", false, false},
+		{"empty before its new records", 0, week, age, "", false, false},
+		{"at the limit", gib, week, age, "", true, false},
+		{"over it", gib + 1, week, age, "", true, false},
+		{"not known", unknown, week, age, "", true, true},
+		// Retention by time takes such windows no later than the log's oldest record goes, so nothing is a guess.
+		{"not known, and as old as retention.ms", unknown, age, age, "", true, false},
+		{"not known, and without retention.ms", unknown, 0, age, "", true, false},
+		{"the same, and stamped later than now", unknown, 0, -time.Hour, "", true, false},
+		{"tiered: only the local part is known", 1, week, age, "remote.storage.enable", true, true},
+		{"tiered by Confluent", 1, week, age, "confluent.tier.enable", true, true},
+	} {
+		c := map[string]string{"cleanup.policy": "delete", "retention.ms": "-1", "retention.bytes": "1073741824",
+			"remote.storage.enable": "false", "confluent.tier.enable": "false"}
+		want := retention{known: true, bySize: true, guessed: tc.guessed}
+		at := noon.Add(-tc.age)
+		if tc.keep > 0 {
+			c["retention.ms"] = strconv.FormatInt(tc.keep.Milliseconds(), 10)
+			want.limited, want.keep = true, tc.keep
+		}
+		if tc.set != "" {
+			c[tc.set] = "true"
+		}
+		if tc.cut {
+			want.cut = []cut{{part{"orders", 3}, time.UnixMilli(at.UnixMilli())}}
+		}
+		sizes := map[part]int64{{"orders", 3}: tc.size, {"orders", 4}: 1} // orders[4] starts at 0
+		if tc.size == unknown {
+			delete(sizes, part{"orders", 3})
+		}
+		got := retentionOf(map[string]map[string]string{"orders": c}, kadm.ListedOffsets{"orders": {3: {Offset: 7}, 4: {Offset: 0}}},
+			kadm.ListedOffsets{"orders": {3: {Offset: 7, Timestamp: at.UnixMilli()}, 4: {Offset: 0, Timestamp: 0}}}, sizes, noon)
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: got %+v, want %+v", tc.name, got, want)
+		}
 	}
 }
 
@@ -802,6 +858,37 @@ The window is 2026-12-01T11:40:00Z to 2026-12-01T12:00:00Z: 120 records, 0.1/s o
 The rate from 2026-12-01T11:30:00Z to 2026-12-01T12:00:00Z is flat, so any busy 20 min would do. This is the newest one.
 Its busiest 5 min average 0.3/s. The median 20 min of that range average 0.3/s.
 Retention sets no limit on these topics.`},
+		{"flat, with a limit", picked(toNoon(100, 101, 99, 100, 100, 100), keepFor(168*time.Hour), nil), orders(399), `
+The window is 2026-12-01T11:40:00Z to 2026-12-01T12:00:00Z: 399 records, 0.3/s on average.
+The rate from 2026-12-01T11:30:00Z to 2026-12-01T12:00:00Z is flat, so any busy 20 min would do. This is the newest one that stays readable for 24 hours.
+Its busiest 5 min average 0.3/s. The median 20 min of that range average 0.3/s.
+Readable until about 2026-12-08T11:40:00Z, when retention reaches its start.`},
+		{"flat, and readable for 6 hours", picked(toNoon(slices.Repeat([]int64{100}, 12)...), keepFor(20*time.Hour), nil), orders(400), `
+The window is 2026-12-01T11:40:00Z to 2026-12-01T12:00:00Z: 400 records, 0.3/s on average.
+The rate from 2026-12-01T11:00:00Z to 2026-12-01T12:00:00Z is flat, so any busy 20 min would do. This is the newest one that stays readable for 6 hours.
+Its busiest 5 min average 0.3/s. The median 20 min of that range average 0.3/s.
+Readable until about 2026-12-02T07:40:00Z, when retention reaches its start.`},
+		{"flat, and all go soon", picked(toNoon(slices.Repeat([]int64{100}, 12)...), keepFor(5*time.Hour), nil), orders(400), `
+The window is 2026-12-01T11:40:00Z to 2026-12-01T12:00:00Z: 400 records, 0.3/s on average.
+The rate from 2026-12-01T11:00:00Z to 2026-12-01T12:00:00Z is flat, so any busy 20 min would do. This one lasts longest.
+Its busiest 5 min average 0.3/s. The median 20 min of that range average 0.3/s.
+Readable until about 2026-12-01T16:40:00Z, when retention reaches its start. A default run can take 5.7 hours: start it soon.`},
+		// The windows after 06:00 are as busy and newer, and they go sooner.
+		{"flat, and a partition was cut six hours ago", picked(toNoon(slices.Repeat([]int64{100}, 120)...),
+			retention{known: true, bySize: true, cut: []cut{{part{"orders", 3}, noon.Add(-6 * time.Hour)}}}, nil), orders(400), `
+The window is 2026-12-01T05:40:00Z to 2026-12-01T06:00:00Z: 400 records, 0.3/s on average.
+The rate from 2026-12-01T02:00:00Z to 2026-12-01T12:00:00Z is flat, so any busy 20 min would do. This is the newest one that stays readable for 24 hours.
+Its busiest 5 min average 0.3/s. The median 20 min of that range average 0.3/s.
+Retention sets no limit on this window yet: retention.bytes hasn't cut a partition that holds its records.
+The window lacks what 1 partition received, because retention has cut it: orders[3] goes back only to 2026-12-01T06:00:00Z.`},
+		{"retention.bytes hasn't cut anything yet", asked(2, retention{known: true, bySize: true}), aheadRanges(2), `
+The window you asked for is 2026-12-01T10:10:00Z to 2026-12-01T10:30:00Z: 480 records, 0.4/s on average.
+Retention sets no limit on this window yet: retention.bytes hasn't cut these topics.`},
+		{"nobody knows which limit cut a log", asked(2, retention{known: true, limited: true, keep: 168 * time.Hour, bySize: true, guessed: true,
+			cut: []cut{{part{"orders", 0}, boundary(0)}}}), aheadRanges(2), `
+The window you asked for is 2026-12-01T10:10:00Z to 2026-12-01T10:30:00Z: 480 records, 0.4/s on average.
+Readable until about 2026-12-01T12:10:00Z, when retention reaches its start. A default run can take 5.7 hours: start it soon.
+init can't tell whether retention.bytes or retention.ms took a log's first records: that needs DESCRIBE on the cluster, and with tiered storage it can't be told at all. If it was retention.ms, a window with records of that log may stay readable longer than init says.`},
 		{"a single record", asked(2, noLimit), replay.Ranges{"payments": {0: {Start: 5, End: 6}}, "orders": {0: {Start: 9, End: 9}}}, `
 The window you asked for is 2026-12-01T10:10:00Z to 2026-12-01T10:30:00Z: 1 record, under 0.1/s on average.
 "orders": 0 records; "payments": 1 record.

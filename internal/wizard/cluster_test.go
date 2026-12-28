@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"hash/crc32"
 	"io"
+	"maps"
 	"net"
 	"reflect"
 	"slices"
@@ -74,8 +75,8 @@ func TestGroupRights(t *testing.T) {
 
 // fakeBroker listens as a broker does, and gives its address. It answers ApiVersions, a SASL
 // handshake, and with answer whatever else it is asked: with nil it closes the connection. It wants
-// init's client ID.
-func fakeBroker(t *testing.T, answer func(kmsg.Request) kmsg.Response) (host string, port int32) {
+// init's client ID. listOffsets is the latest version of that request it knows, 7 when it isn't given.
+func fakeBroker(t *testing.T, answer func(kmsg.Request) kmsg.Response, listOffsets ...int16) (host string, port int32) {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -87,8 +88,8 @@ func fakeBroker(t *testing.T, answer func(kmsg.Request) kmsg.Response) (host str
 		case *kmsg.ApiVersionsRequest:
 			resp := req.ResponseKind().(*kmsg.ApiVersionsResponse)
 			for key, most := range map[kmsg.Key]int16{kmsg.ApiVersions: 4, kmsg.Metadata: 7, kmsg.SASLHandshake: 1, kmsg.SASLAuthenticate: 1,
-				kmsg.Fetch: 11, kmsg.FindCoordinator: 2, // later ones have tags in the answer's header, which answerOne doesn't write
-				kmsg.ListOffsets: 7, kmsg.OffsetForLeaderEpoch: 3, kmsg.DescribeGroups: 4, kmsg.DescribeConfigs: 3} {
+				kmsg.Fetch: 11, kmsg.FindCoordinator: 2, kmsg.DescribeLogDirs: 4,
+				kmsg.ListOffsets: append(listOffsets, 7)[0], kmsg.OffsetForLeaderEpoch: 3, kmsg.DescribeGroups: 4, kmsg.DescribeConfigs: 3} {
 				resp.ApiKeys = append(resp.ApiKeys, kmsg.ApiVersionsResponseApiKey{ApiKey: key.Int16(), MaxVersion: most})
 			}
 			return resp
@@ -141,7 +142,11 @@ func answerOne(t *testing.T, conn net.Conn, reply func(kmsg.Request) kmsg.Respon
 	if answer == nil {
 		return io.EOF
 	}
-	resp := answer.AppendTo(id[:4:4])
+	header := id[:4:4]
+	if answer.IsFlexible() && answer.Key() != kmsg.ApiVersions.Int16() {
+		header = append(header, 0) // no tags
+	}
+	resp := answer.AppendTo(header)
 	_, err := conn.Write(append(binary.BigEndian.AppendUint32(nil, uint32(len(resp))), resp...))
 	return err
 }
@@ -159,6 +164,70 @@ func metadata(brokers ...kmsg.MetadataResponseBroker) func(kmsg.Request) kmsg.Re
 				{Partition: 0, Leader: 1, Replicas: []int32{1}}}},
 		}
 		return resp
+	}
+}
+
+// A log's size is its largest replica's, on whichever broker that is. One that may not be asked leaves
+// its own out. Broker 3 has a replica of each log too, and is gone.
+func TestLogSizes(t *testing.T) {
+	logs := func(dir string, sizes ...int64) kmsg.DescribeLogDirsResponseDir {
+		d := kmsg.DescribeLogDirsResponseDir{Dir: dir, Topics: []kmsg.DescribeLogDirsResponseDirTopic{{Topic: "orders"}}}
+		for p, size := range sizes {
+			d.Topics[0].Partitions = append(d.Topics[0].Partitions, kmsg.DescribeLogDirsResponseDirTopicPartition{Partition: int32(p), Size: size})
+		}
+		return d
+	}
+	orders := func(sizes ...int64) map[part]int64 {
+		all := map[part]int64{}
+		for p, size := range sizes {
+			all[part{"orders", int32(p)}] = size
+		}
+		return all
+	}
+	for _, tc := range []struct {
+		name    string
+		refuses []int32
+		want    map[part]int64
+	}{
+		{"both answer", nil, orders(300, 900)},
+		{"one refuses", []int32{2}, orders(100, 900)},
+		{"both refuse", []int32{1, 2}, orders()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var asked atomic.Int32
+			first, second := kmsg.MetadataResponseBroker{NodeID: 1}, kmsg.MetadataResponseBroker{NodeID: 2}
+			answers := func(id int32, dirs ...kmsg.DescribeLogDirsResponseDir) func(kmsg.Request) kmsg.Response {
+				return func(req kmsg.Request) kmsg.Response {
+					ask, ok := req.(*kmsg.DescribeLogDirsRequest)
+					if !ok {
+						return metadata(first, second)(req)
+					}
+					if len(ask.Topics) != 1 || ask.Topics[0].Topic != "orders" || len(ask.Topics[0].Partitions) != 2 {
+						t.Errorf("asked for the logs of %+v, want orders' two only", ask.Topics)
+					}
+					asked.Add(1)
+					resp := ask.ResponseKind().(*kmsg.DescribeLogDirsResponse)
+					if slices.Contains(tc.refuses, id) {
+						resp.ErrorCode = kerr.ClusterAuthorizationFailed.Code
+						return resp
+					}
+					resp.Dirs = dirs
+					return resp
+				}
+			}
+			first.Host, first.Port = fakeBroker(t, answers(1, logs("/a", 100, 900), logs("/b", 40))) // on its way from /a to /b
+			second.Host, second.Port = fakeBroker(t, answers(2, logs("/a", 300, 200)))
+			c, err := dialTo(first.Host, first.Port, config.Security{Protocol: "PLAINTEXT"}, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.close()
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if got := c.sizes(ctx, "orders"); !maps.Equal(got, tc.want) || ctx.Err() != nil || asked.Load() != 2 {
+				t.Errorf("%v, %v, after %d questions; want %v after 2", got, ctx.Err(), asked.Load(), tc.want)
+			}
+		})
 	}
 }
 
