@@ -1594,9 +1594,9 @@ func TestLiveOnceReplaysTheWindowOnce(t *testing.T) {
 }
 
 // A source that loses part of the window between two steps (retention, or a delete) fails the
-// next step with an error that says so. franz-go's default resumes at the log's start, and
-// the step would replay what is left as if it were the whole window. The step before the
-// delete sends all of it.
+// next step with an error that says so. The loss is at a pass's start, so partition.lost gives
+// the same error without NoResetOffset; TestLiveStepFailsWhenTheSourceLosesRecordsMidPass
+// covers that option. The step before the delete sends all of it.
 func TestLiveStepFailsWhenTheSourceLosesTheWindow(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -1664,7 +1664,7 @@ func TestLiveStepFailsWhenTheSourceLosesRecordsMidPass(t *testing.T) {
 	rg := Range{Start: recs[0].Offset, End: recs[n-1].Offset + 1}
 	cut := rg.Start + n*3/4
 	r.rp.Ranges = Ranges{src: {1: rg}}
-	r.rp.Window = Schedule{From: r.rp.Window.From, Length: 3 * time.Second}
+	r.rp.Window = Schedule{From: r.rp.Window.From, Length: 30 * time.Second}
 	share := size(recs[0])
 	r.rp.readAheadBytes = 2 * share // one partition, two passes
 
@@ -1682,11 +1682,11 @@ func TestLiveStepFailsWhenTheSourceLosesRecordsMidPass(t *testing.T) {
 		got, _ := rs.Lookup(src, 1)
 		logStart, delErr = got.LowWatermark, err
 	}
-	err := r.rp.Step(ctx, 1, 3*time.Second) // returns once the forwarder and the sender are done
+	err := r.rp.Step(ctx, 1, 30*time.Second) // returns once the forwarder and the sender are done
 	sent, read := r.stats.Window(0, 1<<62).Sent, next-rg.Start
 	t.Logf("%s[1], range [%d, %d): the reader was at %d when the log's start moved to %d; the step sent %d of %d records and returned %v",
 		src, rg.Start, rg.End, next, logStart, sent, n, err)
-	if delErr != nil || logStart != cut || next <= rg.Start || next+batch > cut || cut >= rg.End {
+	if delErr != nil || logStart != cut || next <= rg.Start || next+batch >= cut || cut >= rg.End {
 		t.Fatalf("setup: the delete (error %v) moved the log's start to %d with the reader at %d of [%d, %d); want it at %d, over a batch of %d past the reader, which has read some records",
 			delErr, logStart, next, rg.Start, rg.End, cut, batch)
 	}
