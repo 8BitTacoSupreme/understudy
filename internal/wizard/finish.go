@@ -254,7 +254,7 @@ func (w *wizard) findPeak(ctx context.Context, l lookback, now time.Time) error 
 	var unchecked []string // what wasn't checked for records stamped ahead: the file says it too
 	if !searched {
 		if p, err = given(ctx, rs, l.start, now, keep, w.firstRecords); err != nil {
-			fmt.Fprintf(w.o.Err, "The window's first records can't be read (%v): init can't check for records stamped ahead.\n", err)
+			fmt.Fprintf(w.o.Err, "The window's first records can't be read: %v\n", err)
 			// Without the error's text, which a comment may not be able to hold.
 			unchecked = append(unchecked, "The window's first records couldn't be read, so init didn't check them for records stamped ahead.")
 		}
@@ -360,7 +360,7 @@ func (w *wizard) warnings(ctx context.Context, configs map[string]map[string]str
 	unseen := map[string]int64{} // records that a record stamped later than now hides from the search
 	if searched {
 		// The ends first: a record that comes in between the two calls isn't counted. The clock is read
-		// again, because a live topic's newest records are later than the now of the question.
+		// again, because a live topic's newest records are later than the now of the answer.
 		ends, err := w.offsets(ctx, w.sources, "log end offsets", w.c.ends)
 		if err != nil {
 			return nil, err

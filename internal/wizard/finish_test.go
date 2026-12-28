@@ -465,8 +465,7 @@ func TestSearchWarnings(t *testing.T) {
 	}
 }
 
-// Someone reads question 17 for ten minutes, or the search takes that long. The records that come in
-// meanwhile aren't stamped later than now.
+// The search takes ten minutes. The records that come in meanwhile aren't stamped later than now.
 func TestALiveTopicIsNotStampedAhead(t *testing.T) {
 	live := busyNight()
 	for p := range live {
@@ -558,7 +557,7 @@ func TestAGivenStart(t *testing.T) {
 	const line = "Its first record in orders[0] is stamped 2026-12-01T11:20:00Z, and the next older one 2026-12-01T10:50:05Z: " +
 		"the records behind it that are older than the window would all be sent at once. Check the start you gave."
 	// The error's text has a newline, which no comment in the file can hold.
-	const unchecked = "The window's first records can't be read (boom\nand more): init can't check for records stamped ahead.\n"
+	const unchecked = "The window's first records can't be read: boom\nand more\n"
 	const noted = "The window's first records couldn't be read, so init didn't check them for records stamped ahead."
 	log := aheadLog()
 	log[0][len(log[0])-1] = noon.Add(2 * time.Hour) // the search's warning, which nothing says here

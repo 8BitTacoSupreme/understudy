@@ -412,7 +412,7 @@ internal/wizard/finish.go	case last == 1:	case last == 1 && false:	./internal/wi
 internal/wizard/finish.go	case last > 1:	case last > 3:	./internal/wizard/	unit	-run ^TestSearchWarnings$
 internal/wizard/finish.go	w.o.Now().Add(slack)	w.o.Now().Add(slack - 10*time.Minute)	./internal/wizard/	unit	-run ^TestALiveTopicIsNotStampedAhead$
 internal/wizard/finish.go	if searched {\n\t\t// The ends first	if searched || true {\n\t\t// The ends first	./internal/wizard/	unit	-run ^TestAGivenStart$
-internal/wizard/finish.go	fmt.Fprintf(w.o.Err, "The window's first records can't be read (%v): init can't check for records stamped ahead.\\n", err)	return err	./internal/wizard/	unit	-run ^TestAGivenStart$
+internal/wizard/finish.go	fmt.Fprintf(w.o.Err, "The window's first records can't be read: %v\\n", err)	return err	./internal/wizard/	unit	-run ^TestAGivenStart$
 internal/wizard/finish.go	searched := l.start.IsZero()	searched := true	./internal/wizard/	unit	-run ^TestAGivenStart$
 internal/wizard/finish.go	if len(w.unread) > 0 {\n\t\tvar names	if false {\n\t\tvar names	./internal/wizard/	unit	-run ^TestWithoutREAD$
 internal/wizard/finish.go	strings.Join(names, " and ")	strings.Join(names, ", ")	./internal/wizard/	unit	-run ^TestWithoutREAD$
