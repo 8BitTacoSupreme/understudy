@@ -46,8 +46,8 @@ type shadowSetup struct {
 	p99Ms      float64 // thresholds.p99Ms (0: 1000)
 	timing     Timing  // zero: a 5 s warmup and a 20 s step
 	seed       uint64  // Options.Seed, the jitter seed (0: drawn)
-	// stragglers, on an idle source: a second after keep-up's first step starts, this many
-	// records are written round-robin, and then nothing more.
+	// stragglers, on an idle source: 3 s after keep-up's first step starts, this many records
+	// are written round-robin, and then nothing more.
 	stragglers int
 	// exporters are the JMX exporters (nil: localhost:9404); clusterID is the one id
 	// allowClusterIds holds ("": the all-in-one lab's), as in mirrorSetup.
@@ -257,9 +257,9 @@ func metadataMissing(resp *kmsg.MetadataResponse, err error, n int) string {
 	return ""
 }
 
-// feedStragglers waits for keep-up's first step to start, then a second more, so the tail's
-// call has listed its start offsets, and writes n records round-robin to src's parts
-// partitions. Nothing is written after them.
+// feedStragglers waits for keep-up's first step to start, then 3 s more, so the tail's call has
+// listed its start offsets, and writes n records round-robin to src's parts partitions. Nothing
+// is written after them.
 func feedStragglers(ctx context.Context, t *testing.T, cl *kgo.Client, src string, parts, n int, step0 <-chan struct{}) {
 	select {
 	case <-step0:
@@ -268,7 +268,7 @@ func feedStragglers(ctx context.Context, t *testing.T, cl *kgo.Client, src strin
 	}
 	began := time.Now()
 	select {
-	case <-time.After(time.Second):
+	case <-time.After(3 * time.Second):
 	case <-ctx.Done():
 		return
 	}
@@ -673,11 +673,12 @@ func TestLiveShadowUnmeasuredWindowIsInconclusive(t *testing.T) {
 }
 
 // RS-T6b, live: a step can pass on stragglers while nothing arrives in its window. An idle
-// topic gets 60 records once, a second into the step's warmup, under up to 5 s of jitter (the
+// topic gets 60 records once, 3 s into the step's 5 s warmup, under up to 5 s of jitter (the
 // whole warmup, the most FM5-1 allows), so some are due in the window though they arrived
-// before it. The 1x step passes with tail.arrived 0, so catch-up's rate (D10) is 0 and catch-up
-// is not run, for that reason. The baseline is 5 s so that a catch-up that does run (the
-// mutant) ends sooner.
+// before it: a delay of 2 to 3 s is enough, since the window counts whole seconds. Written 1 s
+// in, they needed 4 to 5 s, and about 1 run in 13 had none that long. The 1x step passes with
+// tail.arrived 0, so catch-up's rate (D10) is 0 and catch-up is not run, for that reason. The
+// baseline is 5 s so that a catch-up that does run (the mutant) ends sooner.
 func TestLiveShadowStragglersAloneLeaveCatchUpNotRun(t *testing.T) {
 	r, _ := liveShadow(t, shadowSetup{name: "it-shadow-straggle", idle: true, partitions: 3, multiples: "[1]", catchUp: true,
 		conditions: "    jitterMs: 5000\n", seed: 5252, stragglers: 60,
