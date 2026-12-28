@@ -1,0 +1,437 @@
+package wizard
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/twmb/franz-go/pkg/kadm"
+
+	"github.com/8BitTacoSupreme/understudy/internal/replay"
+	"github.com/8BitTacoSupreme/understudy/internal/run"
+)
+
+const (
+	windowLength = 20 * time.Minute // tests.keepUp.stepMinutes × the lowest multiple, at the defaults (R18)
+	slack        = time.Minute      // a stamp further out of line than this is out of line
+	maxPassed    = 20               // windows passed over for a record stamped ahead
+)
+
+// lookback is question 17's answer. One field is set.
+type lookback struct {
+	days       int
+	day, start time.Time
+}
+
+func parseLookback(s string, now time.Time) (lookback, error) {
+	if strings.Trim(s, "0123456789") == "" {
+		n, err := strconv.Atoi(s)
+		if err != nil || n < 1 || n > 31 {
+			return lookback{}, errors.New("days back must be 1 to 31")
+		}
+		return lookback{days: n}, nil
+	}
+	if day, err := time.Parse(time.DateOnly, s); err == nil {
+		if day.After(now) {
+			return lookback{}, errors.New("that day hasn't started yet")
+		}
+		return lookback{day: day}, nil
+	}
+	start, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return lookback{}, errors.New("must be a number of days, a day (2026-11-30) or a time (2026-11-30T21:00:00Z)")
+	}
+	if start.Add(windowLength).After(now) {
+		return lookback{}, errors.New("the 20 minutes from there end after now")
+	}
+	return lookback{start: start}, nil
+}
+
+// span is the range to search, both ends on the grid. oldest is each topic's oldest record.
+func (l lookback) span(oldest map[string]time.Time, now time.Time) (start, end time.Time, err error) {
+	up := func(t time.Time) time.Time { return t.Add(bucket - 1).Truncate(bucket) }
+	var history time.Time // of all the topics together: it starts where the latest topic's does
+	for _, t := range oldest {
+		if t.After(history) {
+			history = t
+		}
+	}
+	first, last := up(history), now.Truncate(bucket)
+	if first.Add(bucket).After(last) {
+		return start, end, tooNewError{history, first.Add(bucket)}
+	}
+	start, end = l.day, l.day.Add(24*time.Hour)
+	if l.days > 0 {
+		start, end = up(now.Add(-time.Duration(l.days)*24*time.Hour)), last
+	}
+	if start.Before(first) {
+		start = first
+	}
+	if end.After(last) {
+		end = last
+	}
+	if start.Add(bucket).After(end) {
+		return start, end, fmt.Errorf("no whole 5 minutes there: the chosen topics' history starts at %s, and it is now %s",
+			stamp(history), stamp(now))
+	}
+	return start, end, nil
+}
+
+// tooNewError says that there is no whole bucket at all yet.
+type tooNewError struct{ oldest, back time.Time }
+
+func (e tooNewError) Error() string {
+	return fmt.Sprintf("the chosen topics' history starts at %s: there is no whole 5 minutes yet. Come back after %s",
+		stamp(e.oldest), stamp(e.back))
+}
+
+// retention is how long a record stays readable, the lowest over the chosen partitions.
+type retention struct {
+	known   bool // every chosen topic's configs were read
+	limited bool
+	keep    time.Duration
+}
+
+// retentionOf reads the topics' configs, nil where they can't be read. starts is where each
+// partition's log starts, oldest its oldest record.
+func retentionOf(configs map[string]map[string]string, starts, oldest kadm.ListedOffsets, now time.Time) retention {
+	r := retention{known: true}
+	limit := func(keep time.Duration) {
+		if !r.limited || keep < r.keep {
+			r.limited, r.keep = true, keep
+		}
+	}
+	for topic, c := range configs {
+		if c == nil {
+			return retention{}
+		}
+		if !strings.Contains(c["cleanup.policy"], "delete") {
+			continue
+		}
+		// A Duration holds 292 years. More, such as the largest int64, is no limit.
+		const most = math.MaxInt64 / int64(time.Millisecond)
+		if ms, err := strconv.ParseInt(c["retention.ms"], 10, 64); err == nil && ms >= 0 && ms <= most {
+			limit(time.Duration(ms) * time.Millisecond)
+		}
+		if size, err := strconv.ParseInt(c["retention.bytes"], 10, 64); err != nil || size < 0 {
+			continue
+		}
+		for p, start := range starts[topic] {
+			// Records have gone from a log that starts above 0: the next go at about the oldest one's age.
+			if o, ok := oldest.Lookup(topic, p); ok && start.Offset > 0 && o.Timestamp >= 0 {
+				limit(now.Sub(time.UnixMilli(o.Timestamp)))
+			}
+		}
+	}
+	return r
+}
+
+// expiry is when a window that starts at from goes, zero without a limit, and its tier: 0 when it
+// stays readable for 24 hours, 1 for 6, else 2, too short for the longest default run (5.7).
+func (r retention) expiry(from, now time.Time) (until time.Time, tier int) {
+	if !r.limited {
+		return time.Time{}, 0
+	}
+	until = from.Add(r.keep)
+	switch left := until.Sub(now); {
+	case left < 6*time.Hour:
+		return until, 2
+	case left < 24*time.Hour:
+		return until, 1
+	}
+	return until, 0
+}
+
+// stamps are the times of the first two records in each range that has two.
+type stamps func(ctx context.Context, rs replay.Ranges) (map[part][2]time.Time, error)
+
+// passed is a window whose first record in part is stamped (at) ahead of the next (next). The
+// broker answers with that record for every time between the two, so the search counts what the
+// partition received between them in the bucket after at.
+type passed struct {
+	from     time.Time
+	part     part
+	at, next time.Time
+}
+
+// stampedAhead checks the window rs, which starts at from. nil: no partition starts it with a
+// record stamped ahead of the next, or firstTwo is nil (no READ, R2).
+func stampedAhead(ctx context.Context, firstTwo stamps, rs replay.Ranges, from time.Time) (*passed, error) {
+	if firstTwo == nil {
+		return nil, nil
+	}
+	two, err := firstTwo(ctx, rs)
+	if err != nil {
+		return nil, err
+	}
+	byName := func(a, b part) int { return cmp.Or(strings.Compare(a.topic, b.topic), cmp.Compare(a.p, b.p)) }
+	for _, tp := range slices.SortedFunc(maps.Keys(two), byName) { // the message is the same every time
+		if two[tp][1].Before(from.Add(-slack)) {
+			return &passed{from, tp, two[tp][0], two[tp][1]}, nil
+		}
+	}
+	return nil, nil
+}
+
+type bigger struct { // a busier window passed over because it expires sooner
+	from, until time.Time
+	records     int64
+}
+
+type peak struct {
+	from, to time.Time
+	searched [2]time.Time // zero: the user gave the start
+	records  int64        // in the window, as the search counted them
+	best     int64        // in the busiest window
+	busiest  int64        // in the window's busiest bucket
+	middle   [2]int64     // the two middle windows' records
+	flat     bool         // the rate is flat, and this is one of the busy windows
+	keep     retention
+	until    time.Time // zero without a limit
+	tier     int       // expiry's
+	ahead    []passed  // searched: the windows passed over. A given start: the window itself
+	bigger   *bigger
+}
+
+var errNoRecords = errors.New("the chosen topics hold no record there")
+
+func (g *grid) time(i int) time.Time { return g.start.Add(time.Duration(i) * bucket) }
+
+// counts is the records in each bucket, all partitions together.
+func (g *grid) counts() []int64 {
+	counts := make([]int64, len(g.at)-1)
+	for i := range counts {
+		for j := range g.parts {
+			counts[i] += g.at[i+1][j] - g.at[i][j]
+		}
+	}
+	return counts
+}
+
+// ranges is each partition's part of the n buckets from bucket i on.
+func (g *grid) ranges(i, n int) replay.Ranges {
+	rs := replay.Ranges{}
+	for j, p := range g.parts {
+		if rs[p.topic] == nil {
+			rs[p.topic] = map[int32]replay.Range{}
+		}
+		rs[p.topic][p.p] = replay.Range{Start: g.at[i][j], End: g.at[i+n][j]}
+	}
+	return rs
+}
+
+type candidate struct {
+	first   int // its first bucket
+	records int64
+}
+
+// windows is every run of n buckets.
+func windows(counts []int64, n int) []candidate {
+	var all []candidate
+	for i := range len(counts) - n + 1 {
+		c := candidate{first: i}
+		for _, records := range counts[i : i+n] {
+			c.records += records
+		}
+		all = append(all, c)
+	}
+	return all
+}
+
+// pick is the busiest window of the grid that lasts long enough and is a real one.
+func pick(ctx context.Context, g *grid, now time.Time, keep retention, firstTwo stamps) (*peak, error) {
+	counts := g.counts()
+	n := min(int(windowLength/bucket), len(counts)) // buckets in a window
+	all := windows(counts, n)
+	slices.SortFunc(all, func(a, b candidate) int { // the most records first, the newest of equals first
+		return cmp.Or(cmp.Compare(b.records, a.records), b.first-a.first)
+	})
+	best, m1, m2 := all[0].records, all[len(all)/2].records, all[(len(all)-1)/2].records
+	if best == 0 {
+		return nil, errNoRecords
+	}
+	flat := len(all) > 1 && best*20 < (m1+m2)*11 // the best is under 1.1 × the median
+	tier := func(c candidate) int {              // the lowest first
+		_, t := keep.expiry(g.time(c.first), now)
+		return t
+	}
+	busy := func(c candidate) bool { return flat && c.records*11 >= best*10 }
+	order := slices.Clone(all)
+	slices.SortStableFunc(order, func(a, b candidate) int {
+		ta, tb := tier(a), tier(b)
+		if ta != tb {
+			return ta - tb
+		}
+		switch {
+		case ta == 2 || busy(a) && busy(b): // in tier 2 the newest lasts longest
+			return b.first - a.first // the newest
+		case busy(a) != busy(b):
+			if busy(a) {
+				return -1
+			}
+			return 1
+		}
+		return 0 // all's order
+	})
+
+	p := &peak{searched: [2]time.Time{g.start, g.time(len(counts))}, best: best, middle: [2]int64{m1, m2}, keep: keep}
+	noneReal := func() error {
+		return fmt.Errorf("the %d busiest windows each start at a record stamped ahead of its neighbours: give the peak's start time instead", len(p.ahead))
+	}
+	odd := map[int]bool{} // windows that start at a record stamped ahead
+	check := func(c candidate) (bad bool, err error) {
+		if len(p.ahead) == maxPassed {
+			return false, noneReal()
+		}
+		a, err := stampedAhead(ctx, firstTwo, g.ranges(c.first, n), g.time(c.first))
+		if a == nil {
+			return false, err
+		}
+		odd[c.first] = true
+		p.ahead = append(p.ahead, *a)
+		return true, nil
+	}
+	var top *candidate // the busiest real window
+	for _, c := range all {
+		if c.records == 0 {
+			break // so are the rest
+		}
+		bad, err := check(c)
+		if err != nil {
+			return nil, err
+		}
+		if !bad {
+			top = &c
+			break
+		}
+	}
+	if top == nil {
+		return nil, noneReal()
+	}
+	var chosen *candidate
+	for _, c := range order {
+		if odd[c.first] || c.records*10 < top.records { // nearly empty: no peak, however long it lasts (R19)
+			continue
+		}
+		if c.first != top.first { // top is checked already
+			if bad, err := check(c); err != nil {
+				return nil, err
+			} else if bad {
+				continue
+			}
+		}
+		chosen = &c // at the latest top itself, so never nil
+		break
+	}
+
+	p.from, p.to, p.records = g.time(chosen.first), g.time(chosen.first+n), chosen.records
+	p.busiest = slices.Max(counts[chosen.first : chosen.first+n])
+	p.until, p.tier = keep.expiry(p.from, now)
+	p.flat = busy(*chosen) // a quiet window can be taken when every busy one goes soon
+	if !p.flat && top.records > chosen.records {
+		p.bigger = &bigger{from: g.time(top.first), records: top.records}
+		p.bigger.until, _ = keep.expiry(p.bigger.from, now)
+	}
+	return p, nil
+}
+
+// given is the window the user gave the start of (R4): not searched, checked as pick checks one.
+// The peak is good with an error too: the error is stampedAhead's, and the check wasn't made.
+func given(ctx context.Context, rs replay.Ranges, from, now time.Time, keep retention, firstTwo stamps) (*peak, error) {
+	p := &peak{from: from, to: from.Add(windowLength), keep: keep}
+	p.until, p.tier = keep.expiry(from, now)
+	ahead, err := stampedAhead(ctx, firstTwo, rs, from)
+	if ahead != nil {
+		p.ahead = []passed{*ahead}
+	}
+	return p, err
+}
+
+// rate is records over d: "0.3/s", "under 0.1/s", "1,234/s".
+func rate(records float64, d time.Duration) string {
+	r := records / d.Seconds()
+	switch {
+	case r < 0.05:
+		return "under 0.1/s"
+	case r >= 999.95: // one decimal would make it 1000.0
+		return run.Thousands(int64(math.Round(r))) + "/s"
+	}
+	return fmt.Sprintf("%.1f/s", r)
+}
+
+// lines say the window, on the screen and as comments in the file. rs is what the run will replay.
+func (p *peak) lines(rs replay.Ranges) []string {
+	var out []string
+	add := func(format string, args ...any) { out = append(out, fmt.Sprintf(format, args...)) }
+	length := p.to.Sub(p.from)
+	span := run.Span(length)
+	asked := p.searched[0].IsZero() // the user gave the start
+
+	what := "The window"
+	if asked {
+		what = "The window you asked for"
+	}
+	add("%s is %s to %s: %s records, %s on average.", what, stamp(p.from), stamp(p.to),
+		run.Thousands(rs.Offsets()), rate(float64(rs.Offsets()), length))
+	if len(rs) > 1 {
+		var each []string
+		for _, topic := range slices.Sorted(maps.Keys(rs)) {
+			each = append(each, fmt.Sprintf("%q: %s records", topic, run.Thousands(replay.Ranges{topic: rs[topic]}.Offsets())))
+		}
+		add("%s.", strings.Join(each, "; "))
+	}
+
+	if !asked {
+		searched := stamp(p.searched[0]) + " to " + stamp(p.searched[1])
+		why := fmt.Sprintf("It is the busiest %s from %s", span, searched)
+		switch {
+		case p.flat:
+			why = fmt.Sprintf("The rate from %s is flat, so any busy %s would do. This is the newest one", searched, span)
+		case p.records == p.best || !p.keep.limited: // no window counted more, or each that did is in ahead
+		case p.tier == 2:
+			why = fmt.Sprintf("No %s from %s with a tenth of the busiest one's records stays readable for 6 hours. This is the newest one", span, searched)
+		case p.tier == 1:
+			why += " that stays readable for 6 hours"
+		default:
+			why += " that stays readable for 24 hours"
+		}
+		if len(p.ahead) > 0 {
+			why += ", apart from what is passed over below"
+		}
+		add("%s.", why)
+		add("Its busiest 5 min average %s. The median %s of that range average %s.", rate(float64(p.busiest), bucket),
+			span, rate(float64(p.middle[0]+p.middle[1])/2, length))
+	}
+
+	switch {
+	case !p.keep.known:
+		add("How long it stays readable is unknown: the topics' configs can't be read.")
+	case !p.keep.limited:
+		add("Retention sets no limit on these topics.")
+	case p.tier == 2:
+		add("Readable until about %s, when retention reaches its start. A default run can take 5.7 hours: start it soon.", stamp(p.until))
+	default:
+		add("Readable until about %s, when retention reaches its start.", stamp(p.until))
+	}
+	if b := p.bigger; b != nil {
+		add("Passed over, because it goes sooner (about %s): the %s from %s, %s records, %s on average.", stamp(b.until),
+			span, stamp(b.from), run.Thousands(b.records), rate(float64(b.records), length))
+	}
+	for _, a := range p.ahead {
+		if asked {
+			add("Its first record in %s is stamped %s, and the next %s: the records behind it that are older than the window would all be sent at once. Check the start you gave.",
+				a.part, stamp(a.at), stamp(a.next))
+			continue
+		}
+		add("Passed over: the %s from %s, because %s starts it with a record stamped %s, and the next is stamped %s: the search can't see that partition's traffic between the two.",
+			span, stamp(a.from), a.part, stamp(a.at), stamp(a.next))
+	}
+	return out
+}

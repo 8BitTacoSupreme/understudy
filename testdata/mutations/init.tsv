@@ -63,3 +63,88 @@ internal/wizard/endpoints.go	wg.Go(func() {	func(f func()) { f() }(func() {	./in
 internal/wizard/endpoints.go	const probeTimeout = 4 * time.Second	const probeTimeout = 40 * time.Second	./internal/wizard/	unit	-run ^TestProbeGivesUp$
 internal/wizard/names.go	offsets|status|configs	offsets|status	./internal/wizard/	unit	-run ^TestMirrorMakerNames$
 internal/wizard/mirrors.go	`^[A-Z_]+$`	`.`	./internal/wizard/	unit	-run ^TestMirrorListRefuses$
+
+# Task 3: the search.
+internal/wizard/peak.go	cmp.Compare(b.records, a.records), b.first-a.first	cmp.Compare(b.records, a.records), a.first-b.first	./internal/wizard/	unit	-run ^TestPick$
+internal/wizard/peak.go	flat := len(all) > 1 &&	flat := len(all) > 0 &&	./internal/wizard/	unit	-run ^TestPick$
+internal/wizard/peak.go	best*20 < (m1+m2)*11	best*20 <= (m1+m2)*11	./internal/wizard/	unit	-run ^TestPick$
+internal/wizard/peak.go	c.records*11 >= best*10	c.records >= 0	./internal/wizard/	unit	-run ^TestPick$
+internal/wizard/peak.go	if best == 0 {	if best < 0 {	./internal/wizard/	unit	-run ^TestPick$
+internal/wizard/peak.go	all[len(all)/2].records	all[(len(all)-1)/2].records	./internal/wizard/	unit	-run ^TestPick$
+internal/wizard/peak.go	all[(len(all)-1)/2].records	all[len(all)/2].records	./internal/wizard/	unit	-run ^TestPick$
+internal/wizard/peak.go	g.time(chosen.first+n), chosen.records	g.time(chosen.first+4), chosen.records	./internal/wizard/	unit	-run ^TestPick$
+internal/wizard/peak.go	counts[i] += g.at[i+1][j]	counts[i] = g.at[i+1][j]	./internal/wizard/	unit	-run ^TestPickCountsEveryPartition$
+internal/wizard/peak.go	if rs[p.topic] == nil {	if true {	./internal/wizard/	unit	-run ^TestPickCountsEveryPartition$
+internal/wizard/peak.go	End: g.at[i+n][j]	End: g.at[i+1][j]	./internal/wizard/	unit	-run ^TestPickCountsEveryPartition$
+internal/wizard/peak.go	left < 24*time.Hour	left < 2*time.Hour	./internal/wizard/	unit	-run ^TestPickAndExpiry$
+internal/wizard/peak.go	left < 6*time.Hour	left < time.Hour	./internal/wizard/	unit	-run ^TestPickAndExpiry$
+internal/wizard/peak.go	case ta == 2 ||	case ta == 9 ||	./internal/wizard/	unit	-run ^TestPickAndExpiry$
+internal/wizard/peak.go	if !p.flat && top.records	if !flat && top.records	./internal/wizard/	unit	-run ^TestPickAndExpiry$
+internal/wizard/peak.go	top.records > chosen.records	top.records >= chosen.records	./internal/wizard/	unit	-run ^TestPickAndExpiry$
+internal/wizard/peak.go	c.records*10 < top.records {	c.records*10 < top.records && false {	./internal/wizard/	unit	-run ^TestPickAndExpiry$
+internal/wizard/peak.go	if c.first != top.first {	if true {	./internal/wizard/	unit	-run ^TestPickAndExpiry$
+internal/wizard/peak.go	from.Add(-slack)	from.Add(-time.Hour)	./internal/wizard/	unit	-run ^TestPickPassesOverARecordStampedAhead$
+internal/wizard/peak.go	from.Add(-slack)	from.Add(slack)	./internal/wizard/	unit	-run ^TestPickPassesOverARecordStampedAhead$
+internal/wizard/peak.go	if odd[c.first] ||	if false ||	./internal/wizard/	unit	-run ^TestPickPassesOverARecordStampedAhead$
+internal/wizard/peak.go	strings.Compare(a.topic, b.topic)	strings.Compare(b.topic, a.topic)	./internal/wizard/	unit	-run ^TestStampedAheadNamesTheFirstPartition$
+internal/wizard/peak.go	cmp.Compare(a.p, b.p)	cmp.Compare(b.p, a.p)	./internal/wizard/	unit	-run ^TestStampedAheadNamesTheFirstPartition$
+internal/wizard/peak.go	if !bad {\n\t\t\ttop	if !bad || true {\n\t\t\ttop	./internal/wizard/	unit	-run ^TestPickNamesABiggerWindowOnlyIfItIsReal$
+internal/wizard/peak.go	maxPassed    = 20	maxPassed    = 21	./internal/wizard/	unit	-run ^TestPickGivesUpAfterTwenty$
+internal/wizard/peak.go	if c.records == 0 {	if c.records < 0 {	./internal/wizard/	unit	-run ^TestPickTakesNoEmptyWindow$
+internal/wizard/peak.go	bad, err := check(c)\n\t\tif err != nil {	bad, err := check(c)\n\t\tif err != nil && false {	./internal/wizard/	unit	-run ^TestPickStopsWhenACheckFails$
+internal/wizard/peak.go	bad, err := check(c); err != nil {	bad, err := check(c); err != nil && false {	./internal/wizard/	unit	-run ^TestPickStopsWhenACheckFails$
+internal/wizard/peak.go	if ahead != nil {	if ahead != nil && false {	./internal/wizard/	unit	-run ^TestGiven$
+internal/wizard/peak.go	return p, err\n	return p, errors.Unwrap(err)\n	./internal/wizard/	unit	-run ^TestGiven$
+internal/wizard/peak.go	to: from.Add(windowLength)	to: from.Add(2 * windowLength)	./internal/wizard/	unit	-run ^TestGiven$
+internal/wizard/peak.go	p.until, p.tier = keep.expiry(from, now)	p.until, p.tier = keep.expiry(now, now)	./internal/wizard/	unit	-run ^TestGiven$
+internal/wizard/peak.go	keep < r.keep	keep > r.keep	./internal/wizard/	unit	-run ^TestRetentionOf$
+internal/wizard/peak.go	if c == nil {	if c == nil && false {	./internal/wizard/	unit	-run ^TestRetentionOf$
+internal/wizard/peak.go	if !strings.Contains(c["cleanup.policy"], "delete") {	if c["cleanup.policy"] != "delete" {	./internal/wizard/	unit	-run ^TestRetentionOf$
+internal/wizard/peak.go	if !strings.Contains(c["cleanup.policy"], "delete") {	if false {	./internal/wizard/	unit	-run ^TestRetentionOf$
+internal/wizard/peak.go	ms >= 0 &&	ms >= -1 &&	./internal/wizard/	unit	-run ^TestRetentionOf$
+internal/wizard/peak.go	&& ms <= most {	&& most > 0 {	./internal/wizard/	unit	-run ^TestRetentionOf$
+internal/wizard/peak.go	err != nil || size < 0 {	err != nil || size < -1 {	./internal/wizard/	unit	-run ^TestRetentionOf$
+internal/wizard/peak.go	start.Offset > 0	start.Offset >= 0	./internal/wizard/	unit	-run ^TestRetentionOf$
+internal/wizard/peak.go	 && o.Timestamp >= 0 {	 {	./internal/wizard/	unit	-run ^TestRetentionOf$
+internal/wizard/peak.go	n < 1 || n > 31	n < 0 || n > 31	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	n < 1 || n > 31	n < 1 || n > 32	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	if day.After(now) {	if day.After(now) && false {	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	if start.Add(windowLength).After(now) {	if start.After(now) {	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	if start.Add(windowLength).After(now) {	if !start.Add(windowLength).Before(now) {	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	t.Add(bucket - 1).Truncate(bucket)	t.Add(bucket).Truncate(bucket)	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	t.Add(bucket - 1).Truncate(bucket)	t.Truncate(bucket)	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	if t.After(history) {	if history.IsZero() || t.Before(history) {	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	if first.Add(bucket).After(last) {	if first.After(last) {	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	if first.Add(bucket).After(last) {	if !first.Add(bucket).Before(last) {	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	tooNewError{history, first.Add(bucket)}	tooNewError{history, first}	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	if l.days > 0 {	if l.days > 1 {	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	if start.Before(first) {	if start.Before(first) && false {	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	if end.After(last) {	if end.After(last) && false {	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	if start.Add(bucket).After(end) {	if start.Add(bucket).After(end) && false {	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	if start.Add(bucket).After(end) {	if !start.Add(bucket).Before(end) {	./internal/wizard/	unit	-run ^TestLookback$
+internal/wizard/peak.go	what, stamp(p.from), stamp(p.to),	what, stamp(p.to), stamp(p.to),	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	run.Thousands(rs.Offsets()), rate(	run.Thousands(p.records), rate(	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	what = "The window you asked for"	what = "The window"	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	if len(rs) > 1 {	if len(rs) > 2 {	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	replay.Ranges{topic: rs[topic]}.Offsets()	rs.Offsets()	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	if !asked {	if true {	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case p.flat:	case p.flat && false:	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case p.records == p.best || !p.keep.limited:	case !p.keep.limited:	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case p.records == p.best || !p.keep.limited:	case p.records == p.best:	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case p.tier == 2:\n\t\t\twhy	case p.tier == 9:\n\t\t\twhy	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case p.tier == 1:	case p.tier == 9:	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	why += " that stays readable for 24 hours"	why += ""	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	if len(p.ahead) > 0 {	if len(p.ahead) > 9 {	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	slices.Max(counts[chosen.first : chosen.first+n])	slices.Max(counts)	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	g.time(len(counts))}	g.time(n)}	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	rate(float64(p.busiest), bucket)	rate(float64(p.busiest), length)	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	float64(p.middle[0]+p.middle[1])/2	float64(p.middle[0]+p.middle[1])/1	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case !p.keep.known:	case !p.keep.known && false:	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case !p.keep.limited:	case !p.keep.limited && false:	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case p.tier == 2:\n\t\tadd	case p.tier == 9:\n\t\tadd	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	if b := p.bigger; b != nil {	if b := p.bigger; b != nil && false {	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	stamp(b.until),	stamp(b.from),	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	if asked {\n\t\t\tadd(	if asked && false {\n\t\t\tadd(	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	span, stamp(a.from), a.part	span, stamp(a.at), a.part	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case r < 0.05:	case r < 0:	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	case r >= 999.95:	case r >= 1000:	./internal/wizard/	unit	-run ^TestPeakLines$
