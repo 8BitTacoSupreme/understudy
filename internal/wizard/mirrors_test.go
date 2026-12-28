@@ -3,6 +3,7 @@ package wizard
 import (
 	"cmp"
 	"context"
+	"crypto/tls"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -156,6 +157,44 @@ func TestMirrorListNeverRepeatsThePassword(t *testing.T) {
 	hc.Timeout = 100 * time.Millisecond
 	if l, err := mirrorList(context.Background(), hc, srv.URL, "MkU3", "init", password); l != nil || !strings.Contains(message(err), "Client.Timeout exceeded") {
 		t.Errorf("no answer in time: %+v, %v; want the timeout", l, err)
+	}
+}
+
+// A connection that fails, or ends without an answer, quotes nothing, so init says which it was. With
+// TLS 1.3 a server's demand for a client certificate comes after the request, so after the password.
+func TestMirrorListSaysWhyItGotNoAnswer(t *testing.T) {
+	closes := serve(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		conn.Close()
+	}))
+	for _, user := range []string{"", "init"} {
+		if l, err := list(t, closes.URL, user, "s3cret-7a"); l != nil || !errors.Is(err, io.EOF) {
+			t.Errorf("closed without an answer, user %q: %+v, %v; want EOF", user, l, err)
+		}
+	}
+
+	wants := httptest.NewUnstartedServer(answer(mirrorBody("null")))
+	wants.TLS = &tls.Config{ClientAuth: tls.RequireAnyClientCert, MinVersion: tls.VersionTLS13}
+	wants.Config.ErrorLog = log.New(io.Discard, "", 0)
+	wants.StartTLS()
+	t.Cleanup(wants.Close)
+	ca := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: wants.Certificate().Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	hc, err := restClient(ca)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, user := range []string{"", "init"} {
+		l, err := mirrorList(context.Background(), hc, wants.URL, "MkU3", user, "s3cret-7a")
+		if l != nil || !strings.Contains(message(err), "tls: certificate required") {
+			t.Errorf("a client certificate wanted, user %q: %+v, %v; want the server's alert", user, l, err)
+		}
 	}
 }
 

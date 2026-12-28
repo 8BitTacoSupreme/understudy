@@ -139,6 +139,10 @@ func TestLiveInitReadsACluster(t *testing.T) {
 	if ops, err := c.rights(ctx, name+"-none"); err == nil {
 		t.Errorf("rights to a topic that doesn't exist: %v, want an error", ops)
 	}
+	// Without the error, the file would say that retention sets no limit, when nobody knows.
+	if configs, err := c.configs(ctx, name+"-none"); err == nil {
+		t.Errorf("configs of a topic that doesn't exist: %d values, want an error", len(configs))
+	}
 	again, err := dial(ctx, connection{bootstrap: os.Getenv("UNDERSTUDY_IT_BOOTSTRAP"), protocol: "PLAINTEXT"}.cluster(), os.Getenv)
 	if err != nil {
 		t.Fatal(err)

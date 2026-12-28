@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
@@ -72,8 +73,10 @@ func mirrorList(ctx context.Context, hc *http.Client, base, clusterID, user, pas
 		req = req.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{WroteHeaders: func() { sent.Store(true) }}))
 	}
 	// net/http's errors quote a wrong answer, and a server can put the password it was sent in there.
+	// A failed connection, such as a TLS alert, and one that ends without an answer quote nothing.
 	unquoted := func(err error) error {
-		if !sent.Load() || os.IsTimeout(err) || errors.Is(err, io.ErrUnexpectedEOF) {
+		_, failed := errors.AsType[*net.OpError](err)
+		if !sent.Load() || os.IsTimeout(err) || failed || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 			return err
 		}
 		return errNotAList

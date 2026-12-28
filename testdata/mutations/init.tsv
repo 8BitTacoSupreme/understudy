@@ -333,3 +333,9 @@ internal/wizard/cluster.go	md.Topics[topic].AuthorizedOperations, md.Topics[topi
 internal/wizard/cluster.go	if r.Start >= r.End {	if false {	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsTheFirstRecords$
 internal/wizard/cluster.go	kgo.ConsumeResetOffset(kgo.NoResetOffset())	kgo.ConsumeResetOffset(kgo.NewOffset().AtStart())	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsTheFirstRecords$
 internal/wizard/peak.go	fewRecords   = 100 	fewRecords   = 99 	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsTheFirstRecords$
+internal/wizard/mirrors.go	|| failed ||	|| failed && false ||	./internal/wizard/	unit	-run ^TestMirrorListSaysWhyItGotNoAnswer$
+internal/wizard/mirrors.go	errors.Is(err, io.EOF) ||	false ||	./internal/wizard/	unit	-run ^TestMirrorListSaysWhyItGotNoAnswer$
+internal/wizard/cluster.go	if err = errors.Join(err, rc.Err); err != nil {	if err != nil {	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsACluster$
+internal/wizard/cluster.go	return nil, fmt.Errorf("%s: no answer in %d s", doing, int(readTimeout.Seconds()))	return f.first, nil	./internal/wizard/	unit	-run ^TestReadFirstRunsOutOfTime$
+internal/wizard/cluster.go	return fmt.Errorf("%s%w", before, code)	return fmt.Errorf("%s%w", before[:0], code)	./internal/wizard/	unit	-run ^(TestPLAINErrorsSayWhereTheyFailed|TestDialNeverRepeatsThePassword)$
+internal/wizard/cluster.go	if !found {	if !found && false {	./internal/wizard/	unit	-run ^TestWithoutMessage$

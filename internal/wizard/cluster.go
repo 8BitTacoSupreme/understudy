@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kadm"
@@ -54,11 +55,11 @@ func dial(ctx context.Context, cl *config.Cluster, getenv func(string) string) (
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", cl.Bootstrap, err)
 	}
-	// PLAIN sends the password, and a broker can put it in its own message. Only its code is shown then.
+	// PLAIN sends the password, and a broker can put it in its own message, which is dropped then.
 	// Every function of cluster needs this: any call can log in again, as after an idle connection.
 	unquoted := func(err error) error {
-		if code, ok := errors.AsType[*kerr.Error](err); ok && cl.Security.SASL != nil && cl.Security.SASL.Mechanism == "PLAIN" {
-			return code
+		if cl.Security.SASL != nil && cl.Security.SASL.Mechanism == "PLAIN" {
+			return withoutMessage(err)
 		}
 		return err
 	}
@@ -147,6 +148,21 @@ func dial(ctx context.Context, cl *config.Cluster, getenv func(string) string) (
 		return rs, notes, unquoted(err)
 	}
 	return c, nil
+}
+
+// withoutMessage is err without what a broker said. kgo writes the broker's message after the code's
+// text, so what stands before it, the step that failed, is kept. An error without that text could
+// hold the message anywhere, and only its code is left.
+func withoutMessage(err error) error {
+	code, ok := errors.AsType[*kerr.Error](err)
+	if !ok {
+		return err
+	}
+	before, _, found := strings.Cut(err.Error(), code.Error())
+	if !found {
+		return code
+	}
+	return fmt.Errorf("%s%w", before, code)
 }
 
 // mayUseGroups is what DescribeGroups' error says: false without an error is "not authorized". A

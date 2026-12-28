@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"hash/crc32"
 	"io"
 	"net"
@@ -193,7 +194,7 @@ func TestDialNeverRepeatsThePassword(t *testing.T) {
 		want := address(host, port) + ": " + tc.want
 		if tc.second {
 			third := kmsg.MetadataResponseBroker{NodeID: 3, Host: host, Port: port}
-			want = "broker 3 (" + address(host, port) + ") didn't answer: " + tc.want
+			want = "broker 3 (" + address(host, port) + ") didn't answer: ApiVersions to broker 3: " + tc.want
 			host, port = fakeBroker(t, func(req kmsg.Request) kmsg.Response {
 				if auth, ok := req.(*kmsg.SASLAuthenticateRequest); ok {
 					return auth.ResponseKind()
@@ -292,6 +293,80 @@ func TestLaterCallsNeverRepeatThePassword(t *testing.T) {
 				t.Errorf("%v, want %v", err, kerr.SaslAuthenticationFailed)
 			}
 		})
+	}
+}
+
+// With PLAIN, an error that has nothing to do with the login still says what failed, and where.
+func TestPLAINErrorsSayWhereTheyFailed(t *testing.T) {
+	self := kmsg.MetadataResponseBroker{NodeID: 1}
+	host, port := fakeBroker(t, func(req kmsg.Request) kmsg.Response {
+		switch req := req.(type) {
+		case *kmsg.SASLAuthenticateRequest:
+			return req.ResponseKind()
+		case *kmsg.FetchRequest:
+			p := kmsg.NewFetchResponseTopicPartition()
+			p.ErrorCode = kerr.OffsetOutOfRange.Code
+			resp := req.ResponseKind().(*kmsg.FetchResponse)
+			resp.Topics = []kmsg.FetchResponseTopic{{Topic: "orders", Partitions: []kmsg.FetchResponseTopicPartition{p}}}
+			return resp
+		}
+		return metadata(self)(req)
+	})
+	self.Host, self.Port = host, port
+	sec := config.Security{Protocol: "SASL_PLAINTEXT", SASL: &config.SASL{Mechanism: "PLAIN", Username: "understudy", PasswordEnv: "IT_PW"}}
+	c, err := dialTo(host, port, sec, "s3cret-9f")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.close()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	_, err = c.firstRecords(ctx, replay.Ranges{"orders": {0: {Start: 0, End: 5}}})
+	want := "reading the first records of the window: orders[0]: " + kerr.OffsetOutOfRange.Error()
+	if message(err) != want || !errors.Is(err, kerr.OffsetOutOfRange) {
+		t.Errorf("%v, want %q", err, want)
+	}
+}
+
+// ownText is an error that wraps another and says it in words of its own.
+type ownText struct {
+	text string
+	err  error
+}
+
+func (e ownText) Error() string { return e.text }
+func (e ownText) Unwrap() error { return e.err }
+
+// A broker's message follows its code's text. Without that text there is no telling where the
+// message is, so only the code is left.
+func TestWithoutMessage(t *testing.T) {
+	const password = "s3cret-9f"
+	code := kerr.SaslAuthenticationFailed
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"a text of its own", ownText{"locked: " + password, code}, code.Error()},
+		{"the message holds the code's text", fmt.Errorf("a step: %w: %s: %s", code, code.Error(), password), "a step: " + code.Error()},
+		{"not from a broker", io.ErrClosedPipe, io.ErrClosedPipe.Error()},
+	} {
+		got := withoutMessage(tc.err)
+		if strings.Contains(message(got), password) {
+			t.Errorf("%s: the password is in the error", tc.name)
+		} else if message(got) != tc.want || !errors.Is(got, errors.Unwrap(tc.err)) && !errors.Is(got, tc.err) {
+			t.Errorf("%s: %v, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// A window that was only partly read is no window.
+func TestReadFirstRunsOutOfTime(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	first, err := readFirst(ctx, []kgo.Opt{kgo.SeedBrokers("127.0.0.1:1")}, replay.Ranges{"orders": {0: {Start: 0, End: 5}}})
+	if want := "reading the first records of the window: no answer in 20 s"; first != nil || message(err) != want {
+		t.Errorf("%v, %v; want %q", first, err, want)
 	}
 }
 
