@@ -62,7 +62,7 @@ func brokerLossCheck(c brokerLossPre) (status, detail string) {
 		if c.NoLadder {
 			d := "keep-up is off, so only broker-loss would send traffic, and a run can't do it: " + r
 			if c.NoLoss {
-				d += "; to check no-loss there, name it without broker-loss: keep-up's ladder comes with it"
+				d += "; to check no-loss there, on a run, name it without broker-loss: keep-up's ladder comes with it"
 			}
 			return "fail", d
 		}

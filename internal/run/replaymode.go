@@ -416,7 +416,7 @@ func (e *engine) mirror(ctx context.Context) {
 	)
 }
 
-// noLadderNote is the run's first note when there was no ladder and broker-loss's baseline
+// noLadderNote is the run's note on its load when there was no ladder and broker-loss's baseline
 // minute was measured.
 const noLadderNote = "There was no keep-up ladder: Understudy replayed the window at 1× its recorded rate, from its start and looped, until broker-loss was over. This report's measured window is the minute after the warmup: the run asks for the restart only if that minute passes the checks keep-up makes of a step. Where the Broker loss section has a table, its baseline and peak are the worst single second's p99, so they differ from the whole minute's p99. E2E is send to read, matched by partition and offset on Understudy's own clock (ADR-0004), so it includes the producer's linger and batching."
 

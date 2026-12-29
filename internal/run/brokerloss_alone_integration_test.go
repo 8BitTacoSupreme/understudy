@@ -209,6 +209,12 @@ func TestLab3BrokerLossAndNoLoss(t *testing.T) {
 	if cs := checksNamed(r, "tests"); len(cs) != 1 || cs[0].Status != "pass" || cs[0].Detail != "tests on: broker-loss, no-loss" {
 		t.Errorf("preflight's tests check is %+v, want one pass: tests on: broker-loss, no-loss", cs)
 	}
+	// Without a ladder too, preflight checks that the target holds still, and the judged minute.
+	for _, name := range []string{"no-loss target", "baseline"} {
+		if cs := checksNamed(r, name); len(cs) != 1 || cs[0].Status != "pass" {
+			t.Errorf("preflight's %s check is %+v, want one pass", name, cs)
+		}
+	}
 	rebuildCheck(t, r)
 }
 

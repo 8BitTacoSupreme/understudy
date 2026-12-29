@@ -86,8 +86,8 @@ func (e *engine) checkTargetStill(ctx context.Context, adm *kadm.Client) error {
 // noLossCover is what no-loss's verdict says of the traffic it counted. The zero value is a run
 // with a ladder: nothing more to say.
 type noLossCover struct {
-	clause  string // follows the verdict's count
-	noEvent bool   // nothing was acked around a broker loss, so no-loss can't pass
+	clause string // follows the verdict's count
+	reason string // why no-loss can't pass: nothing was acked around a broker loss
 }
 
 // noLossCovers is what no-loss counts in r, once broker-loss is over. Without a ladder only
@@ -99,9 +99,10 @@ func noLossCovers(r *Result) noLossCover {
 	case r.KeepUp != nil:
 		return noLossCover{}
 	case bl.Status == "not run": // first: a broker may have left all the same
-		return noLossCover{clause: " at 1× traffic only; broker-loss didn't run", noEvent: true}
+		return noLossCover{clause: " at 1× traffic only; broker-loss didn't run", reason: "no broker loss was checked"}
 	case bl.Sends.Acked == 0:
-		return noLossCover{clause: fmt.Sprintf(" at 1× traffic only, none of them after broker %d left", *bl.LeftBroker), noEvent: true}
+		return noLossCover{clause: fmt.Sprintf(" at 1× traffic only, none of them after broker %d left", *bl.LeftBroker),
+			reason: fmt.Sprintf("no record was acked after broker %d left", *bl.LeftBroker)}
 	}
 	return noLossCover{clause: fmt.Sprintf(" at 1× traffic only, %d of them after broker %d left", bl.Sends.Acked, *bl.LeftBroker)}
 }
@@ -173,8 +174,8 @@ func newNoLoss(l replay.Ledger, failed, pastEnd int64, bound time.Duration, drai
 		c.clause += "; " + counted + " counted"
 	}
 	var why []string
-	if c.noEvent {
-		why = append(why, "no broker loss was checked")
+	if c.reason != "" {
+		why = append(why, c.reason)
 	}
 	if n.Foreign > 0 && len(unknown) > 0 {
 		why = append(why, fmt.Sprintf("%d read with no ack may be Understudy's own record (%s)", n.Foreign, strings.Join(unknown, ", ")))

@@ -277,7 +277,7 @@ func runCmd(args []string, stdout, stderr io.Writer) int {
 	var path, cluster, confirmTarget, confirmTest string
 	fs := newFlags("run", stderr, &path, &cluster, confirmFlags(&confirmTarget, &confirmTest))
 	fs.Usage = func() {
-		fmt.Fprintf(stderr, "%s\nNaming tests (%s) runs only those, whatever the file enables; catch-up and no-loss bring keep-up with them, except no-loss with broker-loss in mirror mode, which then checks only the 1× traffic around the broker loss.\n",
+		fmt.Fprintf(stderr, "%s\nNaming tests (%s) runs only those, whatever the file enables. Catch-up and no-loss bring keep-up with them. The exception, in mirror mode, is broker-loss and no-loss named together, without catch-up: no-loss then checks only broker-loss's 1× traffic. Name keep-up too to get the ladder.\n",
 			line, strings.Join(config.TestNames, ", "))
 		fs.PrintDefaults()
 	}

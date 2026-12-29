@@ -635,10 +635,11 @@ func TestUnsupported(t *testing.T) {
 		t.Errorf("shadow should be runnable, got %q", u)
 	}
 	off := edit(t, validObserve, "    stepMinutes: 5\n", "    stepMinutes: 5\n    enabled: false\n")
-	// Observe mode sends nothing, so broker-loss can't stand in for keep-up there.
-	if got := strings.Join(mustLoad(t, off, nil).Unsupported(), "\n"); !strings.Contains(got,
-		"tests.keepUp: disabled, and only broker-loss, alone or with no-loss, runs without its ladder, in mirror mode (no-loss by itself has no traffic to check; catch-up builds its backlog at the ladder's highest passing multiple)") {
-		t.Errorf("disabling keep-up should be unsupported, and say why; got %q", got)
+	// Observe mode sends nothing, so broker-loss can't stand in for keep-up there, and the refusal
+	// doesn't say to turn it on.
+	if got := mustLoad(t, off, nil).Unsupported(); !slices.Equal(got, []string{
+		"tests.keepUp: disabled, and its ladder can be left out only in mirror mode, for broker-loss by itself or with no-loss (no-loss by itself has no traffic to check; catch-up builds its backlog at the ladder's highest passing multiple): name keep-up too, or, with no test named, set enabled: true"}) {
+		t.Errorf("disabling keep-up should be unsupported, and say why and what to do; got %q", got)
 	}
 	// Observe mode has no group of Understudy's to stop.
 	obsCatch := edit(t, validObserve, "  catchUp:\n    enabled: false\n", "  catchUp:\n    enabled: true\n")
@@ -754,8 +755,12 @@ func TestUnsupportedSelections(t *testing.T) {
 	shadow := edit(t, edit(t, mirror, "  mode: mirror\n", "  mode: shadow\n  cluster: other\n"),
 		"  window:\n    from: \"2026-10-31T21:00:00Z\"\n    to: \"2026-11-01T01:00:00Z\"\n", "")
 	const members = "tests.catchUp: needs Understudy's own consumer group, which target.consumers.members: 0 turns off: set members to 1 or more, or leave catch-up out (don't name it, or set enabled: false)"
-	const ladder = "tests.keepUp: disabled, and only broker-loss, alone or with no-loss, runs without its ladder, in mirror mode (no-loss by itself has no traffic to check; catch-up builds its backlog at the ladder's highest passing multiple)"
+	// The refusal ends with a way out that works in the file's mode.
+	const ladder = "tests.keepUp: disabled, and its ladder can be left out only in mirror mode, for broker-loss by itself or with no-loss (no-loss by itself has no traffic to check; catch-up builds its backlog at the ladder's highest passing multiple): "
+	const inMirror = ladder + "set enabled: true, or turn catch-up off (it is on by default) and broker-loss on"
+	const elsewhere = ladder + "name keep-up too, or, with no test named, set enabled: true"
 	const shadowed = "tests.keepUp: disabled, and in shadow mode broker-loss needs its ladder: name keep-up too, or, with no test named, set enabled: true"
+	noCatchUp := edit(t, validMirror, "target:\n", "tests:\n  keepUp: {enabled: false}\n  brokerLoss: {enabled: true}\ntarget:\n")
 	named := func(names ...string) func(*Config) { return func(c *Config) { c.WithTests(names) } }
 	flags := func(keepUp, catchUp, brokerLoss, noLoss bool) func(*Config) {
 		return func(c *Config) {
@@ -779,13 +784,15 @@ func TestUnsupportedSelections(t *testing.T) {
 		{"mirror with members 0, broker-loss alone by its flags", mirror, flags(false, false, true, false), ""},
 		{"mirror, broker-loss and no-loss named", validMirror, named("broker-loss", "no-loss"), ""},
 		{"mirror, broker-loss and no-loss without keep-up", validMirror, flags(false, false, true, true), ""},
-		{"mirror, no-loss by itself without keep-up", validMirror, flags(false, false, false, true), ladder},
-		{"mirror, broker-loss and catch-up without keep-up", mirror, flags(false, true, true, false), ladder + "\n" + members},
-		{"mirror, catch-up with the pair without keep-up", validMirror, flags(false, true, true, true), ladder},
-		{"mirror, nothing on", mirror, flags(false, false, false, false), ladder},
+		{"mirror, no-loss by itself without keep-up", validMirror, flags(false, false, false, true), inMirror},
+		{"mirror, broker-loss and catch-up without keep-up", mirror, flags(false, true, true, false), inMirror + "\n" + members},
+		{"mirror, catch-up with the pair without keep-up", validMirror, flags(false, true, true, true), inMirror},
+		{"mirror, a file with broker-loss on, keep-up off and no catchUp block", noCatchUp, func(*Config) {}, inMirror},
+		{"mirror, nothing on", mirror, flags(false, false, false, false), inMirror},
 		{"shadow, broker-loss named", shadow, named("broker-loss"), shadowed},
 		{"shadow, broker-loss and no-loss without keep-up", shadow, flags(false, false, true, true), shadowed},
 		{"shadow, broker-loss and no-loss named", shadow, named("broker-loss", "no-loss"), ""},
+		{"shadow, catch-up and broker-loss without keep-up", shadow, flags(false, true, true, false), elsewhere + "\n" + members},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			cfg := mustLoad(t, c.body, benchEnv)

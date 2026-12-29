@@ -500,7 +500,7 @@ func TestBrokerLossCheck(t *testing.T) {
 		status, detail   string
 	}{
 		{true, false, "fail", without},
-		{true, true, "fail", without + "; to check no-loss there, name it without broker-loss: keep-up's ladder comes with it"},
+		{true, true, "fail", without + "; to check no-loss there, on a run, name it without broker-loss: keep-up's ladder comes with it"},
 		{false, false, "warn", warned},
 		{false, true, "warn", warned},
 	} {

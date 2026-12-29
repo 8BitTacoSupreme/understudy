@@ -946,7 +946,7 @@ func TestRunRefusesAnUnknownTest(t *testing.T) {
 func TestRunHelpSaysWhatNamingATestDoes(t *testing.T) {
 	var out, errOut bytes.Buffer
 	code := run([]string{"run", "-h"}, &out, &errOut)
-	want := runUsage + "Naming tests (keep-up, catch-up, no-loss, broker-loss) runs only those, whatever the file enables; catch-up and no-loss bring keep-up with them, except no-loss with broker-loss in mirror mode, which then checks only the 1× traffic around the broker loss.\n" +
+	want := runUsage + "Naming tests (keep-up, catch-up, no-loss, broker-loss) runs only those, whatever the file enables. Catch-up and no-loss bring keep-up with them. The exception, in mirror mode, is broker-loss and no-loss named together, without catch-up: no-loss then checks only broker-loss's 1× traffic. Name keep-up too to get the ladder.\n" +
 		"  -c string\n"
 	if code != 2 || out.Len() != 0 || !strings.HasPrefix(errOut.String(), want) || !strings.Contains(errOut.String(), "\n  -confirm string\n") {
 		t.Errorf("run -h: exit %d, stdout %q, stderr\n%s\nwant 2, nothing, -confirm, and it to start with\n%s", code, out.String(), errOut.String(), want)

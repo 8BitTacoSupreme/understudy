@@ -392,27 +392,39 @@ func TestBrokerLossAloneThroughARestart(t *testing.T) {
 
 // No-loss after a broker-loss without a ladder, through mirror: it counts once, when broker-loss is
 // over, and is told what there was to count. It counts after a broker-loss that didn't run too, as
-// 1x traffic was sent, and not after a signal. Broker 12 leaves at 4 min 5.2 s and is back 20 s
-// later, 240 records are acked at 4 min 10 s, and the signal comes then.
+// 1x traffic was sent, and not after a signal. A signal while it counts aborts the run, and its
+// verdict says that it was stopped. After a broker that never returns, a note says that it is still
+// out. Broker 12 leaves at 4 min 5.2 s, 240 records are acked at 4 min 10 s, and no-loss takes a
+// minute: with the broker back 20 s after the leave, it is still counting at 5 min.
 func TestMirrorRunsNoLossAfterBrokerLoss(t *testing.T) {
-	const acks = 4*time.Minute + 10*time.Second
+	const (
+		acks     = 4*time.Minute + 10*time.Second
+		stillOut = "No-loss ran after broker-loss with broker 12 still out of the cluster: a record it held that is unread at the deadline is inconclusive, not lost."
+	)
+	pass, counted := StepVerdict{Status: "pass"}, NoLoss{Status: "pass", Verdict: "counted"}
+	ran := []noLossCover{{clause: " at 1× traffic only, 240 of them after broker 12 left"}}
 	for _, c := range []struct {
 		name   string
-		judged StepVerdict // the baseline's
+		judged StepVerdict   // the baseline's
+		out    time.Duration // how long broker 12 is
 		signal time.Duration
 		status string        // the run's
 		covers []noLossCover // what each call was told
+		noLoss *NoLoss
+		note   []string // about the broker
 	}{
-		{"broker-loss ran", StepVerdict{Status: "pass"}, 0, "complete",
-			[]noLossCover{{clause: " at 1× traffic only, 240 of them after broker 12 left"}}},
-		{"broker-loss not run", StepVerdict{Status: "fail", Reasons: []string{"no"}}, 0, "complete",
-			[]noLossCover{{clause: " at 1× traffic only; broker-loss didn't run", noEvent: true}}},
-		{"a signal in broker-loss", StepVerdict{Status: "pass"}, acks, "aborted", nil},
+		{"broker-loss ran", pass, 20 * time.Second, 0, "complete", ran, &counted, nil},
+		{"broker-loss not run", StepVerdict{Status: "fail", Reasons: []string{"no"}}, 20 * time.Second, 0, "complete",
+			[]noLossCover{{clause: " at 1× traffic only; broker-loss didn't run", reason: "no broker loss was checked"}}, &counted, nil},
+		{"a signal in broker-loss", pass, 20 * time.Second, acks, "aborted", nil, nil, nil},
+		{"a signal while no-loss counts", pass, 20 * time.Second, 5 * time.Minute, "aborted", ran,
+			&NoLoss{Status: "inconclusive", Verdict: "⚠️ No-loss: stopped by signal before the check finished."}, nil},
+		{"the broker never returns", pass, time.Hour, 0, "complete", ran, &counted, []string{stillOut}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			judges(t, c.judged)
 			clusterShows(t, func(d time.Duration) brokerPoll {
-				if d >= time.Second && d < 21*time.Second {
+				if d >= time.Second && d < time.Second+c.out {
 					return poll(0, no12, short12...)
 				}
 				return poll(0, all3, fullISR...)
@@ -424,13 +436,14 @@ func TestMirrorRunsNoLossAfterBrokerLoss(t *testing.T) {
 				return s, nil
 			})
 			var covers []noLossCover
-			var counted *NoLoss // the last call's
 			counts(t, func(e *engine, _ *session, cover noLossCover) *NoLoss {
 				if bl := e.r.BrokerLoss; bl == nil || bl.Status == "" || bl.EndedAt.IsZero() {
 					t.Errorf("no-loss counts with broker-loss at %+v; want it over", bl)
 				}
-				covers, counted = append(covers, cover), &NoLoss{Status: "pass"}
-				return counted
+				covers = append(covers, cover)
+				time.Sleep(time.Minute)
+				n := counted
+				return &n
 			})
 			synctest.Test(t, func(t *testing.T) {
 				stop = make(chan struct{})
@@ -445,8 +458,11 @@ func TestMirrorRunsNoLossAfterBrokerLoss(t *testing.T) {
 				if !slices.Equal(covers, c.covers) {
 					t.Errorf("no-loss counts, each told %+v; want %+v", covers, c.covers)
 				}
-				if r := e.r; r.Status != c.status || r.NoLoss != counted {
-					t.Errorf("status %q, no-loss %+v; want %q, %+v", r.Status, r.NoLoss, c.status, counted)
+				if r := e.r; r.Status != c.status || !reflect.DeepEqual(r.NoLoss, c.noLoss) {
+					t.Errorf("status %q, no-loss %+v; want %q, %+v", r.Status, r.NoLoss, c.status, c.noLoss)
+				}
+				if want := append(c.note, noLadderNote, totalTimeNote); !slices.Equal(e.r.Notes, want) {
+					t.Errorf("notes %q; want %q", e.r.Notes, want)
 				}
 			})
 		})
@@ -814,20 +830,25 @@ func TestBrokerLossAfterALadderRunsOnWhenTheGroupResetFails(t *testing.T) {
 	})
 }
 
-// A session that doesn't open, as when the group's join is refused, leaves a broker-loss that
-// says so, with what the config asked for. A signal while it opens is an abort.
-func TestBrokerLossAloneWhenTheSessionDoesNotOpen(t *testing.T) {
+// Without a ladder, a session that doesn't open, as when the group's join is refused, leaves a
+// broker-loss that says so, with what the config asked for, and no no-loss. A signal while it
+// opens is an abort.
+func TestBrokerLossWhenTheSessionDoesNotOpen(t *testing.T) {
 	refused := errors.New("starting Understudy's consumer group: GROUP_AUTHORIZATION_FAILED")
+	stopped := "stopped by signal while the session opened: " + refused.Error()
 	for _, c := range []struct {
 		name           string
+		engine         func(io.Writer, Options) *engine
 		signal         bool
 		status, reason string
 	}{
-		{"refused", false, "failed", refused.Error()},
-		{"signal", true, "aborted", "stopped by signal while the session opened: " + refused.Error()},
+		{"refused", aloneEngine, false, "failed", refused.Error()},
+		{"signal", aloneEngine, true, "aborted", stopped},
+		{"refused, no-loss on", pairEngine, false, "failed", refused.Error()},
+		{"signal, no-loss on", pairEngine, true, "aborted", stopped},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			e := aloneEngine(io.Discard, Options{ConfirmBrokerLoss: true})
+			e := c.engine(io.Discard, Options{ConfirmBrokerLoss: true})
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			opens(t, func(*engine, context.Context) (*session, error) {
@@ -844,8 +865,8 @@ func TestBrokerLossAloneWhenTheSessionDoesNotOpen(t *testing.T) {
 			if bl := e.r.BrokerLoss; bl == nil || bl.Status != "not run" || bl.Verdict != want || bl.LimitSeconds != 240 {
 				t.Errorf("broker-loss %+v; want not run: %q, with a 240 s limit", bl, want)
 			}
-			if e.r.KeepUp != nil {
-				t.Errorf("keep-up %+v; want none", e.r.KeepUp)
+			if e.r.KeepUp != nil || e.r.NoLoss != nil {
+				t.Errorf("keep-up %+v, no-loss %+v; want neither", e.r.KeepUp, e.r.NoLoss)
 			}
 		})
 	}
@@ -1040,7 +1061,7 @@ func TestPreflightRefusesOneBrokerWithoutALadder(t *testing.T) {
 	const refused = "keep-up is off, so only broker-loss would send traffic, and a run can't do it: the cluster has one broker"
 	for _, c := range []struct{ named, status, detail string }{
 		{"broker-loss", "fail", refused},
-		{"broker-loss no-loss", "fail", refused + "; to check no-loss there, name it without broker-loss: keep-up's ladder comes with it"},
+		{"broker-loss no-loss", "fail", refused + "; to check no-loss there, on a run, name it without broker-loss: keep-up's ladder comes with it"},
 		{"keep-up broker-loss no-loss", "warn", "a run won't do broker-loss: the cluster has one broker"},
 	} {
 		e := aloneEngine(io.Discard, Options{ConfirmBrokerLoss: true})

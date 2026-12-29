@@ -1113,12 +1113,16 @@ func (c *Config) Unsupported() []string {
 	}
 	if !*c.Tests.KeepUp.Enabled {
 		noLadder := *c.Tests.BrokerLoss.Enabled && !*c.Tests.CatchUp.Enabled // no-loss or not
+		wayOut := "name keep-up too, or, with no test named, set enabled: true"
 		switch {
 		case noLadder && c.Source.Mode == "mirror": // broker-loss checks the cluster at 1x itself
 		case noLadder && c.Source.Mode == "shadow":
-			add("tests.keepUp: disabled, and in shadow mode broker-loss needs its ladder: name keep-up too, or, with no test named, set enabled: true")
+			add("tests.keepUp: disabled, and in shadow mode broker-loss needs its ladder: %s", wayOut)
 		default:
-			add("tests.keepUp: disabled, and only broker-loss, alone or with no-loss, runs without its ladder, in mirror mode (no-loss by itself has no traffic to check; catch-up builds its backlog at the ladder's highest passing multiple)")
+			if c.Source.Mode == "mirror" { // only a file's flags get here: WithTests turns keep-up on
+				wayOut = "set enabled: true, or turn catch-up off (it is on by default) and broker-loss on"
+			}
+			add("tests.keepUp: disabled, and its ladder can be left out only in mirror mode, for broker-loss by itself or with no-loss (no-loss by itself has no traffic to check; catch-up builds its backlog at the ladder's highest passing multiple): %s", wayOut)
 		}
 	}
 	if c.replays() && *c.Tests.CatchUp.Enabled && *c.Target.Consumers.Members == 0 {
