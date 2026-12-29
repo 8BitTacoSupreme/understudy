@@ -1,0 +1,120 @@
+/* No tag bracket and no ampersand in this file: the page has to stay well-formed XML. */
+:root {
+  color-scheme: light dark;
+  --surface: #ffffff; --ink: #16202e; --ink2: #55606f; --rule: #dde2e8; --band: #eef1f5;
+  --series: #1a62c4; --context: #828b99; --good: #08762f; --warn: #8f5b00; --bad: #c02a2f;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface: #141b26; --ink: #e8ecf2; --ink2: #a4aebd; --rule: #313b4a; --band: #1e2733;
+    --series: #559cf0; --context: #6c7686; --good: #4cc274; --warn: #e0a030; --bad: #f27d7d;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+/* Text from a run can be one long word: it breaks anywhere rather than widen the page. */
+body {
+  margin: 0; background: var(--surface); color: var(--ink); overflow-wrap: anywhere;
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+}
+main { max-width: 1008px; margin: 0 auto; padding: 40px 24px 80px; }
+h1 { font-size: 34px; line-height: 1.15; letter-spacing: -0.015em; font-weight: 650; margin: 0; }
+h2 { font-size: 21px; line-height: 1.3; font-weight: 650; margin: 52px 0 12px; }
+h3 { font-size: 16px; font-weight: 650; margin: 28px 0 6px; }
+p { margin: 0 0 8px; max-width: 72ch; }
+ul { margin: 0 0 8px; padding-left: 20px; max-width: 76ch; }
+a, summary { color: var(--series); }
+:focus-visible { outline: 2px solid var(--series); outline-offset: 2px; }
+code, .code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; }
+.sub { color: var(--ink2); margin: 8px 0 0; }
+.note { color: var(--ink2); font-size: 14px; }
+.num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.banner { border-left: 4px solid var(--warn); margin: 24px 0 0; padding: 4px 0 4px 14px; }
+.banner p { margin: 0; }
+
+/* The verdict: name, state, sentence. The ladder starts under the state. */
+#verdict { margin-top: 28px; }
+.row {
+  display: grid; grid-template-columns: 116px 132px 1fr; gap: 0 16px; align-items: baseline;
+  padding: 18px 0; border-bottom: 1px solid var(--rule);
+}
+.row:first-child { border-top: 2px solid var(--ink); }
+.row h2 { font-size: 17px; margin: 0; }
+.row p { grid-column: 3; margin: 0; }
+.say { font-size: 17px; }
+.row .note { margin-top: 2px; }
+.state { display: inline-flex; gap: 7px; align-items: baseline; font-weight: 600; white-space: nowrap; }
+.state svg { width: 18px; height: 18px; flex: none; align-self: center; }
+.state path { fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.state.pass svg { color: var(--good); }
+.state.fail svg { color: var(--bad); }
+.state.warn svg { color: var(--warn); }
+.state.none { color: var(--ink2); font-weight: 400; }
+.ladder { grid-column: 2 / -1; list-style: none; margin: 16px 0 6px; padding: 0; }
+.ladder li {
+  display: grid; grid-template-columns: 132px 124px 132px 1fr; gap: 0 16px; align-items: center;
+  padding: 5px 0; font-size: 14px;
+}
+.rate { font-size: 17px; font-weight: 650; }
+.bar { display: block; grid-column: 4; width: 100%; height: 14px; overflow: visible; }
+.pass .bar { fill: var(--good); }
+.fail .bar { fill: var(--bad); }
+.warn .bar { fill: var(--warn); }
+.bar .outline { fill: none; stroke: var(--context); }
+.row .under { grid-column: 2 / -1; }
+nav ul { display: flex; flex-wrap: wrap; gap: 4px 18px; list-style: none; margin: 18px 0 0; padding: 0; font-size: 14px; max-width: none; }
+
+/* A table that is too wide scrolls in its box. Numbers and headings never break. */
+.scroll { overflow-x: auto; max-width: 100%; margin: 0 0 12px; }
+table { border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+th, td { padding: 7px 20px 7px 0; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; }
+th { color: var(--ink2); font-weight: 600; vertical-align: bottom; white-space: nowrap; overflow-wrap: normal; }
+td { overflow-wrap: break-word; max-width: 52ch; }
+.right { text-align: right; }
+.key { color: var(--ink2); }
+.meter { display: block; width: 160px; height: 8px; margin-top: 7px; }
+.track { fill: var(--rule); }
+.used { fill: var(--series); }
+details { margin: 12px 0; }
+summary { cursor: pointer; }
+summary + * { margin-top: 8px; }
+.files { list-style: none; padding: 0; }
+.files span { color: var(--ink2); font-size: 14px; }
+.paper { display: none; }
+
+@media (max-width: 700px) {
+  main { padding: 24px 16px 60px; }
+  .row { grid-template-columns: 100px 1fr; padding: 14px 0; }
+  .row p, .ladder, .row .under { grid-column: 1 / -1; }
+  .off { grid-template-columns: 100px auto 1fr; }
+  .off .say { grid-column: 3; font-size: 14px; }
+  .off .note { display: none; }
+  .ladder li { grid-template-columns: 52px 1fr auto; padding: 6px 0; }
+  .bar { grid-column: 1 / -1; height: 10px; margin-top: 4px; }
+  /* The table scrolls sideways here: better than a sentence of one word a line. */
+  td:not(.num) { min-width: 16ch; }
+}
+
+/* On paper: light colours, every fold open, nothing cut off at the right. */
+@page { margin: 16mm 14mm; @bottom-right { content: counter(page); font: 14px system-ui, sans-serif; } }
+@media print {
+  :root {
+    color-scheme: light;
+    --surface: #ffffff; --ink: #16202e; --ink2: #55606f; --rule: #dde2e8; --band: #eef1f5;
+    --series: #1a62c4; --context: #828b99; --good: #08762f; --warn: #8f5b00; --bad: #c02a2f;
+  }
+  * { print-color-adjust: exact; }
+  main { max-width: none; padding: 0; }
+  nav, .files, .screen { display: none; }
+  .paper { display: block; }
+  details::details-content { content-visibility: visible; height: auto; }
+  summary { list-style: none; color: var(--ink); font-weight: 650; }
+  h2, h3, summary { break-after: avoid; }
+  .row, tr, figure, .banner { break-inside: avoid; }
+  .scroll { overflow: visible; }
+  th { white-space: normal; }
+  th, td { padding-right: 10px; }
+  /* A long word breaks here, so that the table fits; a short one doesn't. */
+  td { overflow-wrap: anywhere; }
+  td:not(.num) { min-width: 11ch; }
+}

@@ -255,6 +255,32 @@ func TestSharedCellsArePlain(t *testing.T) {
 		}
 	})
 
+	// Three rules that report.md doesn't show, and report.html relies on.
+	t.Run("only the page needs them", func(t *testing.T) {
+		gaps := gapRows(fixture(t, "mirror with nodes"))
+		if want := (gapRow{"21:01:10Z", "1", "2x", "http://b1/metrics", "timeout"}); len(gaps) == 0 || gaps[0] != want {
+			t.Errorf("gapRows = %+v, want the first to be %+v", gaps, want)
+		}
+		ladders := 0
+		for _, fx := range goldenFixtures() {
+			if fx.r.KeepUp == nil {
+				continue
+			}
+			ladders++
+			if rows := headlineTable(fx.r).Rows; len(rows) != 0 {
+				t.Errorf("%s has a ladder, and headlineTable has %d rows", fx.name, len(rows))
+			}
+		}
+		if ladders == 0 {
+			t.Error("no fixture has a ladder")
+		}
+		alone := fixture(t, "mirror, broker-loss alone")
+		alone.Config.Source.Conditions = conditionsSample(true).Config.Source.Conditions
+		if got := conditionsProse(alone); got != "" {
+			t.Errorf("conditionsProse without a ladder = %q, want none: conditions shape keep-up's steps only", got)
+		}
+	})
+
 	t.Run("every table of every fixture", func(t *testing.T) {
 		for name, of := range map[string]func(*run.Result) table{
 			"headline": headlineTable, "conditions": conditionsTable, "catch-up": catchUpTable, "timeline": timelineTable,

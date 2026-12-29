@@ -37,3 +37,126 @@ internal/report/markdown.go	mdTable(p, t, lastCell)	mdTable(p, t, nil)	./interna
 internal/report/markdown.go	valueOf("E2E clock", "Cross-check: observer vs broker bytes")	valueOf("E2E clock")	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
 # A failed scrape is listed though no window was measured.
 internal/report/markdown.go	if gaps := gapRows(r); len(gaps) > 0 {	if gaps := gapRows(r); len(gaps) > 0 && !unmeasured(r) {	./internal/report/	unit	-run ^TestMarkdownWithoutAWindow$
+
+# Task 2: the page without charts.
+# Three rules of the shared functions that only the page shows.
+internal/report/markdown.go	row.Step, row.Multiple = step[0], step[1]	row.Step = step[0]	./internal/report/	unit	-run ^TestSharedCellsArePlain$
+internal/report/markdown.go	row.Step, row.Multiple = step[0], step[1]	row.Step, row.Multiple = step[0], step[0]	./internal/report/	unit	-run ^TestSharedCellsArePlain$
+internal/report/markdown.go	if r.KeepUp != nil || unmeasured(r) {	if unmeasured(r) {	./internal/report/	unit	-run ^TestSharedCellsArePlain$
+internal/report/markdown.go	if r.KeepUp == nil || !run.ConditionsSet(	if !run.ConditionsSet(	./internal/report/	unit	-run ^TestSharedCellsArePlain$
+# The page states the fixed limits, so each is pinned with what judge does at it and just over it.
+internal/run/keepup.go	minRequestHandlerIdle = 0.20	minRequestHandlerIdle = 0.25	./internal/run/	unit	-run ^TestFixedLimits$
+internal/run/keepup.go	maxSteal              = 0.05	maxSteal              = 0.06	./internal/run/	unit	-run ^TestFixedLimits$
+internal/run/keepup.go	keptSchedule          = 0.99	keptSchedule          = 0.98	./internal/run/	unit	-run ^TestFixedLimits$
+internal/run/keepup.go	maxSendDelayMs        = 1000	maxSendDelayMs        = 2000	./internal/run/	unit	-run ^TestFixedLimits$
+internal/run/keepup.go	minMatched            = 0.99	minMatched            = 0.98	./internal/run/	unit	-run ^TestFixedLimits$
+internal/run/keepup.go	if snd.Failed > 0 {	if snd.Failed > 1 {	./internal/run/	unit	-run ^TestFixedLimits$
+internal/run/keepup.go	case v.V > 0:\n\t\t\tf("%.0f under-replicated	case v.V > 1:\n\t\t\tf("%.0f under-replicated	./internal/run/	unit	-run ^TestFixedLimits$
+internal/run/keepup.go	case v.V > 0:\n\t\t\tf("%.0f ISR shrinks	case v.V > 1:\n\t\t\tf("%.0f ISR shrinks	./internal/run/	unit	-run ^TestFixedLimits$
+# The page is well-formed, runs nothing and leads nowhere.
+internal/report/page.tmpl	</section>\n</main>	</section>\n<script></script></main>	./internal/report/	unit	-run ^TestPageIsStrict$
+internal/report/page.tmpl	<a href="#{{.ID}}">	<a href="https://example.com/{{.ID}}">	./internal/report/	unit	-run ^TestPageIsStrict$
+internal/report/page.tmpl	<section id="files">	<section id="file">	./internal/report/	unit	-run ^TestPageIsStrict$
+internal/report/page.tmpl	<p class="sub">	<p class="sub" style="color:red">	./internal/report/	unit	-run ^TestPageIsStrict$
+internal/report/page.go	sha256.Sum256([]byte(pageCSS))	sha256.Sum256([]byte(pageCSS + " "))	./internal/report/	unit	-run ^TestPageIsStrict$
+internal/report/page.go	{link{"gaps", "Gaps and notes"}, true},	{link{"gaps", "Gaps"}, true},	./internal/report/	unit	-run ^TestPageIsStrict$
+internal/report/page.go	return cell{Text: s, Class: "num"}	return cell{Text: s}	./internal/report/	unit	-run ^TestPageIsStrict$
+internal/report/page.go	Title: ab.Name, Cluster	Title: string(template.HTML(ab.Name)), Cluster	./internal/report/	unit	-run ^TestPageIsStrict$
+# The six files inside it.
+internal/report/page.go	content := files[name]	content := files[strings.NewReplacer("steps", "tunings", "tunings", "steps").Replace(name)]	./internal/report/	unit	-run ^TestPageDownloads$
+internal/report/page.go	if len(content) > maxEmbed {	if len(content) > 2*maxEmbed {	./internal/report/	unit	-run ^TestPageDownloads$
+internal/report/page.go	if len(content) > maxEmbed {	if len(content) >= maxEmbed {	./internal/report/	unit	-run ^TestPageDownloads$
+internal/report/page.go	var maxEmbed = 32 << 20	var maxEmbed = 48 << 20	./internal/report/	unit	-run ^TestPageDownloads$
+internal/report/page.go	if size >= 999.5 {	if size >= 1000 {	./internal/report/	unit	-run ^TestPageDownloads$
+internal/report/page.go	if size < 9.95 {	if size < 10 {	./internal/report/	unit	-run ^TestPageDownloads$
+internal/report/page.tmpl	<p class="note paper">The Markdown and CSV files are in the HTML page.</p>	<p class="note paper"></p>	./internal/report/	unit	-run ^TestPageDownloads$
+# It says all that report.md says.
+internal/report/page.go	"Leader Δ", "GC s/s", "JVM")),	"Leader Δ", "GC s/s")),	./internal/report/	unit	-run ^TestPageNoDrift$
+internal/report/page.tmpl	{{with .Groups}}<section	{{with ""}}<section	./internal/report/	unit	-run ^TestPageNoDrift$
+internal/report/page.tmpl	{{template "reasons" .Notes}}	{{/* no notes */}}	./internal/report/	unit	-run ^TestPageNoDrift$
+internal/report/page.tmpl	{{template "text" .Text}}<span>{{template "text" .Note}}</span>	{{template "text" .Text}}	./internal/report/	unit	-run ^TestPageNoDrift$
+internal/report/page.tmpl	{{range .Replay}}<p class="note">	{{range .Replay}}<p class="note">- 	./internal/report/	unit	-run ^TestPageNoDrift$
+internal/report/page.go	ended, row.Reasons})	ended, row.Reasons[:1]})	./internal/report/	unit	-run ^TestPageNoDrift$
+internal/report/page.go	return pick(table{t.Head, rows}, t.Head[1:]...)	return pick(table{t.Head, rows}, t.Head...)	./internal/report/	unit	-run ^TestPageNoDrift$
+# The four verdicts.
+internal/report/page.go	if len(ku.Steps) == 0 { // whatever the mark	if false { // whatever the mark	./internal/report/	unit	-run ^TestPageVerdicts$
+internal/report/page.go	ku != nil && ku.Verdict != "" {	ku != nil {	./internal/report/	unit	-run ^TestPageVerdicts$
+internal/report/page.go	return "Not recorded", ""	return "Not run", ""	./internal/report/	unit	-run ^TestPageVerdicts$
+internal/report/page.go	_, sentence = readVerdict(verdict)\n\t\treturn stateWord(status), sentence	return readVerdict(verdict)	./internal/report/	unit	-run ^TestPageVerdicts$
+internal/report/page.go	{"⚠️ ", "Inconclusive"}	{"⚠ ", "Inconclusive"}	./internal/report/	unit	-run ^TestPageVerdicts$
+internal/report/page.go	if r.Config.Source.Mode == "observe" {	if false {	./internal/report/	unit	-run ^TestPageVerdicts$
+internal/report/page.go	"warn": "Warning"}[status]	"warn": "Warn"}[status]	./internal/report/	unit	-run ^TestPageVerdicts$
+internal/report/page.tmpl	{{if .Word}}{{template "state" .Word}}{{end}}	{{template "state" .Word}}	./internal/report/	unit	-run ^TestPageVerdicts$
+internal/report/page.tmpl	<p class="note">{{.Question}}</p>	<p class="note">{{.Test}}?</p>	./internal/report/	unit	-run ^TestPageVerdicts$
+# The ladder, and the line under it.
+internal/report/page.go	return cmp.Compare(a.Multiple, b.Multiple)	return 0	./internal/report/	unit	-run ^TestPageLadder$
+internal/report/page.go	return cmp.Compare(a.multiple, b.multiple)	return 0	./internal/report/	unit	-run ^TestPageLadder$
+internal/report/page.go	rates[len(rates)-1].multiple)	10*rates[len(rates)-1].multiple)	./internal/report/	unit	-run ^TestPageLadder$
+internal/report/page.go	math.Round(float64(s.Send.Acked) / seconds)	math.Floor(float64(s.Send.Acked) / seconds)	./internal/report/	unit	-run ^TestPageLadder$
+internal/report/page.go	if seconds <= 0 {	if false {	./internal/report/	unit	-run ^TestPageLadder$
+internal/report/page.go	if row.E2E.Why != "" {	if false {	./internal/report/	unit	-run ^TestPageLadder$
+internal/report/page.tmpl	{{if not .Ran}} class="outline"{{end}}	{{if .Ran}} class="outline"{{end}}	./internal/report/	unit	-run ^TestPageLadder$
+internal/report/page.go	from, to = from.UTC(), to.UTC()	from, to = from.Local(), to.Local()	./internal/report/	unit	-run ^TestPageLadder$
+internal/report/page.go	end = to.Format(time.DateTime)	end = to.Format(time.TimeOnly)	./internal/report/	unit	-run ^TestPageLadder$
+internal/report/page.go	if err != nil || err2 != nil {	if err != nil && err2 != nil {	./internal/report/	unit	-run ^TestPageLadder$
+internal/report/page.go	case src.Mode == "shadow":	case false:	./internal/report/	unit	-run ^TestPageLadder$
+# How far from the limits.
+internal/report/page.go	func(s rung) bool { return s.Verdict.Status != "pass" }	func(s rung) bool { return false }	./internal/report/	unit	-run ^TestPageLimits$
+internal/report/page.go	func(s rung) bool { return s.Verdict.Status != "pass" }	func(s rung) bool { return s.Refine || s.Verdict.Status != "pass" }	./internal/report/	unit	-run ^TestPageLimits$
+internal/report/page.go	share(s.E2E.E2E.P99, *set.P99Ms)	share(s.E2E.E2E.P90, *set.P99Ms)	./internal/report/	unit	-run ^TestPageLimits$
+internal/report/page.go	share(1-idle.V, 1-fixed.MinIdle)	share(1-idle.V, 1)	./internal/report/	unit	-run ^TestPageLimits$
+internal/report/page.go	s.Consumer != nil && s.Consumer.LagGrowthPerMin.OK	s.Consumer != nil	./internal/report/	unit	-run ^TestPageLimits$
+internal/report/page.go	if len(s.Nodes) > 0 {	if len(s.Nodes) == 0 {	./internal/report/	unit	-run ^TestPageLimits$
+internal/report/page.go	More: s.Send.Acked > s.Send.Scheduled}	More: s.Send.Acked >= s.Send.Scheduled}	./internal/report/	unit	-run ^TestPageLimits$
+# The header and the tab.
+internal/report/page.go	from, to := r.Started.UTC(), r.Finished.UTC()	from, to := r.Started.Local(), r.Finished.Local()	./internal/report/	unit	-run ^TestPageHeader$
+internal/report/page.go	return r.Started.UTC().Format(	return r.Started.Local().Format(	./internal/report/	unit	-run ^TestPageHeader$
+internal/report/page.go	case from.Year() == to.Year():	case true:	./internal/report/	unit	-run ^TestPageHeader$
+internal/report/page.go	case from.Format(time.DateOnly) == to.Format(time.DateOnly):	case from.Day() == to.Day():	./internal/report/	unit	-run ^TestPageHeader$
+internal/report/page.go	case r.Finished.IsZero():	case false:	./internal/report/	unit	-run ^TestPageHeader$
+internal/report/page.go	view.RerunOf = r.RerunOf.RunID	view.RerunOf = r.RunID	./internal/report/	unit	-run ^TestPageHeader$
+internal/report/page.tmpl	{{if .Tag}} ({{template "text" .Tag}}){{end}}	 ({{template "text" .Tag}})	./internal/report/	unit	-run ^TestPageHeader$
+internal/report/page.tmpl	{{if .When}}, {{.When}}{{end}}	, {{.When}}	./internal/report/	unit	-run ^TestPageHeader$
+# The banner.
+internal/report/page.go	case "complete":	case "":	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	case "aborted":	case "stopped":	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	if len(failed) > 0 { // the reason	if false { // the reason	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	func(s run.Step) bool { return s.Verdict.Status != "pass" }	func(s run.Step) bool { return false }	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	s.Multiple == m && !s.Refine	s.Multiple == m	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	if ran == len(asked) {	if false {	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	if n == 1 {	if false {	./internal/report/	unit	-run ^TestPageStates$
+# Before you rely on this run: each line has its condition.
+internal/report/page.go	r.Preflight.Isolation.Tag == "contended"	r.Preflight.Isolation.Tag != "contended"	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	add(dirtyBuild(r),	add(!dirtyBuild(r),	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	r.Replay != nil && r.Replay.SameCluster &&	r.Replay != nil && !r.Replay.SameCluster &&	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	r.Replay.SameCluster && !unmeasured(r)	r.Replay.SameCluster	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	clock.Status != "" && !clock.Gateable	!clock.Gateable	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	clock.Status != "" && !clock.Gateable	clock.Status != ""	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	add(stepRan && run.ConditionsSet(	add(!stepRan && run.ConditionsSet(	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	stepRan && run.ConditionsSet(r.Config.KeepUpConditions())	stepRan && r.Config.KeepUpConditions() != nil	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	add(warnings > 0,	add(warnings > 1,	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	add(failedReads > 0 && !unmeasured(r),	add(failedReads > 0,	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	if r.KeepUp != nil {\n\t\tduring	if r.KeepUp == nil {\n\t\tduring	./internal/report/	unit	-run ^TestPageStates$
+# Which sections there are, and what stands open in them.
+internal/report/page.go	func testedAt(r *run.Result) string {\n\tif r.Started.IsZero() {	func testedAt(r *run.Result) string {\n\tif false {	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	if len(steps) == 0 && len(replay) == 0 {	if false {	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	if row.Status == "inconclusive" {	if false {	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	case r.BrokerLoss == nil || r.BrokerLoss.LeftBroker == nil:	case r.BrokerLoss == nil:	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	if r.BrokerLoss.LeftBroker != nil { // without	if true { // without	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	nl == nil || nl.Acked == 0 && nl.Foreign == 0	nl == nil	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	nl == nil || nl.Acked == 0 && nl.Foreign == 0	nl == nil || nl.Acked == 0	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	{"Lost", nl.Lost}, {"Not read back by the end", nl.Unread}	{"Lost", nl.Unread}, {"Not read back by the end", nl.Lost}	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	if len(brokers.Rows) == 0 && len(nodes.Rows) == 0 {	if false {	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.tmpl	{{else}}<p>No node metrics were configured.</p>{{end}}	{{end}}<p>No node metrics were configured.</p>	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	if row[1] == "pass" {	if row[1] != "fail" {	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.tmpl	{{template "reasons" .Notes}}	<details><summary>Notes</summary>{{template "reasons" .Notes}}</details>	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	row.Word == "Off" || row.Word == "Not recorded"	row.Word == "Off"	./internal/report/	unit	-run ^TestPageStates$
+# Text from a config, a broker or an exporter stays text.
+internal/report/page.go	"runs": textRuns	"runs": func(s string) []any { return []any{map[string]any{"RTL": false, "Text": template.HTML(s)}} }	./internal/report/	unit	-run ^TestPageHostileText$
+internal/report/page.go	return writeOutControls(b.Bytes()), nil	return b.Bytes(), nil	./internal/report/	unit	-run ^TestPageHostileText$
+internal/report/page.go	rtl.FindAllStringIndex(s, -1)	rtl.FindAllStringIndex(s, 0)	./internal/report/	unit	-run ^TestPageHostileText$
+internal/report/page.go	unicode.IsControl(c) && c != '\\t'	unicode.IsControl(c) && c < 0x20 && c != '\\t'	./internal/report/	unit	-run ^TestPageWritesOutControls$
+internal/report/page.go	0x2066 <= c && c <= 0x2069	0x2066 < c && c <= 0x2069	./internal/report/	unit	-run ^TestPageWritesOutControls$
+internal/report/page.go	c == 0xfffe, c == 0xffff:	c == 0xfffe:	./internal/report/	unit	-run ^TestPageWritesOutControls$
+internal/report/page.go	regexp.MustCompile(letters + `(?:[ ._-]+` + letters + `)*`)	regexp.MustCompile(letters)	./internal/report/	unit	-run ^TestPageWritesOutControls$
+internal/report/page.css	* { box-sizing: border-box; }	* { box-sizing: border-box; } /* & */	./internal/report/	unit	-run ^TestPageWritesOutControls$
