@@ -2,6 +2,7 @@ package replay
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,11 +17,25 @@ func TestSendLeavesOutARecordThatIsTooLarge(t *testing.T) {
 	record := func(value int, headers ...kgo.RecordHeader) *kgo.Record {
 		return &kgo.Record{Topic: "src", Value: make([]byte, value), Headers: headers}
 	}
-	// Of 3,000: 66 before the record, 2 for its length, 3 for its attributes and deltas, 1 for no key,
-	// 2 and 3,000 for the value, 1 for no headers.
-	for value, want := range map[int]int64{3_000: 3_075, 140_000: 140_077} {
-		if got := batchSize(record(value)); got != want {
-			t.Errorf("batchSize of a value of %d bytes = %d, want %d", value, got, want)
+	header := func(key, value int) kgo.RecordHeader {
+		return kgo.RecordHeader{Key: strings.Repeat("h", key), Value: make([]byte, value)}
+	}
+	for _, c := range []struct {
+		name string
+		rec  *kgo.Record
+		want int64
+	}{
+		// 65 before the record, 2 for its length, 3 for its attributes and deltas, 1 for no key, 2 and
+		// 3,000 for the value, 1 for no headers.
+		{"a value of 3,000 bytes", record(3_000), 3_074},
+		{"a value of 140,000", record(140_000), 140_076},
+		{"a value of 3,000 and a key of 100", &kgo.Record{Key: make([]byte, 100), Value: make([]byte, 3_000)}, 3_175},
+		{"a header of 4,000", record(10, header(1, 4_000)), 4_087},
+		{"a header with a key of 70", record(10, header(70, 130)), 287},
+		{"64 empty headers", record(10, make([]kgo.RecordHeader, 64)...), 212}, // their number takes 2
+	} {
+		if got := batchSize(c.rec); got != c.want {
+			t.Errorf("batchSize of %s = %d, want %d", c.name, got, c.want)
 		}
 	}
 	for configured, want := range map[int]int64{4_096: 4_096, 64 << 20: 32 << 20} {
@@ -41,15 +56,15 @@ func TestSendLeavesOutARecordThatIsTooLarge(t *testing.T) {
 		return &Producer{cl: cl, stats: NewStats(), batchBytes: batchBytes}
 	}
 
-	p := rig(3_074)
+	p := rig(3_073)
 	p.stats.scheduled(due)
 	p.Send(context.Background(), record(3_000), rt, due, 0)
 	if n := cl.BufferedProduceRecords(); n != 0 {
-		t.Errorf("batchBytes 3074: the producer holds %d records, want none", n)
+		t.Errorf("batchBytes 3073: the producer holds %d records, want none", n)
 	}
 	w := p.stats.Window(sec, sec+1)
-	if w.Scheduled != 0 || w.Sent != 0 || w.Bytes != 0 || w.TooLarge != (TooLarge{Records: 1, Needs: 3_075}) {
-		t.Errorf("batchBytes 3074: %d scheduled, %d sent, %d bytes, too large %+v; want 0, 0, 0 and 1 that needs 3075",
+	if w.Scheduled != 0 || w.Sent != 0 || w.Bytes != 0 || w.TooLarge != (TooLarge{Records: 1, Needs: 3_074}) {
+		t.Errorf("batchBytes 3073: %d scheduled, %d sent, %d bytes, too large %+v; want 0, 0, 0 and 1 that needs 3074",
 			w.Scheduled, w.Sent, w.Bytes, w.TooLarge)
 	}
 	for _, other := range []SendWindow{p.stats.Window(0, sec), p.stats.Window(sec+1, 1<<62)} {
@@ -59,28 +74,28 @@ func TestSendLeavesOutARecordThatIsTooLarge(t *testing.T) {
 	}
 
 	// The number that the reason names is enough.
-	p = rig(3_075)
+	p = rig(3_074)
 	p.stats.scheduled(due)
 	p.Send(context.Background(), record(3_000), rt, due, 0)
 	if n := cl.BufferedProduceRecords(); n != 1 {
-		t.Errorf("batchBytes 3075: the producer holds %d records, want 1", n)
+		t.Errorf("batchBytes 3074: the producer holds %d records, want 1", n)
 	}
 	if w := p.stats.Window(0, 1<<62); w.Scheduled != 1 || w.Sent != 1 || w.TooLarge != (TooLarge{}) {
-		t.Errorf("batchBytes 3075: %d scheduled, %d sent, too large %+v; want 1, 1 and none", w.Scheduled, w.Sent, w.TooLarge)
+		t.Errorf("batchBytes 3074: %d scheduled, %d sent, too large %+v; want 1, 1 and none", w.Scheduled, w.Sent, w.TooLarge)
 	}
 
-	// The larger one needs the number, also when a smaller one comes after it, and headers count.
-	p = rig(3_074)
-	for _, r := range []*kgo.Record{record(10, kgo.RecordHeader{Key: "h", Value: make([]byte, 4_000)}), record(3_000)} {
+	// The larger one needs the number, also when a smaller one comes after it.
+	p = rig(3_073)
+	for _, r := range []*kgo.Record{record(10, header(1, 4_000)), record(3_000)} {
 		p.stats.scheduled(due)
 		p.Send(context.Background(), r, rt, due, 0)
 	}
-	if got := p.stats.TooLarge(); got.Records != 2 || got.Needs <= 4_000 {
-		t.Errorf("a header of 4,000 bytes and then a value of 3,000: %+v, want 2 that need over 4000", got)
+	if got := p.stats.TooLarge(); got != (TooLarge{Records: 2, Needs: 4_087}) {
+		t.Errorf("a header of 4,000 bytes and then a value of 3,000: %+v, want 2 that need 4087", got)
 	}
 
 	// Shadow: each copy counts.
-	p = rig(3_074)
+	p = rig(3_073)
 	now := time.Now()
 	p.stats.addScheduled(now.Unix(), 3)
 	p.sendCopiesAt(context.Background(), context.Background(), now.Add(time.Hour), record(3_000), rt, now, 0, 3)

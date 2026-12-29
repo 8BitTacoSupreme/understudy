@@ -52,7 +52,7 @@ Success: a step passes only if 99% of its bytes arrived in time too, a record th
 
 **Rule.** Before a record is sent, `Producer.Send` (`producer.go:138`) compares the size of a batch that holds it alone with the smaller of `target.producer.batchBytes` and 33,554,432 bytes, the producer's whole buffer. If the batch is larger, the record isn't handed to the producer. It leaves `scheduled`, isn't in `sent` or in any count of bytes, and goes into a count of its own.
 
-- The size is what franz-go counts, before compression: 66 bytes for the batch (its 61-byte header, and the 5 that its length can take), then the record with its key, value, headers and length fields. For a record without key or headers and a value of 140,000 bytes that is 140,077.
+- The size is the most that franz-go counts, before compression: 65 bytes for the batch (its 61-byte header, and 4 for its length), then the record with its key, value, headers and length fields. For a record without key or headers and a value of 140,000 bytes that is 140,076. It is never under what franz-go counts, so what franz-go refuses is never sent. It is exact until franz-go knows the broker's produce version, and 3 bytes over from version 9 on (Known limits).
 - The count goes up each time such a record is due, as every count of a step does: a looped window can count one record more than once, and shadow counts each copy.
 - `validate` gets no new limit. A `batchBytes` over 33,554,432 is accepted today and works for smaller records.
 
@@ -65,7 +65,7 @@ Success: a step passes only if 99% of its bytes arrived in time too, a record th
 - the run gets a note, and the page a line under "Before you rely on this run" (texts in D7);
 - no-loss keeps its status, and its bracket says what it didn't check: `(18000 checked; 1 record was too large to send and isn't counted)`. The clause comes last, after those about 1x traffic and failed sends.
 
-**Advice that works for compressed records.** `batchBytes` counts before compression, a topic's `max.message.bytes` after it. A 3 MB XML document needs a `batchBytes` of 3,000,079, and a topic with the default limit of 1,048,588 took it. So the reason names the value for `batchBytes` and mentions `max.message.bytes` only for when the cluster refuses. Preflight doesn't warn about the two. The comment that `init` writes today, "but not above any replay topic's max.message.bytes" (`file.go:116`), goes.
+**Advice that works for compressed records.** `batchBytes` counts before compression, a topic's `max.message.bytes` after it. A 3 MB XML document needs a `batchBytes` of 3,000,078, and a topic with the default limit of 1,048,588 took it. So the reason names the value for `batchBytes` and mentions `max.message.bytes` only for when the cluster refuses. Preflight doesn't warn about the two. The comment that `init` writes today, "but not above any replay topic's max.message.bytes" (`file.go:116`), goes.
 
 ### D2. The counts (slice B)
 
@@ -203,9 +203,9 @@ Numbers are examples. Counts in reasons have separators; values to set have none
 
 | Slice | Where | Text |
 |---|---|---|
-| A | Reason, too large | `34 records were too large for target.producer.batchBytes and never sent, so this isn't your whole traffic: set it to 866905 or more. If the cluster then refuses records, raise max.message.bytes on the replay topic` · for one: `1 record was too large …` |
-| A | The same, over 33,554,432 | `1 record was too large to send, so this isn't your whole traffic: it needs a batch of 40000079 bytes, and Understudy sends at most 33554432` |
-| A | Note, whole run | `34 records were too large for target.producer.batchBytes (the largest needs 866905) and were never sent: no test counts them.` · for one: `1 record was too large for target.producer.batchBytes (it needs 866905) and was never sent: no test counts it.` |
+| A | Reason, too large | `34 records were too large for target.producer.batchBytes and never sent, so this isn't your whole traffic: set it to 866904 or more. If the cluster then refuses records, raise max.message.bytes on the replay topic` · for one: `1 record was too large …` |
+| A | The same, over 33,554,432 | `1 record was too large to send, so this isn't your whole traffic: it needs a batch of 40000078 bytes, and Understudy sends at most 33554432` |
+| A | Note, whole run | `34 records were too large for target.producer.batchBytes (the largest needs 866904) and were never sent: no test counts them.` · for one: `1 record was too large for target.producer.batchBytes (it needs 866904) and was never sent: no test counts it.` |
 | A | Page, "Before you rely on this run" | `34 records were too large to send, so no test counts them.` · `1 record was too large to send, so no test counts it.` |
 | A | No-loss, in the bracket | `; 34 records were too large to send and aren't counted` · `; 1 record was too large to send and isn't counted` |
 | A | Note "A step passes when …", added at its end | `A record too large for target.producer.batchBytes is never sent, and makes a step inconclusive.` |
@@ -232,7 +232,7 @@ Rule 2's reason has to start with `fell behind schedule`: shadow mode adds the t
 
 | Run | What it does |
 |---|---|
-| **One record size** | Same verdict, same reasons, same numbers. New: the table, the notes, the chart's panel. The exception under Anti-goals |
+| **One record size** | Same verdict, same reasons, same numbers. New: the table, the notes, the chart's panel. The exception under Anti-goals, and sizes a few bytes from what fits: the last two of the Known limits |
 | **Mirror, shadow** | The same rules. In shadow the counts are of copies |
 | **`source.conditions`** | The same rules. A flush or a burst of over 32 MiB goes out late, and can now make a step inconclusive or fail it. Its reasons name the pause, as today |
 | **Observe** | No producer, so nothing is counted, judged or tabled. Slice C adds the bytes panel |
@@ -294,6 +294,8 @@ For STATUS.md, with what a user sees:
 - **Pauses:** preflight's warning and the step's reason count held records, not bytes.
 - **Catch-up's backlog, broker-loss's p99 for each second, and shadow's lag and fetch cap** count records.
 - Headers aren't in the counts of bytes. They are in the check for records that are too large.
+- **A record that is 1 to 3 bytes over what fits is never sent,** although franz-go would take it from produce version 9 on. At the default `batchBytes`, and without a key or headers, those are values of 130,997 to 130,999 bytes. A run whose records all have such a size was judged before, and is inconclusive now. The value that its reason names is enough.
+- **With a `batchBytes` over 33,554,432, a record whose batch needs more than that is never sent,** although franz-go would take some of them: it counts only key, value and headers in its buffer. Without a key or headers, those are values of 33,554,355 to 33,554,432 bytes.
 
 ## Docs (D9)
 
@@ -375,7 +377,7 @@ Each unit test is seen failing first, then its mutant is KILLED. Live tests use 
 
 | Slice | Test | Mutant |
 |---|---|---|
-| A | The size check against franz-go's own refusal, live: every value size around the limit, with and without headers, as a client's first record and after others. None that franz-go refuses gets past; at most 4 bytes are given away | the 66 bytes changed |
+| A | The size check against franz-go's own refusal, live: every value size around the limit, with and without headers, as a client's first record and after others. None that franz-go refuses gets past; at most 3 bytes are given away | the 65 bytes changed |
 | A | A record too large: `scheduled`, `sent` and the bytes are without it; counted by the second it was due; mirror, and each copy in shadow | not taken back from `scheduled` |
 | A | One in the window: inconclusive; with a produce error too: fail, both reasons. One only in the warmup, in catch-up or in the event: the note, the page's line and no-loss's clause, and no reason in a step. Over 33,554,432: the other text. Every record too large: that reason alone | each condition inverted |
 | A | One, many, with and without the clauses about 1x and failed sends | singular and plural swapped |

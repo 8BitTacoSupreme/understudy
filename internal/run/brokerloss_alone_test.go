@@ -723,7 +723,7 @@ func TestBaselineWithARecordTooLarge(t *testing.T) {
 				for i := range 4 * 60 {
 					sentAt(s.stats, time.Now().Add(time.Duration(i)*time.Second))
 				}
-				s.stats.AddTooLarge(time.Now().Add(c.due), 866_905)
+				s.stats.AddTooLarge(time.Now().Add(c.due), 866_904)
 				return s, nil
 			})
 			synctest.Test(t, func(t *testing.T) {

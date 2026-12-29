@@ -22,7 +22,7 @@ import (
 // Every value size around a batchBytes of 4,096, with a key, without and with two headers, after
 // others on one client, and every seventh size as a client's first record, when it doesn't know
 // the produce version yet. None that franz-go refuses gets past batchSize: that one would be
-// reported as the cluster's produce error. At most 4 bytes are given away.
+// reported as the cluster's produce error. At most 3 bytes are given away: see batchHeader.
 func TestLab3BatchSizeIsFranzGosLimit(t *testing.T) {
 	if os.Getenv("UNDERSTUDY_IT_LAB3") == "" {
 		t.Skip("UNDERSTUDY_IT_LAB3 is not set: this runs under make it-lab3")
@@ -64,7 +64,7 @@ func TestLab3BatchSizeIsFranzGosLimit(t *testing.T) {
 		switch {
 		case err == nil:
 			taken++
-			if size > int64(limit)+4 {
+			if size > int64(limit)+3 {
 				t.Errorf("value of %d B, headers %v: franz-go took it, batchSize says %d of %d", n, headers, size, limit)
 			}
 		// A broker's refusal has compressed_bytes too; franz-go's own has only the uncompressed.

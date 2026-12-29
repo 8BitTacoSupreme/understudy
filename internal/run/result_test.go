@@ -61,8 +61,8 @@ func TestRunJSONNamesTheSchema14Fields(t *testing.T) {
 		}
 		return string(b)
 	}
-	const want = `"too_large":{"records":34,"needs_batch_bytes":866905}`
-	tooLarge := &replay.TooLarge{Records: 34, Needs: 866_905}
+	const want = `"too_large":{"records":34,"needs_batch_bytes":866904}`
+	tooLarge := &replay.TooLarge{Records: 34, Needs: 866_904}
 	for name, c := range map[string]struct{ with, without any }{
 		"replay":       {ReplayInfo{TooLarge: tooLarge}, ReplayInfo{}},
 		"steps[].send": {SendSummary{TooLarge: tooLarge}, SendSummary{}},

@@ -17,9 +17,9 @@ import (
 )
 
 const (
-	oneTooLarge   = "1 record was too large for target.producer.batchBytes and never sent, so this isn't your whole traffic: set it to 866905 or more. If the cluster then refuses records, raise max.message.bytes on the replay topic"
-	manyTooLarge  = "34 records were too large for target.producer.batchBytes and never sent, so this isn't your whole traffic: set it to 866905 or more. If the cluster then refuses records, raise max.message.bytes on the replay topic"
-	manyLargeNote = "34 records were too large for target.producer.batchBytes (the largest needs 866905) and were never sent: no test counts them."
+	oneTooLarge   = "1 record was too large for target.producer.batchBytes and never sent, so this isn't your whole traffic: set it to 866904 or more. If the cluster then refuses records, raise max.message.bytes on the replay topic"
+	manyTooLarge  = "34 records were too large for target.producer.batchBytes and never sent, so this isn't your whole traffic: set it to 866904 or more. If the cluster then refuses records, raise max.message.bytes on the replay topic"
+	manyLargeNote = "34 records were too large for target.producer.batchBytes (the largest needs 866904) and were never sent: no test counts them."
 )
 
 // A record that can't be sent makes a step inconclusive, never a failure, and its reason names the
@@ -38,27 +38,27 @@ func TestJudgeTooLarge(t *testing.T) {
 		reasons        []string
 	}{
 		{"none", 0, 0, nil, "pass", nil},
-		{"one", 1, 866_905, nil, "inconclusive", []string{oneTooLarge}},
-		{"many", 34, 866_905, nil, "inconclusive", []string{manyTooLarge}},
-		{"thousands", 34_000, 866_905, nil, "inconclusive", []string{strings.Replace(manyTooLarge, "34 ", "34,000 ", 1)}},
-		{"one over the producer's buffer", 1, 40_000_079, nil, "inconclusive",
-			[]string{"1 record was too large to send, so this isn't your whole traffic: it needs a batch of 40000079 bytes, and Understudy sends at most 33554432"}},
-		{"three, the largest over the producer's buffer", 3, 40_000_079, nil, "inconclusive",
-			[]string{"3 records were too large to send, so this isn't your whole traffic: the largest needs a batch of 40000079 bytes, and Understudy sends at most 33554432"}},
-		{"the whole buffer", 1, 33_554_432, nil, "inconclusive", []string{strings.Replace(oneTooLarge, "866905", "33554432", 1)}},
+		{"one", 1, 866_904, nil, "inconclusive", []string{oneTooLarge}},
+		{"many", 34, 866_904, nil, "inconclusive", []string{manyTooLarge}},
+		{"thousands", 34_000, 866_904, nil, "inconclusive", []string{strings.Replace(manyTooLarge, "34 ", "34,000 ", 1)}},
+		{"one over the producer's buffer", 1, 40_000_078, nil, "inconclusive",
+			[]string{"1 record was too large to send, so this isn't your whole traffic: it needs a batch of 40000078 bytes, and Understudy sends at most 33554432"}},
+		{"three, the largest over the producer's buffer", 3, 40_000_078, nil, "inconclusive",
+			[]string{"3 records were too large to send, so this isn't your whole traffic: the largest needs a batch of 40000078 bytes, and Understudy sends at most 33554432"}},
+		{"the whole buffer", 1, 33_554_432, nil, "inconclusive", []string{strings.Replace(oneTooLarge, "866904", "33554432", 1)}},
 		{"one byte more than the buffer", 1, 33_554_433, nil, "inconclusive",
 			[]string{"1 record was too large to send, so this isn't your whole traffic: it needs a batch of 33554433 bytes, and Understudy sends at most 33554432"}},
-		{"with a produce error", 1, 866_905, func(s *Step) { s.Send.Failed, s.Send.LastError = 1, "NOT_ENOUGH_REPLICAS" }, "fail",
+		{"with a produce error", 1, 866_904, func(s *Step) { s.Send.Failed, s.Send.LastError = 1, "NOT_ENOUGH_REPLICAS" }, "fail",
 			[]string{"1 produce errors (last: NOT_ENOUGH_REPLICAS)", oneTooLarge}},
 		// Of the reasons a step is inconclusive it is the first: the one that the user can fix.
-		{"on a contended host", 1, 866_905, func(s *Step) { s.Nodes[0].Window.CPUSteal = val(0.12) }, "inconclusive",
+		{"on a contended host", 1, 866_904, func(s *Step) { s.Nodes[0].Window.CPUSteal = val(0.12) }, "inconclusive",
 			[]string{oneTooLarge, "host steal 12.0% on n: the host was contended, so this step says nothing about the platform"}},
 		// It explains nothing about the records that were sent.
-		{"and others weren't acknowledged", 1, 866_905, func(s *Step) { s.Send.Acked = 9000 }, "fail",
+		{"and others weren't acknowledged", 1, 866_904, func(s *Step) { s.Send.Acked = 9000 }, "fail",
 			[]string{"the cluster acknowledged 9000 of 10000 scheduled records (ack p99 5 ms)", oneTooLarge}},
-		{"and others weren't measured", 1, 866_905, func(s *Step) { s.E2E = consume.Summary{} }, "inconclusive",
+		{"and others weren't measured", 1, 866_904, func(s *Step) { s.E2E = consume.Summary{} }, "inconclusive",
 			[]string{oneTooLarge, "no E2E was measured"}},
-		{"all that was due", 34, 866_905, nothingSent, "inconclusive", []string{manyTooLarge}},
+		{"all that was due", 34, 866_904, nothingSent, "inconclusive", []string{manyTooLarge}},
 		{"nothing was due", 0, 0, nothingSent, "inconclusive", []string{"no E2E was measured", "nothing was scheduled in the window"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -80,22 +80,22 @@ func TestJudgeTooLarge(t *testing.T) {
 // The whole run's count goes into run.json and a note, whenever the records were due: the warmups,
 // catch-up and broker-loss send too. A step has only its own window's, by the second they were due.
 func TestTooLargeOfTheRun(t *testing.T) {
-	const oneNote = "1 record was too large for target.producer.batchBytes (it needs 866905) and was never sent: no test counts it."
+	const oneNote = "1 record was too large for target.producer.batchBytes (it needs 866904) and was never sent: no test counts it."
 	before, first, last, after := 119*time.Second, 120*time.Second, 179*time.Second, 180*time.Second
 	for _, c := range []struct {
 		name      string
-		due       []time.Duration // the window is [120 s, 180 s); the first needs 866,905 and the others 140,077
+		due       []time.Duration // the window is [120 s, 180 s); the first needs 866,904 and the others 140,076
 		step, run *replay.TooLarge
 		notes     []string
 	}{
 		{"none", nil, nil, nil, nil},
-		{"one before the window", []time.Duration{before}, nil, &replay.TooLarge{Records: 1, Needs: 866_905}, []string{oneNote}},
-		{"one after it", []time.Duration{after}, nil, &replay.TooLarge{Records: 1, Needs: 866_905}, []string{oneNote}},
-		{"34 around it", slices.Repeat([]time.Duration{before, after}, 17), nil, &replay.TooLarge{Records: 34, Needs: 866_905}, []string{manyLargeNote}},
-		{"3,000 before it", slices.Repeat([]time.Duration{before}, 3000), nil, &replay.TooLarge{Records: 3000, Needs: 866_905},
+		{"one before the window", []time.Duration{before}, nil, &replay.TooLarge{Records: 1, Needs: 866_904}, []string{oneNote}},
+		{"one after it", []time.Duration{after}, nil, &replay.TooLarge{Records: 1, Needs: 866_904}, []string{oneNote}},
+		{"34 around it", slices.Repeat([]time.Duration{before, after}, 17), nil, &replay.TooLarge{Records: 34, Needs: 866_904}, []string{manyLargeNote}},
+		{"3,000 before it", slices.Repeat([]time.Duration{before}, 3000), nil, &replay.TooLarge{Records: 3000, Needs: 866_904},
 			[]string{strings.Replace(manyLargeNote, "34 ", "3,000 ", 1)}},
 		{"two of 34 in it", append([]time.Duration{before, first, last}, slices.Repeat([]time.Duration{after}, 31)...),
-			&replay.TooLarge{Records: 2, Needs: 140_077}, &replay.TooLarge{Records: 34, Needs: 866_905}, []string{manyLargeNote}},
+			&replay.TooLarge{Records: 2, Needs: 140_076}, &replay.TooLarge{Records: 34, Needs: 866_904}, []string{manyLargeNote}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -103,9 +103,9 @@ func TestTooLargeOfTheRun(t *testing.T) {
 				s := loadSession(t.Context(), e, &loadOnly{})
 				start := time.Now()
 				for i, due := range c.due {
-					needs := int64(140_077)
+					needs := int64(140_076)
 					if i == 0 {
-						needs = 866_905
+						needs = 866_904
 					}
 					s.stats.AddTooLarge(start.Add(due), needs)
 				}
@@ -165,7 +165,7 @@ func TestTooLargeOfAStoppedRun(t *testing.T) {
 			sentAt(s.stats, time.Now().Add(time.Duration(i)*time.Second))
 		}
 		for range 34 {
-			s.stats.AddTooLarge(time.Now().Add(time.Minute), 866_905)
+			s.stats.AddTooLarge(time.Now().Add(time.Minute), 866_904)
 		}
 		return s, nil
 	})
@@ -184,7 +184,7 @@ func TestTooLargeOfAStoppedRun(t *testing.T) {
 		if e.r.Status != "aborted" || len(e.r.KeepUp.Steps) != 1 || e.r.KeepUp.Steps[0].Verdict.Status != "pass" {
 			t.Fatalf("status %q, steps %+v; want aborted, after one step that passed", e.r.Status, e.r.KeepUp.Steps)
 		}
-		if got, want := e.r.Replay.TooLarge, (&replay.TooLarge{Records: 34, Needs: 866_905}); !reflect.DeepEqual(got, want) {
+		if got, want := e.r.Replay.TooLarge, (&replay.TooLarge{Records: 34, Needs: 866_904}); !reflect.DeepEqual(got, want) {
 			t.Errorf("the run's too large: %+v, want %+v", got, want)
 		}
 		if !slices.Contains(e.r.Notes, manyLargeNote) {

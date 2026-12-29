@@ -1356,7 +1356,7 @@ func TestPageStates(t *testing.T) {
 		none := func(r *run.Result) { r.KeepUp.Steps = nil }
 		conditions := &config.Conditions{JitterMs: 20}
 		tooLarge := func(records int64) *run.Result {
-			return ladder(func(r *run.Result) { r.Replay.TooLarge = &replay.TooLarge{Records: records, Needs: 866_905} })
+			return ladder(func(r *run.Result) { r.Replay.TooLarge = &replay.TooLarge{Records: records, Needs: 866_904} })
 		}
 		stopped := tooLarge(34)
 		stopped.Status, stopped.Reason = "aborted", "stopped by signal"

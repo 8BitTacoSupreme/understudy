@@ -42,17 +42,19 @@ func (s *Stats) TooLarge() TooLarge {
 	return t
 }
 
-// batchLimit is the largest batch that the producer sends: target.producer.batchBytes, or its
-// whole buffer if that is less.
+// batchLimit is the most that a record's own batch (batchSize) can have: target.producer.batchBytes,
+// or MaxBufferedBytes if that is less.
 func batchLimit(p config.Producer) int64 { return min(int64(*p.BatchBytes), maxBufferedBytes) }
 
-// batchHeader is the most that franz-go counts for a batch before its first record: the 61-byte
-// header, and the 5 that its length can take.
-const batchHeader = 61 + 5
+// batchHeader is the most that franz-go 1.22.3 counts for a batch before its first record: the
+// 61-byte header, and 4 for its length. It counts that until it knows the broker's produce version,
+// and for versions 3 to 8. From version 9 on the length takes 1.
+const batchHeader = 61 + 4
 
 // batchSize is the most bytes that franz-go counts for a batch that holds rec alone,
-// uncompressed. It refuses a record for which that is over ProducerBatchMaxBytes, without asking
-// the broker.
+// uncompressed. It refuses a record for which its count is over ProducerBatchMaxBytes, without
+// asking the broker. So none that it refuses gets past batchSize, and one that is 1 to 3 bytes over
+// what fits is left out although franz-go would take it from produce version 9 on.
 func batchSize(rec *kgo.Record) int64 {
 	field := func(n int) int { return kbin.VarintLen(int32(n)) + n }
 	// Attributes and the two deltas, then the key, the value and the headers.

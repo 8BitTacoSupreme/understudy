@@ -34,7 +34,9 @@ const MaxBufferedRecords = maxBufferedRecords
 // 50 GB. Produce blocks at whichever limit comes first.
 const maxBufferedBytes = 32 << 20
 
-// MaxBufferedBytes is the producer's whole buffer, and so the most that one batch can have.
+// MaxBufferedBytes is the producer's whole buffer, and the most that a record's own batch can have
+// (batchLimit). franz-go counts only a record's key, value and headers in its buffer, so with a
+// larger batchBytes it would also take a record whose batch is a little over this.
 const MaxBufferedBytes = maxBufferedBytes
 
 // ProducerSettings is how target.producer maps onto franz-go, for tunings.csv. The two

@@ -1,19 +1,28 @@
 # Mutations for record sizes that differ. Columns (TAB-separated): file, old, new, package, tags, go test args.
 # Run: bash scripts/mutate.sh testdata/mutations/sizes.tsv
-# Rows tagged integration need the 3-broker lab (bash lab/up.sh) and, without it, their test skips and they survive:
-# UNDERSTUDY_IT_LAB3=1 UNDERSTUDY_IT_BOOTSTRAP=localhost:9092,localhost:9093,localhost:9094
+# Rows tagged integration whose -run names TestLab3 need the 3-broker lab (lab/compose.yaml) and, without this env, their
+# test skips and they survive: UNDERSTUDY_IT_LAB3=1 UNDERSTUDY_IT_BOOTSTRAP=localhost:9092,localhost:9093,localhost:9094
+# The others need the all-in-one lab (bash lab/aio/up.sh) and UNDERSTUDY_IT_BOOTSTRAP=localhost:9092.
 internal/replay/volume.go	\tb.Scheduled--\n	\t// not taken back\n	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
 internal/replay/volume.go	b := s.bucket(due.Unix())\n\tb.Scheduled--	b := s.bucket(time.Now().Unix())\n\tb.Scheduled--	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
 internal/replay/volume.go	t.Needs = max(t.Needs, o.Needs)	t.Needs = o.Needs	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
 internal/replay/volume.go	t.Records += o.Records	t.Records = o.Records	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
 internal/replay/volume.go	\t\tt.plus(b.tooLarge)	\t\t_ = b.tooLarge	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
 internal/replay/volume.go	min(int64(*p.BatchBytes), maxBufferedBytes)	int64(*p.BatchBytes)	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
-internal/replay/volume.go	const batchHeader = 61 + 5	const batchHeader = 61 + 0	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
+internal/replay/volume.go	const batchHeader = 61 + 4	const batchHeader = 61 + 0	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
+internal/replay/volume.go	const batchHeader = 61 + 4	const batchHeader = 61 + 5	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
+internal/replay/volume.go	n := 3 + field(len(rec.Key)) +	n := 3 + 1 +	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
+internal/replay/volume.go	kbin.VarintLen(int32(len(rec.Headers)))	1	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
 internal/replay/volume.go	for _, h := range rec.Headers {	for _, h := range rec.Headers[:0] {	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
+internal/replay/volume.go	n += field(len(h.Key)) + field(len(h.Value))	n += 1 + field(len(h.Value))	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
+internal/replay/volume.go	n += field(len(h.Key)) + field(len(h.Value))	n += 2 + len(h.Key) + len(h.Value)	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
 internal/replay/producer.go	if n := batchSize(src); n > p.batchBytes {	if n := batchSize(src); n > 2*p.batchBytes {	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
 internal/replay/producer.go	\t\tw.TooLarge.plus(b.tooLarge)\n	\t\t// not in the window\n	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
 internal/replay/shadow.go	for i := range int64(n) {	for i := range int64(n - 1) {	./internal/replay/	unit	-run ^TestSendCopiesAtSendsEveryCopyWhenDue$
-internal/replay/volume.go	const batchHeader = 61 + 5	const batchHeader = 61 + 0	./internal/replay/	integration	-run ^TestLab3BatchSizeIsFranzGosLimit$
+internal/replay/volume.go	const batchHeader = 61 + 4	const batchHeader = 61 + 0	./internal/replay/	integration	-run ^TestLab3BatchSizeIsFranzGosLimit$
+internal/replay/volume.go	const batchHeader = 61 + 4	const batchHeader = 61 + 5	./internal/replay/	integration	-run ^TestLab3BatchSizeIsFranzGosLimit$
+# NewProducer sets batchBytes: without it every record is too large, and none is sent.
+internal/replay/producer.go	, batchBytes: batchLimit(t.Producer)}	}	./internal/replay/	integration	-run ^TestLiveReplayRoundTrip$
 # The verdict: a step with a record too large.
 internal/run/keepup.go	u("%s", tooLargeReason(*t))	f("%s", tooLargeReason(*t))	./internal/run/	unit	-run ^TestJudgeTooLarge$
 internal/run/keepup.go	v.Reasons = append(fails, unknown...)	slices.Reverse(unknown)\n\tv.Reasons = append(fails, unknown...)	./internal/run/	unit	-run ^TestJudgeTooLarge$/^on_a_contended_host$
