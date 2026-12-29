@@ -231,7 +231,11 @@ func Markdown(r *run.Result) string {
 		p("- %s", n)
 	}
 	p("")
-	p("Files: %s.", strings.Join(Files, ", "))
+	if formats := r.Config.Output.Formats; len(formats) > 0 {
+		p("Files the run wrote: %s.", strings.Join(asked(formats), ", "))
+	} else { // a run whose run.json lists none is one from before report.html
+		p("Files: run.json, summary.csv, steps.csv, timeseries.csv, hardware.csv, tunings.csv, report.md.")
+	}
 	return b.String()
 }
 

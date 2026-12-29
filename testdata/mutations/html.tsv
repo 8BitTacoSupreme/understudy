@@ -276,3 +276,45 @@ internal/report/chart.go	if named[b.Group] {	if crowded[b.Group] {	./internal/re
 internal/report/chart.go	y = bandsHeight - 8	y = 10	./internal/report/	unit	-run ^TestChartBands$
 internal/report/chart.go	pos(2), pos(bottom - y)	pos(2), pos(bottom)	./internal/report/	unit	-run ^TestChartBands$
 internal/report/chart.go	text("date", bottom+38, today)	f.text("date", min(c.x(t)+20, chartWidth-textWidth(today)/2-4), bottom+38, today)	./internal/report/	unit	-run ^TestChartClock$
+
+# Task 5: the files that output.formats asks for, a page that fails, results/latest.
+internal/report/report.go	return name != "run.json" && len(formats) > 0 &&	return len(formats) > 0 &&	./internal/report/	unit	-run ^TestFormats$
+internal/report/report.go	len(formats) > 0 && !slices.Contains(formats,	!slices.Contains(formats,	./internal/report/	unit	-run ^TestFormats$
+internal/report/rebuild.go	states, err := writeDerived(dir, out)	states, err := writeDerived(dir, out)\n\tfor _, s := range states {\n\t\tif !slices.Contains(asked(r.Config.Output.Formats), s.Name) {\n\t\t\tos.Remove(filepath.Join(dir, s.Name))\n\t\t}\n\t}	./internal/report/	unit	-run ^TestFormats$
+internal/report/markdown.go	formats := r.Config.Output.Formats; len(formats) > 0 {	formats := r.Config.Output.Formats; len(formats) > 99 {	./internal/report/	unit	-run ^TestFormats$
+internal/report/markdown.go	strings.Join(asked(formats), ", ")	strings.Join(Files, ", ")	./internal/report/	unit	-run ^TestFormats$
+internal/report/markdown.go	hardware.csv, tunings.csv, report.md.")	hardware.csv, tunings.csv, report.md, report.html.")	./internal/report/	unit	-run ^TestFormats$
+internal/report/report.go	if v := recover(); v != nil {	if v := any(nil); v != nil {	./internal/report/	unit	-run ^TestWriteWhenThePageFails$
+internal/report/report.go	err = fmt.Errorf("%v", v)	_ = v	./internal/report/	unit	-run ^TestWriteWhenThePageFails$
+internal/report/report.go	"report.md", "report.html"}	"report.html", "report.md"}	./internal/report/	unit	-run ^TestWriteWhenThePageFails$
+internal/report/report.go	&PageError{p, bare(err)}	&PageError{p, err}	./internal/report/	unit	-run ^TestWriteWhenThePageFails$
+internal/report/report.go	return wrote, &PageError{p, bare(err)}	return nil, &PageError{p, bare(err)}	./internal/report/	unit	-run ^TestWriteWhenThePageFails$
+internal/report/rebuild.go	if err != nil {\n\t\t\tout, err = nil,	if false {\n\t\t\tout, err = nil,	./internal/report/	unit	-run ^TestWriteWhenThePageFails$
+internal/report/rebuild.go	out["report.html"], err = makePage(r, out)	_, err = makePage(r, out)	./internal/report/	unit	-run ^TestRenderCoversEveryDerivedFile$
+internal/report/report.go	"report.md", "report.html"}	"report.md"}	./internal/report/	unit	-run ^TestDerivedIsFilesWithoutRunJSON$
+internal/report/report.go	"report.md", "report.html"}	"report.md"}	./internal/report/	unit	-run ^TestRebuildsSchema12FoldersByteForByte$
+internal/report/report.go	"report.md", "report.html"}	"report.md"}	./internal/report/	unit	-run ^TestRebuildStates$
+internal/report/report.go	"report.md", "report.html"}	"report.md"}	./cmd/understudy/	unit	-run ^TestReportRebuildsAFolder$
+internal/report/report.go	"report.md", "report.html"}	"report.md"}	./cmd/understudy/	unit	-run ^TestRerunWritesANewFolderAndLeavesTheOriginal$
+internal/report/page.go	r.Started.UTC().Format(", 2 January 15:04")	r.Started.Local().Format(", 2 January 15:04")	./internal/report/	unit	-run ^TestRebuildInAnotherTimeZone$
+internal/report/chart.go	FormatFloat(v, 'f', 2, 64); s != "-0.00"	FormatFloat(v, 'f', 3, 64); s != "-0.00"	./internal/report/	unit	-run ^TestGoldenPage$
+internal/report/latest.go	st.Mode()&fs.ModeSymlink == 0:	st.Mode()&fs.ModeSymlink == 0 && false:	./internal/report/	unit	-run ^TestLatest$
+internal/report/latest.go	os.Symlink(runID, next)	os.Symlink(filepath.Join(outputDir, runID), next)	./internal/report/	unit	-run ^TestLatest$
+internal/report/latest.go	os.Rename(next, latest); err != nil {	errors.Join(os.RemoveAll(latest), os.Symlink(runID, latest)); err != nil {	./internal/report/	unit	-run ^TestLatest$
+internal/report/rebuild.go	return le.Err	return le	./internal/report/	unit	-run ^TestLatest$
+internal/config/config.go	c.Output.Formats = []string{"html", "md", "json", "csv"}	c.Output.Formats = []string{"html", "md", "json"}	./internal/config/	unit	-run ^TestFormatsDefault$
+internal/config/config.go	if len(c.Output.Formats) == 0 {	if c.Output.Formats == nil {	./internal/config/	unit	-run ^TestFormatsDefault$
+internal/config/config.go	id.Output = Output{}	id.Output.Dir = ""	./internal/config/	unit	-run ^TestFormatsDefault$
+internal/config/config.go	c.Output.Formats = []string{"html", "md", "json", "csv"}	c.Output.Formats = []string{"html", "md", "json"}	./internal/config/	unit	-run ^TestSchemaDefaultsAreTheLoadDefaults$
+internal/config/config.go	\treturn u\n}	\tif slices.Contains(c.Output.Formats, "html") {\n\t\tadd("output.formats: html is not built yet")\n\t}\n\treturn u\n}	./internal/config/	unit	-run ^TestUnsupported$
+cmd/understudy/main.go	if werr != nil && !errors.As(werr, &pageErr) {	if werr != nil {	./cmd/understudy/	unit	-run ^TestRunWhenThePageFails$
+cmd/understudy/main.go	if code == 0 && pageErr != nil {	if pageErr != nil {	./cmd/understudy/	unit	-run ^TestRunWhenThePageFails$
+cmd/understudy/main.go	if code == 0 && pageErr != nil {	if false {	./cmd/understudy/	unit	-run ^TestRunWhenThePageFails$
+cmd/understudy/main.go	if lerr := report.Latest(	if pageErr != nil {\n\t} else if lerr := report.Latest(	./cmd/understudy/	unit	-run ^TestRunWhenThePageFails$
+cmd/understudy/main.go	if len(wrote) == 1 {	if len(wrote) == 0 {	./cmd/understudy/	unit	-run ^TestRunCountsItsFiles$
+cmd/understudy/main.go	dir, len(wrote), files)	dir, len(report.Files), files)	./cmd/understudy/	unit	-run ^TestRunCountsItsFiles$
+cmd/understudy/main.go	if lerr := report.Latest(r.Config.Output.Dir, r.RunID); lerr != nil {	if lerr := error(nil); lerr != nil {	./cmd/understudy/	unit	-run ^TestRunMovesLatest$
+cmd/understudy/main.go	if lerr := report.Latest(	if r.Status != "complete" {\n\t} else if lerr := report.Latest(	./cmd/understudy/	unit	-run ^TestRunMovesLatest$
+cmd/understudy/main.go	"latest"), lerr)	"latest"), lerr)\n\t\treturn 1	./cmd/understudy/	unit	-run ^TestRunMovesLatest$
+cmd/understudy/main.go	dir := fs.Arg(0)	dir, _ := filepath.EvalSymlinks(fs.Arg(0))	./cmd/understudy/	unit	-run ^TestReportThroughLatest$
+internal/report/report.go	"report.md", "report.html"}	"report.md"}	./cmd/understudy/	unit	-run ^TestReportThroughLatest$

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -199,6 +200,40 @@ func pageOf(t *testing.T, r *run.Result) *node {
 		t.Fatal(err)
 	}
 	return parsePage(t, b)
+}
+
+// download is the file of that name inside a page.
+func download(t *testing.T, html []byte, name string) []byte {
+	t.Helper()
+	for _, a := range parsePage(t, html).id("files").all("a") {
+		if a.Attr["download"] == name {
+			_, data, _ := strings.Cut(a.Attr["href"], ";base64,")
+			b, err := base64.StdEncoding.DecodeString(data)
+			if err != nil {
+				t.Fatalf("%s in the page: %v", name, err)
+			}
+			return b
+		}
+	}
+	t.Fatalf("the page has no download %s", name)
+	return nil
+}
+
+// One whole page, byte for byte. make test-s390x and make test-darwin-amd64 compare it on other machines.
+func TestGoldenPage(t *testing.T) {
+	const fx = "mirror, every test, with a time series"
+	r := fixture(t, fx)
+	got, err := page(r, render(r))
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := slug(fx) + ".html"
+	goldenOut(t, name, got)
+	stored := filepath.Join("testdata", "page", name)
+	if want, err := os.ReadFile(stored); err != nil || !bytes.Equal(got, want) {
+		t.Errorf("the page differs from %s (%v), at %.600s\nIf it is to look different now, run this test with UNDERSTUDY_GOLDEN_OUT=<a folder outside the repo>, copy %s from there to %s, and commit it with the change that made it differ.",
+			stored, err, firstDiff(want, got), name, filepath.Dir(stored))
+	}
 }
 
 // failedPreflight is a run that never started: one check failed, one warned and two passed.

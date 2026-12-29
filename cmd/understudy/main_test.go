@@ -29,7 +29,7 @@ func resultsFolder(t *testing.T) string {
 	r := &zrun.Result{SchemaVersion: zrun.ResultSchemaVersion, RunID: "r1", Status: "complete", Cluster: "g",
 		Config:   &config.Config{Name: "t", Source: config.Source{Mode: "observe"}},
 		Observer: map[string]string{"client.id": "understudy-observer"}}
-	if err := report.Write(dir, r); err != nil {
+	if _, err := report.Write(dir, r); err != nil {
 		t.Fatal(err)
 	}
 	return dir
@@ -76,7 +76,8 @@ func TestReportRebuildsAFolder(t *testing.T) {
 		"  timeseries.csv  same\n" +
 		"  hardware.csv    same\n" +
 		"  tunings.csv     same\n" +
-		"  report.md       updated\n"
+		"  report.md       updated\n" +
+		"  report.html     same\n"
 	if code != 0 || errOut.Len() != 0 || out.String() != want {
 		t.Errorf("report: exit %d, stderr %q, stdout\n%s\nwant\n%s", code, errOut.String(), out.String(), want)
 	}
@@ -85,6 +86,29 @@ func TestReportRebuildsAFolder(t *testing.T) {
 	code = run([]string{"report", dir + "/"}, &out, &errOut)
 	if head, _, _ := strings.Cut(out.String(), "\n"); code != 0 || head != "rebuilt "+dir+" from run.json (schema 13, complete)" {
 		t.Errorf("report <dir>/: exit %d, header %q, want the folder's clean path", code, head)
+	}
+}
+
+// The folder behind results/latest is rebuilt, and the link stays a link.
+func TestReportThroughLatest(t *testing.T) {
+	dir := resultsFolder(t)
+	latest := filepath.Join(filepath.Dir(dir), "latest")
+	if err := os.Symlink("r1", latest); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "report.html"), []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	code := run([]string{"report", latest}, &out, &errOut)
+	if head, _, _ := strings.Cut(out.String(), "\n"); code != 0 || head != "rebuilt "+latest+" from run.json (schema 13, complete)" {
+		t.Errorf("report latest: exit %d, header %q, stderr %q; want 0 and the path as typed", code, head, errOut.String())
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "report.html")); err != nil || !strings.HasPrefix(string(b), "<!DOCTYPE html>") {
+		t.Errorf("the page behind the link is %.40q (%v), want it rebuilt", b, err)
+	}
+	if to, err := os.Readlink(latest); err != nil || to != "r1" {
+		t.Errorf("latest points at %q now (%v), want r1", to, err)
 	}
 }
 
@@ -463,7 +487,7 @@ func TestRerunWritesANewFolderAndLeavesTheOriginal(t *testing.T) {
 	if head, _, _ := strings.Cut(out.String(), "\n"); code != 0 || head != first {
 		t.Errorf("exit %d, first line %q, stderr %q; want 0 and %q", code, head, errOut.String(), first)
 	}
-	if done := "complete: results in " + newDir + "/ (7 files)"; !strings.Contains(out.String(), done) {
+	if done := "complete: results in " + newDir + "/ (8 files)"; !strings.Contains(out.String(), done) {
 		t.Errorf("stdout %q, want %q", out.String(), done)
 	}
 	if _, err := os.Stat(filepath.Join(newDir, "run.json")); err != nil {
@@ -872,6 +896,120 @@ func TestRunExitCodes(t *testing.T) {
 				t.Errorf("run.json was not written: %v", err)
 			}
 		})
+	}
+}
+
+// executes replaces execute with one that ends as r and err say, with its results under out. With formats
+// it writes only those.
+func executes(t *testing.T, out string, r zrun.Result, err error, formats ...string) {
+	t.Helper()
+	execute = func(_ context.Context, o zrun.Options) (*zrun.Result, error) {
+		o.Config.Output.Dir = out
+		if len(formats) > 0 {
+			o.Config.Output.Formats = formats
+		}
+		r := r
+		r.SchemaVersion, r.Config = zrun.ResultSchemaVersion, o.Config
+		return &r, err
+	}
+	t.Cleanup(func() { execute = zrun.Execute })
+}
+
+// D9: when only the page fails, the run ends as it would have, and then says so. A run that would have
+// exited 0 exits 1.
+func TestRunWhenThePageFails(t *testing.T) {
+	labWindow(t)
+	noLoss := func(status string) *zrun.NoLoss { return &zrun.NoLoss{Status: status, Verdict: "no-loss: " + status} }
+	for _, c := range []struct {
+		name string
+		r    zrun.Result
+		code int
+	}{
+		{"complete", zrun.Result{RunID: "r1", Status: "complete", NoLoss: noLoss("pass")}, 1},
+		{"stopped", zrun.Result{RunID: "r1", Status: "aborted", NoLoss: noLoss("inconclusive")}, 3},
+		{"no-loss failed", zrun.Result{RunID: "r1", Status: "complete", NoLoss: noLoss("fail")}, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			html := filepath.Join(dir, "r1", "report.html")
+			if err := os.MkdirAll(html, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			executes(t, dir, c.r, nil)
+			var out, errOut bytes.Buffer
+			if code := run([]string{"run", "-c", "../../lab/m2-keepup.yaml"}, &out, &errOut); code != c.code {
+				t.Errorf("exit %d, want %d", code, c.code)
+			}
+			for _, want := range []string{"\n" + c.r.Status + ": results in " + dir + "/r1/ (7 files)\n", "\n" + c.r.NoLoss.Verdict + "\n"} {
+				if !strings.Contains(out.String(), want) {
+					t.Errorf("stdout %q lacks %q", out.String(), want)
+				}
+			}
+			if want := "understudy: writing results: " + html + ": can't make the page ("; !strings.HasPrefix(errOut.String(), want) {
+				t.Errorf("stderr %q, want it to start %q", errOut.String(), want)
+			}
+			if to, err := os.Readlink(filepath.Join(dir, "latest")); err != nil || to != "r1" {
+				t.Errorf("latest points at %q (%v), want r1", to, err)
+			}
+		})
+	}
+}
+
+func TestRunCountsItsFiles(t *testing.T) {
+	labWindow(t)
+	for format, want := range map[string]string{"json": "(1 file)", "html": "(2 files)"} {
+		dir := t.TempDir()
+		executes(t, dir, zrun.Result{RunID: "r1", Status: "complete"}, nil, format)
+		var out, errOut bytes.Buffer
+		code := run([]string{"run", "-c", "../../lab/m2-keepup.yaml"}, &out, &errOut)
+		if line := "\ncomplete: results in " + dir + "/r1/ " + want + "\n"; code != 0 || !strings.Contains(out.String(), line) {
+			t.Errorf("formats [%s]: exit %d, stdout %q, stderr %q; want 0 and %q", format, code, out.String(), errOut.String(), line)
+		}
+	}
+}
+
+// D10: latest points at the newest run, whatever became of it. What a user has there stays, and costs the
+// run a line on stderr.
+func TestRunMovesLatest(t *testing.T) {
+	labWindow(t)
+	dir := t.TempDir()
+	latest := filepath.Join(dir, "latest")
+	refusal := fmt.Errorf("%w: no broker answers", zrun.ErrPreflight)
+	rerunOf, cfg := rerunFolder(t)
+	for _, c := range []struct {
+		args []string
+		r    zrun.Result
+		err  error
+		code int
+		says string // on stderr
+	}{
+		{[]string{"run", "-c", "../../lab/m2-keepup.yaml"}, zrun.Result{RunID: "r1", Status: "complete"}, nil, 0, ""},
+		{[]string{"run", "-c", "../../lab/m2-keepup.yaml"}, zrun.Result{RunID: "r2", Status: "failed"}, refusal, 1, refusal.Error() + "\n"},
+		{[]string{"rerun", rerunOf, "-c", cfg}, zrun.Result{RunID: "r3", Status: "complete"}, nil, 0, ""},
+	} {
+		executes(t, dir, c.r, c.err)
+		var out, errOut bytes.Buffer
+		if code := run(c.args, &out, &errOut); code != c.code || errOut.String() != c.says {
+			t.Errorf("%s, %s: exit %d, stderr %q; want %d and %q", c.args[0], c.r.RunID, code, errOut.String(), c.code, c.says)
+		}
+		if to, err := os.Readlink(latest); err != nil || to != c.r.RunID {
+			t.Errorf("%s: latest points at %q (%v), want %s", c.args[0], to, err, c.r.RunID)
+		}
+	}
+
+	dir = t.TempDir()
+	latest = filepath.Join(dir, "latest")
+	if err := os.WriteFile(latest, []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	executes(t, dir, zrun.Result{RunID: "r1", Status: "complete"}, nil)
+	var out, errOut bytes.Buffer
+	code := run([]string{"run", "-c", "../../lab/m2-keepup.yaml"}, &out, &errOut)
+	if want := "understudy: " + latest + " not updated: it exists and isn't a link\n"; code != 0 || errOut.String() != want {
+		t.Errorf("with a file called latest: exit %d, stderr %q; want 0 and %q", code, errOut.String(), want)
+	}
+	if b, err := os.ReadFile(latest); err != nil || string(b) != "mine" {
+		t.Errorf("the file called latest holds %q now (%v)", b, err)
 	}
 }
 

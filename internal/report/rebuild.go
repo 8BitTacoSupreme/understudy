@@ -73,14 +73,23 @@ func writeDerived(dir string, out map[string][]byte) ([]FileState, error) {
 	return states, nil
 }
 
-// pathError is err after "p: ", without the path an *fs.PathError already carries, so the
-// message names the file once.
+// pathError is err after "p: ", without the path that err already carries, so the message names
+// the file once.
 func pathError(p string, err error) error {
+	return fmt.Errorf("%s: %w", p, bare(err))
+}
+
+// bare is err without the paths that package os puts into it.
+func bare(err error) error {
 	var pe *fs.PathError
-	if errors.As(err, &pe) {
-		err = pe.Err
+	var le *os.LinkError
+	switch {
+	case errors.As(err, &pe):
+		return pe.Err
+	case errors.As(err, &le):
+		return le.Err
 	}
-	return fmt.Errorf("%s: %w", p, err)
+	return err
 }
 
 // Reader is how a command reads a results folder's run.json: report rebuilds folders,
@@ -164,13 +173,19 @@ func (rd Reader) Load(dir string) (*run.Result, error) {
 	return &r, nil
 }
 
-// safeRender is render under a recover: a panic becomes a refusal (R3). A run.json edited by
-// hand can leave a pointer the renderer dereferences unguarded, such as "config": null.
+// safeRender is render and the page made from it, under a recover: an error or a panic becomes a
+// refusal (R3). A run.json edited by hand can leave a pointer the renderer dereferences unguarded,
+// such as "config": null.
 func safeRender(r *run.Result) (out map[string][]byte, err error) {
 	defer func() {
 		if v := recover(); v != nil {
-			out, err = nil, fmt.Errorf("can't render it (%v): it was likely edited by hand", v)
+			err = fmt.Errorf("%v", v)
+		}
+		if err != nil {
+			out, err = nil, fmt.Errorf("can't render it (%w): it was likely edited by hand", err)
 		}
 	}()
-	return render(r), nil
+	out = render(r)
+	out["report.html"], err = makePage(r, out)
+	return out, err
 }

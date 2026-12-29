@@ -544,7 +544,8 @@
             "md",
             "json",
             "csv"
-          ]
+          ],
+          "description": "The files a run writes. html: report.html, with the Markdown and CSVs inside; md: report.md; csv: the five CSV files; json: run.json, which is always written, because understudy report and rerun read it. Left out or empty: all four."
         }
       }
     }
