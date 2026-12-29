@@ -1,6 +1,6 @@
 # Understudy run `f`
 
-**Status:** failed · **Window:** 0 s · **Isolation:**  · **E2E clock:** 
+**Status:** failed · **Window:** not measured · **Isolation:**  · **E2E clock:** 
 
 > kafka: cannot describe
 
@@ -9,25 +9,10 @@
 | Test | t (`lab/u.yaml`, test hash ``) |
 | Cluster | g (cluster hash ``, tag `tag`) |
 | Traffic | datagen, generator config sha256 `abcdef012345` |
-| Window | 0001-01-01 00:00:00Z → 00:00:00Z (warmup 0 min) |
+| Window | not measured |
 | Tool |  |
 
 Reproduce: `understudy run -c lab/u.yaml --cluster g`. Two runs ran the same test when their test hashes match.
-
-## Headline
-
-| Measure | Value |
-|---|---|
-| Observer throughput | n/a () records/s, n/a () |
-| E2E latency | n/a: no CreateTime record was measured in the window |
-| E2E clock | **** (reported only, never gates):  |
-| Broker bytes in, target topics | n/a () |
-| Cross-check: observer vs broker bytes |  |
-| Request handler idle (worst broker) | n/a (nothing measured) |
-| Network processor idle (worst broker) | n/a (nothing measured) |
-| Produce / FetchConsumer TotalTimeMs (window mean, worst) | n/a (nothing measured) / n/a (nothing measured) |
-| Node CPU busy / steal / iowait (worst node) | n/a (nothing measured) / n/a (nothing measured) / n/a (nothing measured) |
-| RTT floor (min over brokers) | 0.000 ms |
 
 ## Preflight
 
@@ -38,8 +23,6 @@ Reproduce: `understudy run -c lab/u.yaml --cluster g`. Two runs ran the same tes
 
 | Broker | Scrapes ok | Bytes in/s | Msgs in/s | RH idle | NP idle | Produce ms | FetchConsumer ms | URP max | ISR shrinks | Leader Δ | GC s/s | JVM |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-
-Request-handler pool used: none.
 
 ## Nodes
 
@@ -77,7 +60,7 @@ Values set away from their defaults, with where each came from. The full list, d
 
 ## Gaps
 
-None: every window scrape succeeded.
+No window was measured.
 
 ## Notes
 

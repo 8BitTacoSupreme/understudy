@@ -31,7 +31,7 @@ internal/report/markdown.go	if memory%(1<<20) == 0 {	if memory%(1<<20) != 0 {	./
 internal/report/markdown.go	return n, err == nil && n > 0	return n, err == nil	./internal/report/	unit	-run ^TestBufferLimits$
 internal/replay/producer.go	strconv.Itoa(maxBufferedRecords) + " (MaxBufferedRecords)"	"50,000 (MaxBufferedRecords)"	./internal/report/	unit	-run ^TestBufferLimits$
 internal/report/markdown.go	return "every second"	return "every 1 s"	./internal/report/	unit	-run ^TestPollEvery$
-internal/report/markdown.go	if c == nil || c.MaxHeld == 0 {	if c == nil || false {	./internal/report/	unit	-run ^TestMarkdownStatesTheRunsOwnNumbers$
+internal/report/markdown.go	if c == nil || c.MaxHeld == 0 ||	if c == nil || false ||	./internal/report/	unit	-run ^TestMarkdownStatesTheRunsOwnNumbers$
 internal/report/markdown.go	run.Thousands(int64(c.MaxHeld))	run.Thousands(1_000_000)	./internal/report/	unit	-run ^TestMarkdownStatesTheRunsOwnNumbers$
 internal/report/markdown.go	!strings.HasPrefix(rp.Producer["retries"], "unlimited ")	!true	./internal/report/	unit	-run ^TestMarkdownStatesTheRunsOwnNumbers$
 

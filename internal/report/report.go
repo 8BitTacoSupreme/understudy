@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -290,21 +291,54 @@ func hardware(r *run.Result) [][]string {
 			}
 		}
 	}
-	for _, b := range r.Brokers {
+	brokers, nodes := measuredEndpoints(r)
+	for _, b := range firstNamed(brokers, func(b run.EndpointBroker) (string, string) { return b.Endpoint, b.Window.ID }) {
 		add("broker:"+b.Window.ID, "jvm", strings.TrimSpace(b.Window.JVM), "detected (jmx_exporter jvm_runtime_info)")
 		add("broker:"+b.Window.ID, "jmx_endpoint", b.Endpoint, "declared")
 	}
-	for _, n := range r.Nodes {
+	for _, n := range firstNamed(nodes, func(n run.EndpointNode) (string, string) { return n.Endpoint, n.Window.Nodename }) {
 		w := n.Window
 		e := "node:" + w.Nodename
 		add(e, "machine", w.Machine, "detected (node_exporter)")
 		add(e, "kernel", w.Release, "detected (node_exporter)")
 		add(e, "os", w.OS, "detected (node_exporter)")
-		add(e, "cpus", strconv.Itoa(w.CPUs), "detected (node_exporter)")
+		if w.CPUs > 0 { // 0: the node never said
+			add(e, "cpus", strconv.Itoa(w.CPUs), "detected (node_exporter)")
+		}
 		add(e, "mem_total_bytes", num(w.MemTotalBytes), "detected (node_exporter)")
 		add(e, "endpoint", n.Endpoint, "declared")
 	}
 	return rows
+}
+
+// measuredEndpoints is every measured window's brokers and nodes: the run's own window's and, with
+// a ladder, each step's, which leaves the run's empty.
+func measuredEndpoints(r *run.Result) (brokers []run.EndpointBroker, nodes []run.EndpointNode) {
+	brokers, nodes = slices.Clone(r.Brokers), slices.Clone(r.Nodes)
+	if r.KeepUp != nil {
+		for _, s := range r.KeepUp.Steps {
+			brokers, nodes = append(brokers, s.Brokers...), append(nodes, s.Nodes...)
+		}
+	}
+	return brokers, nodes
+}
+
+// firstNamed is one item per endpoint: its first that has a name, or one without when none has. An
+// endpoint that didn't answer in one step can still have named its broker or node in another.
+func firstNamed[T any](items []T, key func(T) (endpoint, name string)) []T {
+	var out []T
+	at := map[string]int{} // endpoint -> its index in out
+	for _, it := range items {
+		endpoint, _ := key(it)
+		i, seen := at[endpoint]
+		if !seen {
+			at[endpoint] = len(out)
+			out = append(out, it)
+		} else if _, name := key(out[i]); name == "" {
+			out[i] = it
+		}
+	}
+	return out
 }
 
 func tunings(r *run.Result) [][]string {

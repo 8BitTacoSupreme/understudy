@@ -1,6 +1,6 @@
 # Understudy run `r1`
 
-**Status:** failed · **Window:** 40 s · **Isolation:**  · **E2E clock:** 
+**Status:** failed · **Window:** not measured · **Isolation:**  · **E2E clock:** 
 
 > lag sampler: boom
 
@@ -9,7 +9,7 @@
 | Test | t (`lab/u.yaml`, test hash `0123456789ab`) |
 | Cluster | g (cluster hash `fedcba987654`, tag `tag`) |
 | Traffic | mirror, generator config sha256 `` |
-| Window | 2026-11-29 21:00:00Z → 21:00:40Z (warmup 0 min) |
+| Window | not measured |
 | Tool | understudy dev (rev x, go1.26.0, linux/arm64) |
 
 Reproduce: `understudy run -c lab/u.yaml --cluster g`. Two runs ran the same test when their test hashes match.
@@ -41,8 +41,6 @@ The source topics are on the target cluster, so reading them added outbound load
 
 | Step | Broker | Scrapes ok | Bytes in/s | Msgs in/s | RH idle | NP idle | Produce ms | FetchConsumer ms | URP max | ISR shrinks | Leader Δ | GC s/s | JVM |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-
-Request-handler pool used: none.
 
 ## Nodes
 
@@ -90,7 +88,7 @@ Values set away from their defaults, with where each came from. The full list, d
 
 ## Gaps
 
-None: every window scrape succeeded.
+No window was measured.
 
 ## Notes
 

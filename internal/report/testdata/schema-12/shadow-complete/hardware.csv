@@ -7,3 +7,4 @@ cluster,environment_tag,tag,declared
 cluster,placement.observer,isolated,declared
 cluster,placement.generator,observer-host,declared
 cluster,isolation,: ,assessed (ADR-0002)
+broker:1,jmx_endpoint,http://b1/metrics,declared

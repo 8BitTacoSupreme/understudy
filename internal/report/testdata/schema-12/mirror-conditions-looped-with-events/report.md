@@ -42,7 +42,7 @@ The source topics are on the target cluster, so reading them added outbound load
 | 1 | 2x | pause 3s, then flush | 12:01:03.000Z | 12:01:06.000Z | 1200 |
 | 1 | 2x | burst 4s into 1s | 12:01:09.500Z | 12:01:10.500Z | 400 |
 
-Conditions shape keep-up's steps only, timed from the start of each step's window: catch-up, broker-loss and no-loss's drain replay without them. A pause holds the records due during it and sends them at its end, in each partition's order; a burst sends compress of the step's traffic within into and brings the rest forward. Jitter delays each record by up to jitterMs before either, and since a partition never sends a record before the one ahead of it, jitter wider than a partition's gap between records clumps them. Send delay is measured against the shaped schedule. Time to ack and E2E start when a record is handed to Understudy's producer, so a pause's hold is in neither; a flush that fills the producer's buffer (50,000 records or 32 MB) shows as send delay and in the kept schedule, and what waits in the buffer is in time to ack and E2E too. Steps are judged as usual. A record gets the same jitter in every looped step; with loop: false, each window's draws continue from its warmup's passes, so a record's jitter can differ between steps.
+Conditions shape keep-up's steps only, timed from the start of each step's window: catch-up and broker-loss replay without them. A pause holds the records due during it and sends them at its end, in each partition's order; a burst sends compress of the step's traffic within into and brings the rest forward. Jitter delays each record by up to jitterMs before either, and since a partition never sends a record before the one ahead of it, jitter wider than a partition's gap between records clumps them. Send delay is measured against the shaped schedule. Time to ack and E2E start when a record is handed to Understudy's producer, so a pause's hold is in neither; a flush that fills the producer's buffer (50,000 records or 32 MB) shows as send delay and in the kept schedule, and what waits in the buffer is in time to ack and E2E too. Steps are judged as usual. A record gets the same jitter in every looped step; with loop: false, each window's draws continue from its warmup's passes, so a record's jitter can differ between steps.
 
 ## Preflight
 
@@ -55,8 +55,6 @@ Conditions shape keep-up's steps only, timed from the start of each step's windo
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 0 (1x) | 1 | 5/5 | n/a () | n/a () | 95.0% | n/a () | 0.400 | n/a () | 0 | 0 | n/a () | n/a () |  |
 | 1 (2x) | 1 | 4/5 | n/a () | n/a () | 10.0% | n/a () | 9.000 | n/a () | 0 | 0 | n/a () | n/a () |  |
-
-Request-handler pool used: none.
 
 ## Nodes
 
@@ -75,6 +73,7 @@ Request-handler pool used: none.
 | cluster | placement.observer | isolated | declared |
 | cluster | placement.generator | observer-host | declared |
 | cluster | isolation | :  | assessed (ADR-0002) |
+| broker:1 | jmx_endpoint | http://b1/metrics | declared |
 
 ## Tunings
 
