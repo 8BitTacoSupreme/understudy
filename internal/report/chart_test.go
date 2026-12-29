@@ -3,6 +3,7 @@ package report
 import (
 	"encoding/csv"
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -38,7 +39,7 @@ func timedSample() *run.Result {
 	parts := append(slices.Clone(steps),
 		// Catch-up's consumer stops 2 s after the steady traffic, at 1274, and so it is in a real run.
 		part{1124, 1254, 10, 998, false}, part{1274, 1574, 35, 998, false}, part{1574, 1774, 10, 998, false},
-		part{1804, 2704, 10, 998, false}) // broker loss, from 60 s before the leave
+		part{1774, 2704, 10, 998, false}) // broker loss, from 63 s before the leave
 	const left = 2404
 
 	// due is the records of p in second s, of which only the tenths from lo to hi count. In a step's
@@ -199,7 +200,8 @@ func timedSample() *run.Result {
 	bl, gone, dropped, recovery, out := r.BrokerLoss, int32(12), at(left), 22.0, 15.6
 	bl.Status, bl.Verdict = "pass", "✅ Broker loss: broker 12 recovered in 22 s; p99 stayed under 100 ms (peak 40 ms)."
 	bl.Broker, bl.LeftBroker, bl.OtherBrokersLeft = &gone, &gone, nil
-	bl.BaselineStarted, bl.ConfirmedAt, bl.IsrDroppedAt, bl.DetectedAt, bl.LeftAt = at(1804), at(2380), &dropped, at(2424), at(left)
+	// It starts a fraction of a millisecond after catch-up ended, as in a real run.
+	bl.BaselineStarted, bl.ConfirmedAt, bl.IsrDroppedAt, bl.DetectedAt, bl.LeftAt = r.CatchUp.Ended.Add(133*time.Microsecond), at(2380), &dropped, at(2424), at(left)
 	bl.ReturnedAt, bl.IsrFullAt, bl.TailStarted, bl.EndedAt = at(2580), at(2624), at(2624), at(2704)
 	bl.RecoverySeconds, bl.OutSeconds, bl.BaselineP99Ms, bl.PeakP99Ms = &recovery, &out, ok(7.5), ok(40)
 	bl.SecondsOverP99, bl.LongestNoReadSeconds, bl.PartitionsShort, bl.PollErrors, bl.LongestPollGapSeconds = 0, 2, 0, 0, 1
@@ -623,7 +625,7 @@ func TestChartBands(t *testing.T) {
 	}
 	steps := []string{"1x warmup 21:00:00 21:00:05", "1x 21:00:05 21:00:25", "2x warmup 21:00:28 21:00:33", "2x 21:00:33 21:00:53"}
 	want := append(slices.Clone(steps), "5x warmup 21:00:56 21:01:01", "5x 21:01:01 21:01:21", "3.5x warmup 21:01:24 21:01:29", "3.5x 21:01:29 21:01:49",
-		"steady 21:01:52 21:02:07", "consumer stopped 21:02:07 21:02:37", "clearing 21:02:37 21:02:57", "broker loss 21:03:00 21:04:30")
+		"steady 21:01:52 21:02:07", "consumer stopped 21:02:07 21:02:37", "clearing 21:02:37 21:02:57", "broker loss 21:02:57 21:04:30")
 	if got := parts(timedSample(), "over-time"); !slices.Equal(got, want) {
 		t.Errorf("the bands of the run are\n%q, want\n%q", got, want)
 	}
@@ -647,6 +649,10 @@ func TestChartBands(t *testing.T) {
 	if got := parts(r, "over-time"); !slices.Equal(got, some) {
 		t.Errorf("without two of its times the bands of the run are\n%q, want\n%q", got, some)
 	}
+	// Catch-up's steady part and broker loss are then 50 s apart: what is between them parts them.
+	if got := drawnIn(t, r, "over-time").boxes("split"); len(got) != 0 {
+		t.Errorf("two shaded parts that don't touch have a gap drawn at %v", got)
+	}
 
 	// Where they are drawn: what is shaded, and the bars of each step's pause and burst.
 	d := drawnIn(t, timedSample(), "over-time")
@@ -657,13 +663,14 @@ func TestChartBands(t *testing.T) {
 		}
 		return out
 	}
-	if got, want := drawnAt("shade"), []point{{0.4, 5}, {28.4, 5}, {56.4, 5}, {84.4, 5}, {112.4, 15}, {127.4, 30}, {157.4, 20}, {180.4, 89.6}}; !slices.Equal(got, want) {
+	if got, want := drawnAt("shade"), []point{{0.4, 5}, {28.4, 5}, {56.4, 5}, {84.4, 5}, {112.4, 15}, {127.4, 30}, {157.4, 20}, {177.4, 92.7}}; !slices.Equal(got, want) {
 		t.Errorf("shaded are %v (start and length in seconds), want %v", got, want)
 	}
 	if got, want := drawnAt("event"), []point{{11, 1}, {17, 1}, {39, 1}, {45, 1}, {67, 1}, {73, 1}, {95, 1}, {101, 1}}; !slices.Equal(got, want) {
 		t.Errorf("the bars of pauses and bursts are at %v, want %v", got, want)
 	}
-	// Catch-up's three parts are shaded and touch: a gap of 2 px, centred on each border, parts them.
+	// Catch-up's three parts and broker loss are shaded and touch: a gap of 2 px, centred on each border,
+	// parts them.
 	var borders []float64
 	shades := d.boxes("shade")
 	for _, b := range d.boxes("split") {
@@ -672,8 +679,9 @@ func TestChartBands(t *testing.T) {
 		}
 		borders = append(borders, b.T+1)
 	}
-	if len(shades) == 8 && (len(borders) != 2 || math.Abs(borders[0]-shades[5].T) > 0.02 || math.Abs(borders[1]-shades[6].T) > 0.02) {
-		t.Errorf("the gaps are centred on %v, want them where catch-up's second and third part start, of %v", borders, shades)
+	starts := func(border float64, shade point) bool { return math.Abs(border-shade.T) <= 0.02 }
+	if len(shades) != 8 || !slices.EqualFunc(borders, shades[5:], starts) {
+		t.Errorf("the gaps are centred on %v, want them where the last three of these 8 parts start: %v", borders, shades)
 	}
 	// The name of a warmup of 5 s doesn't fit, nor do those of catch-up's parts.
 	if got, _ := d.texts("band"); !slices.Equal(got, []string{"1x", "2x", "5x", "3.5x", "broker loss"}) {
@@ -742,6 +750,42 @@ func TestChartGaps(t *testing.T) {
 	r.Series = slices.Delete(slices.Delete(points("observer", "e2e_p99_ms", slices.Repeat([]float64{5}, 44)...), 22, 24), 19, 21)
 	if got := len(drawnIn(t, r, "over-time").dots("blue")); got != 1 {
 		t.Errorf("a point alone between two gaps has %d dots, want 1", got)
+	}
+}
+
+// TestChartColours looks up the fill of every dot and box in the style sheet. One without a rule is black.
+func TestChartColours(t *testing.T) {
+	short := quietSample() // 20 whole seconds: due has a dot at each
+	short.Series = append(points("replay", "scheduled", slices.Repeat([]float64{800}, 22)...),
+		points("replay", "acked", slices.Repeat([]float64{500}, 22)...)...)
+	rules := regexp.MustCompile(`([^{}]+)\{([^{}]*)\}`).FindAllStringSubmatch(regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(pageCSS, ""), -1)
+	fill := func(shape, class string) (value string) {
+		for _, rule := range rules {
+			for selector := range strings.SplitSeq(rule[1], ",") {
+				if s := strings.TrimSpace(selector); s != shape+"."+class && s != "."+class {
+					continue
+				}
+				for declaration := range strings.SplitSeq(rule[2], ";") {
+					if name, v, _ := strings.Cut(declaration, ":"); strings.TrimSpace(name) == "fill" {
+						value = strings.TrimSpace(v)
+					}
+				}
+			}
+		}
+		return value
+	}
+	got := map[string]string{}
+	for _, d := range []drawn{drawnIn(t, short, "over-time"), drawnIn(t, timedSample(), "over-time"), drawnIn(t, timedSample(), "broker-loss")} {
+		for _, shape := range []string{"circle", "rect"} {
+			for _, n := range d.svg.all(shape) {
+				got[shape+"."+n.Attr["class"]] = fill(shape, n.Attr["class"])
+			}
+		}
+	}
+	want := map[string]string{"circle.blue": "var(--series)", "circle.gray": "var(--context)", "circle.wide": "var(--context)",
+		"rect.event": "var(--context)", "rect.shade": "var(--band)", "rect.split": "var(--surface)"}
+	if !maps.Equal(got, want) {
+		t.Errorf("the charts' shapes have the fills %v, want %v", got, want)
 	}
 }
 
@@ -837,7 +881,7 @@ func TestChartNumbers(t *testing.T) {
 		name     string
 		from, to float64
 	}{{"1x warmup", 0.4, 5.4}, {"1x", 5.4, 25.4}, {"2x warmup", 28.4, 33.4}, {"2x", 33.4, 53.4}, {"5x warmup", 56.4, 61.4}, {"5x", 61.4, 81.4}, {"3.5x warmup", 84.4, 89.4}, {"3.5x", 89.4, 109.4},
-		{"steady", 112.4, 127.4}, {"consumer stopped", 127.4, 157.4}, {"clearing", 157.4, 177.4}, {"broker loss", 180.4, 270.4}}
+		{"steady", 112.4, 127.4}, {"consumer stopped", 127.4, 157.4}, {"clearing", 157.4, 177.4}, {"broker loss", 177.4, 270.4}}
 	whole := func(s float64) bool {
 		if s == 125 { // the steady traffic ended at 125.4
 			return false

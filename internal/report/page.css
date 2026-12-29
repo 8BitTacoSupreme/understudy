@@ -92,7 +92,7 @@ figure path.wide { stroke: var(--context); stroke-width: 5; }
 figure path.limit { stroke: var(--ink2); stroke-width: 1.5; stroke-dasharray: 6 4; }
 .shade { fill: var(--band); }
 .split { fill: var(--surface); }
-.event, circle.gray { fill: var(--context); }
+.event, circle.gray, circle.wide { fill: var(--context); }
 circle.blue { fill: var(--series); }
 .sideways { display: none; }
 @media screen and (max-width: 727px) { .sideways { display: block; } }

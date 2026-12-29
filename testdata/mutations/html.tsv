@@ -228,7 +228,9 @@ internal/report/chart.go	if first := in[0].T; b.Name == unjudged && first-b.From
 internal/report/chart.go	b.To-(last+1) > 1 {	b.To-(last+1) > 1e9 {	./internal/report/	unit	-run ^TestChartNumbers$
 internal/report/chart.go	if !from.IsZero() && to.After(from) {	if to.After(from) {	./internal/report/	unit	-run ^TestChartBands$
 internal/report/chart.go	if !from.IsZero() && to.After(from) {	if !from.IsZero() {	./internal/report/	unit	-run ^TestChartBands$
-internal/report/chart.go	c.Bands[i-1].Shaded && c.Bands[i-1].To == b.From {	c.Bands[i-1].Shaded && c.Bands[i-1].To < b.From {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	c.Bands[i-1].Shaded && left-c.x(c.Bands[i-1].To) < 2 {	c.Bands[i-1].Shaded && c.Bands[i-1].To == b.From {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	c.Bands[i-1].Shaded && left-c.x(c.Bands[i-1].To) < 2 {	c.Bands[i-1].Shaded {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/page.css	circle.gray, circle.wide {	circle.gray {	./internal/report/	unit	-run ^TestChartColours$
 internal/report/chart.go	len(piece) == 1 || len(l.Points) <= 30	len(piece) == 1 || len(l.Points) < 30	./internal/report/	unit	-run ^TestChartGaps$
 internal/report/chart.go	len(piece) == 1 || len(l.Points) <= 30	len(l.Points) <= 30	./internal/report/	unit	-run ^TestChartGaps$
 internal/report/chart.go	 && p.Source != source && 	 && 	./internal/report/	unit	-run ^TestChartGaps$

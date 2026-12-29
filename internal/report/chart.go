@@ -508,7 +508,7 @@ func draw(c *chart) figure {
 		left, width := c.x(b.From), c.x(b.To)-c.x(b.From)
 		if b.Shaded && width > 0 {
 			f.Boxes = append(f.Boxes, box{"shade", pos(left), pos(0), pos(width), pos(bottom)})
-			if i > 0 && c.Bands[i-1].Shaded && c.Bands[i-1].To == b.From { // or the two look like one
+			if i > 0 && c.Bands[i-1].Shaded && left-c.x(c.Bands[i-1].To) < 2 { // or the two look like one
 				f.Boxes = append(f.Boxes, box{"split", pos(left - 1), pos(0), pos(2), pos(bottom)})
 			}
 		}

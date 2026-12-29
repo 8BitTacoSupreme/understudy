@@ -20,7 +20,7 @@ Reproduce: `understudy run keep-up catch-up broker-loss no-loss -c understudy.ya
 ✅ Sustains 3.5x the recorded window's rate and fails at 5x. p99 7.5 ms at 3.5x.
 ✅ Clears 30 s of peak backlog in 18 s.
 ✅ Broker loss: broker 12 recovered in 22 s; p99 stayed under 100 ms (peak 40 ms).
-✅ No records lost, duplicated or out of order within a partition (381344 checked).
+✅ No records lost, duplicated or out of order within a partition (383752 checked).
 ```
 
 ## Keep-up
