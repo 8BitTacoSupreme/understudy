@@ -60,6 +60,8 @@ Each is the smallest change found. The builder follows this list.
 | C11 | D12 has no text for these | One passed check: `1 check passed`. Over New Year: `31 December 2026, 22:59, to 1 January 2027, 00:33 UTC`. A status that this build doesn't know: `This run ended with the status <status>.` |
 | C12 | D13 | Also `STATUS.md:31`, `README.md:142` and the package comment of `report.go` |
 | C13 | D2 cites `markdown.go:265` | Now `:275` |
+| C14 | D12's caption of chart A doesn't explain the bars on top, and a limit on the axis has no name | When a run has them: `Thin gray bars on top: planned pauses and bursts.` The legend names the dashed line: `p99 limit, 100 ms` |
+| C15 | D6: catch-up's bands `steady`, `consumer stopped` and `clearing`, each named in the drawing if its name fits | When one of the three doesn't fit, the drawing has one name over all of them: `catch-up`. The folded table keeps the three. A catch-up that ended early ends its last band at `Ended`, so none of its time looks like a step's |
 
 ---
 
@@ -334,14 +336,14 @@ func pos(v float64) string // a position, two decimals
 **Rules that D6 leaves open:**
 - A rate line goes through `wholeSeconds`, `splitAtGaps`, `thin`, in this order. Latency, lag and broker lines skip the first.
 - The edges are the start and end of every band, and the first and last second of the series. Second `u` goes when an edge `b` has `u < b < u+1`. An edge on a full second drops nothing.
-- The bands of A: `Started` to `WindowStart` shaded, `WindowStart` to `WindowEnd`; catch-up `BaselineStarted`, `Stopped`, `Rejoined`, `Ended`; broker loss `BaselineStarted` to `EndedAt`. A time that is zero ends the list there. `stopped, not judged` goes from the last band to the last point, when the run isn't `complete` and more than 1 s is left.
+- The bands of A: `Started` to `WindowStart` shaded, `WindowStart` to `WindowEnd`; catch-up `BaselineStarted`, `Stopped`, `Rejoined`, `Ended`; broker loss `BaselineStarted` to `EndedAt`. A catch-up without `Stopped` or `Rejoined` ends its last band at `Ended` (C15). `stopped, not judged` goes from the last band to the last point, when the run isn't `complete` and more than 1 s is left.
 - The y axis goes from the lowest of 0 and the data, rounded down to a step of `niceStep`, to the highest, rounded up. That is always 3 or 4 gridlines, both ends counted. Data that is 0 throughout has an axis from 0 to 1.
 - Round steps of the x axis: 1, 2, 5, 10, 15 and 30 s, the same in minutes, 1, 2, 3, 6 and 12 h, then whole days.
 - Chart text is 14 px at the full width of the column. The legend is in the panel's title row.
 - An empty panel takes no room in the SVG. Under the chart stands its title and why, through the template `text`. When all panels are empty, as in the fixture `observe odd values`, there is no SVG, only these lines.
 - An empty panel's reason, first match: the group has 0 members; the metric's description is in `Missing` of every endpoint; the error of the last failed read in the measured windows; C6.
 
-- [ ] **Step 1: the fixture `mirror, every test, with a time series`** in `goldenFixtures()`. Brokers 1, 2 and 12. Rates asked: 1, 2, 5, 10. Steps of 5 s warmup and 20 s window that start 0.4 s after a full second: 1x and 2x pass, 5x fails, 3.5x is added and passes, 10x never ran. A pause and a burst. Catch-up of 65 s, broker loss of 90 s: broker 12 leaves at 60 s, its bytes break off for 15 s, stay 0 for 10 s and come back. One point a second for `scheduled`, `acked`, `e2e_p99_ms`, `e2e_max_ms`, one every 5 s for the lag and the brokers, all from a formula of the index. The part seconds at each step's end have 40% of the rate. `steps.csv` and the series agree. Its page is under 200 kB. `TestMarkdownKeepsItsBytes` gets its copy.
+- [ ] **Step 1: the fixture `mirror, every test, with a time series`** in `goldenFixtures()`. Brokers 1, 2 and 12. Rates asked: 1, 2, 5, 10. Steps of 5 s warmup and 20 s window that start 0.4 s after a full second: 1x and 2x pass, 5x fails, 3.5x is added and passes, 10x never ran. A pause and a burst. Catch-up of 65 s, then broker loss of 93 s, which starts 133 µs after catch-up ended, as in a real run: broker 12 leaves at 63 s, its bytes break off for 15 s, stay 0 for 10 s and come back. One point a second for `scheduled`, `acked`, `e2e_p99_ms`, `e2e_max_ms`, one every 5 s for the lag and the brokers, all from a formula of the index. The part seconds at each step's end have 40% of the rate. `steps.csv` and the series agree. Its page is under 200 kB. `TestMarkdownKeepsItsBytes` gets its copy.
 - [ ] **Step 2: tests of the parts:**
   - `TestWholeSeconds`: points 10 to 20, edges 12.4 and 15: 12 is gone, 15 stays, and 10 and 20 are gone as first and last.
   - `TestSplitAtGaps`: at spacings 5, 5, 5, 7.5, 5 one line; with 7.6 two; a lone point between two gaps is a line of its own; one point; none.
