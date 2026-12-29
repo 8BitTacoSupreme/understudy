@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"os/signal"
@@ -952,6 +953,26 @@ func TestRunWhenThePageFails(t *testing.T) {
 				t.Errorf("latest points at %q (%v), want r1", to, err)
 			}
 		})
+	}
+}
+
+// When any other results file can't be written, the run stops there: exit 1, no results line, and latest
+// isn't moved to a folder that lacks files.
+func TestRunWhenAnotherFileFails(t *testing.T) {
+	labWindow(t)
+	dir := t.TempDir()
+	bad := filepath.Join(dir, "r1", "timeseries.csv")
+	if err := os.MkdirAll(bad, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	executes(t, dir, zrun.Result{RunID: "r1", Status: "complete"}, nil)
+	var out, errOut bytes.Buffer
+	code := run([]string{"run", "-c", "../../lab/m2-keepup.yaml"}, &out, &errOut)
+	if want := "understudy: writing results: " + bad + ": is a directory\n"; code != 1 || out.String() != "" || errOut.String() != want {
+		t.Errorf("exit %d, stdout %q, stderr %q; want 1, nothing and %q", code, out.String(), errOut.String(), want)
+	}
+	if to, err := os.Readlink(filepath.Join(dir, "latest")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("latest points at %q (%v), want no latest", to, err)
 	}
 }
 

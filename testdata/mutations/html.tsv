@@ -318,3 +318,7 @@ cmd/understudy/main.go	if lerr := report.Latest(	if r.Status != "complete" {\n\t
 cmd/understudy/main.go	"latest"), lerr)	"latest"), lerr)\n\t\treturn 1	./cmd/understudy/	unit	-run ^TestRunMovesLatest$
 cmd/understudy/main.go	dir := fs.Arg(0)	dir, _ := filepath.EvalSymlinks(fs.Arg(0))	./cmd/understudy/	unit	-run ^TestReportThroughLatest$
 internal/report/report.go	"report.md", "report.html"}	"report.md"}	./cmd/understudy/	unit	-run ^TestReportThroughLatest$
+# Task 6: a results file other than the page that can't be written ends the run there (T5-R1).
+internal/report/report.go	} else if err := os.WriteFile(p, files[name], 0o644); err != nil {	} else if err := os.WriteFile(p, files[name], 0o644); err != nil && false {	./internal/report/	unit	-run ^TestWriteWhenAnotherFileFails$
+internal/report/report.go	return wrote, pathError(p, err)	return wrote, &PageError{p, bare(err)}	./internal/report/	unit	-run ^TestWriteWhenAnotherFileFails$
+cmd/understudy/main.go	if werr != nil && !errors.As(werr, &pageErr) {	if errors.As(werr, &pageErr); false {	./cmd/understudy/	unit	-run ^TestRunWhenAnotherFileFails$

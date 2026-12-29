@@ -1482,6 +1482,29 @@ func TestWriteWhenThePageFails(t *testing.T) {
 	}
 }
 
+// A file other than the page that can't be written ends Write there: the error names it, and it isn't a
+// *PageError, which says that only the page is missing.
+func TestWriteWhenAnotherFileFails(t *testing.T) {
+	dir := t.TempDir()
+	bad := filepath.Join(dir, "timeseries.csv")
+	if err := os.Mkdir(bad, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r := fixture(t, "mirror, every test")
+	r.SchemaVersion = run.ResultSchemaVersion
+	got, err := Write(dir, r)
+	if want := bad + ": is a directory"; err == nil || err.Error() != want {
+		t.Errorf("Write's error = %v, want %q", err, want)
+	}
+	var pageErr *PageError
+	if errors.As(err, &pageErr) {
+		t.Errorf("Write's error %v is a *PageError: the run would say that only the page is missing", err)
+	}
+	if want := []string{"run.json", "summary.csv", "steps.csv"}; !slices.Equal(got, want) {
+		t.Errorf("Write names %q, want %q", got, want)
+	}
+}
+
 func unknown(why string) window.Value { return window.Value{Why: why} }
 
 func TestMarkdownLabelsTheOwnGroup(t *testing.T) {
