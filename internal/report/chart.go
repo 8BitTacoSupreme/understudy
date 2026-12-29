@@ -138,10 +138,13 @@ func runBands(r *run.Result) (bands, events []band) {
 const unjudged = "stopped, not judged"
 
 // edgesOf is the times that cut a second of a rate in two: where a part starts or ends, and where its
-// sending does when run.json hasn't that time. A part's sending can start some seconds after it does: a
-// step that never finished starts after the last one, and catch-up's steady traffic and broker loss's
-// wait for the consumer group's reset. Catch-up's steady traffic also ends some seconds before its
-// consumer stops.
+// sending does when run.json hasn't that time. A part's sending can start after it does: a step that never
+// finished starts after the last one, catch-up's steady traffic and broker loss's wait for the consumer
+// group's reset, and a stopped consumer's for the group to stop. That wait can be under a second, and then
+// the second in which the sending starts looks like a whole one. So in these parts, catch-up's and broker
+// loss's and the stopped one, the first second is always left out. A step's sending starts with it: there
+// it is left out only when it comes more than a second late. Catch-up's steady traffic also ends some
+// seconds before its consumer stops.
 func edgesOf(rate []point, bands []band) []float64 {
 	var edges []float64
 	for _, b := range bands {
@@ -150,7 +153,7 @@ func edgesOf(rate []point, bands []band) []float64 {
 		if len(in) == 0 {
 			continue
 		}
-		if first := in[0].T; first-b.From > 1 {
+		if first := in[0].T; first-b.From > 1 || b.Group != "" || b.Name == "broker loss" || b.Name == unjudged {
 			edges = append(edges, first+0.5)
 		}
 		if last := in[len(in)-1].T; b.To-(last+1) > 1 {

@@ -224,7 +224,7 @@ internal/report/chart.go	if r.Status != "complete" && c.To-end > 1 {	if c.To-end
 internal/report/chart.go	s.WindowStart, s.WindowEnd, false)	s.WindowStart, s.WindowEnd, true)	./internal/report/	unit	-run ^TestChartBands$
 internal/report/chart.go	To: unix(e.End)}	To: unix(e.Start)}	./internal/report/	unit	-run ^TestChartBands$
 internal/report/chart.go	if fits(name, width) {	if fits(name, width) || b.Shaded {	./internal/report/	unit	-run ^TestChartBands$
-internal/report/chart.go	if first := in[0].T; first-b.From > 1 {	if first := in[0].T; first-b.From > 1e9 {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	first-b.From > 1 ||	first-b.From > 1e9 ||	./internal/report/	unit	-run ^TestChartBands$
 internal/report/chart.go	b.To-(last+1) > 1 {	b.To-(last+1) > 1e9 {	./internal/report/	unit	-run ^TestChartNumbers$
 internal/report/chart.go	if !from.IsZero() && to.After(from) {	if to.After(from) {	./internal/report/	unit	-run ^TestChartBands$
 internal/report/chart.go	if !from.IsZero() && to.After(from) {	if !from.IsZero() {	./internal/report/	unit	-run ^TestChartBands$
@@ -252,7 +252,10 @@ internal/report/page.tmpl	Scroll sideways for the rest.	Scroll for the rest.	./i
 internal/report/page.tmpl	role="img" aria-label="{{.Label}}"	role="img" aria-label="{{.Title}}"	./internal/report/	unit	-run ^TestChartNumbers$
 internal/report/chart.go	cu.BaselineStarted, cmp.Or(cu.Stopped, cu.Ended)	cu.BaselineStarted, cu.Stopped	./internal/report/	unit	-run ^TestChartBands$
 internal/report/chart.go	cu.Stopped, cmp.Or(cu.Rejoined, cu.Ended)	cu.Stopped, cu.Rejoined	./internal/report/	unit	-run ^TestChartBands$
-internal/report/chart.go	if first := in[0].T; first-b.From > 1 {	if first := in[0].T; b.Name == unjudged && first-b.From > 1 {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	first-b.From > 1 || b.Group != "" || b.Name == "broker loss" || b.Name == unjudged {	b.Name == unjudged && first-b.From > 1 {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	|| b.Group != "" ||	||	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	|| b.Name == "broker loss"	|| b.Name == "none"	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	|| b.Name == unjudged {	|| b.Name == "none" {	./internal/report/	unit	-run ^TestChartBands$
 internal/report/chart.go	crowded[b.Group] = true	crowded[b.Group] = false	./internal/report/	unit	-run ^TestChartBands$
 internal/report/chart.go	!fits(b.Name, c.x(b.To)-c.x(b.From))	b.Name != ""	./internal/report/	unit	-run ^TestChartBands$
 internal/report/chart.go	if b.Group != "" && !fits	if b.Name == "steady" && !fits	./internal/report/	unit	-run ^TestChartBands$

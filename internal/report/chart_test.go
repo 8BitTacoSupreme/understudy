@@ -810,6 +810,46 @@ func TestChartBands(t *testing.T) {
 		t.Errorf("with sending from 3 s into the part, %s has %s records a second due, want broker loss with 780 to 820", row[0], row[3])
 	}
 
+	// A reset is mostly over within a second or so: sending then starts in the first full second of its
+	// part, which has 60% of its rate, and isn't a rate either. So in every part that can wait for it.
+	soonest := timedSample()
+	for i, p := range soonest.Series {
+		switch p.Unix - float64(t0.Unix()) {
+		case 113, 128, 158, 178: // the parts start at 112.4, 127.4, 157.4 and 177.4
+			if p.Source == "replay" {
+				soonest.Series[i].Value = math.Floor(p.Value * 0.6)
+			}
+		}
+	}
+	due := map[string][2]int{"steady": {780, 820}, "consumer stopped": {2730, 2870}, "clearing": {780, 820}, "broker loss": {780, 820}}
+	seen := 0
+	for _, row := range numbersOf(pageOf(t, soonest), "over-time") {
+		if want, ok := due[row[0]]; ok {
+			seen++
+			if !within(row[3], want[0], want[1]) {
+				t.Errorf("with sending from 1 s into the part, %s has %s records a second due, want %d to %d", row[0], row[3], want[0], want[1])
+			}
+		}
+	}
+	if seen != len(due) {
+		t.Errorf("the table has %d of the %d parts looked at", seen, len(due))
+	}
+	// A step's sending starts with it. Should it ever start seconds later, its first second is no rate:
+	// the warmup of 2x starts at 28.4, and here its sending at 31.4.
+	slow := timedSample()
+	slow.Series = slices.DeleteFunc(slow.Series, func(p run.Point) bool {
+		at := p.Unix - float64(t0.Unix())
+		return p.Source == "replay" && 29 <= at && at < 31
+	})
+	for i, p := range slow.Series {
+		if p.Source == "replay" && p.Unix == float64(t0.Unix()+31) {
+			slow.Series[i].Value = math.Floor(p.Value * 0.6)
+		}
+	}
+	if row := numbersOf(pageOf(t, slow), "over-time")[2]; row[0] != "2x warmup" || !within(row[3], 1560, 1640) {
+		t.Errorf("with sending from 3 s into the part, %s has %s records a second due, want 2x warmup with 1,560 to 1,640", row[0], row[3])
+	}
+
 	// A broker that never got back into every ISR is out until the end, and is never back.
 	gone := timedSample()
 	gone.BrokerLoss.IsrFullAt = time.Time{}
@@ -846,6 +886,19 @@ func TestChartBands(t *testing.T) {
 	rows = numbersOf(pageOf(t, third), "over-time")
 	if due := rows[len(rows)-1][3]; !regexp.MustCompile(`^3,9\d\d to 4,\d\d\d$|^4,\d\d\d to 4,\d\d\d$`).MatchString(due) {
 		t.Errorf("in the third step %s records a second were due, want about 4,000: its first second isn't whole", due)
+	}
+	// So too when its sending starts within a second of the part: the part starts at 53.4, and here its
+	// sending at 54.4.
+	quick := stopped(65)
+	quick.Series = slices.DeleteFunc(quick.Series, func(p run.Point) bool { return p.Source == "replay" && p.Unix == float64(t0.Unix()+56) })
+	for _, metric := range []string{"scheduled", "acked"} {
+		for i, v := range []float64{2400, 4000} {
+			quick.Series = append(quick.Series, run.Point{Unix: float64(t0.Unix() + int64(54+i)), Phase: "window", Source: "replay", Metric: metric, Value: v})
+		}
+	}
+	rows = numbersOf(pageOf(t, quick), "over-time")
+	if row := rows[len(rows)-1]; row[0] != "stopped, not judged" || !within(row[3], 3900, 4100) {
+		t.Errorf("with sending from 1 s into the part, %s has %s records a second due, want stopped, not judged with about 4,000", row[0], row[3])
 	}
 	// Its last second is the chart's last point. It counts in the last part, for all but the rates.
 	for i, p := range third.Series {
@@ -1060,6 +1113,9 @@ func TestChartNumbers(t *testing.T) {
 		{"steady", 112.4, 127.4}, {"consumer stopped", 127.4, 157.4}, {"clearing", 157.4, 177.4}, {"broker loss", 177.4, 270.4}}
 	whole := func(s float64) bool {
 		if s == 125 { // the steady traffic ended at 125.4
+			return false
+		}
+		if s == 113 || s == 128 || s == 158 || s == 178 { // the first of a part whose sending can start late
 			return false
 		}
 		for _, b := range bands {
