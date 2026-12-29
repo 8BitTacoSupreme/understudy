@@ -635,7 +635,7 @@ func TestUnsupported(t *testing.T) {
 		t.Errorf("shadow should be runnable, got %q", u)
 	}
 	off := edit(t, validObserve, "    stepMinutes: 5\n", "    stepMinutes: 5\n    enabled: false\n")
-	// Observe mode sends nothing, so it has no run without the ladder.
+	// Observe mode sends nothing, so broker-loss can't stand in for keep-up there.
 	if got := strings.Join(mustLoad(t, off, nil).Unsupported(), "\n"); !strings.Contains(got,
 		"tests.keepUp: disabled, and only broker-loss, alone or with no-loss, runs without its ladder, in mirror mode (no-loss by itself has no traffic to check; catch-up builds its backlog at the ladder's highest passing multiple)") {
 		t.Errorf("disabling keep-up should be unsupported, and say why; got %q", got)

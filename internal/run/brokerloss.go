@@ -47,6 +47,13 @@ type brokerLossPre struct {
 	Tunings        []kadmin.Tuning // min.insync.replicas per topic
 }
 
+// newBrokerLossPre is what preflight knows of a target with these brokers and replayAs topics.
+func (e *engine) newBrokerLossPre(brokers []int32, topics []kadmin.Topic) brokerLossPre {
+	return brokerLossPre{Terminal: e.o.Prompt != nil, Flag: e.o.ConfirmBrokerLoss, PreflightOnly: e.o.PreflightOnly,
+		NoLadder: !e.cfg.KeepUpOn(), NoLoss: *e.cfg.Tests.NoLoss.Enabled, Broker: e.brokerLossBroker(),
+		Brokers: brokers, Bootstrap: e.cluster.Brokers, Topics: topics, Tunings: e.r.Tunings}
+}
+
 // brokerLossCheck is preflight's broker-loss check: the first outcome that applies. A run
 // that won't do broker-loss has nothing to confirm, so its warn comes before the fails. Without
 // a ladder that is a fail too: nothing would be sent.
@@ -589,10 +596,10 @@ func (e *engine) baselineHealth(ctx context.Context, s *session, step chan error
 
 // clusterWhole is the last check before broker-loss, without a ladder, asks for a restart, or waits
 // for one that was confirmed ahead: the last scrape the baseline was judged by is seconds old by
-// then, and with a broker out already a restart takes a second one down. It reads polls until a good one, which has
-// to be of a whole cluster (notWhole) and is then the watch's first. If it isn't, or none comes
-// within maxPollGap, it returns false with f.NotRun, which it logs at once, as stuck sends can hold
-// the verdict back; also when mayAsk says that broker-loss is over.
+// then, and with a broker out already a restart takes a second one down. It reads polls until a good
+// one, which has to be of a whole cluster (notWhole) and is then the watch's first. If it isn't, or
+// none comes within maxPollGap, it returns false with f.NotRun, which it logs at once, as stuck sends
+// can hold the verdict back; also when mayAsk says that broker-loss is over.
 func (e *engine) clusterWhole(ctx context.Context, step chan error, polls <-chan brokerPoll, f *brokerLossFacts, w *watch) bool {
 	for began := time.Now(); ; {
 		var p brokerPoll

@@ -1,4 +1,4 @@
-# understudy.yaml — written by `understudy init`, safe to edit by hand.
+# An annotated example. Some settings aren't built yet: understudy validate names them.
 version: 1
 name: payments-month-end
 

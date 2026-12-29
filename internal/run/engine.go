@@ -275,8 +275,7 @@ func (e *engine) preflight(ctx context.Context) error {
 	}
 	noLadder := mirror && !e.cfg.KeepUpOn() // broker-loss sends all there is (Config.Unsupported)
 	if mirror && *e.cfg.Tests.BrokerLoss.Enabled {
-		st, d := brokerLossCheck(brokerLossPre{Terminal: e.o.Prompt != nil, PreflightOnly: e.o.PreflightOnly, NoLadder: noLadder, NoLoss: *e.cfg.Tests.NoLoss.Enabled, Flag: e.o.ConfirmBrokerLoss, Broker: e.brokerLossBroker(),
-			Brokers: ids, Bootstrap: e.cluster.Brokers, Topics: cluster.Topics, Tunings: e.r.Tunings})
+		st, d := brokerLossCheck(e.newBrokerLossPre(ids, cluster.Topics))
 		e.check("broker-loss", st, "%s", d)
 		// A fail refuses the run here, before anything is sent: with no terminal and no flag,
 		// broker-loss's prompt would have nothing to read.

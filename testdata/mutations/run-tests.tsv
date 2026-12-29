@@ -322,3 +322,15 @@ cmd/understudy/main.go	cfg.WithTests(names)	cfg.WithTests(append(names, "keep-up
 internal/rerun/rerun.go	ov.Source.Cluster = src	ov.Source.Cluster = src\n\toff := false\n\tov.Tests.KeepUp.Enabled = &off	./internal/rerun/	unit	-run ^TestPrepareAcceptsAbortedAndFailedRuns$/^broker-loss_and_no-loss_with_keep-up$
 internal/rerun/rerun.go	ov.Source.Cluster = src	ov.Source.Cluster = src\n\ton := true\n\tov.Tests.KeepUp.Enabled = &on	./internal/rerun/	unit	-run ^TestPrepareAcceptsAbortedAndFailedRuns$/^broker-loss_and_no-loss_without_keep-up
 internal/rerun/rerun.go	r.Config.KeepUpOn() && cd != nil	cd != nil	./internal/rerun/	unit	-run ^TestPrepareAcceptsAbortedAndFailedRuns$/^broker-loss_and_no-loss_without_keep-up
+# Preflight's broker-loss check gets the run's own flags: whether there is a ladder, and whether no-loss is on.
+internal/run/brokerloss.go	NoLadder: !e.cfg.KeepUpOn()	NoLadder: false	./internal/run/	unit	-run ^TestPreflightRefusesOneBrokerWithoutALadder$
+internal/run/brokerloss.go	NoLadder: !e.cfg.KeepUpOn()	NoLadder: true	./internal/run/	unit	-run ^TestPreflightRefusesOneBrokerWithoutALadder$
+internal/run/brokerloss.go	NoLoss: *e.cfg.Tests.NoLoss.Enabled	NoLoss: false	./internal/run/	unit	-run ^TestPreflightRefusesOneBrokerWithoutALadder$
+internal/run/brokerloss.go	NoLoss: *e.cfg.Tests.NoLoss.Enabled	NoLoss: true	./internal/run/	unit	-run ^TestPreflightRefusesOneBrokerWithoutALadder$
+# Live, on the 3-broker lab: the pair through a restart, its control, and its refusal on an exporter without a judged metric.
+internal/run/replaymode.go	if m.noLoss() {	if m.noLoss() && ladder {	./internal/run/	integration	-run ^TestLab3BrokerLossAndNoLoss$
+internal/run/replaymode.go	countNoLoss(e, ctx, s, noLossCovers(r))	countNoLoss(e, ctx, s, noLossCover{})	./internal/run/	integration	-run ^TestLab3BrokerLossAndNoLoss$
+internal/run/noloss.go	ferr == nil, c)	ferr == nil, noLossCover{})	./internal/run/	integration	-run ^TestLab3BrokerLossAndNoLoss$
+internal/config/config.go	if *t.CatchUp.Enabled || *t.NoLoss.Enabled && !(*t.BrokerLoss.Enabled && c.Source.Mode == "mirror") {	if *t.CatchUp.Enabled || *t.NoLoss.Enabled {	./internal/run/	integration	-run ^TestLab3BrokerLossAndNoLoss$
+internal/run/noloss.go	case n.Lost > 0 || n.Foreign > 0 && len(unknown) == 0 || n.OutOfOrder > 0:	case n.Lost > 0 || n.OutOfOrder > 0:	./internal/run/	integration	-run ^TestLab3BrokerLossAndNoLossSeesAForeignRecord$
+internal/run/engine.go	noLadder := mirror && !e.cfg.KeepUpOn()	noLadder := mirror && !e.cfg.KeepUpOn() && !*e.cfg.Tests.NoLoss.Enabled	./internal/run/	integration	-run ^TestLab3BrokerLossAlonePreflight$

@@ -187,10 +187,10 @@ func TestBrokerLossAloneChecksTheClusterBeforeItAsks(t *testing.T) {
 }
 
 // The check at 1x reads scrapes that end before the prompt, so without a ladder broker-loss also
-// reads the cluster's metadata right before it asks, until one good poll: with a broker out, an ISR short or
-// no good poll in 5 s, nobody is asked, and a run confirmed ahead isn't told to go ahead either. A
-// signal, or a load that stops, while it reads ends it as at the prompt. The check at 1x ends at
-// 4 min 4.2 s, and the polls start there.
+// reads the cluster's metadata right before it asks, until one good poll: with a broker out, an ISR
+// short or no good poll in 5 s, nobody is asked, and a run confirmed ahead isn't told to go ahead
+// either. A signal, or a load that stops, while it reads ends it as at the prompt. The check at 1x
+// ends at 4 min 4.2 s, and the polls start there.
 func TestBrokerLossAloneAsksOnlyAWholeCluster(t *testing.T) {
 	const (
 		checked   = 4*time.Minute + 4200*time.Millisecond
@@ -851,8 +851,8 @@ func TestBrokerLossAloneWhenTheSessionDoesNotOpen(t *testing.T) {
 	}
 }
 
-// With no keep-up step to sweep the matcher, broker-loss does, at the baseline's end and as
-// the session closes: another writer's records don't pile up, and are counted as foreign.
+// With no keep-up step to sweep the matcher and no-loss off, broker-loss does, at the baseline's end
+// and as the session closes: another writer's records don't pile up, and are counted as foreign.
 func TestBrokerLossAloneSweepsTheMatcher(t *testing.T) {
 	judges(t, StepVerdict{Status: "pass"})
 	clusterShows(t, always(poll(0, all3, fullISR...)))
@@ -943,9 +943,9 @@ func TestSessionCloseSweepsOnlyWithoutALadder(t *testing.T) {
 }
 
 // Without a ladder, broker-loss checks the cluster by the minute after the warmup, which is always
-// the same recorded one: preflight refuses a window with nothing in it, and says when the window is longer
-// than what is certain to be replayed. The window has one record a second from quiet on, at offset =
-// its second. A few records in the minute aren't a rate of 0.0.
+// the same recorded one: preflight refuses a window with nothing in it, and says when the window is
+// longer than what is certain to be replayed. The window has one record a second from quiet on, at
+// offset = its second. A few records in the minute aren't a rate of 0.0.
 func TestPreflightBaseline(t *testing.T) {
 	const (
 		longer = "warn window length: the window is 1 h long, and without keep-up broker-loss replays it from its start: only its first 4 min is certain to be replayed, so a later peak may never be sent (a new run can start its window at the peak)"
@@ -1029,6 +1029,24 @@ func TestLackDetail(t *testing.T) {
 	for id, want := range map[string]string{"12": "broker 12" + rest, "": "the broker" + rest} {
 		if got := lackDetail(id, []string{"request-handler idle", "offline partitions"}); got != want {
 			t.Errorf("broker ID %q: %q; want %q", id, got, want)
+		}
+	}
+}
+
+// On a cluster of one broker, preflight's broker-loss check knows whether there is a ladder, and
+// whether no-loss is on: it refuses a run without a ladder, and says how to check no-loss there only
+// when that was asked for.
+func TestPreflightRefusesOneBrokerWithoutALadder(t *testing.T) {
+	const refused = "keep-up is off, so only broker-loss would send traffic, and a run can't do it: the cluster has one broker"
+	for _, c := range []struct{ named, status, detail string }{
+		{"broker-loss", "fail", refused},
+		{"broker-loss no-loss", "fail", refused + "; to check no-loss there, name it without broker-loss: keep-up's ladder comes with it"},
+		{"keep-up broker-loss no-loss", "warn", "a run won't do broker-loss: the cluster has one broker"},
+	} {
+		e := aloneEngine(io.Discard, Options{ConfirmBrokerLoss: true})
+		e.cfg.WithTests(strings.Fields(c.named))
+		if st, d := brokerLossCheck(e.newBrokerLossPre([]int32{11}, nil)); st != c.status || d != c.detail {
+			t.Errorf("%s named: %q %q; want %q %q", c.named, st, d, c.status, c.detail)
 		}
 	}
 }
