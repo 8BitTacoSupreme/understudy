@@ -65,6 +65,9 @@ type ReplayInfo struct {
 	Foreign    int `json:"foreign"`
 	Missed     int `json:"missed"`
 	Impossible int `json:"impossible"`
+	// TooLarge is the whole run's records that target.producer.batchBytes can't hold (schema 14):
+	// the warmups, catch-up and broker-loss send too. No test counts them. Nil when there were none.
+	TooLarge *replay.TooLarge `json:"too_large,omitempty"`
 }
 
 // replayPlan is what preflight approved for the replay.
@@ -410,7 +413,7 @@ func (e *engine) mirror(ctx context.Context) {
 	}
 	r.Notes = append(r.Notes,
 		modeNote(e.cfg.Source.Mode),
-		"A step passes when Understudy kept the schedule, E2E p99 stayed under the threshold, no produce failed, every broker's request handlers were at least 20% idle, and no partition was under-replicated or shrank its ISR. Host steal over 5%, a missing measurement, or Understudy itself falling behind make a step inconclusive. A step that fell behind while a broker returned throttle time for at least 5% of the window fails instead: a client quota or a cluster limit held it back.",
+		"A step passes when Understudy kept the schedule, E2E p99 stayed under the threshold, no produce failed, every broker's request handlers were at least 20% idle, and no partition was under-replicated or shrank its ISR. Host steal over 5%, a missing measurement, or Understudy itself falling behind make a step inconclusive. A step that fell behind while a broker returned throttle time for at least 5% of the window fails instead: a client quota or a cluster limit held it back. A record too large for target.producer.batchBytes is never sent, and makes a step inconclusive.",
 		lagNote,
 		totalTime,
 	)
@@ -570,6 +573,9 @@ func sendSummary(w replay.SendWindow, seconds int64, lastErr, acks string) SendS
 	}
 	if s.Failed > 0 {
 		s.LastError = lastErr
+	}
+	if w.TooLarge.Records > 0 {
+		s.TooLarge = &w.TooLarge
 	}
 	return s
 }

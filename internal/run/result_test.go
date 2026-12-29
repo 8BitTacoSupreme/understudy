@@ -43,10 +43,36 @@ func TestVerdictsOrder(t *testing.T) {
 	}
 }
 
-// run.json version 13 names what a rerun repeats and what it checks.
-func TestResultSchemaVersionIs13(t *testing.T) {
-	if ResultSchemaVersion != 13 {
-		t.Errorf("ResultSchemaVersion = %d, want 13 (rerun_of, replay.source_topic_ids)", ResultSchemaVersion)
+// run.json version 14 counts the records that were too large to send, and a step's bytes.
+func TestResultSchemaVersionIs14(t *testing.T) {
+	if ResultSchemaVersion != 14 {
+		t.Errorf("ResultSchemaVersion = %d, want 14 (too_large, steps[].volume, send.behind_ms)", ResultSchemaVersion)
+	}
+}
+
+// Schema 14's too_large, under the spec's names, for the run and for a step, each written only when
+// there is one.
+func TestRunJSONNamesTheSchema14Fields(t *testing.T) {
+	marshal := func(v any) string {
+		t.Helper()
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	const want = `"too_large":{"records":34,"needs_batch_bytes":866905}`
+	tooLarge := &replay.TooLarge{Records: 34, Needs: 866_905}
+	for name, c := range map[string]struct{ with, without any }{
+		"replay":       {ReplayInfo{TooLarge: tooLarge}, ReplayInfo{}},
+		"steps[].send": {SendSummary{TooLarge: tooLarge}, SendSummary{}},
+	} {
+		if got := marshal(c.with); !strings.Contains(got, want) {
+			t.Errorf("%s lacks %s: %s", name, want, got)
+		}
+		if got := marshal(c.without); strings.Contains(got, "too_large") {
+			t.Errorf("%s has too_large with nothing to say: %s", name, got)
+		}
 	}
 }
 

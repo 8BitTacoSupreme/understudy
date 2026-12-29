@@ -22,6 +22,7 @@ import (
 	"github.com/8BitTacoSupreme/understudy/internal/clock"
 	"github.com/8BitTacoSupreme/understudy/internal/config"
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
+	"github.com/8BitTacoSupreme/understudy/internal/replay"
 	"github.com/8BitTacoSupreme/understudy/internal/run"
 	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
@@ -1354,6 +1355,11 @@ func TestPageStates(t *testing.T) {
 		observe := func(edit func(*run.Result)) *run.Result { r := quietObserve(); edit(r); return r }
 		none := func(r *run.Result) { r.KeepUp.Steps = nil }
 		conditions := &config.Conditions{JitterMs: 20}
+		tooLarge := func(records int64) *run.Result {
+			return ladder(func(r *run.Result) { r.Replay.TooLarge = &replay.TooLarge{Records: records, Needs: 866_905} })
+		}
+		stopped := tooLarge(34)
+		stopped.Status, stopped.Reason = "aborted", "stopped by signal"
 		for _, c := range []struct {
 			name string
 			r    *run.Result
@@ -1368,6 +1374,10 @@ func TestPageStates(t *testing.T) {
 			{"one cluster", ladder(func(r *run.Result) { r.Replay.SameCluster = true }),
 				"The source topics are on the tested cluster, so reading them added load to it."},
 			{"one cluster, nothing replayed", ladder(func(r *run.Result) { r.Replay.SameCluster = true; none(r) }), ""},
+			{"1 record too large", tooLarge(1), "1 record was too large to send, so no test counts it."},
+			{"34 records too large", tooLarge(34), "34 records were too large to send, so no test counts them."},
+			{"34,000 records too large", tooLarge(34_000), "34,000 records were too large to send, so no test counts them."},
+			{"34 records too large, and the run was stopped", stopped, "34 records were too large to send, so no test counts them."},
 			{"a clock that isn't trusted", observe(func(r *run.Result) {
 				r.E2E.Clock = clock.E2E{Status: "cross-clock", Detail: "generator is elsewhere"}
 			}), "End-to-end latency is reported only, not judged: generator is elsewhere"},

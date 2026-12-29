@@ -169,8 +169,8 @@ func listOffsets(ctx context.Context, list func(context.Context, ...string) (kad
 }
 
 // close stops the scraper, the producer and shadow's tail, gives the observer a moment to
-// read what was acked last, stops it, notes what the joiner couldn't match, and last closes
-// Understudy's group (members leave, then it is deleted).
+// read what was acked last, stops it, notes what was too large to send and what the joiner
+// couldn't match, and last closes Understudy's group (members leave, then it is deleted).
 func (s *session) close(r *Result) {
 	s.sc.stop()
 	if s.adm != nil {
@@ -199,6 +199,10 @@ func (s *session) close(r *Result) {
 	}
 	r.Replay.Foreign, r.Replay.Missed = s.j.Totals()
 	r.Replay.Impossible = s.j.Impossible()
+	if t := s.stats.TooLarge(); t.Records > 0 {
+		r.Replay.TooLarge = &t
+		r.Notes = append(r.Notes, tooLargeNote(t))
+	}
 	if r.Replay.Foreign > 0 {
 		r.Notes = append(r.Notes, fmt.Sprintf("%d records on the replayAs topics weren't Understudy's: something else writes to them", r.Replay.Foreign))
 	}

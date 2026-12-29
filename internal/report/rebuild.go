@@ -106,7 +106,7 @@ type Reader struct {
 	Older   string // why a version below Schemas[0] is refused, after "predates schema N, "
 }
 
-var reportReader = Reader{Cmd: "report", Verb: "rebuild", Schemas: []int{12, 13},
+var reportReader = Reader{Cmd: "report", Verb: "rebuild", Schemas: []int{12, 13, 14},
 	Older: "which first holds every fact the outputs state; this build doesn't rebuild it, and its own outputs are still in the folder"}
 
 // schemaList names versions for a message: "schema 13", "schemas 12 and 13",

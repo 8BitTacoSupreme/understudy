@@ -43,8 +43,14 @@ import (
 // outputs state is in run.json, so understudy report rebuilds them from it. 13: rerun_of (a
 // rerun's: the run_id of the run it repeats and the SHA-256 of that run's run.json) and
 // replay.source_topic_ids (mirror: each source topic's ID at preflight, which understudy rerun
-// checks before it reads the recorded offsets again).
-const ResultSchemaVersion = 13
+// checks before it reads the recorded offsets again). 14: replay.too_large (the whole run's) and
+// steps[].send.too_large (a window's): the records that target.producer.batchBytes can't hold,
+// which are never sent, and the batchBytes that the largest needs; steps[].volume (a step's
+// records and their bytes by how far they got, its busiest second's bytes and its record sizes);
+// and steps[].send.behind_ms, behind_topic and one_size (how far behind its schedule a partition
+// was at the window's end, the source topic it was on, and whether all records had one size). One
+// number covers them all: a part that a build doesn't write yet is absent, and so not measured.
+const ResultSchemaVersion = 14
 
 // RerunOf is the run a rerun repeats (understudy rerun, schema 13): its run_id and the
 // SHA-256 of its run.json's bytes as the rerun read them.
