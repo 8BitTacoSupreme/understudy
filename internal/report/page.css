@@ -78,7 +78,8 @@ td { overflow-wrap: break-word; max-width: 52ch; }
 details { margin: 12px 0; }
 summary { cursor: pointer; }
 summary + * { margin-top: 8px; }
-/* The charts. Which line is which never hangs on the colour alone: due is broad, the limit is dashed. */
+/* The charts. For a reader who doesn't see colours: due is broad, the limit is dashed, and blue and gray
+   also differ in lightness, blue being the darker one on light and the lighter one on dark. */
 figure { margin: 0 0 12px; }
 figure svg { display: block; width: 100%; min-width: 680px; }
 figure text { font-size: 14px; font-variant-numeric: tabular-nums; fill: var(--ink2); }

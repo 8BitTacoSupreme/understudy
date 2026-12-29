@@ -36,6 +36,9 @@ type band struct {
 	Name     string
 	From, To float64
 	Shaded   bool
+	// Group, when set, is the one name of the bands that follow each other with it, drawn in place of
+	// theirs when one of them is too narrow for its own.
+	Group string
 }
 
 type chart struct {
@@ -84,7 +87,7 @@ func runChart(r *run.Result) *chart {
 			end = c.Bands[n-1].To
 		}
 		if r.Status != "complete" && c.To-end > 1 {
-			c.Bands = append(c.Bands, band{unjudged, end, c.To, true})
+			c.Bands = append(c.Bands, band{Name: unjudged, From: end, To: c.To, Shaded: true})
 		}
 	}
 	for i, l := range rates {
@@ -103,7 +106,7 @@ func runChart(r *run.Result) *chart {
 func runBands(r *run.Result) (bands, events []band) {
 	add := func(name string, from, to time.Time, shaded bool) {
 		if !from.IsZero() && to.After(from) {
-			bands = append(bands, band{name, unix(from), unix(to), shaded})
+			bands = append(bands, band{Name: name, From: unix(from), To: unix(to), Shaded: shaded})
 		}
 	}
 	if r.KeepUp != nil {
@@ -116,9 +119,14 @@ func runBands(r *run.Result) (bands, events []band) {
 		}
 	}
 	if cu := r.CatchUp; cu != nil {
-		add("steady", cu.BaselineStarted, cu.Stopped, true)
-		add("consumer stopped", cu.Stopped, cu.Rejoined, true)
+		first := len(bands)
+		// One that ended early has no time for what never began: the last part lasts until it ended.
+		add("steady", cu.BaselineStarted, cmp.Or(cu.Stopped, cu.Ended), true)
+		add("consumer stopped", cu.Stopped, cmp.Or(cu.Rejoined, cu.Ended), true)
 		add("clearing", cu.Rejoined, cu.Ended, true)
+		for i := first; i < len(bands); i++ {
+			bands[i].Group = "catch-up"
+		}
 	}
 	if bl := r.BrokerLoss; bl != nil {
 		add("broker loss", bl.BaselineStarted, bl.EndedAt, true)
@@ -130,8 +138,10 @@ func runBands(r *run.Result) (bands, events []band) {
 const unjudged = "stopped, not judged"
 
 // edgesOf is the times that cut a second of a rate in two: where a part starts or ends, and where its
-// sending does when run.json hasn't that time. Catch-up's steady traffic ends some seconds before its
-// consumer stops, and a step that never finished starts some seconds after the last one.
+// sending does when run.json hasn't that time. A part's sending can start some seconds after it does: a
+// step that never finished starts after the last one, and catch-up's steady traffic and broker loss's
+// wait for the consumer group's reset. Catch-up's steady traffic also ends some seconds before its
+// consumer stops.
 func edgesOf(rate []point, bands []band) []float64 {
 	var edges []float64
 	for _, b := range bands {
@@ -140,7 +150,7 @@ func edgesOf(rate []point, bands []band) []float64 {
 		if len(in) == 0 {
 			continue
 		}
-		if first := in[0].T; b.Name == unjudged && first-b.From > 1 {
+		if first := in[0].T; first-b.From > 1 {
 			edges = append(edges, first+0.5)
 		}
 		if last := in[len(in)-1].T; b.To-(last+1) > 1 {
@@ -169,9 +179,9 @@ func brokerLossChart(r *run.Result) *chart {
 	if !bl.IsrFullAt.IsZero() {
 		back = since(bl.IsrFullAt)
 	}
-	c.Bands = []band{{"steady 1x", c.From, 0, false}, {left + " out", 0, back, true}}
+	c.Bands = []band{{Name: "steady 1x", From: c.From}, {Name: left + " out", To: back, Shaded: true}}
 	if back < c.To {
-		c.Bands = append(c.Bands, band{left + " back", back, c.To, false})
+		c.Bands = append(c.Bands, band{Name: left + " back", From: back, To: c.To})
 	}
 
 	const metric = "bytes_in_per_sec"
@@ -428,8 +438,9 @@ func bandTable(c *chart) table {
 	return t
 }
 
-// figure is a chart for page.tmpl: the drawing's places, each made by pos, and its texts, none of which
-// comes from the run. The panels without a point stand under it.
+// figure is a chart for page.tmpl: the drawing's places, each made by pos, and its texts, which hold
+// numbers from the run, such as a rate or a broker's ID, and no text from it. The panels without a point
+// stand under it, where a reason from the run wraps.
 type figure struct {
 	Title, Label  string // Label is what the drawing says, as a text; "" when there is no drawing
 	Width, Height string
@@ -504,6 +515,13 @@ func draw(c *chart) figure {
 	}
 	bottom := top - panelGap + float64(float64(len(panels))*(titleHeight+plotHeight+panelGap))
 
+	fits := func(name string, width float64) bool { return textWidth(name)+8 <= width }
+	crowded := map[string]bool{} // the groups with a band too narrow for its name
+	for _, b := range c.Bands {
+		if b.Group != "" && !fits(b.Name, c.x(b.To)-c.x(b.From)) {
+			crowded[b.Group] = true
+		}
+	}
 	for i, b := range c.Bands {
 		left, width := c.x(b.From), c.x(b.To)-c.x(b.From)
 		if b.Shaded && width > 0 {
@@ -512,8 +530,19 @@ func draw(c *chart) figure {
 				f.Boxes = append(f.Boxes, box{"split", pos(left - 1), pos(0), pos(2), pos(bottom)})
 			}
 		}
-		if textWidth(b.Name)+8 <= width {
-			f.text("band", left+width/2, 14, b.Name)
+		name := b.Name
+		if crowded[b.Group] {
+			if i > 0 && c.Bands[i-1].Group == b.Group {
+				continue // named with the first of its group
+			}
+			last := i
+			for last+1 < len(c.Bands) && c.Bands[last+1].Group == b.Group {
+				last++
+			}
+			name, width = b.Group, c.x(c.Bands[last].To)-left
+		}
+		if fits(name, width) {
+			f.text("band", left+width/2, 14, name)
 		}
 	}
 	for _, e := range c.Events { // at least 2 px, or a second of a long run isn't to be seen

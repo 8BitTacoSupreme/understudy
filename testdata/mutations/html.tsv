@@ -223,8 +223,8 @@ internal/report/chart.go	if r.Status != "complete" && c.To-end > 1 {	if r.Status
 internal/report/chart.go	if r.Status != "complete" && c.To-end > 1 {	if c.To-end > 1 {	./internal/report/	unit	-run ^TestChartBands$
 internal/report/chart.go	s.WindowStart, s.WindowEnd, false)	s.WindowStart, s.WindowEnd, true)	./internal/report/	unit	-run ^TestChartBands$
 internal/report/chart.go	To: unix(e.End)}	To: unix(e.Start)}	./internal/report/	unit	-run ^TestChartBands$
-internal/report/chart.go	if textWidth(b.Name)+8 <= width {	if textWidth(b.Name)+8 <= width || b.Shaded {	./internal/report/	unit	-run ^TestChartBands$
-internal/report/chart.go	if first := in[0].T; b.Name == unjudged && first-b.From > 1 {	if first := in[0].T; b.Name == unjudged && first-b.From > 1e9 {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	if fits(name, width) {	if fits(name, width) || b.Shaded {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	if first := in[0].T; first-b.From > 1 {	if first := in[0].T; first-b.From > 1e9 {	./internal/report/	unit	-run ^TestChartBands$
 internal/report/chart.go	b.To-(last+1) > 1 {	b.To-(last+1) > 1e9 {	./internal/report/	unit	-run ^TestChartNumbers$
 internal/report/chart.go	if !from.IsZero() && to.After(from) {	if to.After(from) {	./internal/report/	unit	-run ^TestChartBands$
 internal/report/chart.go	if !from.IsZero() && to.After(from) {	if !from.IsZero() {	./internal/report/	unit	-run ^TestChartBands$
@@ -250,3 +250,20 @@ internal/report/page.go	view := &eventView{Measures: g, Reasons: r.BrokerLoss.Re
 internal/report/page.go	if r.Config.Source.Mode == "observe" {\n\t\treturn chartPart(	if false {\n\t\treturn chartPart(	./internal/report/	unit	-run ^TestPageStates$
 internal/report/page.tmpl	Scroll sideways for the rest.	Scroll for the rest.	./internal/report/	unit	-run ^TestPageStates$
 internal/report/page.tmpl	role="img" aria-label="{{.Label}}"	role="img" aria-label="{{.Title}}"	./internal/report/	unit	-run ^TestChartNumbers$
+internal/report/chart.go	cu.BaselineStarted, cmp.Or(cu.Stopped, cu.Ended)	cu.BaselineStarted, cu.Stopped	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	cu.Stopped, cmp.Or(cu.Rejoined, cu.Ended)	cu.Stopped, cu.Rejoined	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	if first := in[0].T; first-b.From > 1 {	if first := in[0].T; b.Name == unjudged && first-b.From > 1 {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	crowded[b.Group] = true	crowded[b.Group] = false	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	!fits(b.Name, c.x(b.To)-c.x(b.From))	b.Name != ""	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	if b.Group != "" && !fits	if b.Name == "steady" && !fits	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	f.text("band", left+width/2, 14, name)	f.text("band", left+(c.x(b.To)-left)/2, 14, name)	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	if i > 0 && c.Bands[i-1].Group == b.Group {	if i > 99 && c.Bands[i-1].Group == b.Group {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	if fits(name, width) {	if fits(name, width) || crowded[b.Group] {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	if !bl.IsrFullAt.IsZero() {	if bl != nil {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	pos(max(c.x(e.To)-c.x(e.From), 2))	pos(max(c.x(e.To)-c.x(e.From), 0))	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	min(c.x(t), chartWidth-textWidth(s)/2-4)	c.x(t)	./internal/report/	unit	-run ^TestChartClock$
+internal/report/chart.go	[]bool{false, true} { // blue	[]bool{true, false} { // blue	./internal/report/	unit	-run ^TestChartGaps$
+internal/report/chart.go	(p.T < b.To || p.T == b.To && b.To == c.To)	(p.T < b.To)	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	i > 0 && i < len(pts)-1 {	i > 0 && i < len(pts) {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	math.Abs(v) >= 1000 {	math.Abs(v) > 1000 {	./internal/report/	unit	-run ^TestChartNumbers$
+internal/report/chart.go	math.Abs(v) >= 1000 {	math.Abs(v) >= 1e9 {	./internal/report/	unit	-run ^TestChartNumbers$

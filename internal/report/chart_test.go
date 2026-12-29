@@ -500,6 +500,10 @@ func TestChartClock(t *testing.T) {
 			[]string{"23:58", "23:59", "00:00", "00:01", "00:02", "00:03", "00:04"}, []string{"31 December", "", "1 January", "", "", "", ""}},
 		{"under a minute a mark", t0.Add(3 * time.Second), 89,
 			[]string{"21:00:15", "21:00:30", "21:00:45", "21:01:00", "21:01:15", "21:01:30"}, []string{"29 November", "", "", "", "", ""}},
+		{"a mark at the right end", t0, 90,
+			[]string{"21:00:00", "21:00:15", "21:00:30", "21:00:45", "21:01:00", "21:01:15", "21:01:30"}, []string{"29 November", "", "", "", "", "", ""}},
+		{"a date at the right end", time.Date(2026, 12, 31, 23, 54, 0, 0, time.UTC), 360,
+			[]string{"23:54", "23:55", "23:56", "23:57", "23:58", "23:59", "00:00"}, []string{"31 December", "", "", "", "", "", "1 January"}},
 	} {
 		r := quietSample()
 		r.Series = points("observer", "e2e_p99_ms", slices.Repeat([]float64{5}, c.seconds+1)...)
@@ -511,7 +515,8 @@ func TestChartClock(t *testing.T) {
 		days, below := d.texts("date")
 		dates := make([]string, len(marks))
 		for i, day := range days {
-			at := slices.IndexFunc(places, func(p point) bool { return p.T == below[i].T })
+			// At the right end a long date is pulled further in than its mark, by less than half of itself.
+			at := slices.IndexFunc(places, func(p point) bool { return math.Abs(p.T-below[i].T) < textWidth(day)/2 })
 			if at < 0 || below[i].V <= places[at].V {
 				t.Fatalf("%s: the date %q at %v is below no mark: %v", c.name, day, below[i], places)
 			}
@@ -519,6 +524,11 @@ func TestChartClock(t *testing.T) {
 		}
 		if !slices.Equal(marks, c.marks) || !slices.Equal(dates, c.dates) {
 			t.Errorf("%s: the marks are %q with the dates %q, want %q with %q", c.name, marks, dates, c.marks, c.dates)
+		}
+		for i, s := range slices.Concat(marks, days) { // each is centred on its place
+			if x, half := slices.Concat(places, below)[i].T, textWidth(s)/2; x-half < 0 || x+half > chartWidth {
+				t.Errorf("%s: %q reaches from %g to %g, outside the drawing", c.name, s, x-half, x+half)
+			}
 		}
 	}
 
@@ -642,7 +652,7 @@ func TestChartBands(t *testing.T) {
 	}
 	// A part without its start or its end in run.json isn't one.
 	r := timedSample()
-	r.KeepUp.Steps[0].Started, r.CatchUp.Rejoined = time.Time{}, time.Time{}
+	r.KeepUp.Steps[0].Started, r.CatchUp.Rejoined, r.CatchUp.Ended = time.Time{}, time.Time{}, time.Time{}
 	some := slices.DeleteFunc(slices.Clone(want), func(s string) bool {
 		return strings.HasPrefix(s, "1x warmup") || strings.HasPrefix(s, "consumer stopped") || strings.HasPrefix(s, "clearing")
 	})
@@ -683,9 +693,131 @@ func TestChartBands(t *testing.T) {
 	if len(shades) != 8 || !slices.EqualFunc(borders, shades[5:], starts) {
 		t.Errorf("the gaps are centred on %v, want them where the last three of these 8 parts start: %v", borders, shades)
 	}
-	// The name of a warmup of 5 s doesn't fit, nor do those of catch-up's parts.
-	if got, _ := d.texts("band"); !slices.Equal(got, []string{"1x", "2x", "5x", "3.5x", "broker loss"}) {
-		t.Errorf("the names in the chart are %q", got)
+	// The name of a warmup of 5 s doesn't fit, nor do those of catch-up's parts, which then have one name
+	// over all three, in the middle of them. The table keeps the three (above).
+	says, places := d.texts("band")
+	if !slices.Equal(says, []string{"1x", "2x", "5x", "3.5x", "catch-up", "broker loss"}) {
+		t.Errorf("the names in the chart are %q", says)
+	} else if middle := (shades[4].T + shades[6].T + shades[6].V) / 2; math.Abs(places[4].T-middle) > 0.02 {
+		t.Errorf("catch-up's name is at %g, the middle of its three parts is %g", places[4].T, middle)
+	}
+
+	// Catch-up alone, 65 s of it: each part has room for its name. With 5 s of a stopped consumer one of
+	// them has not, and then none of the three is named.
+	alone := func(rejoined int) []string {
+		r := timedSample()
+		r.KeepUp, r.BrokerLoss = nil, nil
+		r.CatchUp.Rejoined = t0.Add(time.Duration(rejoined) * 100 * time.Millisecond)
+		r.Series = slices.DeleteFunc(r.Series, func(p run.Point) bool {
+			at := p.Unix - float64(t0.Unix())
+			return at < 112 || at > 178
+		})
+		names, _ := drawnIn(t, r, "over-time").texts("band")
+		return names
+	}
+	if got, want := alone(1574), []string{"steady", "consumer stopped", "clearing"}; !slices.Equal(got, want) {
+		t.Errorf("a long catch-up alone has the names %q, want %q", got, want)
+	}
+	if got, want := alone(1324), []string{"catch-up"}; !slices.Equal(got, want) {
+		t.Errorf("a catch-up with 5 s of a stopped consumer has the names %q, want %q", got, want)
+	}
+
+	// An hour after all that: no part has room for a name, and catch-up as a whole has none either. A
+	// pause or a burst of 1 s is still 2 px wide.
+	hour := timedSample()
+	hour.Series = append(hour.Series, run.Point{Unix: float64(t0.Unix() + 3600), Source: "group:understudy-r1", Metric: "lag_records"})
+	long := drawnIn(t, hour, "over-time")
+	if got, _ := long.texts("band"); len(got) != 0 {
+		t.Errorf("in an hour's drawing the names are %q, want none", got)
+	}
+	var widths []float64
+	for _, b := range long.boxes("event") {
+		widths = append(widths, b.V)
+	}
+	if !slices.Equal(widths, slices.Repeat([]float64{2}, 8)) {
+		t.Errorf("in an hour's drawing the bars of 1 s are %v px wide, want 8 of 2", widths)
+	}
+
+	// Catch-up that ended early, in a run that went on: the last part that started lasts until it ended,
+	// and the seconds that are cut in two are no rates there either.
+	early := func(ended, sent int, stopped, rejoined bool) *run.Result {
+		r := timedSample()
+		cu := r.CatchUp
+		cu.Ended = t0.Add(time.Duration(ended) * 100 * time.Millisecond)
+		if !stopped {
+			cu.Stopped = time.Time{}
+		}
+		if !rejoined {
+			cu.Rejoined = time.Time{}
+		}
+		r.Series = slices.DeleteFunc(r.Series, func(p run.Point) bool {
+			at := p.Unix - float64(t0.Unix())
+			return p.Source == "replay" && float64(sent) <= at && at < 177
+		})
+		return r
+	}
+	within := func(cell string, low, high int) bool {
+		for _, number := range strings.Split(cell, " to ") {
+			if v, err := strconv.Atoi(strings.ReplaceAll(number, ",", "")); err != nil || v < low || v > high {
+				return false
+			}
+		}
+		return true
+	}
+	last := []string{"broker loss 21:02:57 21:04:30"}
+	for _, c := range []struct {
+		name  string
+		r     *run.Result
+		parts []string
+		due   map[string][2]int // what a part's rate may be: 1x is 780 to 820, 3.5x 2730 to 2870
+	}{
+		{"the steady lag couldn't be read", early(1274, 126, false, false), []string{"steady 21:01:52 21:02:07"},
+			map[string][2]int{"steady": {780, 820}, "broker loss": {780, 820}}},
+		{"building the backlog failed", early(1594, 158, true, false), []string{"steady 21:01:52 21:02:07", "consumer stopped 21:02:07 21:02:39"},
+			map[string][2]int{"steady": {780, 820}, "consumer stopped": {2730, 2870}, "broker loss": {780, 820}}},
+	} {
+		if got, want := parts(c.r, "over-time"), slices.Concat(steps, []string{"5x warmup 21:00:56 21:01:01", "5x 21:01:01 21:01:21", "3.5x warmup 21:01:24 21:01:29", "3.5x 21:01:29 21:01:49"}, c.parts, last); !slices.Equal(got, want) {
+			t.Errorf("%s: the bands of the run are\n%q, want\n%q", c.name, got, want)
+		}
+		seen := 0
+		for _, row := range numbersOf(pageOf(t, c.r), "over-time") {
+			if due, ok := c.due[row[0]]; ok {
+				seen++
+				if !within(row[3], due[0], due[1]) {
+					t.Errorf("%s: %s has %s records a second due, want %d to %d: no cut second", c.name, row[0], row[3], due[0], due[1])
+				}
+			}
+		}
+		if seen != len(c.due) {
+			t.Errorf("%s: the table has %d of the %d parts looked at", c.name, seen, len(c.due))
+		}
+	}
+
+	// Broker loss's sending starts 3 s into its part: the consumer group is reset in between. Its first
+	// second has 60% of its rate, and isn't a rate.
+	late := timedSample()
+	late.Series = slices.DeleteFunc(late.Series, func(p run.Point) bool {
+		at := p.Unix - float64(t0.Unix())
+		return p.Source == "replay" && 177 <= at && at < 180
+	})
+	for i, p := range late.Series {
+		if p.Source == "replay" && p.Unix == float64(t0.Unix()+180) {
+			late.Series[i].Value = math.Floor(p.Value * 0.6)
+		}
+	}
+	rows := numbersOf(pageOf(t, late), "over-time")
+	if row := rows[len(rows)-1]; row[0] != "broker loss" || row[3] != "780 to 820" {
+		t.Errorf("with sending from 3 s into the part, %s has %s records a second due, want broker loss with 780 to 820", row[0], row[3])
+	}
+
+	// A broker that never got back into every ISR is out until the end, and is never back.
+	gone := timedSample()
+	gone.BrokerLoss.IsrFullAt = time.Time{}
+	if got, want := parts(gone, "broker-loss"), []string{"steady 1x -60.0 s 0.0 s", "broker 12 out 0.0 s 30.0 s"}; !slices.Equal(got, want) {
+		t.Errorf("without a full ISR the bands of the broker loss are %q, want %q", got, want)
+	}
+	if got, _ := drawnIn(t, gone, "broker-loss").texts("band"); !slices.Equal(got, []string{"steady 1x", "broker 12 out"}) {
+		t.Errorf("without a full ISR the names in the chart are %q", got)
 	}
 
 	// Stopped in the third step, that many seconds after t0. The second step ended at 53.4 s.
@@ -710,10 +842,28 @@ func TestChartBands(t *testing.T) {
 		t.Errorf("the bands of a complete run are\n%q, want\n%q", got, steps)
 	}
 	// The third step's start is in no run.json. Its first second has 60% of its rate, and isn't a rate.
-	early := stopped(65)
-	rows := numbersOf(pageOf(t, early), "over-time")
+	third := stopped(65)
+	rows = numbersOf(pageOf(t, third), "over-time")
 	if due := rows[len(rows)-1][3]; !regexp.MustCompile(`^3,9\d\d to 4,\d\d\d$|^4,\d\d\d to 4,\d\d\d$`).MatchString(due) {
 		t.Errorf("in the third step %s records a second were due, want about 4,000: its first second isn't whole", due)
+	}
+	// Its last second is the chart's last point. It counts in the last part, for all but the rates.
+	for i, p := range third.Series {
+		switch {
+		case p.Unix != float64(t0.Unix()+65):
+		case p.Metric == "e2e_p99_ms":
+			third.Series[i].Value = 999
+		case p.Metric == "scheduled":
+			third.Series[i].Value = 7
+		}
+	}
+	rows = numbersOf(pageOf(t, third), "over-time")
+	row := rows[len(rows)-1]
+	if !strings.HasSuffix(row[5], " to 999.00") {
+		t.Errorf("the last part's p99 is %s, want up to the 999 of the run's last second", row[5])
+	}
+	if !within(row[3], 3900, 4100) {
+		t.Errorf("the last part has %s records a second due, want about 4,000: the run's last second isn't whole", row[3])
 	}
 }
 
@@ -750,6 +900,32 @@ func TestChartGaps(t *testing.T) {
 	r.Series = slices.Delete(slices.Delete(points("observer", "e2e_p99_ms", slices.Repeat([]float64{5}, 44)...), 22, 24), 19, 21)
 	if got := len(drawnIn(t, r, "over-time").dots("blue")); got != 1 {
 		t.Errorf("a point alone between two gaps has %d dots, want 1", got)
+	}
+
+	// Blue lies on gray: in each panel its line comes after the gray ones in the document. A panel's
+	// lines follow its gridlines.
+	for _, section := range []string{"over-time", "broker-loss"} {
+		var blue, gray bool
+		both := 0
+		for _, path := range drawnIn(t, timedSample(), section).svg.all("path") {
+			switch path.Attr["class"] {
+			case "grid":
+				blue, gray = false, false
+			case "gray", "wide":
+				gray = true
+				if blue {
+					t.Errorf("%s: a %s line comes after the blue one, and lies on it", section, path.Attr["class"])
+				}
+			case "blue":
+				if gray && !blue {
+					both++
+				}
+				blue = true
+			}
+		}
+		if both != 2 {
+			t.Errorf("%s: %d panels have a blue line after a gray one, want 2", section, both)
+		}
 	}
 }
 
@@ -987,5 +1163,13 @@ func TestChartNumbers(t *testing.T) {
 	names, _ := d.texts("name")
 	if want := []string{"due", "acknowledged", "p99", "slowest record", "p99 limit, 100 ms"}; !slices.Equal(names, want) {
 		t.Errorf("the legend is %q, want %q", names, want)
+	}
+
+	// From 1,000 on a measured number has no decimals in the table, under it two.
+	wide := &chart{From: 0, To: 10, Bands: []band{{Name: "one", To: 10}}, Panels: []panel{{Title: "P",
+		Lines: []line{{"under", "blue", []point{{1, 5.25}, {2, 999.5}}}, {"from", "gray", []point{{1, 999.5}, {2, 1000}}},
+			{"over", "gray", []point{{1, 1000.25}, {2, 12345.5}}}}}}}
+	if got, want := bandTable(wide).Rows[0][3:], []string{"5.25 to 999.50", "999.50 to 1,000", "1,000 to 12,346"}; !slices.Equal(got, want) {
+		t.Errorf("the table has %q, want %q", got, want)
 	}
 }
