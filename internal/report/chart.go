@@ -91,7 +91,7 @@ func runChart(r *run.Result) *chart {
 		}
 	}
 	for i, l := range rates {
-		rates[i].Points = wholeSeconds(l.Points, edgesOf(l.Points, c.Bands))
+		rates[i].Points = withZeros(wholeSeconds(l.Points, edgesOf(l.Points, c.Bands)), l.Points, c.Bands)
 	}
 	c.Panels = []panel{{Title: "Records per second", Lines: rates, Why: nothingMeasured}, latencyPanel(limit, series)}
 	if r.Consumer != nil {
@@ -142,13 +142,15 @@ const unjudged = "stopped, not judged"
 // finished starts after the last one, catch-up's steady traffic and broker loss's wait for the consumer
 // group's reset, and a stopped consumer's for the group to stop. That wait can be under a second, and then
 // the second in which the sending starts looks like a whole one. So in these parts, catch-up's and broker
-// loss's and the stopped one, the first second is always left out. A step's sending starts with it: there
-// it is left out only when it comes more than a second late. Catch-up's steady traffic also ends some
+// loss's and the stopped one, the first second is always left out. A step's sending starts with its warmup:
+// there it is left out only when it comes more than a second late. Catch-up's steady traffic also ends some
 // seconds before its consumer stops.
 func edgesOf(rate []point, bands []band) []float64 {
 	var edges []float64
 	for _, b := range bands {
 		edges = append(edges, b.From, b.To)
+	}
+	for _, b := range partsOf(bands) {
 		in := slices.DeleteFunc(slices.Clone(rate), func(p point) bool { return p.T < b.From || p.T+1 > b.To })
 		if len(in) == 0 {
 			continue
@@ -175,6 +177,9 @@ func brokerLossChart(r *run.Result) *chart {
 		c.From = max(c.From, since(bl.BaselineStarted))
 	}
 	series := func(source, metric string) []point {
+		if source == "observer" { // whole seconds, as the judge counts them: with the leave's, without the end's
+			return seriesOf(r, source, metric, float64(bl.LeftAt.Unix()), c.From, float64(bl.EndedAt.Unix()-bl.LeftAt.Unix()-1))
+		}
 		return seriesOf(r, source, metric, unix(bl.LeftAt), c.From, c.To)
 	}
 
@@ -265,6 +270,49 @@ func wholeSeconds(pts []point, edges []float64) []point {
 	return out
 }
 
+// partsOf is the bands, with a step's warmup and its measured time as one: it sends all through them.
+func partsOf(bands []band) []band {
+	var out []band
+	for _, b := range bands {
+		if n := len(out); n > 0 && out[n-1].Name == b.Name+" warmup" {
+			b.From, out = out[n-1].From, out[:n-1]
+		}
+		out = append(out, b)
+	}
+	return out
+}
+
+// withZeros is whole, a rate's whole seconds, with a 0 in each second between two of one part that all, the
+// series before the cut, lacks. The engine keeps a second only when something happened in it, so in a
+// missing one no record was due or acknowledged, or read. Between two parts nothing is added: there the
+// line breaks. Nor is it in a gap of more than a day, which is a clock that was set.
+func withZeros(whole, all []point, bands []band) []point {
+	parts := partsOf(bands)
+	if len(parts) == 0 { // observe mode: the run is one part
+		parts = []band{{From: math.Inf(-1), To: math.Inf(1)}}
+	}
+	part := func(p point) int {
+		return slices.IndexFunc(parts, func(b band) bool { return b.From <= p.T && p.T+1 <= b.To })
+	}
+	has := map[float64]bool{}
+	for _, p := range all {
+		has[p.T] = true
+	}
+	const day = 86400
+	var out []point
+	for i, p := range whole {
+		if i > 0 && part(p) >= 0 && part(p) == part(whole[i-1]) && p.T-whole[i-1].T <= day {
+			for t := whole[i-1].T + 1; t < p.T; t++ {
+				if !has[t] {
+					out = append(out, point{T: t})
+				}
+			}
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
 // splitAtGaps is the pieces of a line: it stops where two neighbours are more than 1.5 times the usual
 // spacing apart, the median.
 func splitAtGaps(pts []point) [][]point {
@@ -287,7 +335,7 @@ func splitAtGaps(pts []point) [][]point {
 }
 
 // thin keeps the lowest and the highest point of a column that has more than two: no spike is lost, and
-// every corner of the line was measured. Of equal ones it keeps those that are further apart.
+// every corner of the line is one of its points. Of equal ones it keeps those that are further apart.
 func thin(pts []point, from, to float64, columns int) []point {
 	column := func(p point) int {
 		if from == to {

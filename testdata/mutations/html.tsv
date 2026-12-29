@@ -93,7 +93,7 @@ internal/report/page.go	return cmp.Compare(a.Multiple, b.Multiple)	return 0	./in
 internal/report/page.go	return cmp.Compare(a.multiple, b.multiple)	return 0	./internal/report/	unit	-run ^TestPageLadder$
 internal/report/page.go	highest := rates[len(rates)-1].multiple	highest := 10 * rates[len(rates)-1].multiple	./internal/report/	unit	-run ^TestPageLadder$
 internal/report/page.go	share(max(x.multiple, 0.005*highest), highest)	share(x.multiple, highest)	./internal/report/	unit	-run ^TestPageLadder$
-internal/report/page.go	math.Round(float64(s.Send.Acked) / seconds)	math.Floor(float64(s.Send.Acked) / seconds)	./internal/report/	unit	-run ^TestPageLadder$
+internal/report/page.go	math.Round(rate)	math.Floor(rate)	./internal/report/	unit	-run ^TestPageLadder$
 internal/report/page.go	if seconds <= 0 {	if false {	./internal/report/	unit	-run ^TestPageLadder$
 internal/report/page.go	if row.E2E.Why != "" {	if false {	./internal/report/	unit	-run ^TestPageLadder$
 internal/report/page.tmpl	{{if not .Ran}} class="outline"{{end}}	{{if .Ran}} class="outline"{{end}}	./internal/report/	unit	-run ^TestPageLadder$
@@ -339,3 +339,29 @@ internal/report/rebuild.go	write = replaceFile	write = os.WriteFile	./internal/r
 internal/report/report.go	return replaceFile(p, b, 0o644)	return replaceFile(p, b, 0o600)	./internal/report/	unit	-run ^TestThePageIsMovedIntoPlace$
 internal/report/rebuild.go	write(p, out[name], 0o644)	write(p, out[name], 0o600)	./internal/report/	unit	-run ^TestThePageIsMovedIntoPlace$
 internal/report/report.go	mode = st.Mode().Perm()	_ = st	./internal/report/	unit	-run ^TestThePageIsMovedIntoPlace$
+# The broker loss's latency counts in whole seconds, as the judge does; the brokers' scrapes have exact times.
+internal/report/chart.go	float64(bl.LeftAt.Unix()), c.From	unix(bl.LeftAt), c.From	./internal/report/	unit	-run ^TestChartCountsSecondsAsTheJudge$
+internal/report/chart.go	float64(bl.EndedAt.Unix()-bl.LeftAt.Unix()-1)	c.To	./internal/report/	unit	-run ^TestChartCountsSecondsAsTheJudge$
+internal/report/chart.go	float64(bl.EndedAt.Unix()-bl.LeftAt.Unix()-1)	c.To	./internal/report/	unit	-run ^TestChartGaps$
+internal/report/chart.go	if source == "observer" { // whole seconds	if true { // whole seconds	./internal/report/	unit	-run ^TestChartCountsSecondsAsTheJudge$
+# A pass below 1x doesn't answer whether the cluster keeps up with the traffic.
+internal/report/page.go	if 0 < ku.CapacityLow && ku.CapacityLow < 1 {	if false {	./internal/report/	unit	-run ^TestPageVerdicts$
+internal/report/page.go	if 0 < ku.CapacityLow && ku.CapacityLow < 1 {	if ku.CapacityLow < 1 {	./internal/report/	unit	-run ^TestPageVerdicts$
+internal/report/page.go	if 0 < ku.CapacityLow && ku.CapacityLow < 1 {	if 0 < ku.CapacityLow && ku.CapacityLow <= 1 {	./internal/report/	unit	-run ^TestPageVerdicts$
+# A second without a point is a 0 inside a part, and nowhere else.
+internal/report/chart.go	withZeros(wholeSeconds(l.Points, edgesOf(l.Points, c.Bands)), l.Points, c.Bands)	wholeSeconds(l.Points, edgesOf(l.Points, c.Bands))	./internal/report/	unit	-run ^TestChartQuietSeconds$
+internal/report/chart.go	withZeros(wholeSeconds(l.Points, edgesOf(l.Points, c.Bands)), l.Points, c.Bands)	wholeSeconds(withZeros(l.Points, l.Points, c.Bands), edgesOf(l.Points, c.Bands))	./internal/report/	unit	-run ^TestChartQuietSeconds$
+internal/report/chart.go	if !has[t] {	if true {	./internal/report/	unit	-run ^TestChartQuietSeconds$
+internal/report/chart.go	part(p) >= 0 && part(p) == part(whole[i-1])	part(p) >= 0	./internal/report/	unit	-run ^TestChartQuietSeconds$
+internal/report/chart.go	part(p) >= 0 && part(p) == part(whole[i-1])	part(p) == part(whole[i-1])	./internal/report/	unit	-run ^TestChartQuietSeconds$
+internal/report/chart.go	if len(parts) == 0 {	if false {	./internal/report/	unit	-run ^TestChartQuietSeconds$
+internal/report/chart.go	 && p.T-whole[i-1].T <= day {	 {	./internal/report/	unit	-run ^TestChartQuietSeconds$
+internal/report/chart.go	const day = 86400\n	const day = 3600\n	./internal/report/	unit	-run ^TestChartQuietSeconds$
+internal/report/chart.go	out[n-1].Name == b.Name+" warmup"	false	./internal/report/	unit	-run ^TestChartQuietSeconds$
+internal/report/chart.go	range partsOf(bands) {	range bands {	./internal/report/	unit	-run ^TestChartQuietSeconds$
+internal/report/page.go	tests. Where the latency line breaks, no record was read. Where another line	tests. Where a line	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	UTC. Where the latency line breaks, no record was read. Where another line	UTC. Where a line	./internal/report/	unit	-run ^TestPageStates$
+# A slow step isn't one that did nothing.
+internal/report/page.go	if rate < 10 {	if false {	./internal/report/	unit	-run ^TestPageLadder$
+internal/report/page.go	FormatFloat(rate, 'g', 2, 64)	FormatFloat(rate, 'g', 1, 64)	./internal/report/	unit	-run ^TestPageLadder$
+internal/report/page.go	FormatFloat(rate, 'f', -1, 64)	FormatFloat(rate, 'g', -1, 64)	./internal/report/	unit	-run ^TestPageLadder$

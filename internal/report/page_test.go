@@ -681,7 +681,7 @@ func TestPageVerdicts(t *testing.T) {
 		word, sentence string
 	}{
 		{"keep-up passed", keepUp("✅ Sustains 2x.", true), 0, "Pass", "Sustains 2x."},
-		{"keep-up failed", keepUp("❌ Doesn't sustain 1x.", true), 0, "Fail", "Doesn't sustain 1x."},
+		{"keep-up failed", func(r *run.Result) { keepUp("❌ Doesn't sustain 1x.", true)(r); r.KeepUp.CapacityLow = 0 }, 0, "Fail", "Doesn't sustain 1x."},
 		{"keep-up inconclusive", keepUp("⚠️ Inconclusive at 1x.", true), 0, "Inconclusive", "Inconclusive at 1x."},
 		{"keep-up without a finished step", keepUp("⚠️ No keep-up step ran.", false), 0, "Not run", "No keep-up step ran."},
 		{"an empty sentence, enabled", func(r *run.Result) { keepUp("", false)(r); r.Config.Tests.KeepUp.Enabled = &on }, 0, "Not run", ended},
@@ -734,6 +734,24 @@ func TestPageVerdicts(t *testing.T) {
 				t.Errorf("the page's rows are %q, want %q", heads, tests)
 			}
 		})
+	}
+
+	// Pass doesn't answer the first question when the highest rate that passed is below the traffic itself.
+	for _, c := range []struct {
+		name             string
+		passed, failed   float64
+		sentence, asking string
+	}{
+		{"0.5x passed, 1x failed", 0.5, 1, "Sustains 0.5x the recorded window's rate and fails at 1x.", "How much of your traffic does the cluster keep up with?"},
+		{"0.5x passed, 1x inconclusive", 0.5, 0, "Sustains 0.5x the recorded window's rate; 1x was inconclusive (a reason).", "How much of your traffic does the cluster keep up with?"},
+		{"only 0.5x asked for, and passed", 0.5, 0, "Sustains at least 0.5x the recorded window's rate: every step passed.", "How much of your traffic does the cluster keep up with?"},
+		{"1x passed, 2x failed", 1, 2, "Sustains 1x the recorded window's rate and fails at 2x.", questions[0]},
+	} {
+		r := keepUpSample()
+		r.KeepUp.Verdict, r.KeepUp.CapacityLow, r.KeepUp.CapacityHigh = "✅ "+c.sentence, c.passed, c.failed
+		if got, want := verdictRows(r)[0], (verdictRow{"Keep-up", "Pass", c.sentence, c.asking}); got != want {
+			t.Errorf("%s: the row is %q, want %q", c.name, got, want)
+		}
 	}
 
 	// A sentence without a known mark has no sign. The ladder below it has its own.
@@ -819,7 +837,7 @@ func TestPageLadder(t *testing.T) {
 	}
 	r := ladderSample()
 	says, bars := rungs(r)
-	if want := []string{"0.5x|Pass|1,567 records/s", "0.75x|Inconclusive|0 records/s", "1x|Fail|2,000 records/s", "2x|Not run", "5x|Not run"}; !slices.Equal(says, want) {
+	if want := []string{"0.5x|Pass|1,567 records/s", "0.75x|Inconclusive|0.45 records/s", "1x|Fail|2,000 records/s", "2x|Not run", "5x|Not run"}; !slices.Equal(says, want) {
 		t.Errorf("the ladder is %q, want %q", says, want)
 	}
 	// A bar is the rate's share of the highest rate asked for, and only an outline when it never ran.
@@ -842,8 +860,21 @@ func TestPageLadder(t *testing.T) {
 	if got, want := column(steps, "Multiple"), []string{"0.5x", "0.75x (refine)", "1x"}; !slices.Equal(got, want) {
 		t.Errorf("the steps' table has the rates %q, want %q", got, want)
 	}
-	if got, want := column(steps, "Records per second"), []string{"1,567", "0", "2,000"}; !slices.Equal(got, want) {
+	if got, want := column(steps, "Records per second"), []string{"1,567", "0.45", "2,000"}; !slices.Equal(got, want) {
 		t.Errorf("the steps' table has the records per second %q, want %q", got, want)
+	}
+
+	// A slow step isn't one that did nothing, and its rate is a number as people write it.
+	for _, c := range []struct {
+		acked   int64
+		seconds int
+		want    string
+	}{{0, 20, "0"}, {1, 40000, "0.000025"}, {1, 60, "0.017"}, {60, 60, "1"}, {188, 20, "9.4"}, {599, 60, "10"}, {208, 20, "10"}, {3000, 2, "1,500"}} {
+		var s rung
+		s.Send.Acked, s.WindowStart, s.WindowEnd = c.acked, t0, t0.Add(time.Duration(c.seconds)*time.Second)
+		if got := s.perSecond(); got != c.want || !isNumber(got) {
+			t.Errorf("%d records in %d s are %s a second, want the number %s", c.acked, c.seconds, got, c.want)
+		}
 	}
 
 	// A step that run.json gives no window, and no end-to-end latency: neither is a 0.
@@ -1470,10 +1501,10 @@ func TestPageStates(t *testing.T) {
 
 	t.Run("the charts", func(t *testing.T) {
 		const (
-			parts   = "Times are UTC. Not shaded: a step's measured time. Shaded: warmup, and the other tests. Where a line breaks, nothing was measured. The first and last second of each part are left out of the rates: they aren't whole."
+			parts   = "Times are UTC. Not shaded: a step's measured time. Shaded: warmup, and the other tests. Where the latency line breaks, no record was read. Where another line breaks, nothing was measured. The first and last second of each part are left out of the rates: they aren't whole."
 			judged  = " One second over the limit doesn't fail a step: a step is judged on all records of its measured time together."
 			events  = " Thin gray bars on top: planned pauses and bursts."
-			observe = "Times are UTC. Where a line breaks, nothing was measured. The first and last second are left out of the rates: they aren't whole."
+			observe = "Times are UTC. Where the latency line breaks, no record was read. Where another line breaks, nothing was measured. The first and last second are left out of the rates: they aren't whole."
 			leave   = "Seconds from when broker 12 left. Where the latency line breaks, no record was read. Where a broker's line breaks, its metrics couldn't be read."
 		)
 		noEvents, noSteps, watched := timedSample(), timedSample(), quietObserve()

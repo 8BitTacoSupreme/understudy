@@ -306,6 +306,9 @@ func verdictRows(r *run.Result) []verdictRow {
 		if len(ku.Steps) == 0 { // whatever the mark: no rate was tested
 			rows[0].Word = "Not run"
 		}
+		if 0 < ku.CapacityLow && ku.CapacityLow < 1 { // a pass, and not one for all of the traffic
+			rows[0].Question = "How much of your traffic does the cluster keep up with?"
+		}
 	}
 	rows[1].Word, rows[1].Sentence = missing(t.CatchUp.Enabled)
 	if cu := r.CatchUp; cu != nil {
@@ -367,7 +370,12 @@ func (s rung) perSecond() string {
 	if seconds <= 0 {
 		return "n/a"
 	}
-	return run.Thousands(int64(math.Round(float64(s.Send.Acked) / seconds)))
+	rate := float64(s.Send.Acked) / seconds
+	if rate < 10 { // two digits: a slow step isn't one that did nothing
+		rate, _ = strconv.ParseFloat(strconv.FormatFloat(rate, 'g', 2, 64), 64)
+		return strconv.FormatFloat(rate, 'f', -1, 64)
+	}
+	return run.Thousands(int64(math.Round(rate)))
 }
 
 // ladderRate is one rate of the ladder. Share is its bar's length: of the highest rate, not of what
@@ -762,9 +770,9 @@ func overTimePart(r *run.Result) *chartView {
 		return nil
 	}
 	if r.Config.Source.Mode == "observe" {
-		return chartPart(c, "Times are UTC. Where a line breaks, nothing was measured. The first and last second are left out of the rates: they aren't whole.")
+		return chartPart(c, "Times are UTC. Where the latency line breaks, no record was read. Where another line breaks, nothing was measured. The first and last second are left out of the rates: they aren't whole.")
 	}
-	caption := "Times are UTC. Not shaded: a step's measured time. Shaded: warmup, and the other tests. Where a line breaks, nothing was measured. The first and last second of each part are left out of the rates: they aren't whole."
+	caption := "Times are UTC. Not shaded: a step's measured time. Shaded: warmup, and the other tests. Where the latency line breaks, no record was read. Where another line breaks, nothing was measured. The first and last second of each part are left out of the rates: they aren't whole."
 	if r.KeepUp != nil && len(r.KeepUp.Steps) > 0 {
 		caption += " One second over the limit doesn't fail a step: a step is judged on all records of its measured time together."
 	}

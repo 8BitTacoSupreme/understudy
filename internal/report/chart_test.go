@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -239,6 +240,99 @@ func TestWholeSeconds(t *testing.T) {
 	}
 	if got := wholeSeconds(pts[:1], nil); len(got) != 0 {
 		t.Errorf("one second alone is the first and the last, and stays: %v", got)
+	}
+}
+
+// The engine keeps no point for a second in which nothing was due or acknowledged. Inside a part that is a 0,
+// and not a gap. timedSample has its pauses as points of 0: without them the chart is the same.
+func TestChartQuietSeconds(t *testing.T) {
+	// asKept is timedSample as the engine keeps it, and without what was sent in some more seconds.
+	asKept := func(quiet func(second int64) bool) *run.Result {
+		r := timedSample()
+		r.Series = slices.DeleteFunc(r.Series, func(p run.Point) bool {
+			return p.Source == "replay" && (p.Value == 0 || quiet(int64(p.Unix)-t0.Unix()))
+		})
+		return r
+	}
+	// lowest is the lowest rate due and acknowledged in each part.
+	lowest := func(r *run.Result) map[string][2]string {
+		out := map[string][2]string{}
+		for _, row := range numbersOf(pageOf(t, r), "over-time") {
+			due, _, _ := strings.Cut(row[3], " to ")
+			acked, _, _ := strings.Cut(row[4], " to ")
+			out[row[0]] = [2]string{due, acked}
+		}
+		return out
+	}
+	// strokes is how many pieces the acknowledged rate has, and how many points.
+	strokes := func(r *run.Result) (pieces, corners int) {
+		for _, piece := range drawnIn(t, r, "over-time").lines("blue")[0] {
+			pieces, corners = pieces+1, corners+len(piece)
+		}
+		return pieces, corners
+	}
+	usual := lowest(timedSample())
+	usualPieces, usualPoints := strokes(timedSample())
+	for _, c := range []struct {
+		name     string
+		from, to int64
+		zero     []string // the parts that then start at 0, besides the steps' measured times with their pauses
+		pieces   int      // more than usual
+		points   int
+	}{
+		{"in the pauses", 0, -1, nil, 0, 0},
+		{"for 7 s of a step's measured time", 38, 44, nil, 0, 0},
+		// The border at 33.4 cuts no rate in two now, and the seconds before and after the gap are whole.
+		{"from a step's warmup into its measured time", 32, 35, []string{"2x warmup"}, -1, 1},
+		{"while the consumer was stopped", 140, 143, []string{"consumer stopped"}, 0, 0},
+		// The first and the last second of a part's sending go too, when they aren't the part's: 23 and 181.
+		{"from one step to the next", 24, 28, nil, 0, -2},
+		{"until 4 s into the broker loss", 178, 180, nil, 0, -3},
+	} {
+		r := asKept(func(s int64) bool { return c.from <= s && s <= c.to })
+		want := maps.Clone(usual)
+		for _, part := range c.zero {
+			want[part] = [2]string{"0", "0"}
+		}
+		if got := lowest(r); !maps.Equal(got, want) {
+			t.Errorf("nothing sent %s: the parts start at\n%q, want\n%q", c.name, got, want)
+		}
+		if pieces, points := strokes(r); pieces != usualPieces+c.pieces || points != usualPoints+c.points {
+			t.Errorf("nothing sent %s: the rate has %d points in %d pieces, want %d in %d", c.name, points, pieces, usualPoints+c.points, usualPieces+c.pieces)
+		}
+	}
+
+	// Three seconds with records, a minute apart, and none of them whole: that isn't a rate of 0.
+	few := asKept(func(s int64) bool { return s != 10 && s != 70 && s != 130 })
+	if got, want := texts(pageOf(t, few).id("over-time").classed("empty")), []string{"Records per second: " + nothingMeasured}; !slices.Equal(got, want) {
+		t.Errorf("with three records a minute apart, under the chart stands %q, want %q", got, want)
+	}
+
+	// Observe mode has no parts: all of the run is one.
+	watched := quietObserve()
+	watched.Series = slices.Delete(points("observer", "records", slices.Repeat([]float64{5}, 40)...), 20, 25)
+	if says := drawnIn(t, watched, "over-time").svg.Attr["aria-label"]; !strings.Contains(says, "Records per second: read 0 to 5.") {
+		t.Errorf("in observe mode, with 5 seconds in which nothing was read, the chart says %q, want read 0 to 5", says)
+	}
+	if pieces, points := strokes(watched); pieces != 1 || points != 38 {
+		t.Errorf("in observe mode the rate has %d points in %d pieces, want the 38 whole seconds in one", points, pieces)
+	}
+
+	// A quiet day is one. More is a clock that was set during the run, or a time that somebody wrote: that
+	// doesn't fill the memory with zeros.
+	for _, c := range []struct {
+		gap  float64
+		want int
+	}{{86400, 86401}, {86401, 2}, {1e17, 2}} {
+		pts := []point{{0, 5}, {c.gap, 5}}
+		if got := withZeros(pts, pts, nil); len(got) != c.want { // one by one: with the first wrong, the last has no end
+			t.Fatalf("two points %g s apart become %d, want %d", c.gap, len(got), c.want)
+		}
+	}
+	// After the last part nothing says what a missing second was.
+	after := []point{{30, 5}, {40, 5}}
+	if got := withZeros(after, after, []band{{Name: "1x", From: 10, To: 20}}); !slices.Equal(got, after) {
+		t.Errorf("two points after the last part become %v", got)
 	}
 }
 
@@ -924,7 +1018,7 @@ func TestChartBands(t *testing.T) {
 	quick := stopped(65)
 	quick.Series = slices.DeleteFunc(quick.Series, func(p run.Point) bool { return p.Source == "replay" && p.Unix == float64(t0.Unix()+56) })
 	for _, metric := range []string{"scheduled", "acked"} {
-		for i, v := range []float64{2400, 4000} {
+		for i, v := range []float64{2400, 4000, 4000} {
 			quick.Series = append(quick.Series, run.Point{Unix: float64(t0.Unix() + int64(54+i)), Phase: "window", Source: "replay", Metric: metric, Value: v})
 		}
 	}
@@ -952,6 +1046,77 @@ func TestChartBands(t *testing.T) {
 	}
 }
 
+// The judge counts in whole seconds: the one in which the broker left belongs to the event, the one in which
+// the measurement ended doesn't. So do the chart and its table, or the highest p99 in them isn't the peak
+// that the verdict names. A broker's metrics have the exact time of their scrape, and stay where they are.
+func TestChartCountsSecondsAsTheJudge(t *testing.T) {
+	r := timedSample()
+	bl := r.BrokerLoss
+	bl.LeftAt, bl.EndedAt = t0.Add(240*time.Second+820*time.Millisecond), t0.Add(270*time.Second+900*time.Millisecond)
+	spikes := 0
+	for i, p := range r.Series {
+		if spike, ok := map[float64]float64{240: 290, 270: 999}[p.Unix-float64(t0.Unix())]; ok && p.Metric == "e2e_p99_ms" {
+			r.Series[i].Value = spike
+			spikes++
+		}
+	}
+	if spikes != 2 {
+		t.Fatalf("setup: %d points of the p99 in the seconds of the leave and of the end, want 2", spikes)
+	}
+	exact := func(at time.Time) float64 { return at.Sub(bl.LeftAt).Seconds() }
+	borders := []float64{-60, 0, exact(bl.IsrFullAt), exact(bl.EndedAt)}
+	bytesIn := func(part int, of func(source string) bool) string {
+		low, high := math.Inf(1), math.Inf(-1)
+		for _, p := range r.Series {
+			at := p.Unix - float64(bl.LeftAt.UnixNano())/1e9
+			if p.Metric == "bytes_in_per_sec" && of(p.Source) && borders[part] <= at && at < borders[part+1] {
+				low, high = min(low, p.Value), max(high, p.Value)
+			}
+		}
+		if low == high {
+			return run.Thousands(int64(low))
+		}
+		return run.Thousands(int64(low)) + " to " + run.Thousands(int64(high))
+	}
+	left := func(source string) bool { return source == "broker:12" }
+	var want [][]string
+	for part, name := range []string{"steady 1x", "broker 12 out", "broker 12 back"} {
+		p99 := []string{"6.00 to 7.50", "6.00 to 290.00", "6.00 to 7.50"}[part]
+		want = append(want, []string{name, p99, bytesIn(part, left), bytesIn(part, func(source string) bool { return !left(source) })})
+	}
+	var got [][]string
+	rows := numbersOf(pageOf(t, r), "broker-loss")
+	for _, row := range rows {
+		got = append(got, []string{row[0], row[3], row[5], row[6]})
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("the parts, the p99, broker 12's bytes and the others' are\n%q, want\n%q", got, want)
+	}
+
+	// The table's times are the timeline's, which report.md has too.
+	timeline := map[string]string{}
+	for _, row := range timelineTable(r).Rows {
+		timeline[row[1]] = strings.TrimPrefix(row[0], "+") + " s"
+	}
+	if full := timeline["every replayAs partition has its full ISR"]; full != "21.6 s" || rows[1][2] != full || rows[2][1] != full || rows[2][2] != timeline["measurement ended"] {
+		t.Errorf("the parts are %q, and the timeline has %v", rows, timeline)
+	}
+
+	// In the drawing the spike stands at the edge of the shaded part, and not before it.
+	d := drawnIn(t, r, "broker-loss")
+	spike := point{V: math.Inf(1)}
+	for _, piece := range d.lines("blue")[0] {
+		for _, p := range piece {
+			if p.V < spike.V {
+				spike = p
+			}
+		}
+	}
+	if out := d.boxes("shade")[0].T; spike.T != out {
+		t.Errorf("the spike is at %g, and the part without broker 12 starts at %g", spike.T, out)
+	}
+}
+
 func TestChartGaps(t *testing.T) {
 	d := drawnIn(t, timedSample(), "broker-loss")
 	blue := d.lines("blue")
@@ -963,8 +1128,9 @@ func TestChartGaps(t *testing.T) {
 		}
 		pieces = append(pieces, n)
 	}
-	// No record was read in the seconds 242 and 243. Broker 12's metrics can't be read at 245 and 250.
-	if want := [][]int{{61, 27}, {12, 4}}; !slices.EqualFunc(pieces, want, slices.Equal) {
+	// The latency has the seconds 180 to 269, and no record was read in 242 and 243. Broker 12's metrics can't
+	// be read at 245 and 250.
+	if want := [][]int{{62, 26}, {12, 4}}; !slices.EqualFunc(pieces, want, slices.Equal) {
 		t.Errorf("the points of the pieces of the latency and of broker 12 are %v, want %v", pieces, want)
 	}
 	if n := len(d.lines("gray")); n != 3 {
