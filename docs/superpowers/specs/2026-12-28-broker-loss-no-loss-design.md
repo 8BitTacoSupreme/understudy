@@ -68,10 +68,10 @@ It covers every record acked in the run: broker-loss's one 1× step, from its wa
 
 When the run had failed sends, the clause ends `; 50 failed sends aren't counted` (the run's total). Otherwise "No records lost" can stand right under "50 sends failed during the event" with nothing to connect them.
 
-**No-loss passes only when N is above 0.** In the last two rows it gets a first reason, `no broker loss was checked`, so a pass becomes inconclusive. A fail stays a fail: a record lost at plain 1× is worth reporting.
+**No-loss passes only when N is above 0.** In the last two rows it gets a first reason, so a pass becomes inconclusive: `no record was acked after broker 12 left` when N is 0, and `no broker loss was checked` for a `not run`. The two differ because broker-loss can have run and failed, one line above. A fail stays a fail: a record lost at plain 1× is worth reporting.
 
 - `✅ No records lost, duplicated or out of order within a partition (312400 checked at 1× traffic only, 2400 of them after broker 12 left).`
-- `⚠️ No-loss: no broker loss was checked. No record was found lost or out of order (1200 acked at 1× traffic only, none of them after broker 12 left).`
+- `⚠️ No-loss: no record was acked after broker 12 left. No record was found lost or out of order (1200 acked at 1× traffic only, none of them after broker 12 left).`
 - `⚠️ No-loss: no broker loss was checked. No record was found lost or out of order (1200 acked at 1× traffic only; broker-loss didn't run).`
 - `❌ No-loss failed: 3 lost, 0 duplicate or foreign, 0 out of order (312400 checked at 1× traffic only, 2400 of them after broker 12 left).`
 
@@ -100,7 +100,7 @@ The pair gets the checks of broker-loss alone, because without broker-loss nothi
 
 Three texts say "alone" or "the only test on" where they mean "without a ladder". One text serves both cases:
 
-- `brokerloss.go:55`: `keep-up is off, so only broker-loss would send traffic, and a run can't do it: ` + the reason. With no-loss on it ends `; to check no-loss there, name it without broker-loss: keep-up's ladder comes with it`.
+- `brokerloss.go:55`: `keep-up is off, so only broker-loss would send traffic, and a run can't do it: ` + the reason. With no-loss on it ends `; to check no-loss there, on a run, name it without broker-loss: keep-up's ladder comes with it` ("on a run", because `preflight` and `rerun` print it too and take no test names).
 - `engine.go:405`: `%s doesn't export %s: without keep-up, broker-loss checks the cluster by them before it asks for the restart (…)`, the rest unchanged.
 - `replaymode.go:214`: `the window is %s long, and without keep-up broker-loss replays it from its start: only its first %s is certain …`, the rest unchanged.
 
@@ -116,8 +116,8 @@ The rest stays.
 
 ### D7. Refusal, help and `validate`
 
-- `Unsupported`: `tests.keepUp: disabled, and only broker-loss, alone or with no-loss, runs without its ladder, in mirror mode (no-loss by itself has no traffic to check; catch-up builds its backlog at the ladder's highest passing multiple)`
-- `run -h`: `… whatever the file enables; catch-up and no-loss bring keep-up with them, except no-loss with broker-loss in mirror mode, which then checks only the 1× traffic around the broker loss.`
+- `Unsupported`: `tests.keepUp: disabled, and its ladder can be left out only in mirror mode, for broker-loss by itself or with no-loss (no-loss by itself has no traffic to check; catch-up builds its backlog at the ladder's highest passing multiple): ` and then the way out. In mirror mode: `set enabled: true, or turn catch-up off (it is on by default) and broker-loss on`. In the other modes: `name keep-up too, or, with no test named, set enabled: true`, as the shadow refusal ends.
+- `run -h`: `… whatever the file enables. Catch-up and no-loss bring keep-up with them. The exception, in mirror mode, is broker-loss and no-loss named together, without catch-up: no-loss then checks only broker-loss's 1× traffic. Name keep-up too to get the ladder.`
 - `validate`'s plan: `broker-loss and no-loss at 1×, after 3 min warmup`, exit 0. It joins the names that are on, so broker-loss alone reads `broker-loss at 1×, after 3 min warmup`. A file that `run` refuses still reads `keep-up off`, exit 1.
 
 ### D8. Report, rerun, schema
@@ -130,13 +130,13 @@ The rest stays.
 
 - **`README.md:110`** (the v0.5.0 line under it stays): `# 2. Answer the wizard's questions: it finds your topics and their peak, and writes understudy.yaml`
 - **`examples/understudy.yaml:1`:** `# An annotated example. Some settings aren't built yet: understudy validate names them.`
-- README:24: preflight refuses both `run broker-loss` and `run broker-loss no-loss` there: "a run of it alone" becomes "a run of it without keep-up".
+- README:24: `in mirror mode preflight refuses` both `run broker-loss` and `run broker-loss no-loss` there: "a run of it alone" becomes "a run of it without keep-up".
 - README:57: shadow mode's "but not broker-loss alone: there it needs keep-up" becomes "but broker-loss always needs keep-up there".
-- README:132: `In mirror mode, broker-loss named alone or with no-loss has no keep-up ladder before it.` At the end: `No-loss then checks only that 1× traffic, and passes only if records were acked after the broker left. Its verdict line gives both counts. Name keep-up too to check the ladder's traffic.`
+- README:132: `In mirror mode, broker-loss named alone or with no-loss has no keep-up ladder before it.` It says that broker-loss replays at 1× until it is over, and asks for the restart after keep-up's warmup plus a minute, if that minute passed. At the end: `No-loss then checks only this 1× traffic, and passes only if records were acked after the broker left. Its verdict line gives both counts. Name keep-up too to check the ladder's traffic.`
 - README:163: "broker-loss on its own" becomes "broker-loss without keep-up", and "unless it is the only test" becomes "unless keep-up is off".
 - README:180 and STATUS:25: `Catch-up and no-loss bring keep-up with them, except no-loss named with broker-loss in mirror mode`.
 - STATUS:23: "Alone" becomes "Without a ladder" where the pair behaves the same, with both commands named once. The exit rule is D4's. The one-broker clause there and STATUS:66 say "broker-loss without keep-up".
-- STATUS:24: "After the ladder, catch-up and broker-loss" becomes "After the other tests", and it gets D3's rule in one sentence.
+- STATUS:24: "After the ladder, catch-up and broker-loss" becomes "After the other tests". It gets D3's rule in one sentence, and says that no-loss ends soon after the last ISR is full, so that it doesn't cover the leaders' later move back to the restarted broker. That is so after a ladder too, where the report still says otherwise (`markdown.go:684`): a follow-up, because this change keeps those reports' bytes.
 - One "Amended 2026-12-28" line under the titles of the 6.3 spec (this change) and the init spec (its two wording questions are answered). `lab/README.md:78` gets the new count and time.
 
 ## Known limits
