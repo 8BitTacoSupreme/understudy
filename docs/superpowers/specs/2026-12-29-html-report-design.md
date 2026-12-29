@@ -1,6 +1,6 @@
 # The HTML report: `report.html`, and `output.formats`
 
-Status: settled, 2026-12-29, after a check with a prototype. Roadmap row 6.5 and decision 8 (the look is ours). A decision marked **call** is the controller's, with its cost if it is wrong. Code is cited at 89067c3. The wrong statements in `report.md` were corrected first, in a change of their own (#29), so both files can share one text. **The plan amends this spec in 13 small points:** `docs/superpowers/plans/2026-12-29-html-report.md`, "Where this plan differs from the spec". Where they differ, that table wins.
+Status: settled, 2026-12-29, after a check with a prototype. Roadmap row 6.5 and decision 8 (the look is ours). A decision marked **call** is the controller's, with its cost if it is wrong. Code is cited at 89067c3. The wrong statements in `report.md` were corrected first, in a change of their own (#29), so both files can share one text. The plan amended this spec in 15 small points, C1 to C15 in `docs/superpowers/plans/2026-12-29-html-report.md`, "Where this plan differs from the spec". They are worked into the text below.
 
 ## Why
 
@@ -30,7 +30,7 @@ Success: after a run, `open results/latest/report.html` shows, before any scroll
 - **A line drawn across missing data, or a 0 where nothing was measured.**
 - **Text from a config, a broker or an exporter that becomes markup.**
 - **A fault in the page that costs a run its other files** (D9).
-- **An old folder whose seven existing files change** because of this slice.
+- **An old folder whose seven existing files change** because of this slice. One exception, made in a commit of its own: a run whose `keep_up.verdict` is empty loses the bare `****` under `## Keep-up` in `report.md`. The empty code block under `## Verdict` of such a run stays.
 
 ## Approaches
 
@@ -67,18 +67,18 @@ Smaller choices, tried on one Mac:
 ### D2. `report`, `rerun` and old folders
 
 - **`understudy report <dir>` writes all seven derived files, whatever the run's `formats` were.** **Call:** `formats` says what a run writes; `report` is a request for the report. So `[json]` keeps a CI folder small, and `report` makes the page when somebody wants it. Cost: in a folder made with `[html]` it adds six files.
-- **An old folder of schema 12 or 13 gets a `report.html`: state `written`.** Its other files stay `same`, as far as they are today. Schemas 1 to 11 are still refused and get no page.
+- **An old folder of schema 12 or 13 gets a `report.html`: state `written`.** Its other files stay `same`, as far as they are today, but for the `report.md` of a run with an empty keep-up verdict (anti-goals), which says `updated`. Schemas 1 to 11 are still refused and get no page.
 - **Byte for byte** covers the page too, for the build that wrote it, on any machine and in any time zone. So the page holds no "made at" time and no version but the run's own. A later build may draw it differently and then says `updated`.
 - **`rerun`** needs only `run.json`, as today, and takes `output` from the current config file (`rerun.go:153`).
-- **`report.md`'s last line** names the files (`markdown.go:265`). With no recorded list, so for every run before this slice, it stays as it is: seven names. With a list it reads `Files the run wrote: run.json, report.md, report.html.`, from that list.
+- **`report.md`'s last line** names the files (`markdown.go:275`). With no recorded list, so for every run before this slice, it stays as it is: seven names. With a list it reads `Files the run wrote: run.json, report.md, report.html.`, from that list.
 
 ### D3. Where the page's facts come from
 
 - `internal/report` gets one function per table: about the run, headline, keep-up steps, conditions, catch-up, broker-loss timeline and measures, observed groups, preflight, brokers, nodes, hardware, tunings, gaps. Each returns plain, unescaped text. A distribution comes as separate values, and `report.md` joins them with ` / `. The prose that both files use becomes shared text as well.
 - **Facts only the page has** come from `run.json`: start and end, tests that were off, the recorded window, records per second per step, D5's limits, no-loss's counts, and the charts.
-- **The fixed limits are the exception.** Request handlers at least 20% idle, 99% of records acknowledged, no under-replicated partition, ISR shrink or produce error: these are fixed in `internal/run/keepup.go` (from `:113`), not in `run.json`. The page takes them from there. **Call:** the constants haven't changed since keep-up was written (0b647af), so they hold for every folder this build can read. A test pins the values and says that a change needs a new schema version. Cost: whoever changes one later has that extra step.
-- **No window was measured** when a ladder has no finished step, or when `window_end` is zero. Then no file says that every read succeeded.
-- Counts that only the page shows are written with `run.Thousands`. Shared text stays as `report.md` has it.
+- **The fixed limits are the exception.** Request handlers at least 20% idle, 99% of records acknowledged, no under-replicated partition, ISR shrink or produce error: these are fixed in `internal/run/keepup.go` (from `:113`), not in `run.json`. The page takes them from there: `internal/run/limits.go` returns them, because the constants aren't exported. **Call:** the constants haven't changed since keep-up was written (0b647af), so they hold for every folder this build can read. A test pins the values and says that a change needs a new schema version. Cost: whoever changes one later has that extra step.
+- **No window was measured** when a ladder has no finished step, when `window_end` is zero, or when the window ends where it starts. One function, `unmeasured`, says so for both files. Then no file says that every read succeeded.
+- Counts that only the page shows are written with `run.Thousands`. Shared text stays as `report.md` has it. D5's table is the exception: its counts have no separators, like the cells of `report.md` beside them.
 
 ### D4. The page, top to bottom
 
@@ -141,9 +141,9 @@ One Go function draws both, as SVG in the template.
 | X axis | UTC clock, first to last point | seconds from the leave, from 60 s before it (or the baseline's start) to the end |
 | Panel 1 | **Records per second**: `due` (`replay` `scheduled`), `acknowledged` (`replay` `acked`). Observe: `read` (`observer` `records`) | **End-to-end latency, ms**: as A's |
 | Panel 2 | **End-to-end latency, ms**: `p99` (`e2e_p99_ms`), `slowest record` (`e2e_max_ms`) | **Bytes in per second, by broker** (`bytes_in_per_sec`): the broker that left, and `other brokers` |
-| Panel 3 | **Records the consumer is behind** (own group's `lag_records`), when the group is on | |
+| Panel 3 | **Records the consumer is behind** (own group's `lag_records`), in every run that has a `consumer` in `run.json`. With 0 members it is empty and says so | |
 | Dashed line | p99 limit; none in observe mode | p99 limit |
-| Bands | each step by its rate, its warmup shaded; catch-up's `steady`, `consumer stopped` and `clearing`; `broker loss`; after a stop, `stopped, not judged`. Thin gray bars on top: planned pauses and bursts | `steady 1x`, `broker 12 out` until the last full ISR, then `broker 12 back` |
+| Bands | each step by its rate, its warmup shaded; catch-up's `steady`, `consumer stopped` and `clearing`, each named in the drawing if its name fits, and when one of the three doesn't fit, one name over all of them, `catch-up` (the folded table keeps the three; a catch-up that ended early ends its last band at `Ended`, so none of its time looks like a step's); `broker loss`; after a stop, `stopped, not judged`. Thin gray bars on top: planned pauses and bursts | `steady 1x`, `broker 12 out` until the last full ISR, then `broker 12 back` |
 
 **Rules for both**
 
@@ -152,16 +152,16 @@ One Go function draws both, as SVG in the template.
 - **Many points.** The width is 300 columns. A column with more than two points keeps its lowest and its highest, in time order. So every corner of a line is a measured point, and no spike is lost. Never an average: a mean of p99s isn't a p99. A series of 30 points or fewer gets a dot at each. **The rate lines and the folded table leave out the seconds in which a step or a test phase starts or ends:** they aren't whole, and a rate that passed would seem to collapse at its end.
 - **Y axis:** linear, from 0 (or below, when a shadow second is) to the next round step, 2 to 4 gridlines, `1,000` and `1.5M`, with 64 px of room. **Call:** not logarithmic, because many readers misread that. A limit that is off the axis is told in words at the panel's top right. Cost: a small change under a high spike looks flat.
 - **X axis:** at most 9 marks at round steps, with seconds when the step is under a minute. The leave itself is `0 s`.
-- **Legend** beside each panel's title, a line sample and a name. No label lies on a line or on another label. A band's name is left out when it doesn't fit.
+- **Legend** beside each panel's title, a line sample and a name. The dashed line's name has its value: `p99 limit, 100 ms`. No label lies on a line or on another label. A band's name is left out when it doesn't fit (catch-up's three: see Bands).
 - **Text alternative:** the SVG is one image whose label has the title and each series' lowest and highest value. Under the chart, folded, `The numbers behind this chart`: one row per band, with times and each series' lowest and highest point, counted from all points.
-- **A panel with no points** keeps its title and says why: `Nothing was measured here: <metric> wasn't in the brokers' metrics.`, or the error of the failed read, or `The consumer group was off.` (README: `the report marks those panels empty and says why`).
+- **A panel with no points** keeps its title and says why: `Nothing was measured here: <metric> wasn't in the brokers' metrics.`, or the error of the failed read, or `The consumer group was off.` (README: `the report marks those panels empty and says why`). When `run.json` holds none of the three: `Nothing was measured here.` The reason stands as HTML under the chart, not in the SVG: a scrape error can be long, and SVG text doesn't wrap.
 - **Same bytes everywhere:** two decimals in every position, `float64(x*y)` around products, UTC, sorted keys.
 
 ### D7. Escaping and the content policy
 
 - `html/template` escapes every value. Only two conversions to a safe type exist: the embedded style sheet, and the policy attribute with its hash. SVG goes through the template too, never as a ready string.
 - Values come from `run.json`, not from Markdown cells, which already carry `\|`.
-- Control and direction characters are written out, such as `\u202e`, in one pass over the finished page, so that no field can be forgotten. A NUL shows as the replacement sign, because `html/template` changes it first. Each run of right-to-left letters is put in `<bdi>`, so it can't move the numbers beside it. Free text wraps anywhere and nothing is cut. **Numbers, units and column headings never break;** a table that is too wide scrolls in its box.
+- Control and direction characters are written out, such as `\u202e`, in one pass over the finished page, so that no field can be forgotten. A NUL shows as the replacement sign, because `html/template` changes it first. Each run of right-to-left letters in HTML text is put in `<bdi>`, so it can't move the numbers beside it. The SVG and its `aria-label` hold no text from the data, and the tab's title can't hold an element. Free text wraps anywhere and nothing is cut. **Numbers, units and column headings never break;** a table that is too wide scrolls in its box.
 - Policy, right after the charset: `default-src 'none'; style-src 'sha256-…'; base-uri 'none'; form-action 'none'`. No `style="…"` attribute (the policy ignores them), no link that leaves the page.
 - The page and its template are also well-formed XML: every tag closed, every attribute quoted. That lets Go's own parser check them (Tests).
 
@@ -222,11 +222,11 @@ One Go function draws both, as SVG in the template.
 | | `The source topics are on the tested cluster, so reading them added load to it.` |
 | | `End-to-end latency is reported only, not judged:` + the clock's detail |
 | | `The steps had planned pauses, bursts or late sends.` |
-| | `Preflight gave 1 warning.` / `2 warnings.` · `1 metric read failed while a step was measured.` / `3 metric reads failed …` |
+| | `Preflight gave 1 warning.` / `2 warnings.` · `1 metric read failed while a step was measured.` / `3 metric reads failed …` · Without a ladder there is no step: `1 metric read failed while the traffic was measured.` / `3 metric reads failed …` |
 | Limits | `How far from the limits at 5x` · `5x is the highest rate that passed.` |
 | Steps | `Why 2x failed` · `Why 2x was inconclusive` |
 | Below the steps | `p99: 99 of 100 records were at least this fast. End-to-end: from Understudy's send until its consumer had the record.` |
-| Chart A | `Times are UTC. Not shaded: a step's measured time. Shaded: warmup, and the other tests. Where a line breaks, nothing was measured. The first and last second of each part are left out of the rates: they aren't whole.` Observe mode: `Times are UTC. Where a line breaks, nothing was measured.` |
+| Chart A | `Times are UTC. Not shaded: a step's measured time. Shaded: warmup, and the other tests. Where a line breaks, nothing was measured. The first and last second of each part are left out of the rates: they aren't whole.` When the run has planned pauses or bursts, also: `Thin gray bars on top: planned pauses and bursts.` Observe mode: `Times are UTC. Where a line breaks, nothing was measured. The first and last second are left out of the rates: they aren't whole.` |
 | Chart A, when steps are judged | `One second over the limit doesn't fail a step: a step is judged on all records of its measured time together.` |
 | Chart B | `Seconds from when broker 12 left. Where the latency line breaks, no record was read. Where a broker's line breaks, its metrics couldn't be read.` |
 | Limit off the axis | `The p99 limit, 100 ms, is above this chart.` |
@@ -234,7 +234,9 @@ One Go function draws both, as SVG in the template.
 | What was measured, no ladder | `The minute at 1x before the broker loss.` · when none left: `The minute at 1x. No broker left.` |
 | No window | `No window was measured.` |
 | No node metrics | `No node metrics were configured.` |
-| Passed checks | `15 checks passed` |
+| Passed checks | `15 checks passed` · `1 check passed` |
+| Header over New Year | `31 December 2026, 22:59, to 1 January 2027, 00:33 UTC` |
+| Banner, a status that this build doesn't know | `This run ended with the status <status>.` + the reason |
 | Files | `These files are inside this page: they work without the results folder. run.json isn't: it stays in the folder, and understudy report and rerun need it.` |
 | A file too large | `timeseries.csv is 41 MB, too large for this page. It is in the results folder. If it isn't, understudy report <folder> writes it.` |
 | Files, on paper | `The Markdown and CSV files are in the HTML page.` |
@@ -251,11 +253,12 @@ Times, counts and rates above are examples.
 - `README.md:11`: the HTML report and `results/latest` leave the "not built" list. `:120-122`: the note under step 5 goes; the comment says `on Linux: xdg-open`. `:140`: `The full report: verdicts, charts, every table, and the Markdown and CSVs as downloads. One file, opens anywhere, no server needed. It names your hosts and topics, as the folder does`. One sentence after the table says what `output.formats` does.
 - `STATUS.md:7`, `:42`, `:67`, `docs/comparison.md:43`: the HTML report is built; the TUI isn't. `:42` says that `report` adds the page to folders of schema 12 and 13.
 - `examples/understudy.yaml` keeps its list and gets a comment. It is still refused for `flink`.
+- Also `STATUS.md:31` (the output's files), `README.md:142` (`report` rebuilds the reports and CSVs) and the package comment of `report.go`.
 
 ## Known limits
 
 - A short catch-up in a long run is a narrow band in chart A. Its table has the numbers.
-- A verdict's sentence writes counts without separators, as `report.md` does; the page's own counts have them.
+- A verdict's sentence writes counts without separators, as `report.md` does; the page's own counts have them, but for those in D5's table.
 - A password written into a metrics URL shows in the page, as in `report.md` and `run.json` today. The page is the file most likely to be mailed on.
 - A folder that an earlier build made with a `formats` list gets a changed last line in `report.md`. None of the 85 folders at hand has one.
 - A cluster with 30 brokers and 6 steps gives tables of 180 rows.
@@ -272,12 +275,12 @@ Each unit test is seen failing first, then its mutant is KILLED (`testdata/mutat
 | Every fixture's page is well-formed; only allowed elements and attributes; no `script`, `on…`, `style=`; every `href` is `#…` or a `data:` file; IDs are unique and every `#…` exists | a `<script>`; an outside link |
 | The policy's hash is that of the style in the page | one changed byte of the style |
 | The six downloads decode to the bytes on disk; over 32 MiB: the text, no link | two files swapped; the limit dropped |
-| Every string of a `run.json` replaced by hostile text: no new element, and the text comes back | a value turned into a safe type; the pass over control characters dropped |
+| Every string of a `run.json` replaced by hostile text: no new element, and the text comes back. Strings that steer the layout (status, mode, kind, source and metric names, formats, isolation tag, and a cluster's name, which is a key of `config.clusters`) are replaced one at a time, all others together, times never. Of `generator_file` only the last path element is shown, as in `report.md` | a value turned into a safe type; the pass over control characters dropped |
 | **No drift:** every cell the shared functions return, every verdict, reason and note is in the page's text. The test compares the plain cells; only the Markdown renderer adds marks. The exceptions are a list in the test, each with its reason | one row, one column or one section dropped from the template |
-| `report.md` keeps its bytes: the 12 golden folders read `same` for six files and `written` for the page; and `report.md` of all 15 fixtures equals the copy that task 1 stored first | any shared table's cell changed |
+| `report.md` keeps its bytes: the 12 golden folders read `same` for six files and `written` for the page; and `report.md` of all 15 fixtures equals the copy that task 1 stored first, but for the two with an empty keep-up verdict (anti-goals) | any shared table's cell changed |
 | States and empty cases, a fixture each: passed, failed and inconclusive ladder; stopped at step 2 of 4; failed preflight; no window; observe; no ladder; no broker left; nothing acknowledged; shadow; every golden folder, with what it lacks left out | each condition inverted |
 | Chart: scale, round steps, a gap, a lone point, 300 columns keeping both extremes, a limit on and off the axis, bands after a stop, each reason of an empty panel, the seconds that aren't whole | join across the gap; keep the mean; an off-axis limit drawn at the edge; the part seconds kept |
-| Fixed limits have today's values | each value |
+| Fixed limits have today's values; the three limits that are `> 0` in `judge` have no constant, so a test runs `judge` at the limit and just over it | each value |
 | Written, rebuilt, rebuilt in another time zone: equal bytes. One page is also kept as a golden file, for `make test-s390x` and `test-darwin-amd64` | `Local()` for `UTC()`; one decimal more |
 | `formats`: each single value, none, empty, all: the files, the count, `report.md`'s last line; the hash doesn't move; `report` writes all seven | `run.json` made optional; `report` following the list |
 | A panic and a template error in the page: on a run the other seven files are there and the error names `report.html`; the verdicts are printed, `latest` is moved and a stopped run still exits 3; `report` writes nothing | the recover dropped; the page rendered first |
@@ -303,7 +306,7 @@ CI runs it as a step of its own after `make check`. **Call:** `ubuntu-latest` li
 
 Each ends with green tests of its own.
 
-1. **Shared tables.** First store today's `report.md` of all fixtures. Then move `markdown.go`'s cells and prose into functions. No byte of any output changes.
+1. **Shared tables.** First store today's `report.md` of all fixtures. Then move `markdown.go`'s cells and prose into functions. No byte of any output changes, but for the one exception under Anti-goals, in a second commit.
 2. **The page without charts.** Template, style, sections, texts, escaping, policy, downloads, print and phone rules. `page(r, files)` returns bytes; nothing calls it yet. Needs 1.
 3. **Chrome.** The driver, the bad pages, `make html-smoke`, the CI step. It comes this early because five of the check's findings showed only in a browser. Needs 2.
 4. **The charts.** The chart function, the fixture with a time series, both charts in the page, their smoke checks. Needs 2 and 3.

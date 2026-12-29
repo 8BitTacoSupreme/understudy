@@ -8,7 +8,7 @@
 - **No loss:** checks every acknowledged record by topic, partition and offset: each is read back once and in its source partition's order.
 - **One binary:** a self-contained Go build for Linux (amd64, arm64, s390x; statically linked) and macOS (Apple silicon, Intel; linked only to macOS's own system libraries); connects over PLAINTEXT, TLS or SASL (PLAIN, SCRAM-SHA-256/512).
 
-What is built and what isn't is in [STATUS.md](STATUS.md). The rest of this README also describes parts that aren't built yet: the TUI and `run --headless`; the HTML report (a run writes `report.md`, `run.json` and CSVs to `results/<run_id>/`, with no `report.html`, and there is no `results/latest`); Flink (its REST metrics, and any `flink:` in the config); and testing Confluent Cloud, or any target cluster whose brokers don't serve Understudy's exporter metric names to Prometheus (details below).
+What is built and what isn't is in [STATUS.md](STATUS.md). The rest of this README also describes parts that aren't built yet: the TUI and `run --headless`; Flink (its REST metrics, and any `flink:` in the config); and testing Confluent Cloud, or any target cluster whose brokers don't serve Understudy's exporter metric names to Prometheus (details below).
 
 Understudy is a single binary that replays or observes your real production traffic against a Confluent Platform cluster, runs four plain-English tests, and gives you a verdict you can take to a change board.
 
@@ -117,8 +117,7 @@ understudy preflight
 # 4. Run the tests (it prints progress lines; the live-view TUI isn't built yet)
 understudy run
 
-# 5. Open the report
-#    (the HTML report isn't built yet: read results/<run_id>/report.md)
+# 5. Open the report (on Linux: xdg-open)
 open results/latest/report.html
 ```
 
@@ -137,14 +136,16 @@ Every run writes `results/<timestamp>-<name>-<cluster>/`:
 
 | File | Use it for |
 | --- | --- |
-| `report.html` | The full report. One file, opens anywhere, no server needed |
+| `report.html` | The full report: verdicts, charts, every table, and the Markdown and CSVs as downloads. One file, opens anywhere, no server needed. It names your hosts and topics, as the folder does |
 | `report.md` | Paste into a change ticket, email or deck |
-| `run.json` | Raw results per test step, with every fact the outputs state and the recorded window, topic IDs and seed `understudy rerun` repeats; `understudy report <dir>` rebuilds the report and CSVs from it |
+| `run.json` | Raw results per test step, with every fact the outputs state and the recorded window, topic IDs and seed `understudy rerun` repeats; `understudy report <dir>` rebuilds the reports and CSVs from it |
 | `timeseries.csv` | Per-second metrics for your own analysis |
 | `summary.csv` | One row per run, for spreadsheets: verdict, capacity range, headline numbers |
 | `steps.csv` | One row per keep-up step: offered and achieved rate, latency, broker health, the replay reader's broker connections, the host's load and Understudy's CPU (`host_load1`, `understudy_cores`, `cpus`), the most throttle time any one broker returned to Understudy's producer in the step's window, unknown under `acks: "0"` (`throttled_ms`), pass or fail with reasons |
 | `hardware.csv` | Every host, broker and JVM fact, each marked detected or declared |
 | `tunings.csv` | Effective broker and topic configs with where each came from, plus Understudy's own client settings |
+
+`output.formats` picks which of these files a run writes: `html`, `md`, `csv` (all five) or `json`. `run.json` is always written, because `understudy report` and `understudy rerun` read it. `results/latest` links to the newest run.
 
 ## Metrics
 

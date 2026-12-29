@@ -4,7 +4,7 @@
 > runs `observe` mode ([milestone 1](docs/milestone-1.md)) and `mirror` and `shadow` replay with the
 > `keep-up`, `catch-up`, `broker-loss` and `no-loss` tests and their one-line verdicts, against PLAINTEXT, TLS or SASL
 > clusters; binaries are on the [releases page](https://github.com/8BitTacoSupreme/understudy/releases).
-> The TUI and the HTML report aren't built yet, so the
+> The TUI isn't built yet, so the
 > quick start in the [README](README.md) is ahead of the code. See [Status](#status).
 
 ## Status
@@ -28,7 +28,7 @@ Early (0.x). The config format may change before 1.0.
 - A passive, group-less consumer records end-to-end latency, measured on one clock ([ADR-0003](docs/adr/0003-single-clock-e2e.md)).
 - Broker and node metrics come from the Prometheus JMX exporter (with [these rules](telemetry/kafka-broker-rules.yaml)) and node_exporter.
 - Effective broker and topic configs come from the Admin API, with where each value came from.
-- Output is `report.md`, `run.json` and CSVs for the summary, keep-up steps, time series, hardware and tunings.
+- Output is `report.html`, `report.md`, `run.json` and CSVs for the summary, keep-up steps, time series, hardware and tunings.
 - `understudy init` writes a `mirror` config from questions on stdin, one answer a line, the same on a terminal and through a pipe (`-c` names the file; an existing one is refused). It reads the cluster and changes nothing on it. It finds the chosen topics' busiest 20 minutes in the last 1 to 31 days, or on a day, from the brokers' offsets at each 5-minute boundary, and prefers a window that retention leaves readable for a day. It says which topics look like mirrors, which rights it can see that a run lacks and which broker each metrics endpoint is. Load is allowed only to a cluster you approved, through a pipe by its ID. It exits 0 only when it found nothing left to do before a run can pass a step.
   - Counts are records, not bytes, so the busiest window by bytes can be another. A transactional or compacted topic's count includes offsets that hold no record.
   - On tiered storage a long search reads old segments' indexes from the object store.
@@ -39,7 +39,7 @@ Early (0.x). The config format may change before 1.0.
   - With ACLs, `init` sees only the topics its user may DESCRIBE. Without DESCRIBE_CONFIGS on the topics to replay it can't tell how long a window stays readable, says so, and prefers none; nor can it tell whether those topics take larger batches than their targets. Where `retention.bytes` is set, DESCRIBE on the cluster lets it tell whether size or time cut a log, except on tiered storage. With SASL or a client certificate it ends with the ACLs a run needs.
   - A macOS terminal takes at most 1,024 characters in a line, so pipe a longer list of topics.
   - `shadow` and `observe` files, and a separate source cluster, are still written by hand.
-- `understudy report <dir>` rebuilds a results folder's `report.md` and CSVs from its `run.json` alone (no config, cluster or network), byte for byte for the build that wrote it (except that a string with invalid UTF-8 can rebuild as `updated`), and says of each file whether it was the same, updated or written. It refuses, writing nothing, a folder with no `run.json`, one that isn't one JSON object, one with a field this build doesn't know, or a `schema_version` other than 12 or 13; a folder from before schema 12 keeps its own outputs. Schema 12 stores what the outputs took from outside `run.json` (the binary, or for `generator_file` the config, whose JSON round trip lost it): `observer`, `generator_file`, `replay.reader`'s `client.id`, `replay.producer`'s `retries` and `consumer.max_held`.
+- `understudy report <dir>` rebuilds a results folder's `report.md` and CSVs from its `run.json` alone (no config, cluster or network), byte for byte for the build that wrote it (except that a string with invalid UTF-8 can rebuild as `updated`), and says of each file whether it was the same, updated or written. It also writes `report.html`, and so adds it to folders of schema 12 and 13 that don't have one. It refuses, writing nothing, a folder with no `run.json`, one that isn't one JSON object, one with a field this build doesn't know, or a `schema_version` other than 12 or 13; a folder from before schema 12 keeps its own outputs. Schema 12 stores what the outputs took from outside `run.json` (the binary, or for `generator_file` the config, whose JSON round trip lost it): `observer`, `generator_file`, `replay.reader`'s `client.id`, `replay.producer`'s `retries` and `consumer.max_held`.
 - `understudy rerun <dir>` repeats a `mirror` run from its results folder. It reads `run.json` (schema 13; older folders, `observe` and `shadow` runs, and a run that stopped before its window was recorded or, with keep-up on and jitter, before its seed was, can't be rerun) and sends the recorded offsets again in the same order within each source partition, with the recorded jitter seed, events and step timing.
   - **Where:** against the original's target key in the current config or, with `--cluster`, another key of the current config's clusters.
   - **What comes from where:** the test comes from `run.json`, and must hash to its `test_hash` with this build. The clusters, `target.allowClusterIds`, `target.observeGroups` and `output` come from the current config (`-c`), which must still load as a whole, its own test and window included, although a rerun doesn't use those. Every rerun reads from the recorded source cluster, so an even comparison of two clusters needs an original recorded with a source cluster separate from its target.
@@ -64,7 +64,7 @@ metrics, because only the target's are read, so a run can replay from Confluent 
   `validate` and `run` refuse a target with no endpoint; with other names (Confluent for Kubernetes', CP Ansible's or your own
   rules) keep-up can't judge request-handler idle, under-replicated partitions or ISR shrinks, so every step is inconclusive at
   best, and catch-up and broker-loss don't run (preflight refuses broker-loss without keep-up). So **Confluent Cloud can't be tested yet**: it has no JMX exporter;
-- the HTML report and the TUI;
+- the TUI;
 - Flink and Jolokia, and the OAUTHBEARER and GSSAPI (Kerberos) SASL mechanisms.
 
 Design records are in [`docs/adr/`](docs/adr/). The original brief is
