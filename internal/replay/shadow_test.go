@@ -267,7 +267,7 @@ func TestSendCopiesAtSendsEveryCopyWhenDue(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cl.Close()
-	p := &Producer{cl: cl, stats: NewStats()}
+	p := &Producer{cl: cl, stats: NewStats(), batchBytes: 1 << 20}
 	ctx, cancel := context.WithCancel(context.Background())
 	now := time.Now()
 	p.sendCopiesAt(ctx, context.Background(), now.Add(time.Hour), &kgo.Record{Topic: "src"}, Route{Source: "src", Target: "dst"}, now, 0, 3)

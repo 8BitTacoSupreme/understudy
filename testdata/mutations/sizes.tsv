@@ -1,0 +1,16 @@
+# Mutations for record sizes that differ. Columns (TAB-separated): file, old, new, package, tags, go test args.
+# Run: bash scripts/mutate.sh testdata/mutations/sizes.tsv
+# Rows tagged integration need the 3-broker lab (bash lab/up.sh) and, without it, their test skips and they survive:
+# UNDERSTUDY_IT_LAB3=1 UNDERSTUDY_IT_BOOTSTRAP=localhost:9092,localhost:9093,localhost:9094
+internal/replay/volume.go	\tb.Scheduled--\n	\t// not taken back\n	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
+internal/replay/volume.go	b := s.bucket(due.Unix())\n\tb.Scheduled--	b := s.bucket(time.Now().Unix())\n\tb.Scheduled--	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
+internal/replay/volume.go	t.Needs = max(t.Needs, o.Needs)	t.Needs = o.Needs	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
+internal/replay/volume.go	t.Records += o.Records	t.Records = o.Records	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
+internal/replay/volume.go	\t\tt.plus(b.tooLarge)	\t\t_ = b.tooLarge	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
+internal/replay/volume.go	min(int64(*p.BatchBytes), maxBufferedBytes)	int64(*p.BatchBytes)	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
+internal/replay/volume.go	const batchHeader = 61 + 5	const batchHeader = 61 + 0	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
+internal/replay/volume.go	for _, h := range rec.Headers {	for _, h := range rec.Headers[:0] {	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
+internal/replay/producer.go	if n := batchSize(src); n > p.batchBytes {	if n := batchSize(src); n > 2*p.batchBytes {	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
+internal/replay/producer.go	\t\tw.TooLarge.plus(b.tooLarge)\n	\t\t// not in the window\n	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
+internal/replay/shadow.go	for i := range int64(n) {	for i := range int64(n - 1) {	./internal/replay/	unit	-run ^TestSendCopiesAtSendsEveryCopyWhenDue$
+internal/replay/volume.go	const batchHeader = 61 + 5	const batchHeader = 61 + 0	./internal/replay/	integration	-run ^TestLab3BatchSizeIsFranzGosLimit$

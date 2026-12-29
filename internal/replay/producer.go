@@ -34,6 +34,9 @@ const MaxBufferedRecords = maxBufferedRecords
 // 50 GB. Produce blocks at whichever limit comes first.
 const maxBufferedBytes = 32 << 20
 
+// MaxBufferedBytes is the producer's whole buffer, and so the most that one batch can have.
+const MaxBufferedBytes = maxBufferedBytes
+
 // ProducerSettings is how target.producer maps onto franz-go, for tunings.csv. The two
 // clients' settings aren't one to one, so each value names the franz-go option it set.
 func ProducerSettings(p config.Producer, timestamps string) map[string]string {
@@ -90,7 +93,8 @@ type Producer struct {
 	cl         *kgo.Client
 	joiner     *Joiner
 	stats      *Stats
-	keepSource bool // target.timestamps: source
+	keepSource bool  // target.timestamps: source
+	batchBytes int64 // see batchLimit
 
 	pastEnd atomic.Int64 // see PastStepEnd
 }
@@ -129,13 +133,18 @@ func NewProducer(ctx context.Context, conn []kgo.Opt, a *Approved, t config.Targ
 		cl.Close()
 		return nil, fmt.Errorf("replay: the producer reached cluster %q, but Guard approved %q: nothing was sent", md.Cluster, a.clusterID)
 	}
-	return &Producer{cl: cl, joiner: j, stats: st, keepSource: t.Timestamps == "source"}, nil
+	return &Producer{cl: cl, joiner: j, stats: st, keepSource: t.Timestamps == "source", batchBytes: batchLimit(t.Producer)}, nil
 }
 
 // Send produces a copy of src to route's target. due is when the schedule wanted it sent;
 // the difference from now is the send delay. copy is the pass sending it, counted across
-// steps (Source.Copy). Key, value and headers are never changed.
+// steps (Source.Copy). Key, value and headers are never changed. A record that batchBytes can't
+// hold isn't sent: it is counted as too large.
 func (p *Producer) Send(ctx context.Context, src *kgo.Record, route Route, due time.Time, copy int64) {
+	if n := batchSize(src); n > p.batchBytes {
+		p.stats.AddTooLarge(due, n)
+		return
+	}
 	r := &kgo.Record{Topic: route.Target, Key: src.Key, Value: src.Value, Headers: src.Headers}
 	if route.KeepPartition {
 		r.Partition = src.Partition
@@ -189,6 +198,7 @@ type SendSecond struct {
 	// throttleMs is the throttle each broker returned to this client in this second, in
 	// whole ms, by broker ID.
 	throttleMs map[int32]int64
+	tooLarge   TooLarge
 }
 
 // SendWindow is what the producer did in a window of whole seconds.
@@ -200,6 +210,8 @@ type SendWindow struct {
 	// Throttle is the most throttle any one broker returned to this client in the window.
 	// Brokers throttle at the same time, so a sum over brokers would overstate the wait.
 	Throttle time.Duration
+	// TooLarge is the records due in the window that were never sent: see batchSize.
+	TooLarge TooLarge
 }
 
 // Stats collects SendSeconds.
@@ -353,6 +365,7 @@ func (s *Stats) Window(from, to int64) SendWindow {
 		w.Acked += b.Acked
 		w.Failed += b.Failed
 		w.Bytes += b.Bytes
+		w.TooLarge.plus(b.tooLarge)
 		for id, ms := range b.throttleMs {
 			throttleMs[id] += ms
 		}
