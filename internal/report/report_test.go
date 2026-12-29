@@ -668,7 +668,7 @@ func TestMarkdownWithoutAWindow(t *testing.T) {
 
 	// One scrape of the window is no window, and when it failed the gap is still listed.
 	inWarmup.Brokers[1].Coverage = run.Coverage{Attempted: 1, Gaps: []run.Gap{{At: t0, Err: "connection refused"}}}
-	if md := Markdown(inWarmup); !strings.Contains(md, "\n- 21:00:00Z http://b2/metrics: connection refused\n\n## Notes\n") {
+	if md := Markdown(inWarmup); !strings.Contains(md, "## Gaps\n\nFailed scrapes in the window. They are gaps, never zeros; window values span the successful scrapes.\n\n- 21:00:00Z http://b2/metrics: connection refused\n\n## Notes\n") {
 		t.Errorf("report.md without a window doesn't list the failed scrape:\n%s", clip(md))
 	}
 }

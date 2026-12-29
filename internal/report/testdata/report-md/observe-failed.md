@@ -1,0 +1,68 @@
+# Understudy run `f`
+
+**Status:** failed · **Window:** not measured
+
+> kafka: cannot describe
+
+| | |
+|---|---|
+| Test | t (`lab/u.yaml`, test hash ``) |
+| Cluster | g (cluster hash ``, tag `tag`) |
+| Traffic | datagen, generator config sha256 `abcdef012345` |
+| Window | not measured |
+| Tool |  |
+
+Reproduce: `understudy run -c lab/u.yaml --cluster g`. Two runs ran the same test when their test hashes match.
+
+## Preflight
+
+| Check | Status | Detail |
+|---|---|---|
+
+## Brokers
+
+| Broker | Scrapes ok | Bytes in/s | Msgs in/s | RH idle | NP idle | Produce ms | FetchConsumer ms | URP max | ISR shrinks | Leader Δ | GC s/s | JVM |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+
+## Nodes
+
+| Node | Scrapes ok | Machine | CPUs | Memory | CPU busy | Steal | iowait | Kernel | OS |
+|---|---|---|---|---|---|---|---|---|---|
+
+## Hardware
+
+| Entity | Key | Value | Source |
+|---|---|---|---|
+| observer | goos/goarch | / | detected |
+| observer | num_cpu | 0 | detected |
+| observer | gomaxprocs | 0 | detected |
+| observer | in_container | false | detected |
+| cluster | environment_tag | tag | declared |
+| cluster | placement.observer | isolated | declared |
+| cluster | placement.generator | observer-host | declared |
+| cluster | isolation | :  | assessed (ADR-0002) |
+
+## Tunings
+
+Values set away from their defaults, with where each came from. The full list, defaults included, is in `tunings.csv`.
+
+| Scope | Resource | Key | Value | Source |
+|---|---|---|---|---|
+| client | g | security.protocol |  | declared |
+| observer | consumer | check.crcs | true | understudy |
+| observer | consumer | client.id | understudy-observer | understudy |
+| observer | consumer | client.library | franz-go | understudy |
+| observer | consumer | fetch.max.wait | 500ms | understudy |
+| observer | consumer | fetch.min.bytes | 1 | understudy |
+| observer | consumer | group.id | (none: direct partition consumption, nothing committed) | understudy |
+| observer | consumer | isolation.level | read_uncommitted | understudy |
+| observer | consumer | start.offset | end of log at assignment | understudy |
+
+## Gaps
+
+No window was measured.
+
+## Notes
+
+
+Files: run.json, summary.csv, steps.csv, timeseries.csv, hardware.csv, tunings.csv, report.md.

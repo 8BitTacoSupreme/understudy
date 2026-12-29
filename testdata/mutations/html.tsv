@@ -1,0 +1,24 @@
+# Mutations for the HTML report (6.5): report.md's tables and prose as shared functions, which the page uses too.
+# Columns (TAB-separated): file, old, new, package[, tags[, go test args]].
+
+# Task 1: report.md keeps its bytes.
+internal/report/markdown.go	fmt.Sprintf("%.*f", prec, x)	fmt.Sprintf("%.*f", prec+1, x)	./internal/report/	unit	-run ^TestMarkdownKeepsItsBytes$
+internal/report/markdown.go	cells[col] = esc(cells[col])	_ = esc(cells[col])	./internal/report/	unit	-run ^TestMarkdownKeepsItsBytes$
+internal/report/markdown.go	for _, br := range sw.brokers {\n\t\t\tw := br.Window	for _, br := range sw.brokers[:max(len(sw.brokers)-1, 0)] {\n\t\t\tw := br.Window	./internal/report/	unit	-run ^TestMarkdownKeepsItsBytes$
+internal/report/markdown.go	mdTable(p, joinStep(brokersTable(r)), lastCell)	mdTable(p, brokersTable(r), lastCell)	./internal/report/	unit	-run ^TestMarkdownKeepsItsBytes$
+internal/report/markdown.go	mdTable(p, joinStep(nodesTable(r)), lastCell)	mdTable(p, joinStep(nodesTable(r)), nil)	./internal/report/	unit	-run ^TestMarkdownKeepsItsBytes$
+internal/report/markdown.go	add(sw.step, n.Endpoint, n.Coverage.Gaps)	add(nil, n.Endpoint, n.Coverage.Gaps)	./internal/report/	unit	-run ^TestMarkdownKeepsItsBytes$
+# The shared cells are plain text, each formatted once.
+internal/report/markdown.go	fmt.Sprintf("%.*f", prec, x)	fmt.Sprintf("%.*f", prec+1, x)	./internal/report/	unit	-run ^TestSharedCellsArePlain$
+internal/report/markdown.go	cells[col] = esc(cells[col])	_ = esc(cells[col])	./internal/report/	unit	-run ^TestSharedCellsArePlain$
+internal/report/markdown.go	Reasons: s.Verdict.Reasons,	Reasons: s.Verdict.Reasons[:0],	./internal/report/	unit	-run ^TestSharedCellsArePlain$
+internal/report/markdown.go	cell.Note += " (cap reached)"	cell.Why += " (cap reached)"	./internal/report/	unit	-run ^TestSharedCellsArePlain$
+internal/report/markdown.go	t.add(c.Name, c.Status, c.Detail)	t.add(c.Name, strings.ToUpper(c.Status), c.Detail)	./internal/report/	unit	-run ^TestSharedCellsArePlain$
+internal/report/markdown.go	TestHash: short(r.TestHash)	TestHash: "`" + short(r.TestHash) + "`"	./internal/report/	unit	-run ^TestSharedCellsArePlain$
+internal/report/markdown.go	fmt.Sprintf("%s (%s): %s", r.E2E.Clock.Status	fmt.Sprintf("**%s** (%s): %s", r.E2E.Clock.Status	./internal/report/	unit	-run ^TestSharedCellsArePlain$
+internal/report/markdown.go	valueOf("E2E clock", "Cross-check	valueOf("Cross-check	./internal/report/	unit	-run ^TestSharedCellsArePlain$
+internal/report/markdown.go	if step == "" {	if false {	./internal/report/	unit	-run ^TestSharedCellsArePlain$
+internal/report/markdown.go	pct(w.CPUIOWait), w.Release, w.OS})	pct(w.CPUIOWait), w.OS})	./internal/report/	unit	-run ^TestSharedCellsArePlain$
+internal/report/markdown.go	defaults included, is in %s."	defaults included, is in `%s`."	./internal/report/	unit	-run ^TestSharedCellsArePlain$
+# A failed scrape is listed though no window was measured.
+internal/report/markdown.go	if gaps := gapRows(r); len(gaps) > 0 {	if gaps := gapRows(r); len(gaps) > 0 && !unmeasured(r) {	./internal/report/	unit	-run ^TestMarkdownWithoutAWindow$

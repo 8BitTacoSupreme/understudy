@@ -58,7 +58,7 @@ internal/report/rebuild.go	strict.DisallowUnknownFields()	// strict.DisallowUnkn
 internal/report/rebuild.go	if v := recover(); v != nil {	if v := any(nil); v != nil {	./internal/report/	unit	-run ^TestRebuildRefuses$
 internal/report/markdown.go	r.WindowStart.Format("2006-01-02 15:04:05Z")	r.WindowStart.Local().Format("2006-01-02 15:04:05Z")	./internal/report/	unit	-run ^TestRebuildInAnotherTimeZone$
 internal/report/markdown.go	ev.Start.UTC().Format	ev.Start.Local().Format	./internal/report/	unit	-run ^TestRebuildInAnotherTimeZone$
-internal/report/markdown.go	g.At.UTC().Format("15:04:05Z"), stepOf(lb.label)	g.At.Local().Format("15:04:05Z"), stepOf(lb.label)	./internal/report/	unit	-run ^TestRebuildInAnotherTimeZone$
+internal/report/markdown.go	g.At.UTC().Format("15:04:05Z")	g.At.Local().Format("15:04:05Z")	./internal/report/	unit	-run ^TestRebuildInAnotherTimeZone$
 internal/run/result.go	`json:"value"`	`json:"-"`	./internal/report/	unit	-run ^TestRebuildIsByteForByte$
 internal/report/report.go	append(b, '\\n')	b	./internal/report/	unit	-run ^TestRunJSONRoundTripsLosslessly$
 internal/report/rebuild_test.go	shadowFailed.Status, shadowFailed.Reason = "failed", "tail: boom"	shadowFailed.Status, shadowFailed.Reason = "aborted", "tail: boom"	./internal/report/	unit	-run ^TestGoldenFixturesCoverEveryModeAndStatus$

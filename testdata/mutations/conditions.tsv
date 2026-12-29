@@ -250,16 +250,16 @@ internal/run/conditions.go	if ConditionsSet(cd) {\n\t\treturn "keep-up:	if cd !=
 internal/run/conditions.go	ConditionParts(cd, seed), ", ") + "; catch-up	ConditionParts(cd, nil), ", ") + "; catch-up	./internal/run/	unit	-run ^TestConditionsLine$
 internal/run/conditions.go	"keep-up: conditions on every step, timed from each window's start: "	"keep-up: conditions: "	./internal/run/	unit	-run ^TestConditionsLine$
 # report.md (R16): the sentence after the Replayed line, the per-step table in UTC, and the note (its last sentence is C-F14's). TestKeepUpWithoutConditionsIsUnchanged is a pin (C-F5): its kills are the two cd != nil rows.
-internal/report/markdown.go	if run.ConditionsSet(cd) {\n\t\t\tdiffer := ""	if cd != nil {\n\t\t\tdiffer := ""	./internal/report/	unit	-run ^TestKeepUpWithoutConditionsIsUnchanged$
-internal/report/markdown.go	if run.ConditionsSet(cd) {\n\t\t\tdiffer := ""	if false {\n\t\t\tdiffer := ""	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
-internal/report/markdown.go	if cd.Loop != nil && !*cd.Loop {\n\t\t\t\tdiffer	if false {\n\t\t\t\tdiffer	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
-internal/report/markdown.go	if cd.Loop != nil && !*cd.Loop {\n\t\t\t\tdiffer	if true {\n\t\t\t\tdiffer	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
+internal/report/markdown.go	if run.ConditionsSet(cd) {\n\t\tdiffer := ""	if cd != nil {\n\t\tdiffer := ""	./internal/report/	unit	-run ^TestKeepUpWithoutConditionsIsUnchanged$
+internal/report/markdown.go	if run.ConditionsSet(cd) {\n\t\tdiffer := ""	if false {\n\t\tdiffer := ""	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
+internal/report/markdown.go	if cd.Loop != nil && !*cd.Loop {\n\t\t\tdiffer	if false {\n\t\t\tdiffer	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
+internal/report/markdown.go	if cd.Loop != nil && !*cd.Loop {\n\t\t\tdiffer	if true {\n\t\t\tdiffer	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
 internal/report/markdown.go	run.ConditionParts(cd, ku.Seed)	run.ConditionParts(cd, nil)	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
-internal/report/markdown.go	return len(s.Events) > 0 }) {	return len(s.Events) >= 0 }) {	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
-internal/report/markdown.go	return len(s.Events) > 0 }) {	return len(s.Events) > 99 }) {	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
+internal/report/markdown.go	if t := conditionsTable(r); len(t.Rows) > 0 {	if t := conditionsTable(r); len(t.Rows) >= 0 {	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
+internal/report/markdown.go	if t := conditionsTable(r); len(t.Rows) > 0 {	if t := conditionsTable(r); len(t.Rows) > 99 {	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
 internal/report/markdown.go	ev.Start.UTC().Format	ev.Start.Format	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
 internal/report/markdown.go	ev.End.UTC().Format	ev.End.Format	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
-internal/report/markdown.go	s.Index, s.Multiple, what,	0, 1.0, what,	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
+internal/report/markdown.go	t.add(append(stepCells(s), what,	t.add(append([]string{"0", "1x"}, what,	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
 internal/report/markdown.go	eventText(cd.Events[i])	eventText(cd.Events[len(s.Events)-1-i])	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
 internal/report/markdown.go	if e.Burst == nil {\n\t\treturn fmt.Sprintf("pause	if e.Burst != nil {\n\t\treturn fmt.Sprintf("pause	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
 internal/report/markdown.go	"pause %v, then flush"	"pause %v"	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
@@ -268,15 +268,15 @@ internal/report/markdown.go	"burst %v into %v"	"burst %v in %v"	./internal/repor
 internal/report/markdown.go	if cd != nil && i < len(cd.Events) {	if i < len(cd.Events) {	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
 internal/report/markdown.go	if cd != nil && i < len(cd.Events) {	if cd != nil && i < len(cd.Events)-1 {	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
 internal/report/markdown.go	what := ev.Kind	what := "event"	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
-internal/report/markdown.go	if run.ConditionsSet(cd) {\n\t\t// Its last sentence	if cd != nil {\n\t\t// Its last sentence	./internal/report/	unit	-run ^TestKeepUpWithoutConditionsIsUnchanged$
-internal/report/markdown.go	if run.ConditionsSet(cd) {\n\t\t// Its last sentence	if false {\n\t\t// Its last sentence	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
+internal/report/markdown.go	!run.ConditionsSet(r.Config.KeepUpConditions())	r.Config.KeepUpConditions() == nil	./internal/report/	unit	-run ^TestKeepUpWithoutConditionsIsUnchanged$
+internal/report/markdown.go	!run.ConditionsSet(r.Config.KeepUpConditions())	true	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
 # Fix wave (final review I2): with loop: false the terminal's opening line and report.md's Replayed line say a step's window is one pass of the source window, and a warmup's own call opens a second reader client. The terminal line's call is live-only (C-F8).
 internal/run/conditions.go	if sh.once {\n\t\treturn fmt.Sprintf("steps of	if false {\n\t\treturn fmt.Sprintf("steps of	./internal/run/	unit	-run ^TestKeepUpStepsText$
 internal/run/conditions.go	if sh.once {\n\t\treturn fmt.Sprintf("steps of	if true {\n\t\treturn fmt.Sprintf("steps of	./internal/run/	unit	-run ^TestKeepUpStepsText$
 internal/run/conditions.go	"steps of %v warmup + one pass of the window at the step's multiple"	"steps of %v warmup + one pass"	./internal/run/	unit	-run ^TestKeepUpStepsText$
 internal/report/markdown.go	once := cd != nil && cd.Loop != nil && !*cd.Loop	once := false	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
 internal/report/markdown.go	once := cd != nil && cd.Loop != nil && !*cd.Loop	once := cd != nil	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
-internal/report/markdown.go	if once {\n\t\t\twindow =	if !once {\n\t\t\twindow =	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
+internal/report/markdown.go	if once {\n\t\twindow =	if !once {\n\t\twindow =	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
 internal/report/markdown.go	window = "one pass of the window at the step's multiple"	window = "one pass"	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
 internal/report/markdown.go	if once && ku.WarmupSeconds > 0 {	if once {	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$
 internal/report/markdown.go	if once && ku.WarmupSeconds > 0 {	if ku.WarmupSeconds > 0 {	./internal/report/	unit	-run ^TestKeepUpConditionsSentence$

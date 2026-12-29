@@ -17,9 +17,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/8BitTacoSupreme/understudy/internal/clock"
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
 	"github.com/8BitTacoSupreme/understudy/internal/replay"
 	"github.com/8BitTacoSupreme/understudy/internal/run"
+	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
 
 // derivedFiles is the list TestDerivedIsFilesWithoutRunJSON pins. The other tests check
@@ -122,6 +124,42 @@ func goldenFixtures() []struct {
 	pair.NoLoss = &run.NoLoss{Status: "pass", Acked: 25000, Read: 25000, FailedSends: 4, Drained: true,
 		Verdict: "✅ No records lost, duplicated or out of order within a partition (25000 checked at 1× traffic only, 990 of them after broker 2 left; 4 failed sends aren't counted)."}
 
+	// Node metrics: two nodes, the second with one failed scrape. The "|" are in cells whose "|"
+	// report.md escapes.
+	nodes := func(windowStart time.Time) []run.EndpointNode {
+		return []run.EndpointNode{
+			{Endpoint: "http://n1/metrics", Coverage: run.Coverage{Attempted: 9, OK: 9},
+				Window: window.Node{Nodename: "n1", Machine: "s390x", Release: "5.14.0", OS: "RHEL 9.4 | LPAR", CPUs: 4, MemTotalBytes: ok(17179869184),
+					CPUBusy: ok(0.421), CPUSteal: ok(0.003), CPUIOWait: ok(0.012)}},
+			{Endpoint: "http://n2/metrics", Coverage: run.Coverage{Attempted: 9, OK: 8, Gaps: []run.Gap{{At: windowStart.Add(15 * time.Second), Err: "timeout"}}},
+				Window: window.Node{Nodename: "n2", Machine: "x86_64", Release: "6.8.0", OS: "Ubuntu 24.04", CPUs: 16, MemTotalBytes: ok(68719476736),
+					CPUBusy: ok(0.187), CPUSteal: ok(0.021), CPUIOWait: ok(0.004)}},
+		}
+	}
+	warmup := 3
+
+	// A step that a refinement added, and nodes in every step.
+	mirrorNodes := keepUpSample()
+	mirrorNodes.Config.Tests.KeepUp.WarmupMinutes = &warmup
+	refined := mirrorNodes.KeepUp.Steps[0]
+	refined.Index, refined.Multiple, refined.Refine = 2, 1.5, true
+	refined.WindowStart, refined.WindowEnd = t0.Add(100*time.Second), t0.Add(120*time.Second)
+	mirrorNodes.KeepUp.Steps = append(mirrorNodes.KeepUp.Steps, refined)
+	for i, s := range mirrorNodes.KeepUp.Steps {
+		mirrorNodes.KeepUp.Steps[i].Nodes = nodes(s.WindowStart)
+	}
+
+	// Observe mode without an end-to-end latency, and with every broker's idle value read.
+	observeNodes := sample()
+	observeNodes.Config.Tests.KeepUp.WarmupMinutes = &warmup
+	observeNodes.Nodes = nodes(t0)
+	observeNodes.E2E.Window.E2E = consume.Latency{}
+	observeNodes.E2E.Clock = clock.E2E{Status: "cross-clock", Detail: "generator host and observer host differ | NTP offset unknown"}
+	observeNodes.Brokers[1].Window.RequestHandlerIdle, observeNodes.Brokers[1].Window.RequestHandlerIdleBound = ok(0.7), 0.002
+	for i := range observeNodes.Brokers {
+		observeNodes.Brokers[i].Window.RequestHandlerPool = "RequestHandlerAvgIdlePercent"
+	}
+
 	return []struct {
 		name string
 		r    *run.Result
@@ -141,6 +179,8 @@ func goldenFixtures() []struct {
 		{"mirror rerun", mirrorRerun},
 		{"mirror, broker-loss alone", alone},
 		{"mirror, broker-loss and no-loss", pair},
+		{"mirror with nodes", mirrorNodes},
+		{"observe with nodes", observeNodes},
 	}
 }
 
@@ -401,10 +441,12 @@ func slug(name string) string {
 // has written schema 12 or 13, so no user's folder differs from these. Every run.json and every
 // other CSV is still 6.1's.
 func TestRebuildsSchema12FoldersByteForByte(t *testing.T) {
+	// Schema 12 has no rerun_of, 6.1's build couldn't run broker-loss without a ladder, and the two
+	// with nodes are younger than its folders.
+	later := []string{"mirror rerun", "mirror, broker-loss alone", "mirror, broker-loss and no-loss", "mirror with nodes", "observe with nodes"}
 	var want []string
 	for _, fx := range goldenFixtures() {
-		// Schema 12 has no rerun_of, and 6.1's build couldn't run broker-loss without a ladder.
-		if fx.name != "mirror rerun" && fx.name != "mirror, broker-loss alone" && fx.name != "mirror, broker-loss and no-loss" {
+		if !slices.Contains(later, fx.name) {
 			want = append(want, filepath.Join("testdata", "schema-12", slug(fx.name)))
 		}
 	}

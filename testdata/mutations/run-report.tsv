@@ -16,7 +16,7 @@ internal/report/report.go	if !v.OK {\n\t\treturn ""\n\t}	if !v.OK {\n\t\treturn 
 internal/report/report.go	func observerRate(r *run.Result) window.Value { return r.E2E.RecordsPerSec }	func observerRate(r *run.Result) window.Value { return window.Value{V: float64(r.E2E.Window.Records) / 40, OK: true} }	./internal/report/
 internal/report/markdown.go	if row[5] == "true" { // is_default	if false {	./internal/report/
 internal/report/markdown.go	return "n/a (" + x.Why + ")"	return "0"	./internal/report/
-internal/report/markdown.go	for _, g := range br.Coverage.Gaps {	for _, g := range br.Coverage.Gaps[:0] {	./internal/report/
+internal/report/markdown.go	add(sw.step, br.Endpoint, br.Coverage.Gaps)	add(sw.step, br.Endpoint, br.Coverage.Gaps[:0])	./internal/report/
 internal/report/markdown.go	if r.Reason != "" {	if false {	./internal/report/
 internal/report/report.go	(smallest && v.V < best)	(smallest && v.V > best)	./internal/report/
 internal/report/report.go	case len(missing) > 0 && have:	case false:	./internal/report/
@@ -38,12 +38,12 @@ internal/run/engine.go	e.jmx, e.node = cl.Metrics.Prometheus, cl.Metrics.Node	e.
 internal/run/engine.go	found, missing := window.BrokerCoverage(s, e.topics)	found, missing := window.BrokerCoverage(s, nil)	./internal/run/	integration	-run TestLivePreflight
 # A step's host evidence in the report: markdown shows n/a (why) and the CSV an empty cell for what wasn't measured, never 0, and
 # steps.csv's three columns appended after reader_connections.
-internal/report/markdown.go	return v(h.Load1, "", 1, 1) + " / " + v(h.Cores, "", 1, 1)	return v(h.Cores, "", 1, 1) + " / " + v(h.Load1, "", 1, 1)	./internal/report/
-internal/report/markdown.go	return v(h.Load1, "", 1, 1) + " / " + v(h.Cores, "", 1, 1)	return v(h.Load1, "", 1, 1) + " / " + v(h.Cores, "", 1, 2)	./internal/report/
-internal/report/markdown.go	return v(h.Load1, "", 1, 1) + " / " + v(h.Cores, "", 1, 1)	return v(h.Load1, "", 1, 1) + " / " + map[bool]string{true: v(h.Cores, "", 1, 1)}[h.Cores.OK]	./internal/report/
-internal/report/markdown.go	return v(h.Load1, "", 1, 1) + " / " + v(h.Cores, "", 1, 1)	return map[bool]string{true: v(h.Load1, "", 1, 1)}[h.Load1.OK] + " / " + v(h.Cores, "", 1, 1)	./internal/report/
-internal/report/markdown.go	return v(h.Load1, "", 1, 1) + " / " + v(h.Cores, "", 1, 1)	return fmt.Sprintf("%.1f", h.Load1.V) + " / " + v(h.Cores, "", 1, 1)	./internal/report/
-internal/report/markdown.go	hostCell(s.Host), v(s.Send.ThrottledMs, "", 0.001, 1), lagCell,	"", v(s.Send.ThrottledMs, "", 0.001, 1), lagCell,	./internal/report/
+internal/report/markdown.go	return v(h.Load1, "", 1, 1), v(h.Cores, "", 1, 1)	return v(h.Cores, "", 1, 1), v(h.Load1, "", 1, 1)	./internal/report/
+internal/report/markdown.go	return v(h.Load1, "", 1, 1), v(h.Cores, "", 1, 1)	return v(h.Load1, "", 1, 1), v(h.Cores, "", 1, 2)	./internal/report/
+internal/report/markdown.go	return v(h.Load1, "", 1, 1), v(h.Cores, "", 1, 1)	return v(h.Load1, "", 1, 1), map[bool]string{true: v(h.Cores, "", 1, 1)}[h.Cores.OK]	./internal/report/
+internal/report/markdown.go	return v(h.Load1, "", 1, 1), v(h.Cores, "", 1, 1)	return map[bool]string{true: v(h.Load1, "", 1, 1)}[h.Load1.OK], v(h.Cores, "", 1, 1)	./internal/report/
+internal/report/markdown.go	return v(h.Load1, "", 1, 1), v(h.Cores, "", 1, 1)	return fmt.Sprintf("%.1f", h.Load1.V), v(h.Cores, "", 1, 1)	./internal/report/
+internal/report/markdown.go	load, Cores: cores,	load[:0], Cores: cores[:0],	./internal/report/
 internal/report/report.go	num(s.Host.Load1), num(s.Host.Cores), cpus,	num(s.Host.Load1), num(s.Host.Cores), cpus[:0],	./internal/report/
 internal/report/report.go	num(s.Host.Load1), num(s.Host.Cores), cpus,	num(s.Host.Cores), num(s.Host.Load1), cpus,	./internal/report/
 internal/report/report.go	if s.Host.CPUs > 0 {	if true {	./internal/report/
@@ -51,9 +51,9 @@ internal/report/report.go	"host_load1", "understudy_cores", "cpus", "throttled_m
 internal/report/report.go	"cpus", "throttled_ms", "lag_growth	"cpus", "throttled", "lag_growth	./internal/report/
 internal/report/report.go	cpus, num(s.Send.ThrottledMs),	cpus, "0",	./internal/report/
 internal/report/report.go	cpus, num(s.Send.ThrottledMs),	cpus, f(s.Send.ThrottledMs.V),	./internal/report/
-internal/report/markdown.go	hostCell(s.Host), v(s.Send.ThrottledMs, "", 0.001, 1),	hostCell(s.Host), fmt.Sprintf("%.1f", s.Send.ThrottledMs.V/1000),	./internal/report/
-internal/report/markdown.go	hostCell(s.Host), v(s.Send.ThrottledMs, "", 0.001, 1),	hostCell(s.Host), "0.0",	./internal/report/
-internal/report/markdown.go	Host load / Understudy cores | Throttled s | Lag growth /min (end)	Host load / Understudy cores | Lag growth /min (end)	./internal/report/
+internal/report/markdown.go	Throttled: v(s.Send.ThrottledMs, "", 0.001, 1),	Throttled: fmt.Sprintf("%.1f", s.Send.ThrottledMs.V/1000),	./internal/report/
+internal/report/markdown.go	Throttled: v(s.Send.ThrottledMs, "", 0.001, 1),	Throttled: "0.0",	./internal/report/
+internal/report/markdown.go	"Host load / Understudy cores", "Throttled s", "Lag growth /min (end)"	"Host load / Understudy cores", "Lag growth /min (end)"	./internal/report/
 internal/report/markdown.go	case c.Members == 1:	case c.Members == 2:	./internal/report/
 internal/report/markdown.go	return fmt.Sprintf("%+.0f (%s)", growth.V, v(last, "", 1, 0))	return fmt.Sprintf("%+.0f (%s)", growth.V, fmt.Sprintf("%.0f", last.V))	./internal/report/
 internal/report/markdown.go	case c.Members == 0:	case c.Members == 99:	./internal/report/
@@ -61,20 +61,20 @@ internal/report/markdown.go	lagCell, consumerThrottle = lagGrowthCell(c.LagGrowt
 internal/report/markdown.go	return fmt.Sprintf("%+.0f (%s)", growth.V, v(last, "", 1, 0))	return fmt.Sprintf("%.0f (%s)", growth.V, v(last, "", 1, 0))	./internal/report/
 internal/report/markdown.go	if !growth.OK {\n\t\treturn v(growth, "", 1, 0)	if false {\n\t\treturn v(growth, "", 1, 0)	./internal/report/
 internal/report/markdown.go	if len(r.Config.Target.ObserveGroups) == 0 {	if false {	./internal/report/
-internal/report/markdown.go	if r.KeepUp != nil {\n\t\tp("| Step | Group	if false {\n\t\tp("| Step | Group	./internal/report/
+internal/report/markdown.go	if r.KeepUp == nil {\n\t\tadd(nil, r.ObservedGroups)	if true {\n\t\tadd(nil, r.ObservedGroups)	./internal/report/
 internal/report/markdown.go	return fmt.Sprintf("%+.0f", x.V)	return fmt.Sprintf("%.0f", x.V)	./internal/report/
 internal/report/markdown.go	observedGroupsMarkdown(p, r)\n\n\tp("## Preflight")	p("## Preflight")	./internal/report/
 internal/report/markdown.go	lagCell, consumerThrottle := "n/a", "n/a"	lagCell, consumerThrottle := "0", "0"	./internal/report/
-internal/report/markdown.go	p("| %d (%gx) | %s | %s | %s |", s.Index, s.Multiple, esc(g.Group), signed(g.LagGrowthPerMin), v(g.LagLast, "", 1, 0))	p("| %d (%gx) | %s | %s | %s |", s.Index, s.Multiple, esc(g.Group), signed(g.LagGrowthPerMin), v(g.LagGrowthPerMin, "", 1, 0))	./internal/report/
+internal/report/markdown.go	signed(g.LagGrowthPerMin), v(g.LagLast, "", 1, 0)	signed(g.LagGrowthPerMin), v(g.LagGrowthPerMin, "", 1, 0)	./internal/report/
 internal/report/report.go	num(lagGrowth), num(lagLast), num(consumerThrottled),	num(lagLast), num(lagGrowth), num(consumerThrottled),	./internal/report/
 internal/report/report.go	"lag_growth_per_min", "lag_last", "consumer_throttled_ms")	"lag_last", "lag_growth_per_min", "consumer_throttled_ms")	./internal/report/
 internal/report/markdown.go	signed := func(x window.Value) string {\n\t\tif !x.OK {	signed := func(x window.Value) string {\n\t\tif false {	./internal/report/
 internal/report/markdown.go	records := func(x window.Value) string {\n\t\tif !x.OK {	records := func(x window.Value) string {\n\t\tif false {	./internal/report/
 internal/report/markdown.go	\t\tkeepUpMarkdown(p, r)\n\t\tcatchUpMarkdown(p, r)	\t\tkeepUpMarkdown(p, r)	./internal/report/
 internal/report/markdown.go	if cu == nil {\n\t\treturn\n\t}\n\tp("## Catch-up")	if false {\n\t\treturn\n\t}\n\tp("## Catch-up")	./internal/report/
-internal/report/markdown.go	if cu.Status == "not run" {\n\t\treturn	if false {\n\t\treturn	./internal/report/
+internal/report/markdown.go	if cu == nil || cu.Status == "not run" {	if cu == nil {	./internal/report/
 internal/report/markdown.go	if cu.DrainSeconds.OK {\n\t\tdrain = seconds(cu.DrainSeconds.V)	if true {\n\t\tdrain = seconds(cu.DrainSeconds.V)	./internal/report/
-internal/report/markdown.go	p("| catch-up drain | %s | %s | %s |", esc(g.Group), signed(g.LagGrowthPerMin), v(g.LagLast, "", 1, 0))	_ = g	./internal/report/
+internal/report/markdown.go	add([]string{"", "catch-up drain"}, cu.ObservedGroups)	_ = cu	./internal/report/
 internal/report/markdown.go	if cu := r.CatchUp; cu != nil && cu.Status != "not run" {	if cu := r.CatchUp; cu != nil {	./internal/report/
 internal/report/markdown.go	case cu.DrainSeconds.OK:\n\t\t\tover = cu.DrainSeconds.V * 1000	case false:\n\t\t\tover = cu.DrainSeconds.V * 1000	./internal/report/
 internal/report/markdown.go	case !cu.Rejoined.IsZero() && !cu.Ended.IsZero():	case false:	./internal/report/
@@ -105,7 +105,7 @@ internal/report/markdown.go	readRate, throttled, deleted, host = na(notSampled),
 internal/report/markdown.go	readRate, throttled, deleted, host = na(notSampled), na(notSampled), na(notSampled), na(notSampled)	readRate, throttled, deleted, host = na(notSampled), na(notSampled), deleted, na(notSampled)	./internal/report/
 internal/report/markdown.go	readRate, throttled, deleted, host = na(notSampled), na(notSampled), na(notSampled), na(notSampled)	readRate, throttled, deleted, host = na(notSampled), na(notSampled), na(notSampled), host	./internal/report/
 internal/report/markdown.go	bl := r.BrokerLoss\n\tif bl == nil {\n\t\treturn\n\t}	bl := r.BrokerLoss\n\tif bl == nil {\n\t\tbl = &run.BrokerLoss{}\n\t}	./internal/report/
-internal/report/markdown.go	if bl.Status == "not run" {	if false {	./internal/report/
+internal/report/markdown.go	bl != nil && bl.Status != "not run" {	bl != nil {	./internal/report/
 internal/report/markdown.go	if bl.IsrDroppedAt != nil {	if false {	./internal/report/
 internal/report/markdown.go	recovery := "n/a (not reached)"	recovery := "0 s"	./internal/report/
 internal/report/report.go	{"broker_loss_status", blStatus},	{"broker_loss_status", blStatus + "x"},	./internal/report/
