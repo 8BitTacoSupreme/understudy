@@ -69,3 +69,5 @@ internal/rerun/rerun.go	Schemas: []int{13, 14}	Schemas: []int{13}	./internal/rer
 internal/rerun/rerun.go	Schemas: []int{13, 14}	Schemas: []int{14}	./internal/rerun/	unit	-run ^TestPrepareAcceptsSchemas13And14$
 internal/rerun/rerun.go	Schemas: []int{13, 14}	Schemas: []int{13, 14, 15}	./internal/rerun/	unit	-run ^TestPrepareRefuses$/^newer$
 internal/rerun/rerun.go	Schemas: []int{13, 14}	Schemas: []int{12, 13, 14}	./cmd/understudy/	unit	-run ^TestRerunRefusesBeforeExecuting$
+internal/wizard/file.go	and makes a step inconclusive: raise	and makes a step fail: raise	./internal/wizard/	unit	-run ^TestTheOtherCommentedBlocksLoad$
+schema/understudy.schema.json	and makes a keep-up step inconclusive.	and makes a keep-up step fail.	./internal/config/	unit	-run ^TestSchemaSaysWhatBatchBytesLimits$

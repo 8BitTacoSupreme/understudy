@@ -187,6 +187,21 @@ target:
 	t.Logf("%d schema defaults checked", n)
 }
 
+// The schema is what an editor shows: batchBytes is also the largest record that is sent.
+func TestSchemaSaysWhatBatchBytesLimits(t *testing.T) {
+	const want = "The largest batch the producer sends, in bytes before compression. A record that doesn't fit is never sent and makes a keep-up step inconclusive."
+	root := readSchema(t)
+	var got any
+	walkSchema(root, root, "", func(p string, node schemaNode) {
+		if p == "target.producer.batchBytes" {
+			got = node["description"]
+		}
+	})
+	if got != want {
+		t.Errorf("target.producer.batchBytes: description %v, want %q", got, want)
+	}
+}
+
 // lookupPath reads a schema path from decoded JSON. ".*" takes the first map entry.
 func lookupPath(v any, path string) (any, bool) {
 	for _, part := range strings.Split(path, ".") {

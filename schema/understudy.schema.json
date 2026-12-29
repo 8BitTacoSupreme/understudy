@@ -334,7 +334,8 @@
             "batchBytes": {
               "type": "integer",
               "minimum": 1024,
-              "default": 131072
+              "default": 131072,
+              "description": "The largest batch the producer sends, in bytes before compression. A record that doesn't fit is never sent and makes a keep-up step inconclusive."
             }
           }
         },

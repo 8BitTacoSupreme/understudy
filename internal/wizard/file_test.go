@@ -224,9 +224,11 @@ func TestTheOtherCommentedBlocksLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// It is one number for every replay topic, and one of them can take less.
-	if limit := []byte("not above any replay topic's max.message.bytes\n"); !bytes.Contains(b, limit) {
-		t.Errorf("no %q in\n%s", limit, b)
+	// The line says what happens to a larger record.
+	const comment = "# a larger record is never sent, and makes a step inconclusive: raise it if a topic holds larger ones"
+	_, limit, _ := strings.Cut(string(b), "batchBytes: 131072 ")
+	if limit, _, _ = strings.Cut(limit, "\n"); strings.TrimLeft(limit, " ") != comment {
+		t.Errorf("batchBytes' line ends %q, want %q", limit, comment)
 	}
 	b = bytes.Replace(b, []byte("batchBytes: 131072 "), []byte("batchBytes: 1000000 "), 1)
 	for _, tc := range []struct {
