@@ -1,6 +1,6 @@
 # The HTML report: `report.html`, and `output.formats`
 
-Status: settled, 2026-12-29, after a check with a prototype. Roadmap row 6.5 and decision 8 (the look is ours). A decision marked **call** is the controller's, with its cost if it is wrong. Code is cited at 89067c3. The wrong statements in `report.md` are corrected first, in a change of their own (branch `report-texts`), so both files can share one text.
+Status: settled, 2026-12-29, after a check with a prototype. Roadmap row 6.5 and decision 8 (the look is ours). A decision marked **call** is the controller's, with its cost if it is wrong. Code is cited at 89067c3. The wrong statements in `report.md` were corrected first, in a change of their own (#29), so both files can share one text. **The plan amends this spec in 13 small points:** `docs/superpowers/plans/2026-12-29-html-report.md`, "Where this plan differs from the spec". Where they differ, that table wins.
 
 ## Why
 
