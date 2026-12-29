@@ -65,7 +65,11 @@ func writeDerived(dir string, out map[string][]byte) ([]FileState, error) {
 			state = Same
 		}
 		if state != Same {
-			if err := os.WriteFile(p, out[name], 0o644); err != nil {
+			write := os.WriteFile
+			if name == "report.html" {
+				write = replaceFile
+			}
+			if err := write(p, out[name], 0o644); err != nil {
 				return states, pathError(p, err)
 			}
 		}

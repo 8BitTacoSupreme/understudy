@@ -176,6 +176,7 @@ One Go function draws both, as SVG in the template.
 
 - Order: `run.json`, the CSVs, `report.md`, then the page. **On a run the page is made last, under a recover.** If only the page fails, the other files are there: the run prints its results line and verdicts as always, moves `latest`, then prints the text in D12. It exits 1, or with the run's own code when that isn't 0.
 - `report` renders everything before it writes anything, as today. An error in the page is a refusal.
+- **The page is whole or not there.** It is written beside its place, as `.report.html-<pid>`, and then moved into it. When that stops midway, as on a full disk, a run's folder has no page, `report` leaves the old one as it was, and the file beside it is removed. A browser shows half a page as if it were all of it, and the page is the file most likely to fill the disk: for most runs it is the largest one that is derived, and the last one written.
 - `<status>: results in <dir>/ (N files)` counts the files written, `(1 file)` for `[json]`.
 
 ### D10. `results/latest`
@@ -285,6 +286,7 @@ Each unit test is seen failing first, then its mutant is KILLED (`testdata/mutat
 | Written, rebuilt, rebuilt in another time zone: equal bytes. One page is also kept as a golden file, for `make test-s390x` and `test-darwin-amd64` | `Local()` for `UTC()`; one decimal more |
 | `formats`: each single value, none, empty, all: the files, the count, `report.md`'s last line; the hash doesn't move; `report` writes all seven | `run.json` made optional; `report` following the list |
 | A panic and a template error in the page: on a run the other seven files are there and the error names `report.html`; the verdicts are printed, `latest` is moved and a stopped run still exits 3; `report` writes nothing | the recover dropped; the page rendered first |
+| The page takes the place of the old one, whose own bytes don't change (a hard link still has them); nothing stays beside it when that fails; its mode is that of the files beside it, and an old page keeps its own | written in place; the file beside it not removed; another mode |
 | `latest`: new, moved, a folder or a file in its place, a folder that can't be written | the check for a non-link dropped; the exit code changed |
 | `latest` moves while `report` renders, and while `rerun` reads its config: no file of the newer folder changes, and the ID and the hash are of one run | the link read again each time |
 

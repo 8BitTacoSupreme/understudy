@@ -1,6 +1,7 @@
 package report
 
 import (
+	"bytes"
 	"encoding/csv"
 	"errors"
 	"maps"
@@ -1411,7 +1412,7 @@ func TestWriteWhenThePageFails(t *testing.T) {
 	}{
 		{"it panics", func(*run.Result, map[string][]byte) ([]byte, error) { panic("boom") }, "boom"},
 		{"it returns an error", func(*run.Result, map[string][]byte) ([]byte, error) { return nil, errors.New("no such field") }, "no such field"},
-		{"it can't be written", nil, "is a directory"},
+		{"it can't be written", nil, "file exists"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			defer func() {
@@ -1457,6 +1458,10 @@ func TestWriteWhenThePageFails(t *testing.T) {
 				t.Errorf("Write names %q, want %q", got, seven)
 			}
 			sameBytes(t, seven, whole, dir)
+			there := slices.DeleteFunc(filesIn(t, dir), func(name string) bool { return name == "report.html" }) // the folder, if any
+			if want := slices.Sorted(slices.Values(seven)); !slices.Equal(there, want) {
+				t.Errorf("beside the page's place the folder holds %q, want %q", there, want)
+			}
 
 			// A rebuild renders before it writes: without a page it writes nothing.
 			dir = folder()
@@ -1479,6 +1484,65 @@ func TestWriteWhenThePageFails(t *testing.T) {
 			}
 			sameBytes(t, seven, whole, dir)
 		})
+	}
+}
+
+// The page is written beside its place and moved into it. Written in place, one that stops midway, as on a
+// full disk, would stand there cut off, and a browser shows half a page as if it were all of it. A hard
+// link tells the two apart: what is written in place changes behind it too.
+func TestThePageIsMovedIntoPlace(t *testing.T) {
+	dir := writeFixture(t, fixture(t, "mirror, every test"))
+	p := filepath.Join(dir, "report.html")
+	whole := readFile(t, p)
+	mode := func(name string) os.FileMode {
+		t.Helper()
+		st, err := os.Stat(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st.Mode()
+	}
+	rebuilt := func(want string) {
+		t.Helper()
+		if _, states, err := Rebuild(dir); err != nil || states[6] != (FileState{"report.html", want}) {
+			t.Fatalf("Rebuild = %v, %v; want the page %s", states, err, want)
+		}
+		if !bytes.Equal(readFile(t, p), whole) {
+			t.Errorf("the page that is %s isn't the run's", want)
+		}
+		if got, want := filesIn(t, dir), slices.Sorted(slices.Values(allFiles)); !slices.Equal(got, want) {
+			t.Errorf("the folder holds %q, want %q", got, want)
+		}
+	}
+	if got, want := mode("report.html"), mode("report.md"); got != want {
+		t.Errorf("a run writes the page with the mode %v and report.md with %v", got, want)
+	}
+
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	rebuilt(Written)
+	if got, want := mode("report.html"), mode("report.md"); got != want {
+		t.Errorf("a rebuild writes the page with the mode %v, report.md has %v", got, want)
+	}
+
+	// An old page that only its owner may read stays so, like every file that is written in place.
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	kept := filepath.Join(t.TempDir(), "kept.html")
+	if err := os.Link(p, kept); err != nil {
+		t.Fatal(err)
+	}
+	rebuilt(Updated)
+	if got := string(readFile(t, kept)); got != "old" {
+		t.Errorf("the old page's own bytes are now %.20q: the new page was written over them", got)
+	}
+	if got := mode("report.html"); got != 0o600 {
+		t.Errorf("a page with the mode 0600 has %v after a rebuild", got)
 	}
 }
 

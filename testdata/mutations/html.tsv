@@ -332,3 +332,10 @@ internal/report/latest.go	case err != nil: // not a link, or not there\n\t\tretu
 internal/report/latest.go	case filepath.IsAbs(to):	case false:	./internal/report/	unit	-run ^TestFollow$
 internal/report/latest.go	case filepath.IsLocal(to):	case true:	./internal/report/	unit	-run ^TestFollow$
 internal/report/latest.go	return filepath.Join(filepath.Dir(link), to)	return to	./internal/report/	unit	-run ^TestFollow$
+# The page is whole or not there, with the mode of the files beside it.
+internal/report/report.go	return replaceFile(p, b, 0o644)	return os.WriteFile(p, b, 0o644)	./internal/report/	unit	-run ^TestWriteWhenThePageFails$
+internal/report/report.go	os.Remove(next)	_ = next	./internal/report/	unit	-run ^TestWriteWhenThePageFails$
+internal/report/rebuild.go	write = replaceFile	write = os.WriteFile	./internal/report/	unit	-run ^TestThePageIsMovedIntoPlace$
+internal/report/report.go	return replaceFile(p, b, 0o644)	return replaceFile(p, b, 0o600)	./internal/report/	unit	-run ^TestThePageIsMovedIntoPlace$
+internal/report/rebuild.go	write(p, out[name], 0o644)	write(p, out[name], 0o600)	./internal/report/	unit	-run ^TestThePageIsMovedIntoPlace$
+internal/report/report.go	mode = st.Mode().Perm()	_ = st	./internal/report/	unit	-run ^TestThePageIsMovedIntoPlace$

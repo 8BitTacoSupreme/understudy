@@ -87,7 +87,25 @@ func writePage(p string, r *run.Result, files map[string][]byte) (err error) {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(p, b, 0o644)
+	return replaceFile(p, b, 0o644)
+}
+
+// replaceFile is os.WriteFile by way of a file beside p, which then takes p's place: p is whole, or as it
+// was. A browser shows half a page as if it were all of it. As with os.WriteFile, a file that is there
+// keeps its mode.
+func replaceFile(p string, b []byte, mode os.FileMode) error {
+	if st, err := os.Stat(p); err == nil {
+		mode = st.Mode().Perm()
+	}
+	next := filepath.Join(filepath.Dir(p), fmt.Sprintf(".%s-%d", filepath.Base(p), os.Getpid()))
+	err := os.WriteFile(next, b, mode)
+	if err == nil {
+		err = os.Rename(next, p)
+	}
+	if err != nil {
+		os.Remove(next)
+	}
+	return err
 }
 
 // render is every derived file's bytes, keyed by name, but for report.html, which holds the others.
