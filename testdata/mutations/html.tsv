@@ -270,3 +270,9 @@ internal/report/chart.go	(p.T < b.To || p.T == b.To && b.To == c.To)	(p.T < b.To
 internal/report/chart.go	i > 0 && i < len(pts)-1 {	i > 0 && i < len(pts) {	./internal/report/	unit	-run ^TestChartBands$
 internal/report/chart.go	math.Abs(v) >= 1000 {	math.Abs(v) > 1000 {	./internal/report/	unit	-run ^TestChartNumbers$
 internal/report/chart.go	math.Abs(v) >= 1000 {	math.Abs(v) >= 1e9 {	./internal/report/	unit	-run ^TestChartNumbers$
+internal/report/chart.go	if named[b.Group] {	if false {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	if named[b.Group] {	if true {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	if named[b.Group] {	if crowded[b.Group] {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	y = bandsHeight - 8	y = 10	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	pos(2), pos(bottom - y)	pos(2), pos(bottom)	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	text("date", bottom+38, today)	f.text("date", min(c.x(t)+20, chartWidth-textWidth(today)/2-4), bottom+38, today)	./internal/report/	unit	-run ^TestChartClock$

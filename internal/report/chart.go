@@ -101,8 +101,8 @@ func runChart(r *run.Result) *chart {
 	return c
 }
 
-// runBands is the parts of a run in time order, and the steps' pauses and bursts. A part whose start or
-// end isn't in run.json isn't one.
+// runBands is the parts of a run in time order, and the steps' pauses and bursts. A part needs a start in
+// run.json, and an end or, in catch-up, the time it ended.
 func runBands(r *run.Result) (bands, events []band) {
 	add := func(name string, from, to time.Time, shaded bool) {
 		if !from.IsZero() && to.After(from) {
@@ -525,12 +525,17 @@ func draw(c *chart) figure {
 			crowded[b.Group] = true
 		}
 	}
+	named := map[string]bool{} // the names that are drawn
 	for i, b := range c.Bands {
 		left, width := c.x(b.From), c.x(b.To)-c.x(b.From)
 		if b.Shaded && width > 0 {
 			f.Boxes = append(f.Boxes, box{"shade", pos(left), pos(0), pos(width), pos(bottom)})
 			if i > 0 && c.Bands[i-1].Shaded && left-c.x(c.Bands[i-1].To) < 2 { // or the two look like one
-				f.Boxes = append(f.Boxes, box{"split", pos(left - 1), pos(0), pos(2), pos(bottom)})
+				y := 0.0
+				if named[b.Group] { // the group's name can stand over this border: the gap starts below it
+					y = bandsHeight - 8
+				}
+				f.Boxes = append(f.Boxes, box{"split", pos(left - 1), pos(y), pos(2), pos(bottom - y)})
 			}
 		}
 		name := b.Name
@@ -546,6 +551,7 @@ func draw(c *chart) figure {
 		}
 		if fits(name, width) {
 			f.text("band", left+width/2, 14, name)
+			named[name] = true
 		}
 	}
 	for _, e := range c.Events { // at least 2 px, or a second of a long run isn't to be seen

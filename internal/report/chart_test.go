@@ -515,8 +515,10 @@ func TestChartClock(t *testing.T) {
 		days, below := d.texts("date")
 		dates := make([]string, len(marks))
 		for i, day := range days {
-			// At the right end a long date is pulled further in than its mark, by less than half of itself.
-			at := slices.IndexFunc(places, func(p point) bool { return math.Abs(p.T-below[i].T) < textWidth(day)/2 })
+			// At the right end a long date is pulled further in than its mark, so that it ends in the drawing.
+			at := slices.IndexFunc(places, func(p point) bool {
+				return math.Abs(min(p.T, chartWidth-textWidth(day)/2-4)-below[i].T) < 0.02
+			})
 			if at < 0 || below[i].V <= places[at].V {
 				t.Fatalf("%s: the date %q at %v is below no mark: %v", c.name, day, below[i], places)
 			}
@@ -701,10 +703,32 @@ func TestChartBands(t *testing.T) {
 	} else if middle := (shades[4].T + shades[6].T + shades[6].V) / 2; math.Abs(places[4].T-middle) > 0.02 {
 		t.Errorf("catch-up's name is at %g, the middle of its three parts is %g", places[4].T, middle)
 	}
+	// In a real run a gap between two of its parts can be where its name stands. So those gaps start below
+	// the names, and the one to broker loss at the top.
+	gapsFrom := func(d drawn) (tops []float64) {
+		bottom := d.at(d.svg.classed("shade")[0], "y", "height")
+		for _, n := range d.svg.classed("split") {
+			gap := d.at(n, "y", "height")
+			if tops = append(tops, gap.T); gap.T+gap.V != bottom.T+bottom.V {
+				t.Errorf("a gap between two parts goes from %g to %g, the parts end at %g", gap.T, gap.T+gap.V, bottom.T+bottom.V)
+			}
+		}
+		return tops
+	}
+	central := timedSample()
+	central.CatchUp.Rejoined = t0.Add(1449 * 100 * time.Millisecond)
+	d = drawnIn(t, central, "over-time")
+	says, places = d.texts("band")
+	if border := d.boxes("split")[1].T + 1; says[4] != "catch-up" || math.Abs(border-places[4].T) > 1 {
+		t.Fatalf("setup: %q is at %v, want catch-up over the border at %g", says[4], places[4], border)
+	}
+	if tops := gapsFrom(d); len(tops) != 3 || tops[0] < places[4].V+4 || tops[0] > bandsHeight || tops[1] != tops[0] || tops[2] != 0 {
+		t.Errorf("the gaps after steady, the stopped consumer and clearing start at %v, want the first two below the names, which are at %g, and the last at 0", tops, places[4].V)
+	}
 
 	// Catch-up alone, 65 s of it: each part has room for its name. With 5 s of a stopped consumer one of
 	// them has not, and then none of the three is named.
-	alone := func(rejoined int) []string {
+	alone := func(rejoined int) (names []string, tops []float64) {
 		r := timedSample()
 		r.KeepUp, r.BrokerLoss = nil, nil
 		r.CatchUp.Rejoined = t0.Add(time.Duration(rejoined) * 100 * time.Millisecond)
@@ -712,14 +736,19 @@ func TestChartBands(t *testing.T) {
 			at := p.Unix - float64(t0.Unix())
 			return at < 112 || at > 178
 		})
-		names, _ := drawnIn(t, r, "over-time").texts("band")
-		return names
+		d := drawnIn(t, r, "over-time")
+		names, _ = d.texts("band")
+		return names, gapsFrom(d)
 	}
-	if got, want := alone(1574), []string{"steady", "consumer stopped", "clearing"}; !slices.Equal(got, want) {
+	got, tops := alone(1574)
+	if want := []string{"steady", "consumer stopped", "clearing"}; !slices.Equal(got, want) {
 		t.Errorf("a long catch-up alone has the names %q, want %q", got, want)
 	}
-	if got, want := alone(1324), []string{"catch-up"}; !slices.Equal(got, want) {
-		t.Errorf("a catch-up with 5 s of a stopped consumer has the names %q, want %q", got, want)
+	if !slices.Equal(tops, []float64{0, 0}) {
+		t.Errorf("between parts with their own names the gaps start at %v, want both at 0", tops)
+	}
+	if got, _ := alone(1324); !slices.Equal(got, []string{"catch-up"}) {
+		t.Errorf("a catch-up with 5 s of a stopped consumer has the names %q, want catch-up alone", got)
 	}
 
 	// An hour after all that: no part has room for a name, and catch-up as a whole has none either. A
@@ -729,6 +758,9 @@ func TestChartBands(t *testing.T) {
 	long := drawnIn(t, hour, "over-time")
 	if got, _ := long.texts("band"); len(got) != 0 {
 		t.Errorf("in an hour's drawing the names are %q, want none", got)
+	}
+	if tops := gapsFrom(long); !slices.Equal(tops, []float64{0, 0, 0}) {
+		t.Errorf("without a name for catch-up the gaps start at %v, want all three at 0", tops)
 	}
 	var widths []float64
 	for _, b := range long.boxes("event") {
