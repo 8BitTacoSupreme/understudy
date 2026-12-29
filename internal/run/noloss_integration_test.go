@@ -138,7 +138,7 @@ thresholds:
 	route, now := e.replay.approved.Routes()[0], time.Now()
 	s.prod.Send(ctx, recs[1], route, now, 0)
 	s.prod.Send(ctx, recs[0], route, now, 0)
-	n := e.noLoss(ctx, s)
+	n := e.noLoss(ctx, s, noLossCover{})
 	want := "❌ No-loss failed: 0 lost, 0 duplicate or foreign, 1 out of order (2 checked)."
 	if n.Status != "fail" || n.Verdict != want || n.Acked != 2 || n.Read != 2 || !n.Drained {
 		t.Errorf("no-loss = %+v; want a drained fail with 2 acked and read, verdict %q\n%s", n, want, out.String())
@@ -179,7 +179,7 @@ func TestLiveNoLossCountsWhatRetentionDeletedAsExpired(t *testing.T) {
 	if res, err := adm.DeleteRecords(ctx, del); err != nil || res.Error() != nil {
 		t.Fatalf("delete records below offset 2: %v %v", err, res.Error())
 	}
-	n := e.noLoss(ctx, s)
+	n := e.noLoss(ctx, s, noLossCover{})
 	if n.Status != "inconclusive" || n.Acked != 3 || n.Expired != 2 || n.Unread != 1 || n.Lost != 0 || n.Drained {
 		t.Errorf("no-loss = %+v; want inconclusive, 3 acked: 2 expired, 1 unread, none lost, not drained\n%s", n, out.String())
 	}

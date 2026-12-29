@@ -56,7 +56,7 @@ func TestJudgeNoLoss(t *testing.T) {
 			"⚠️ No-loss: 2 of 6 acked records were not read back within 30s of the end; retention deleted 3 of 6 acked records before the observer read them." + tail + " (6 acked)."},
 		{"nothing acked", ok(replay.Ledger{}), "inconclusive", "⚠️ No-loss: nothing was acked, so nothing was checked."},
 	} {
-		n := newNoLoss(c.in.l, c.in.failed, 9, 30*time.Second, c.in.drained, c.in.flushed)
+		n := newNoLoss(c.in.l, c.in.failed, 9, 30*time.Second, c.in.drained, c.in.flushed, noLossCover{})
 		if n.Status != c.status || n.Verdict != c.want {
 			t.Errorf("%s: %s %q; want %s %q", c.name, n.Status, n.Verdict, c.status, c.want)
 		}
@@ -64,6 +64,65 @@ func TestJudgeNoLoss(t *testing.T) {
 			n.FailedSends != c.in.failed || n.PastStepEnd != 9 {
 			t.Errorf("%s: counts %+v from ledger %+v", c.name, n, l)
 		}
+	}
+}
+
+// Without a ladder no-loss's line says how little it checked: 1x traffic only, and how much of it
+// was acked after the broker left. With none of it from then it can't pass, and its reason says
+// which it was: broker-loss ran and nothing was acked after the leave, or it didn't run. A fail
+// stays a fail. Failed sends are named beside the count, as broker-loss counts them too. After a
+// ladder the line says what it always did, whatever broker-loss did.
+func TestNoLossWithoutALadder(t *testing.T) {
+	const (
+		pass      = "✅ No records lost, duplicated or out of order within a partition "
+		fail      = "❌ No-loss failed: 3 lost, 0 duplicate or foreign, 0 out of order "
+		noAcks    = "⚠️ No-loss: no record was acked after broker 12 left. No record was found lost or out of order "
+		unchecked = "⚠️ No-loss: no broker loss was checked. No record was found lost or out of order "
+		after     = " at 1× traffic only, 240 of them after broker 12 left"
+		none      = " at 1× traffic only, none of them after broker 12 left"
+		notRun    = " at 1× traffic only; broker-loss didn't run"
+	)
+	event := func(status string, acked int64) *BrokerLoss {
+		return &BrokerLoss{Status: status, LeftBroker: ptr(12), Sends: BrokerLossSends{Acked: acked}}
+	}
+	ran, quiet, skipped := event("pass", 240), event("inconclusive", 0), &BrokerLoss{Status: "not run"}
+	clean, lost := replay.Ledger{Matched: 1200}, replay.Ledger{Matched: 1200, Lost: 3}
+	ladder := &KeepUp{}
+	for _, c := range []struct {
+		name         string
+		keepUp       *KeepUp
+		bl           *BrokerLoss
+		l            replay.Ledger
+		failed       int64
+		status, want string
+	}{
+		{"ran", nil, ran, clean, 0, "pass", pass + "(1200 checked" + after + ")."},
+		{"ran, sends failed", nil, ran, clean, 50, "pass", pass + "(1200 checked" + after + "; 50 failed sends aren't counted)."},
+		{"ran, one send failed", nil, ran, clean, 1, "pass", pass + "(1200 checked" + after + "; 1 failed send isn't counted)."},
+		{"ran, records lost", nil, ran, lost, 0, "fail", fail + "(1203 checked" + after + ")."},
+		{"nothing acked after the leave", nil, quiet, clean, 0, "inconclusive", noAcks + "(1200 acked" + none + ")."},
+		{"nothing acked after the leave, sends failed", nil, quiet, clean, 50, "inconclusive", noAcks + "(1200 acked" + none + "; 50 failed sends aren't counted)."},
+		{"nothing acked after the leave, records lost", nil, quiet, lost, 0, "fail", fail + "(1203 checked" + none + ")."},
+		{"not run", nil, skipped, clean, 0, "inconclusive", unchecked + "(1200 acked" + notRun + ")."},
+		{"not run, records lost", nil, skipped, lost, 0, "fail", fail + "(1203 checked" + notRun + ")."},
+		// Declined at the prompt with a broker out: acks were counted after it left all the same.
+		{"not run, with a broker out", nil, event("not run", 240), clean, 0, "inconclusive", unchecked + "(1200 acked" + notRun + ")."},
+		{"not run, records unread", nil, skipped, replay.Ledger{Matched: 1200, Unread: 5}, 0, "inconclusive",
+			"⚠️ No-loss: no broker loss was checked; 5 of 1205 acked records were not read back within 30s of the end. No record was found lost or out of order (1205 acked" + notRun + ")."},
+		{"not run, nothing sent", nil, skipped, replay.Ledger{}, 0, "inconclusive", "⚠️ No-loss: nothing was acked, so nothing was checked."},
+
+		{"a ladder", ladder, ran, clean, 0, "pass", pass + "(1200 checked)."},
+		{"a ladder, sends failed", ladder, ran, clean, 50, "pass", pass + "(1200 checked)."},
+		{"a ladder, nothing acked after the leave", ladder, quiet, clean, 0, "pass", pass + "(1200 checked)."},
+		{"a ladder, not run", ladder, skipped, clean, 0, "pass", pass + "(1200 checked)."},
+		{"a ladder, broker-loss off", ladder, nil, clean, 0, "pass", pass + "(1200 checked)."},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			n := newNoLoss(c.l, c.failed, 0, 30*time.Second, true, true, noLossCovers(&Result{KeepUp: c.keepUp, BrokerLoss: c.bl}))
+			if n.Status != c.status || n.Verdict != c.want {
+				t.Errorf("%s: %s\nwant %s: %s", n.Status, n.Verdict, c.status, c.want)
+			}
+		})
 	}
 }
 

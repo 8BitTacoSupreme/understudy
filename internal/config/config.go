@@ -1070,14 +1070,15 @@ func CheckTestNames(names []string) error {
 	return nil
 }
 
-// WithTests turns on the named tests and the rest off, whatever the file says. Catch-up and
-// no-loss turn keep-up on: they need its ladder. The flags are part of the test identity, so
-// it changes with them. names have passed CheckTestNames.
+// WithTests turns on the named tests and the rest off, whatever the file says. Catch-up turns
+// keep-up on: it needs its ladder. So does no-loss, except with broker-loss in mirror mode, whose
+// 1x step gives it traffic to check. The flags are part of the test identity, so it changes with
+// them. names have passed CheckTestNames.
 func (c *Config) WithTests(names []string) {
 	on := func(name string) *bool { b := slices.Contains(names, name); return &b }
 	t := &c.Tests
 	t.KeepUp.Enabled, t.CatchUp.Enabled, t.NoLoss.Enabled, t.BrokerLoss.Enabled = on("keep-up"), on("catch-up"), on("no-loss"), on("broker-loss")
-	if *t.CatchUp.Enabled || *t.NoLoss.Enabled {
+	if *t.CatchUp.Enabled || *t.NoLoss.Enabled && !(*t.BrokerLoss.Enabled && c.Source.Mode == "mirror") {
 		*t.KeepUp.Enabled = true
 	}
 }
@@ -1111,13 +1112,17 @@ func (c *Config) Unsupported() []string {
 		add("flink: not built yet")
 	}
 	if !*c.Tests.KeepUp.Enabled {
-		alone := *c.Tests.BrokerLoss.Enabled && !*c.Tests.CatchUp.Enabled && !*c.Tests.NoLoss.Enabled
+		noLadder := *c.Tests.BrokerLoss.Enabled && !*c.Tests.CatchUp.Enabled // no-loss or not
+		wayOut := "name keep-up too, or, with no test named, set enabled: true"
 		switch {
-		case alone && c.Source.Mode == "mirror": // broker-loss checks the cluster at 1x itself
-		case alone && c.Source.Mode == "shadow":
-			add("tests.keepUp: disabled, and in shadow mode broker-loss needs its ladder: name keep-up too, or, with no test named, set enabled: true")
+		case noLadder && c.Source.Mode == "mirror": // broker-loss checks the cluster at 1x itself
+		case noLadder && c.Source.Mode == "shadow":
+			add("tests.keepUp: disabled, and in shadow mode broker-loss needs its ladder: %s", wayOut)
 		default:
-			add("tests.keepUp: disabled, and only broker-loss runs without its ladder, alone and in mirror mode (no-loss counts what it sends; catch-up builds its backlog at its highest passing multiple)")
+			if c.Source.Mode == "mirror" { // only a file's flags get here: WithTests turns keep-up on
+				wayOut = "set enabled: true, or turn catch-up off (it is on by default) and broker-loss on"
+			}
+			add("tests.keepUp: disabled, and its ladder can be left out only in mirror mode, for broker-loss by itself or with no-loss (no-loss by itself has no traffic to check; catch-up builds its backlog at the ladder's highest passing multiple): %s", wayOut)
 		}
 	}
 	if c.replays() && *c.Tests.CatchUp.Enabled && *c.Target.Consumers.Members == 0 {

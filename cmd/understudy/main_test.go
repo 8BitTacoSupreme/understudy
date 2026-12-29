@@ -822,10 +822,16 @@ func labWindow(t *testing.T) {
 
 // How a run ends sets its exit code and what stderr says; the results folder is written
 // either way. A run that failed after preflight (its session, or observe's lag sampler,
-// didn't open) returns no error, so only its status can say it measured nothing. Broker-loss
-// that didn't run measured nothing when it was the only test: with a ladder there is a result.
+// didn't open) returns no error, so only its status can say it measured nothing. Without a ladder
+// the question is what a broker loss does: broker-loss that didn't run left it open, and so did
+// no-loss, when it was on and didn't pass. With a ladder there is a result either way.
 func TestRunExitCodes(t *testing.T) {
 	brokerLoss := func(status string) *zrun.BrokerLoss { return &zrun.BrokerLoss{Status: status, Verdict: "v"} }
+	pair := func(brokerLossStatus, noLossStatus string) zrun.Result {
+		return zrun.Result{Status: "complete", BrokerLoss: brokerLoss(brokerLossStatus), NoLoss: &zrun.NoLoss{Status: noLossStatus, Verdict: "v"}}
+	}
+	ladder := pair("pass", "inconclusive")
+	ladder.KeepUp = &zrun.KeepUp{Verdict: "k"}
 	for _, c := range []struct {
 		name string
 		r    zrun.Result
@@ -840,6 +846,13 @@ func TestRunExitCodes(t *testing.T) {
 		{"broker-loss alone, failed", zrun.Result{Status: "complete", BrokerLoss: brokerLoss("fail")}, 0, ""},
 		{"broker-loss after a ladder, not run", zrun.Result{Status: "complete", KeepUp: &zrun.KeepUp{Verdict: "k"}, BrokerLoss: brokerLoss("not run")}, 0, ""},
 		{"broker-loss alone, not run for a signal", zrun.Result{Status: "aborted", BrokerLoss: brokerLoss("not run")}, 3, ""},
+		{"no ladder, not run, no-loss inconclusive", pair("not run", "inconclusive"), 1, ""},
+		{"no ladder, pass, no-loss inconclusive", pair("pass", "inconclusive"), 1, ""},
+		{"no ladder, pass, no-loss fail", pair("pass", "fail"), 1, ""},
+		{"no ladder, pass, no-loss pass", pair("pass", "pass"), 0, ""},
+		{"no ladder, fail, no-loss pass", pair("fail", "pass"), 0, ""},
+		{"after a ladder, no-loss inconclusive", ladder, 0, ""},
+		{"observe mode", zrun.Result{Status: "complete"}, 0, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -874,6 +887,9 @@ func TestRunTakesTestNames(t *testing.T) {
 		{"broker-loss -c " + file, "broker-loss", "broker-loss"},
 		{"-c " + file + " broker-loss", "broker-loss", "broker-loss"},
 		{"no-loss -c " + file + " broker-loss --cluster laptop-docker keep-up", "no-loss broker-loss keep-up", "keep-up broker-loss no-loss"},
+		// Without a ladder, with and without the confirmation.
+		{"broker-loss no-loss -c " + file, "broker-loss no-loss", "broker-loss no-loss"},
+		{"broker-loss no-loss --confirm broker-loss -c " + file, "broker-loss no-loss", "broker-loss no-loss"},
 		{"catch-up catch-up --config=" + file, "catch-up catch-up", "keep-up catch-up"},
 		// --confirm takes the word after it, so this names broker-loss once.
 		{"--confirm broker-loss broker-loss -c " + file, "broker-loss", "broker-loss"},
@@ -930,7 +946,7 @@ func TestRunRefusesAnUnknownTest(t *testing.T) {
 func TestRunHelpSaysWhatNamingATestDoes(t *testing.T) {
 	var out, errOut bytes.Buffer
 	code := run([]string{"run", "-h"}, &out, &errOut)
-	want := runUsage + "Naming tests (keep-up, catch-up, no-loss, broker-loss) runs only those, whatever the file enables; catch-up and no-loss bring keep-up with them.\n" +
+	want := runUsage + "Naming tests (keep-up, catch-up, no-loss, broker-loss) runs only those, whatever the file enables. Catch-up and no-loss bring keep-up with them. The exception, in mirror mode, is broker-loss and no-loss named together, without catch-up: no-loss then checks only broker-loss's 1× traffic. Name keep-up too to get the ladder.\n" +
 		"  -c string\n"
 	if code != 2 || out.Len() != 0 || !strings.HasPrefix(errOut.String(), want) || !strings.Contains(errOut.String(), "\n  -confirm string\n") {
 		t.Errorf("run -h: exit %d, stdout %q, stderr\n%s\nwant 2, nothing, -confirm, and it to start with\n%s", code, out.String(), errOut.String(), want)
@@ -1021,11 +1037,11 @@ func TestValidatePrintsEachEventInStepTime(t *testing.T) {
 }
 
 // With keep-up off there is no ladder, and validate prints nothing about the events at each
-// multiple. It says "broker-loss alone" in the ladder's place only for a file that runs that:
-// broker-loss the only test on, in mirror mode. With no test named, run refuses any other with
-// keep-up off, and validate says only that it is off. Catch-up and no-loss are on when the file
-// leaves them out.
-func TestValidateSaysWhenBrokerLossRunsAlone(t *testing.T) {
+// multiple. It names the tests in the ladder's place only for a file that runs without one:
+// broker-loss, with or without no-loss, in mirror mode. With no test named, run refuses any other
+// with keep-up off, and validate says only that it is off. Catch-up and no-loss are on when the
+// file leaves them out.
+func TestValidateSaysWhatRunsWithoutALadder(t *testing.T) {
 	labWindow(t)
 	b, err := os.ReadFile("../../lab/m2-keepup.yaml")
 	if err != nil {
@@ -1046,11 +1062,14 @@ func TestValidateSaysWhenBrokerLossRunsAlone(t *testing.T) {
 		plan                       string
 		events, code               int
 	}{
-		{"broker-loss alone", "mirror", "false", noCatchUp + noNoLoss + brokerLoss, "broker-loss alone at 1×, after 1 min warmup", 0, 0},
+		{"broker-loss by itself", "mirror", "false", noCatchUp + noNoLoss + brokerLoss, "broker-loss at 1×, after 1 min warmup", 0, 0},
 		{"keep-up and broker-loss", "mirror", "true", noCatchUp + noNoLoss + brokerLoss, ladder, 1, 0},
 		{"every test off", "mirror", "false", noCatchUp + noNoLoss, "keep-up off", 0, 1},
 		{"keep-up off, catch-up left out", "mirror", "false", noNoLoss + brokerLoss, "keep-up off", 0, 1},
-		{"keep-up off, no-loss left out", "mirror", "false", noCatchUp + brokerLoss, "keep-up off", 0, 1},
+		{"the pair, no-loss left out", "mirror", "false", noCatchUp + brokerLoss, "broker-loss and no-loss at 1×, after 1 min warmup", 0, 0},
+		{"the pair", "mirror", "false", noCatchUp + "  noLoss:\n    enabled: true\n" + brokerLoss, "broker-loss and no-loss at 1×, after 1 min warmup", 0, 0},
+		{"no-loss by itself", "mirror", "false", noCatchUp, "keep-up off", 0, 1},
+		{"the pair in shadow mode", "shadow", "false", noCatchUp + brokerLoss, "keep-up off", 0, 1},
 		{"broker-loss alone in shadow mode", "shadow", "false", noCatchUp + noNoLoss + brokerLoss, "keep-up off", 0, 1},
 		{"broker-loss alone in observe mode", "observe", "false", noCatchUp + noNoLoss + brokerLoss, "keep-up off", 0, 1},
 	} {

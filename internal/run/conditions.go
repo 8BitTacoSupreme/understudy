@@ -115,8 +115,8 @@ func keepUpStep(ctx context.Context, rp stepper, sh shape, st *Step, m float64, 
 	return err
 }
 
-// sessionWindow is the window the session's replayer holds: catch-up, broker-loss and
-// no-loss's drain replay it plain and looped, whatever source.conditions.loop says (R1).
+// sessionWindow is the window the session's replayer holds: catch-up and broker-loss replay it
+// plain and looped, whatever source.conditions.loop says (R1).
 func sessionWindow(from, to time.Time) replay.Schedule {
 	return replay.Schedule{From: from, Length: to.Sub(from), Loop: true}
 }

@@ -178,7 +178,7 @@ internal/run/brokerloss.go	if w.recovered() || w.overLimit(last) {	if false || w
 internal/run/brokerloss.go	\t\tendStep()\n	\t\t_ = endStep\n	./internal/run/	integration	-run TestLab3BrokerLossNotRunWithoutALeave$
 internal/run/engine.go	if mirror && *e.cfg.Tests.BrokerLoss.Enabled {	if false {	./internal/run/	integration	-run TestLab3BrokerLossRefusedWithoutTerminalOrFlag$
 internal/run/engine.go	if st == "fail" {	if false {	./internal/run/	integration	-run TestLab3BrokerLossRefusedWithoutTerminalOrFlag$
-internal/run/engine.go	PreflightOnly: e.o.PreflightOnly	PreflightOnly: false	./internal/run/	integration	-run TestLab3PreflightAloneSaysARunAsks$
+internal/run/brokerloss.go	PreflightOnly: e.o.PreflightOnly	PreflightOnly: false	./internal/run/	integration	-run TestLab3PreflightAloneSaysARunAsks$
 internal/run/replaymode.go	if m.brokerLoss() {	if false {	./internal/run/	integration	-run TestLab3BrokerLossNotRunWithoutALeave$
 internal/run/replaymode.go	m.brokerLossStopped = e.brokerLoss(ctx, s)	e.brokerLoss(ctx, s)	./internal/run/	integration	-run TestLab3SignalDuringBrokerLossAbortsTheRun$
 internal/run/replaymode.go	r.Notes = append(r.Notes, m.notes(r.BrokerLoss)...)	// no broker note	./internal/run/	integration	-run TestLab3BrokerLossBrokerNeverReturns$

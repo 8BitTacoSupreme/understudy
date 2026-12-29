@@ -446,9 +446,7 @@ func TestBrokerLossCheck(t *testing.T) {
 			c.Bootstrap = []string{"pkc-ab12.us-east-1.aws.confluent.cloud:9092"}
 		}), "warn", []string{"a run won't do broker-loss: the target is Confluent Cloud"}},
 		{"one broker", with(func(c *brokerLossPre) { c.Brokers = []int32{11} }), "warn", []string{"a run won't do broker-loss: the cluster has one broker"}},
-		{"one broker, alone", with(func(c *brokerLossPre) { c.Brokers, c.Alone = []int32{11}, true }), "fail",
-			[]string{"broker-loss is the only test on, and a run can't do it: the cluster has one broker"}},
-		{"three brokers, alone", with(func(c *brokerLossPre) { c.Alone = true }), "pass", nil},
+		{"three brokers, without a ladder", with(func(c *brokerLossPre) { c.NoLadder, c.NoLoss = true, true }), "pass", nil},
 		{"no terminal, no flag", with(func(c *brokerLossPre) { c.Terminal = false }), "fail",
 			[]string{"there is no terminal to ask on: pass --confirm broker-loss to confirm the event ahead, or, on a run, leave broker-loss out (don't name it, or set enabled: false)"}},
 		{"broker not listed", with(func(c *brokerLossPre) { c.Broker = b(14) }), "fail",
@@ -491,6 +489,24 @@ func TestBrokerLossCheck(t *testing.T) {
 			if !strings.Contains(d, h) {
 				t.Errorf("%s: detail %q lacks %q", tc.name, d, h)
 			}
+		}
+	}
+	// On one broker: a warning beside a ladder, and a refusal without one, which says how to
+	// check no-loss there only when no-loss is on.
+	const without = "keep-up is off, so only broker-loss would send traffic, and a run can't do it: the cluster has one broker"
+	const warned = "a run won't do broker-loss: the cluster has one broker"
+	for _, c := range []struct {
+		noLadder, noLoss bool
+		status, detail   string
+	}{
+		{true, false, "fail", without},
+		{true, true, "fail", without + "; to check no-loss there, on a run, name it without broker-loss: keep-up's ladder comes with it"},
+		{false, false, "warn", warned},
+		{false, true, "warn", warned},
+	} {
+		one := with(func(p *brokerLossPre) { p.Brokers, p.NoLadder, p.NoLoss = []int32{11}, c.noLadder, c.noLoss })
+		if st, d := brokerLossCheck(one); st != c.status || d != c.detail {
+			t.Errorf("one broker, no ladder %v, no-loss %v: %q %q; want %q %q", c.noLadder, c.noLoss, st, d, c.status, c.detail)
 		}
 	}
 	if st, d := brokerLossCheck(with(func(c *brokerLossPre) { c.Flag = true })); st != "pass" || !strings.Contains(d, "--confirm broker-loss given") {

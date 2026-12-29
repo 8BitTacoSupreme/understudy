@@ -1,5 +1,7 @@
 # `understudy run [test…]` (M6 slice 6.3)
 
+Amended 2026-12-28 (`2026-12-28-broker-loss-no-loss-design.md`): in `mirror` mode, broker-loss with no-loss runs without the ladder too. That changes D2, D4 and a non-goal here.
+
 ## Intent
 
 The README promises `understudy run [test…]`: "Runs all tests, or the ones named". Today any name is a usage error. An operator wants to run one test without editing the config, above all a broker restart without first sitting through a keep-up ladder.

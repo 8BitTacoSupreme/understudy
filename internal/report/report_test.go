@@ -559,7 +559,7 @@ func TestMarkdownBrokerLossAlone(t *testing.T) {
 	}
 }
 
-// A measured broker-loss alone says under Gaps what any run does: which scrapes failed, or that
+// A measured run without a ladder says under Gaps what any run does: which scrapes failed, or that
 // none did.
 func TestMarkdownBrokerLossAloneMeasuredGaps(t *testing.T) {
 	r := fixture(t, "mirror, broker-loss alone")
@@ -576,7 +576,7 @@ func TestMarkdownBrokerLossAloneMeasuredGaps(t *testing.T) {
 	}
 }
 
-// A broker-loss alone that ended before its baseline minute was measured has a zero window:
+// A run without a ladder that ended before its baseline minute was measured has a zero window:
 // the report describes none.
 func TestMarkdownBrokerLossAloneUnmeasured(t *testing.T) {
 	r := fixture(t, "mirror, broker-loss alone")
@@ -601,20 +601,47 @@ func TestMarkdownBrokerLossAloneUnmeasured(t *testing.T) {
 	}
 }
 
-// The broker-loss note says that no-loss runs through the leader imbalance only when no-loss was on.
+// The broker-loss note says that no-loss runs through the leader imbalance only when no-loss was on,
+// after a ladder. Without one no-loss ends right after the event, before the leadership is back.
 func TestMarkdownBrokerLossNoLossClause(t *testing.T) {
 	for _, c := range []struct {
-		named []string
-		end   string
+		named  []string
+		ladder bool
+		end    string
 	}{
-		{[]string{"broker-loss", "no-loss"}, " (leader.imbalance.check.interval.seconds, 300 s by default), and no-loss runs through that.\n"},
-		{[]string{"keep-up", "broker-loss"}, " (leader.imbalance.check.interval.seconds, 300 s by default).\n"},
+		{[]string{"keep-up", "broker-loss", "no-loss"}, true, " (leader.imbalance.check.interval.seconds, 300 s by default), and no-loss runs through that.\n"},
+		{[]string{"keep-up", "broker-loss"}, true, " (leader.imbalance.check.interval.seconds, 300 s by default).\n"},
+		{[]string{"broker-loss", "no-loss"}, false, " (leader.imbalance.check.interval.seconds, 300 s by default).\n"},
 	} {
 		r := keepUpSample()
 		r.Config.WithTests(c.named)
+		if !c.ladder {
+			*r.Config.Tests.KeepUp.Enabled, r.KeepUp = false, nil
+		}
 		r.BrokerLoss = brokerLossSample()
 		if md := Markdown(r); !strings.Contains(md, c.end) {
 			t.Errorf("%q named: report.md's broker-loss note doesn't end %q:\n%s", c.named, c.end, clip(md))
+		}
+	}
+}
+
+// Broker-loss and no-loss without a ladder: no-loss's verdict, with what it covered, is at the top,
+// there is no keep-up section, and the Reproduce line names the two tests.
+func TestMarkdownBrokerLossAndNoLoss(t *testing.T) {
+	r := fixture(t, "mirror, broker-loss and no-loss")
+	md := Markdown(r)
+	for _, want := range []string{
+		"## Verdict\n\n```\n" + r.BrokerLoss.Verdict + "\n" +
+			"✅ No records lost, duplicated or out of order within a partition (25000 checked at 1× traffic only, 990 of them after broker 2 left; 4 failed sends aren't counted).\n```\n",
+		"\nReproduce: `understudy run broker-loss no-loss -c lab/u.yaml --cluster g`. ",
+	} {
+		if n := strings.Count(md, want); n != 1 {
+			t.Errorf("report.md holds %q %d times, want once:\n%s", want, n, clip(md))
+		}
+	}
+	for _, not := range []string{"## Keep-up", "no-loss runs through that"} {
+		if strings.Contains(md, not) {
+			t.Errorf("report.md of a run without a ladder says %q", not)
 		}
 	}
 }

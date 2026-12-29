@@ -192,7 +192,9 @@ func (s *session) close(r *Result) {
 	s.stopObserver()
 	s.owg.Wait()
 
-	if r.KeepUp == nil { // no step swept: baselineHealth did last, up to a whole broker-loss ago
+	// No step swept, and no-loss didn't count: baselineHealth swept last, if it did at all, up to a
+	// whole broker-loss ago.
+	if r.KeepUp == nil && r.NoLoss == nil {
 		stepSweep(s.j, false)
 	}
 	r.Replay.Foreign, r.Replay.Missed = s.j.Totals()

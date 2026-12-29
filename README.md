@@ -21,7 +21,7 @@ Understudy is a single binary that replays or observes your real production traf
 
 **Any data, any traffic conditions, any platform, one verdict.**
 
-Understudy is built to work wherever your Kafka and Flink clusters live: IBM Z and LinuxONE, on-prem VMs or bare metal, Kubernetes and OpenShift, or any public cloud. It needs to reach the cluster over the network, and to read the target's broker metrics from a Prometheus endpoint that serves the names Understudy's own JMX exporter rules file produces (see [Metrics](#metrics)). **Confluent Cloud can't be tested yet**, and neither can any other target without such an endpoint: `validate` and `run` refuse a run whose target has no Prometheus endpoint, and with other metric names no keep-up step can pass, so catch-up and broker-loss don't run, and preflight refuses `understudy run broker-loss`. A separate source cluster needs no metrics endpoint, because only the target's broker metrics are read, so a run can replay from Confluent Cloud or MSK. Of the managed services, `broker-loss` recognises only Confluent Cloud, by a bootstrap host that ends in `.confluent.cloud`: a run skips it there, and preflight refuses a run of it alone. On any other it still asks you to restart a broker, so decline it there, or leave it out of the run: don't name it, and don't enable it in the file. Understudy itself runs on Linux (amd64, arm64, **s390x**) and macOS. No JVM, no Kubernetes, nothing else to install.
+Understudy is built to work wherever your Kafka and Flink clusters live: IBM Z and LinuxONE, on-prem VMs or bare metal, Kubernetes and OpenShift, or any public cloud. It needs to reach the cluster over the network, and to read the target's broker metrics from a Prometheus endpoint that serves the names Understudy's own JMX exporter rules file produces (see [Metrics](#metrics)). **Confluent Cloud can't be tested yet**, and neither can any other target without such an endpoint: `validate` and `run` refuse a run whose target has no Prometheus endpoint, and with other metric names no keep-up step can pass, so catch-up and broker-loss don't run, and in mirror mode preflight refuses `understudy run broker-loss` and `understudy run broker-loss no-loss`. A separate source cluster needs no metrics endpoint, because only the target's broker metrics are read, so a run can replay from Confluent Cloud or MSK. Of the managed services, `broker-loss` recognises only Confluent Cloud, by a bootstrap host that ends in `.confluent.cloud`: a run skips it there, and preflight refuses a run of it without keep-up. On any other it still asks you to restart a broker, so decline it there, or leave it out of the run: don't name it, and don't enable it in the file. Understudy itself runs on Linux (amd64, arm64, **s390x**) and macOS. No JVM, no Kubernetes, nothing else to install.
 
 ![Understudy architecture](docs/architecture.png)
 
@@ -54,7 +54,7 @@ Records pass through as opaque bytes. **Payloads are never written to disk, logs
 
 ## Shadow mode
 
-`source.mode: shadow` needs `source.cluster` (the live cluster) and each topic's `replayAs`, and takes no `source.window`. It runs the same four tests as mirror mode, on records as they arrive, but not broker-loss alone: there it needs keep-up.
+`source.mode: shadow` needs `source.cluster` (the live cluster) and each topic's `replayAs`, and takes no `source.window`. It runs the same four tests as mirror mode, on records as they arrive, but broker-loss always needs keep-up there.
 
 - **Read-only, from the end.** Each keep-up step, and each replay that catch-up and broker-loss make, starts at the source partitions' current end offsets, with no consumer group, no commits and no seek back. It reads uncommitted, as mirror mode does, so a transactional source's aborted records are replayed too.
 - **Multiples are copies.** At M× each record is sent M times. At a fractional multiple each record gets the whole part, and a share of the records one more (0.5× sends about half of them). The share is picked by a fixed draw over topic, partition and offset, not by the jitter seed. No-loss checks every copy, and checks order within each copy (per target partition, source partition and copy).
@@ -107,7 +107,7 @@ curl -LO https://github.com/8BitTacoSupreme/understudy/releases/latest/download/
 sha256sum -c --ignore-missing SHA256SUMS   # macOS: shasum -a 256 -c --ignore-missing SHA256SUMS
 chmod +x understudy-linux-s390x && mv understudy-linux-s390x /usr/local/bin/understudy
 
-# 2. Let the wizard find your clusters and topics, then write understudy.yaml
+# 2. Answer the wizard's questions: it finds your topics and their peak, and writes understudy.yaml
 #    (v0.5.0 doesn't have init yet: until the next release, build it from source with make build, which writes bin/understudy, or start from a file in lab/)
 understudy init
 
@@ -129,7 +129,7 @@ Prefer no TUI? `understudy run --headless` will do the same for scripts and CI. 
 - Understudy **never writes to the source cluster**.
 - If the target is marked production, the run stops and asks you to type the cluster's key to confirm. Clusters are production unless their config says `production: false`. Scripts and CI pass `--confirm-target <key>` instead.
 - A shadow tail has a fetch cap of its own (`source.quotaPercent`), which limits how fast it catches up after falling behind, and with `clusters.<key>.rack` set it can fetch from followers (see [Shadow mode](#shadow-mode)). Multiples don't raise what it reads: the copies are made as they're sent. The cap is Understudy's, not a broker quota; to have the brokers enforce a limit too, an operator can add a client quota for the `understudy-replay-reader` client ID.
-- `broker-loss` asks you once per run, before its one event, and Understudy restarts nothing: you restart the broker. `run --confirm broker-loss` gives that answer ahead, with no prompt, for runs without a terminal. It is refused when broker-loss isn't one of the run's tests: name broker-loss too, or, with no test named, enable it in the file. In `mirror` mode, broker-loss named alone has no keep-up ladder before it. It replays at 1× for keep-up's warmup plus a minute, and asks for the restart only if the cluster passed keep-up's checks in that minute.
+- `broker-loss` asks you once per run, before its one event, and Understudy restarts nothing: you restart the broker. `run --confirm broker-loss` gives that answer ahead, with no prompt, for runs without a terminal. It is refused when broker-loss isn't one of the run's tests: name broker-loss too, or, with no test named, enable it in the file. In `mirror` mode, broker-loss named alone or with no-loss has no keep-up ladder before it. Understudy then replays at 1× until broker-loss is over. After keep-up's warmup plus a minute it asks for the restart, but only if the cluster passed keep-up's checks in that minute. No-loss then checks only this 1× traffic, and passes only if records were acked after the broker left. Its verdict line gives both counts. Name keep-up too to check the ladder's traffic.
 
 ## What you get
 
@@ -160,7 +160,7 @@ Every run writes `results/<timestamp>-<name>-<cluster>/`:
 - **Replace your brokers' exporter rules with Understudy's.** The exporter rereads its rules file when it changes, so no restart, but dashboards built on your current metric names will break. The two rule sets can't be merged: jmx_exporter uses the first rule that matches each metric.
 - **Run a second exporter with Understudy's rules on another port.** As a second javaagent this needs a broker restart, so plan it as a change. As the standalone exporter pointed at the broker's remote JMX port, if it's already open, it needs no restart.
 
-Once its checks pass, `understudy preflight` lists every broker metric it found and every one it couldn't, before the run starts. Missing metrics don't fail a run (the one exception, broker-loss on its own, is below): the report marks those panels empty and says why. But keep-up judges every broker's request-handler idle, under-replicated partitions and ISR shrinks, so a step with any of them unknown is inconclusive at best, and catch-up runs only after a keep-up step at 1× or above passed. So does broker-loss, unless it is the only test: then preflight refuses the run when an exporter lacks one of those three, and says which.
+Once its checks pass, `understudy preflight` lists every broker metric it found and every one it couldn't, before the run starts. Missing metrics don't fail a run (the one exception, broker-loss without keep-up, is below): the report marks those panels empty and says why. But keep-up judges every broker's request-handler idle, under-replicated partitions and ISR shrinks, so a step with any of them unknown is inconclusive at best, and catch-up runs only after a keep-up step at 1× or above passed. So does broker-loss, unless keep-up is off: then preflight refuses the run when an exporter lacks one of those three, and says which.
 
 Reading your existing exporter setup as-is is on the roadmap: built-in mappings for common rules files, a custom mapping file, and Jolokia, which reads JMX MBeans directly and needs no mapping.
 
@@ -177,7 +177,7 @@ Before you start `init`, have the paths of your CA and client certificate files 
 | `understudy init` | Asks about your cluster, topics and endpoints, finds the topics' busiest 20 minutes, and writes a commented `understudy.yaml` for `mirror` mode on one cluster. Exits 1 if it writes no file, or while something it found is left to do before a run can pass (read-only) |
 | `understudy validate` | Checks the config file without connecting: prints its test hash and lists anything it asks for that this build can't run |
 | `understudy preflight` | Checks connectivity, ACLs, disk, retention, quotas and safety; warns when a broker client quota applies to Understudy's producer or observer, since it would cap a step's rate by policy (read-only) |
-| `understudy run [test…]` | Runs the tests the file enables (broker-loss is off unless the file turns it on), or only the ones named: `keep-up`, `catch-up`, `no-loss`, `broker-loss`. Catch-up and no-loss bring keep-up with them |
+| `understudy run [test…]` | Runs the tests the file enables (broker-loss is off unless the file turns it on), or only the ones named: `keep-up`, `catch-up`, `no-loss`, `broker-loss`. Catch-up and no-loss bring keep-up with them, except no-loss named with broker-loss in mirror mode |
 | `understudy rerun results/<run>/` | Repeats a past run exactly, here or against another cluster |
 | `understudy report <dir>` | Rebuilds the report from a results folder |
 | `understudy version` | Prints the version, VCS revision, Go version and platform |

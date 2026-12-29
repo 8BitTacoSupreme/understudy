@@ -38,7 +38,8 @@ const (
 type brokerLossPre struct {
 	Terminal, Flag bool
 	PreflightOnly  bool // a preflight alone never prompts: it reports what a run would do
-	Alone          bool // keep-up is off, so broker-loss is all the run does
+	NoLadder       bool // keep-up is off: only broker-loss would send traffic
+	NoLoss         bool // no-loss is on
 	Broker         *int32
 	Brokers        []int32 // preflight's broker list
 	Bootstrap      []string
@@ -46,13 +47,24 @@ type brokerLossPre struct {
 	Tunings        []kadmin.Tuning // min.insync.replicas per topic
 }
 
+// newBrokerLossPre is what preflight knows of a target with these brokers and replayAs topics.
+func (e *engine) newBrokerLossPre(brokers []int32, topics []kadmin.Topic) brokerLossPre {
+	return brokerLossPre{Terminal: e.o.Prompt != nil, Flag: e.o.ConfirmBrokerLoss, PreflightOnly: e.o.PreflightOnly,
+		NoLadder: !e.cfg.KeepUpOn(), NoLoss: *e.cfg.Tests.NoLoss.Enabled, Broker: e.brokerLossBroker(),
+		Brokers: brokers, Bootstrap: e.cluster.Brokers, Topics: topics, Tunings: e.r.Tunings}
+}
+
 // brokerLossCheck is preflight's broker-loss check: the first outcome that applies. A run
-// that won't do broker-loss has nothing to confirm, so its warn comes before the fails. When
-// broker-loss is all the run does, that is a fail too: nothing would run.
+// that won't do broker-loss has nothing to confirm, so its warn comes before the fails. Without
+// a ladder that is a fail too: nothing would be sent.
 func brokerLossCheck(c brokerLossPre) (status, detail string) {
 	if r := brokerLossTargetReason(c.Bootstrap, len(c.Brokers)); r != "" {
-		if c.Alone {
-			return "fail", "broker-loss is the only test on, and a run can't do it: " + r
+		if c.NoLadder {
+			d := "keep-up is off, so only broker-loss would send traffic, and a run can't do it: " + r
+			if c.NoLoss {
+				d += "; to check no-loss there, on a run, name it without broker-loss: keep-up's ladder comes with it"
+			}
+			return "fail", d
 		}
 		return "warn", "a run won't do broker-loss: " + r
 	}
@@ -427,11 +439,11 @@ func (e *engine) newBrokerLoss() (*BrokerLoss, brokerLossFacts) {
 		P99ThresholdMs: f.P99Ms, PollIntervalMs: int(brokerLossPoll.Milliseconds())}, f
 }
 
-// brokerLoss runs broker-loss on the run's session, after keep-up's ladder or alone, and fills
-// e.r.BrokerLoss: a 1x baseline, checked when there was no ladder (baselineHealth), the operator's
-// confirmation, the wait for a broker to leave, the event to full ISR or the limit, and a tail,
-// all on one 1x step; then the verdict. stopped is true when a signal came before it was over: it
-// may have ended only the wait for the step's sends, and then a not-run verdict keeps its reason.
+// brokerLoss runs broker-loss on the run's session, after keep-up's ladder or without one, and
+// fills e.r.BrokerLoss: a 1x baseline, checked when there was no ladder (baselineHealth), the
+// operator's confirmation, the wait for a broker to leave, the event to full ISR or the limit, and a
+// tail, all on one 1x step; then the verdict. stopped is true when a signal came before it was over:
+// it may have ended only the wait for the step's sends, and then a not-run verdict keeps its reason.
 func (e *engine) brokerLoss(ctx context.Context, s *session) (stopped bool) {
 	r := e.r
 	bl, f := e.newBrokerLoss()
@@ -572,7 +584,7 @@ func (e *engine) baselineHealth(ctx context.Context, s *session, step chan error
 	if ctx.Err() != nil { // it ends the step too, which would read as a replay error
 		return ""
 	}
-	stepSweep(s.j, false)
+	stepSweep(s.j, *e.cfg.Tests.NoLoss.Enabled)
 	st := Step{Multiple: 1, Started: started.UTC(), WindowStart: end.Add(-e.baseline()).UTC(), WindowEnd: end.UTC()}
 	e.analyzeStep(&st, s.sc.ticks(), s.obs.Seconds(), s.stats, s.group)
 	e.r.measured(st)
@@ -582,12 +594,12 @@ func (e *engine) baselineHealth(ctx context.Context, s *session, step chan error
 	return notHealthy(v)
 }
 
-// clusterWhole is the last check before broker-loss alone asks for a restart, or waits for one that
-// was confirmed ahead: the last scrape the baseline was judged by is seconds old by then, and with a
-// broker out already a restart takes a second one down. It reads polls until a good one, which has
-// to be of a whole cluster (notWhole) and is then the watch's first. If it isn't, or none comes
-// within maxPollGap, it returns false with f.NotRun, which it logs at once, as stuck sends can hold
-// the verdict back; also when mayAsk says that broker-loss is over.
+// clusterWhole is the last check before broker-loss, without a ladder, asks for a restart, or waits
+// for one that was confirmed ahead: the last scrape the baseline was judged by is seconds old by
+// then, and with a broker out already a restart takes a second one down. It reads polls until a good
+// one, which has to be of a whole cluster (notWhole) and is then the watch's first. If it isn't, or
+// none comes within maxPollGap, it returns false with f.NotRun, which it logs at once, as stuck sends
+// can hold the verdict back; also when mayAsk says that broker-loss is over.
 func (e *engine) clusterWhole(ctx context.Context, step chan error, polls <-chan brokerPoll, f *brokerLossFacts, w *watch) bool {
 	for began := time.Now(); ; {
 		var p brokerPoll

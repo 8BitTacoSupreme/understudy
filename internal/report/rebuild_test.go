@@ -111,6 +111,17 @@ func goldenFixtures() []struct {
 	alone.Config.WithTests([]string{"broker-loss"})
 	alone.Consumer, alone.BrokerLoss = group(), brokerLossSample()
 
+	// Broker-loss and no-loss: no keep-up either, and no-loss says what little it checked.
+	pair := sample()
+	ku = keepUpSample()
+	pair.Config, pair.Replay = ku.Config, ku.Replay
+	off, on := false, true
+	tests := &pair.Config.Tests
+	tests.KeepUp.Enabled, tests.CatchUp.Enabled, tests.BrokerLoss.Enabled, tests.NoLoss.Enabled = &off, &off, &on, &on
+	pair.Consumer, pair.BrokerLoss = group(), brokerLossSample()
+	pair.NoLoss = &run.NoLoss{Status: "pass", Acked: 25000, Read: 25000, FailedSends: 4, Drained: true,
+		Verdict: "✅ No records lost, duplicated or out of order within a partition (25000 checked at 1× traffic only, 990 of them after broker 2 left; 4 failed sends aren't counted)."}
+
 	return []struct {
 		name string
 		r    *run.Result
@@ -129,6 +140,7 @@ func goldenFixtures() []struct {
 		{"observe odd values", odd},
 		{"mirror rerun", mirrorRerun},
 		{"mirror, broker-loss alone", alone},
+		{"mirror, broker-loss and no-loss", pair},
 	}
 }
 
@@ -387,8 +399,8 @@ func slug(name string) string {
 func TestRebuildsSchema12FoldersByteForByte(t *testing.T) {
 	var want []string
 	for _, fx := range goldenFixtures() {
-		// Schema 12 has no rerun_of, and 6.1's build couldn't run broker-loss alone.
-		if fx.name != "mirror rerun" && fx.name != "mirror, broker-loss alone" {
+		// Schema 12 has no rerun_of, and 6.1's build couldn't run broker-loss without a ladder.
+		if fx.name != "mirror rerun" && fx.name != "mirror, broker-loss alone" && fx.name != "mirror, broker-loss and no-loss" {
 			want = append(want, filepath.Join("testdata", "schema-12", slug(fx.name)))
 		}
 	}

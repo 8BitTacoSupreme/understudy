@@ -1,5 +1,7 @@
 # `understudy init` (M6 slice 6.4)
 
+Amended 2026-12-28 (`2026-12-28-broker-loss-no-loss-design.md`, D9): the maintainer answered D10's two wording questions, on README:110 and on the first line of `examples/understudy.yaml`.
+
 ## Intent
 
 The README promises a wizard: "`understudy init` writes the config for you". Today the first step of the quick start is to copy a lab file and edit it. The user is a Kafka platform engineer with a cluster of thousands of topics, TLS and SASL, ACLs that hide part of it, and often only a jump host. README:32 says what they know: "If you know your batch windows and month-end peaks, you know enough."
