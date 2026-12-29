@@ -22,5 +22,18 @@ internal/report/markdown.go	pct(w.CPUIOWait), w.Release, w.OS})	pct(w.CPUIOWait)
 internal/report/markdown.go	defaults included, is in %s."	defaults included, is in `%s`."	./internal/report/	unit	-run ^TestSharedCellsArePlain$
 # A keep-up without a verdict prints no empty bold line.
 internal/report/markdown.go	if verdict := r.KeepUp.Verdict; verdict != "" {	if verdict := r.KeepUp.Verdict; true {	./internal/report/	unit	-run ^TestMarkdownWithoutAKeepUpVerdict$
+# A "|" in a value adds no cell to its row: each place where Markdown names the cells to escape.
+internal/report/markdown.go	mdTable(p, tuningsTable(r), everyCell)	mdTable(p, tuningsTable(r), nil)	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
+internal/report/markdown.go	mdTable(p, joinStep(brokersTable(r)), lastCell)	mdTable(p, joinStep(brokersTable(r)), nil)	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
+internal/report/markdown.go	return col != 1 })	return col == 2 })	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
+internal/report/markdown.go	return col == len(row)-3 }	return false }	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
+internal/report/markdown.go	mdTable(p, t, func(_ []string, col int) bool { return col == 1 })	mdTable(p, t, nil)	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
+internal/report/markdown.go	return col == 1 && strings.HasPrefix(row[1], "confirmed (") }	return false }	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
+internal/report/markdown.go	valueOf("Status", "E2E p99"	valueOf("E2E p99"	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
+internal/report/markdown.go	valueOf("Status", "E2E p99", "Sends	valueOf("Status", "Sends	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
+internal/report/markdown.go	"E2E p99", "Sends in the event", "Host")	"E2E p99", "Host")	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
+internal/report/markdown.go	"Sends in the event", "Host")	"Sends in the event")	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
+internal/report/markdown.go	mdTable(p, t, lastCell)	mdTable(p, t, nil)	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
+internal/report/markdown.go	valueOf("E2E clock", "Cross-check: observer vs broker bytes")	valueOf("E2E clock")	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
 # A failed scrape is listed though no window was measured.
 internal/report/markdown.go	if gaps := gapRows(r); len(gaps) > 0 {	if gaps := gapRows(r); len(gaps) > 0 && !unmeasured(r) {	./internal/report/	unit	-run ^TestMarkdownWithoutAWindow$

@@ -10,7 +10,9 @@ import (
 
 	"github.com/8BitTacoSupreme/understudy/internal/clock"
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
+	"github.com/8BitTacoSupreme/understudy/internal/kadmin"
 	"github.com/8BitTacoSupreme/understudy/internal/run"
+	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
 
 // goldenOut writes b as name into $UNDERSTUDY_GOLDEN_OUT, when that is set: a person reads it and
@@ -98,6 +100,66 @@ func TestMarkdownWithoutAKeepUpVerdict(t *testing.T) {
 	}
 	if found != len(want) {
 		t.Fatalf("found %d of the %d fixtures", found, len(want))
+	}
+}
+
+// A value with a "|" adds no cell to its row: a broker's sasl.kerberos.principal.to.local.rules can be
+// "RULE:[1:$1](app|batch)". Markdown names the cells to escape by column or by the row's label, away
+// from where they are made, so here every one of them that holds text from outside has a "|".
+func TestMarkdownEscapesBarsInTables(t *testing.T) {
+	var planted []string
+	bar := func(name string) string {
+		planted = append(planted, name+"|x")
+		return name + "|x"
+	}
+	why := func(name string) window.Value { return window.Value{Why: bar(name)} }
+	group := func(name string) []run.ObservedGroup {
+		return []run.ObservedGroup{{Group: bar(name), LagGrowthPerMin: ok(1), LagLast: ok(2)}}
+	}
+
+	one := sample()
+	one.Reconcile.Detail, one.E2E.Clock.Detail = bar("cross-check"), bar("clock")
+	one.Config.Target.ObserveGroups, one.ObservedGroups = []string{"g"}, group("the window's group")
+	one.Preflight.Checks = []run.Check{{Name: bar("check"), Status: "pass", Detail: bar("check's detail")}}
+	one.Brokers[0].Window.JVM = bar("JVM")
+	one.Nodes = []run.EndpointNode{{Window: window.Node{OS: bar("OS")}}}
+	one.Preflight.Isolation.Detail = bar("isolation") // a row of the hardware table
+	one.Tunings = []kadmin.Tuning{{Scope: bar("scope"), Resource: bar("resource"), Key: bar("key"), Value: bar("value"), Source: bar("source")}}
+
+	ladder := keepUpSample()
+	ladder.KeepUp.Steps[1].Verdict.Reasons = []string{bar("reason")}
+	ladder.Config.Target.ObserveGroups, ladder.KeepUp.Steps[0].ObservedGroups = []string{"g"}, group("a step's group")
+	cu := catchUpSample()
+	cu.Status, cu.ObservedGroups = bar("catch-up"), group("the drain's group")
+	cu.BacklogRecords, cu.BaselineLag, cu.DrainSeconds = why("backlog"), why("baseline lag"), why("drain")
+	cu.ThrottledMs, cu.Host.Load1 = why("throttled"), why("catch-up's host")
+	bl := brokerLossSample()
+	bl.ConfirmedBy, bl.Status, bl.Sends.FirstError = bar("confirmed by"), bar("broker loss"), bar("first error")
+	bl.BaselineP99Ms, bl.PeakP99Ms, bl.Host.Load1 = why("baseline p99"), why("peak p99"), why("broker loss's host")
+	ladder.CatchUp, ladder.BrokerLoss = cu, bl
+
+	bars := func(line string) int { return strings.Count(strings.ReplaceAll(line, `\|`, ""), "|") }
+	var rows strings.Builder
+	for _, r := range []*run.Result{one, ladder} {
+		head := ""
+		for _, line := range strings.Split(Markdown(r), "\n") {
+			if !strings.HasPrefix(line, "|") {
+				head = ""
+				continue
+			}
+			if head == "" {
+				head = line
+			}
+			if got, want := bars(line), bars(head); got != want {
+				t.Errorf("a row has %d bars, its header %d:\n%s\n%s", got, want, head, line)
+			}
+			rows.WriteString(line + "\n")
+		}
+	}
+	for _, v := range planted {
+		if want := strings.ReplaceAll(v, "|", `\|`); !strings.Contains(rows.String(), want) {
+			t.Errorf("no row of report.md has %s", want)
+		}
 	}
 }
 
