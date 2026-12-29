@@ -822,10 +822,16 @@ func labWindow(t *testing.T) {
 
 // How a run ends sets its exit code and what stderr says; the results folder is written
 // either way. A run that failed after preflight (its session, or observe's lag sampler,
-// didn't open) returns no error, so only its status can say it measured nothing. Broker-loss
-// that didn't run measured nothing when it was the only test: with a ladder there is a result.
+// didn't open) returns no error, so only its status can say it measured nothing. Without a ladder
+// the question is what a broker loss does: broker-loss that didn't run left it open, and so did
+// no-loss, when it was on and didn't pass. With a ladder there is a result either way.
 func TestRunExitCodes(t *testing.T) {
 	brokerLoss := func(status string) *zrun.BrokerLoss { return &zrun.BrokerLoss{Status: status, Verdict: "v"} }
+	pair := func(brokerLossStatus, noLossStatus string) zrun.Result {
+		return zrun.Result{Status: "complete", BrokerLoss: brokerLoss(brokerLossStatus), NoLoss: &zrun.NoLoss{Status: noLossStatus, Verdict: "v"}}
+	}
+	ladder := pair("pass", "inconclusive")
+	ladder.KeepUp = &zrun.KeepUp{Verdict: "k"}
 	for _, c := range []struct {
 		name string
 		r    zrun.Result
@@ -840,6 +846,13 @@ func TestRunExitCodes(t *testing.T) {
 		{"broker-loss alone, failed", zrun.Result{Status: "complete", BrokerLoss: brokerLoss("fail")}, 0, ""},
 		{"broker-loss after a ladder, not run", zrun.Result{Status: "complete", KeepUp: &zrun.KeepUp{Verdict: "k"}, BrokerLoss: brokerLoss("not run")}, 0, ""},
 		{"broker-loss alone, not run for a signal", zrun.Result{Status: "aborted", BrokerLoss: brokerLoss("not run")}, 3, ""},
+		{"no ladder, not run, no-loss inconclusive", pair("not run", "inconclusive"), 1, ""},
+		{"no ladder, pass, no-loss inconclusive", pair("pass", "inconclusive"), 1, ""},
+		{"no ladder, pass, no-loss fail", pair("pass", "fail"), 1, ""},
+		{"no ladder, pass, no-loss pass", pair("pass", "pass"), 0, ""},
+		{"no ladder, fail, no-loss pass", pair("fail", "pass"), 0, ""},
+		{"after a ladder, no-loss inconclusive", ladder, 0, ""},
+		{"observe mode", zrun.Result{Status: "complete"}, 0, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := t.TempDir()

@@ -272,8 +272,8 @@ func TestKeepUpStepCalls(t *testing.T) {
 }
 
 // U14: keep-up's steps are the only shaped calls. Every StepWith call is in keepUpStep, and
-// keepUpStep is called once, from keepUp: catch-up, broker-loss and no-loss's drain call Step or
-// StepUntil, which take no conditions.
+// keepUpStep is called once, from keepUp: catch-up and broker-loss call Step or StepUntil, which
+// take no conditions.
 func TestConditionsReachOnlyKeepUpSteps(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {
@@ -326,8 +326,8 @@ func TestConditionsReachOnlyKeepUpSteps(t *testing.T) {
 	}
 }
 
-// U14: catch-up, broker-loss and no-loss's drain replay the session's window, which loops
-// and carries no conditions. sessionWindow takes no config, so a config's loop: false can't
+// U14: catch-up and broker-loss replay the session's window, which loops and carries no
+// conditions. sessionWindow takes no config, so a config's loop: false can't
 // reach it: the window below is one's.
 func TestSessionWindowAlwaysLoops(t *testing.T) {
 	cfg := conditionsConfig(t, "\n    loop: false", "[1, 2]")

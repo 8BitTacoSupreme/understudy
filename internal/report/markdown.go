@@ -682,8 +682,8 @@ func brokerLossMarkdown(p func(string, ...any), r *run.Result) {
 		reads += " " + every
 	}
 	noLoss := ", and no-loss runs through that"
-	if on := r.Config.Tests.NoLoss.Enabled; on != nil && !*on {
-		noLoss = "" // it didn't run
+	if on := r.Config.Tests.NoLoss.Enabled; on != nil && !*on || r.KeepUp == nil {
+		noLoss = "" // it didn't run, or, without a ladder, the load ended soon after the event
 	}
 	who := "Understudy restarted nothing: the operator did, and Understudy watched."
 	leadership := " Leadership stays off the restarted broker until the cluster's preferred-leader election runs (leader.imbalance.check.interval.seconds, 300 s by default)" + noLoss + "."

@@ -83,10 +83,37 @@ func (e *engine) checkTargetStill(ctx context.Context, adm *kadm.Client) error {
 	return nil
 }
 
+// noLossCover is what no-loss's verdict says of the traffic it counted. The zero value is a run
+// with a ladder: nothing more to say.
+type noLossCover struct {
+	clause  string // follows the verdict's count
+	noEvent bool   // nothing was acked around a broker loss, so no-loss can't pass
+}
+
+// noLossCovers is what no-loss counts in r, once broker-loss is over. Without a ladder only
+// broker-loss sent anything, at 1x, and one that wasn't "not run" has a broker that left: a signal
+// before the leave keeps no-loss from running.
+func noLossCovers(r *Result) noLossCover {
+	bl := r.BrokerLoss
+	switch {
+	case r.KeepUp != nil:
+		return noLossCover{}
+	case bl.Status == "not run": // first: a broker may have left all the same
+		return noLossCover{clause: " at 1× traffic only; broker-loss didn't run", noEvent: true}
+	case bl.Sends.Acked == 0:
+		return noLossCover{clause: fmt.Sprintf(" at 1× traffic only, none of them after broker %d left", *bl.LeftBroker), noEvent: true}
+	}
+	return noLossCover{clause: fmt.Sprintf(" at 1× traffic only, %d of them after broker %d left", bl.Sends.Acked, *bl.LeftBroker)}
+}
+
+// countNoLoss is engine.noLoss: a test replaces it to run mirror without a producer.
+var countNoLoss = (*engine).noLoss
+
 // noLoss runs at the end of the tests: it waits for every buffered record's ack, reads the
 // replayAs high watermarks, gives the observer up to noLossDrain to read up to them and to
 // every acked offset, expires what retention deleted unread, and counts the joiner's ledger.
-func (e *engine) noLoss(ctx context.Context, s *session) *NoLoss {
+// It sends nothing. c is what the tests before it sent.
+func (e *engine) noLoss(ctx context.Context, s *session, c noLossCover) *NoLoss {
 	fctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	ferr := s.prod.Flush(fctx)
 	cancel()
@@ -115,7 +142,7 @@ func (e *engine) noLoss(ctx context.Context, s *session) *NoLoss {
 	}
 	s.j.Expire(logStart)
 	s.j.Sweep(time.Now(), 0)
-	n := newNoLoss(s.j.Ledger(), s.stats.Failed(), s.prod.PastStepEnd(), noLossDrain, drained, ferr == nil)
+	n := newNoLoss(s.j.Ledger(), s.stats.Failed(), s.prod.PastStepEnd(), noLossDrain, drained, ferr == nil, c)
 	n.HighWatermarks, n.Drained, n.DrainSeconds = hwm, drained, took.Seconds()
 	e.logf("no-loss: %s", n.Verdict)
 	return n
@@ -123,8 +150,9 @@ func (e *engine) noLoss(ctx context.Context, s *session) *NoLoss {
 
 // newNoLoss counts the ledger and judges it. failed is the run's failed sends, bound how
 // long the drain waited, drained whether the observer reached every partition's end within
-// it, and flushed whether every buffered record's ack came back before the count.
-func newNoLoss(l replay.Ledger, failed, pastEnd int64, bound time.Duration, drained, flushed bool) *NoLoss {
+// it, flushed whether every buffered record's ack came back before the count, and c what the
+// ledger covers.
+func newNoLoss(l replay.Ledger, failed, pastEnd int64, bound time.Duration, drained, flushed bool, c noLossCover) *NoLoss {
 	n := &NoLoss{Acked: l.Matched + l.Lost + l.Unread + l.Expired, Read: l.Matched, Lost: l.Lost, Unread: l.Unread,
 		Expired: l.Expired, Foreign: l.Foreign, OutOfOrder: l.OutOfOrder, FailedSends: failed, PastStepEnd: pastEnd}
 	// A read with no ack is a duplicate or another writer's record only when every send's
@@ -137,7 +165,13 @@ func newNoLoss(l replay.Ledger, failed, pastEnd int64, bound time.Duration, drai
 	if failed > 0 {
 		unknown = append(unknown, fmt.Sprintf("%d sends failed", failed))
 	}
+	if c.clause != "" && failed > 0 {
+		c.clause += fmt.Sprintf("; %d failed sends aren't counted", failed)
+	}
 	var why []string
+	if c.noEvent {
+		why = append(why, "no broker loss was checked")
+	}
 	if n.Foreign > 0 && len(unknown) > 0 {
 		why = append(why, fmt.Sprintf("%d read with no ack may be Understudy's own record (%s)", n.Foreign, strings.Join(unknown, ", ")))
 	}
@@ -155,16 +189,16 @@ func newNoLoss(l replay.Ledger, failed, pastEnd int64, bound time.Duration, drai
 	switch {
 	case n.Lost > 0 || n.Foreign > 0 && len(unknown) == 0 || n.OutOfOrder > 0:
 		n.Status = "fail"
-		n.Verdict = fmt.Sprintf("❌ No-loss failed: %d lost, %d duplicate or foreign, %d out of order (%d checked).",
-			n.Lost, n.Foreign, n.OutOfOrder, n.Acked)
+		n.Verdict = fmt.Sprintf("❌ No-loss failed: %d lost, %d duplicate or foreign, %d out of order (%d checked%s).",
+			n.Lost, n.Foreign, n.OutOfOrder, n.Acked, c.clause)
 	case n.Acked == 0:
 		n.Status, n.Verdict = "inconclusive", "⚠️ No-loss: nothing was acked, so nothing was checked."
 	case len(why) > 0:
 		n.Status = "inconclusive"
-		n.Verdict = fmt.Sprintf("⚠️ No-loss: %s. No record was found lost or out of order (%d acked).", strings.Join(why, "; "), n.Acked)
+		n.Verdict = fmt.Sprintf("⚠️ No-loss: %s. No record was found lost or out of order (%d acked%s).", strings.Join(why, "; "), n.Acked, c.clause)
 	default:
 		n.Status = "pass"
-		n.Verdict = fmt.Sprintf("✅ No records lost, duplicated or out of order within a partition (%d checked).", n.Acked)
+		n.Verdict = fmt.Sprintf("✅ No records lost, duplicated or out of order within a partition (%d checked%s).", n.Acked, c.clause)
 	}
 	return n
 }

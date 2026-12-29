@@ -572,7 +572,7 @@ func (e *engine) baselineHealth(ctx context.Context, s *session, step chan error
 	if ctx.Err() != nil { // it ends the step too, which would read as a replay error
 		return ""
 	}
-	stepSweep(s.j, false)
+	stepSweep(s.j, *e.cfg.Tests.NoLoss.Enabled)
 	st := Step{Multiple: 1, Started: started.UTC(), WindowStart: end.Add(-e.baseline()).UTC(), WindowEnd: end.UTC()}
 	e.analyzeStep(&st, s.sc.ticks(), s.obs.Seconds(), s.stats, s.group)
 	e.r.measured(st)

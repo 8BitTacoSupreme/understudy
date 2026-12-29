@@ -37,6 +37,30 @@ func aloneEngine(out io.Writer, o Options) *engine {
 		conn: []kgo.Opt{kgo.SeedBrokers("127.0.0.1:1")}}
 }
 
+// pairEngine is aloneEngine with no-loss on too. Its no-loss needs counts: the real one needs a
+// producer, and so a broker.
+func pairEngine(out io.Writer, o Options) *engine {
+	e := aloneEngine(out, o)
+	off, on := false, true
+	t := &e.cfg.Tests
+	t.KeepUp.Enabled, t.CatchUp.Enabled, t.BrokerLoss.Enabled, t.NoLoss.Enabled = &off, &off, &on, &on
+	return e
+}
+
+// counts makes mirror's no-loss return what count does, until the test ends.
+func counts(t *testing.T, count func(*engine, *session, noLossCover) *NoLoss) {
+	old := countNoLoss
+	t.Cleanup(func() { countNoLoss = old })
+	countNoLoss = func(e *engine, _ context.Context, s *session, c noLossCover) *NoLoss { return count(e, s, c) }
+}
+
+// ackedAt has st count n records acked in at's second, the way a Producer does: a real one needs a
+// broker.
+func ackedAt(st *replay.Stats, at time.Time, n int64) {
+	secs := reflect.ValueOf(st).Elem().FieldByName("secs")
+	(*(*map[int64]*replay.SendSecond)(secs.Addr().UnsafePointer()))[at.Unix()] = &replay.SendSecond{Unix: at.Unix(), Acked: n}
+}
+
 // opens makes mirror run on what open returns, until the test ends.
 func opens(t *testing.T, open func(*engine, context.Context) (*session, error)) {
 	old := openSession
@@ -150,7 +174,7 @@ func TestBrokerLossAloneChecksTheClusterBeforeItAsks(t *testing.T) {
 				if asked := strings.Contains(out.String(), asks); asked != c.asked {
 					t.Errorf("the operator was asked: %v, want %v:\n%s", asked, c.asked, out.String())
 				}
-				notes := []string{brokerLossAloneNote, totalTimeNote}
+				notes := []string{noLadderNote, totalTimeNote}
 				if c.took < checked {
 					notes = notes[1:]
 				}
@@ -360,6 +384,69 @@ func TestBrokerLossAloneThroughARestart(t *testing.T) {
 				}
 				if at := bl.LeftAt.Sub(start); at != leave {
 					t.Errorf("broker 12 left at %v, want %v", at, leave)
+				}
+			})
+		})
+	}
+}
+
+// No-loss after a broker-loss without a ladder, through mirror: it counts once, when broker-loss is
+// over, and is told what there was to count. It counts after a broker-loss that didn't run too, as
+// 1x traffic was sent, and not after a signal. Broker 12 leaves at 4 min 5.2 s and is back 20 s
+// later, 240 records are acked at 4 min 10 s, and the signal comes then.
+func TestMirrorRunsNoLossAfterBrokerLoss(t *testing.T) {
+	const acks = 4*time.Minute + 10*time.Second
+	for _, c := range []struct {
+		name   string
+		judged StepVerdict // the baseline's
+		signal time.Duration
+		status string        // the run's
+		covers []noLossCover // what each call was told
+	}{
+		{"broker-loss ran", StepVerdict{Status: "pass"}, 0, "complete",
+			[]noLossCover{{clause: " at 1× traffic only, 240 of them after broker 12 left"}}},
+		{"broker-loss not run", StepVerdict{Status: "fail", Reasons: []string{"no"}}, 0, "complete",
+			[]noLossCover{{clause: " at 1× traffic only; broker-loss didn't run", noEvent: true}}},
+		{"a signal in broker-loss", StepVerdict{Status: "pass"}, acks, "aborted", nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			judges(t, c.judged)
+			clusterShows(t, func(d time.Duration) brokerPoll {
+				if d >= time.Second && d < 21*time.Second {
+					return poll(0, no12, short12...)
+				}
+				return poll(0, all3, fullISR...)
+			})
+			var stop chan struct{}
+			opens(t, func(e *engine, ctx context.Context) (*session, error) {
+				s := reader(ctx, e, 0, stop)
+				ackedAt(s.stats, time.Now().Add(acks), 240)
+				return s, nil
+			})
+			var covers []noLossCover
+			var counted *NoLoss // the last call's
+			counts(t, func(e *engine, _ *session, cover noLossCover) *NoLoss {
+				if bl := e.r.BrokerLoss; bl == nil || bl.Status == "" || bl.EndedAt.IsZero() {
+					t.Errorf("no-loss counts with broker-loss at %+v; want it over", bl)
+				}
+				covers, counted = append(covers, cover), &NoLoss{Status: "pass"}
+				return counted
+			})
+			synctest.Test(t, func(t *testing.T) {
+				stop = make(chan struct{})
+				defer close(stop)
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				if c.signal > 0 {
+					time.AfterFunc(c.signal, cancel)
+				}
+				e := pairEngine(io.Discard, Options{ConfirmBrokerLoss: true})
+				e.mirror(ctx)
+				if !slices.Equal(covers, c.covers) {
+					t.Errorf("no-loss counts, each told %+v; want %+v", covers, c.covers)
+				}
+				if r := e.r; r.Status != c.status || r.NoLoss != counted {
+					t.Errorf("status %q, no-loss %+v; want %q, %+v", r.Status, r.NoLoss, c.status, counted)
 				}
 			})
 		})
@@ -625,7 +712,7 @@ func TestBrokerLossAloneMeasuresItsBaselineMinute(t *testing.T) {
 		if r.Reconcile.Detail == "" {
 			t.Error("no reconciliation on the result")
 		}
-		if want := []string{brokerLossAloneNote, totalTimeNote}; !slices.Equal(r.Notes, want) {
+		if want := []string{noLadderNote, totalTimeNote}; !slices.Equal(r.Notes, want) {
 			t.Errorf("notes %q; want %q", r.Notes, want)
 		}
 		if !slices.ContainsFunc(r.Series, func(p Point) bool { return p.Phase == "broker-loss:baseline" }) {
@@ -636,17 +723,17 @@ func TestBrokerLossAloneMeasuresItsBaselineMinute(t *testing.T) {
 
 // The note is on every run whose baseline was measured, so it can't say that the run asked for the
 // restart. And a run that did shows two p99s of that minute, which the note tells apart.
-func TestBrokerLossAloneNote(t *testing.T) {
-	const starts = "Broker-loss was the only test on, so there was no keep-up ladder: "
-	if !strings.HasPrefix(brokerLossAloneNote, starts) {
-		t.Errorf("the note doesn't start %q: %s", starts, brokerLossAloneNote)
+func TestNoLadderNote(t *testing.T) {
+	const starts = "There was no keep-up ladder: Understudy replayed the window at 1× its recorded rate, from its start and looped, until broker-loss was over. This report's measured window is the minute after the warmup: "
+	if !strings.HasPrefix(noLadderNote, starts) {
+		t.Errorf("the note doesn't start %q: %s", starts, noLadderNote)
 	}
 	for _, want := range []string{
 		"the run asks for the restart only if that minute passes the checks keep-up makes of a step",
 		"Where the Broker loss section has a table, its baseline and peak are the worst single second's p99, so they differ from the whole minute's p99.",
 	} {
-		if !strings.Contains(brokerLossAloneNote, want) {
-			t.Errorf("the note lacks %q: %s", want, brokerLossAloneNote)
+		if !strings.Contains(noLadderNote, want) {
+			t.Errorf("the note lacks %q: %s", want, noLadderNote)
 		}
 	}
 }
@@ -792,21 +879,57 @@ func TestBrokerLossAloneSweepsTheMatcher(t *testing.T) {
 	})
 }
 
-// The sweep as the session closes is for a run with no ladder. After one it would count as
-// foreign, in run.json, what the last step's sweep left.
+// With no-loss on, the baseline's check, at 4 min 4.2 s, evicts nothing. A record acked before the
+// baseline ends and read 61 s later still matches, and so does one read first and acked 61 s later.
+// Evicted, the late halves would count as lost and foreign: a no-loss fail that Understudy caused.
+func TestBaselineSweepKeepsNoLossCount(t *testing.T) {
+	judges(t, StepVerdict{Status: "pass"})
+	clusterShows(t, always(poll(0, all3, fullISR...)))
+	opens(t, func(e *engine, ctx context.Context) (*session, error) {
+		s := loadSession(ctx, e, &loadOnly{})
+		const first = 3*time.Minute + 4*time.Second // over a minute before the check
+		sent := time.Now().Add(first)
+		time.AfterFunc(first, func() {
+			s.j.Acked("t", 0, 0, sent, replay.Source{Topic: "s", Partition: 0})
+			s.j.Read("t", 1, 0, time.Now())
+		})
+		time.AfterFunc(first+61*time.Second, func() {
+			s.j.Read("t", 0, 0, time.Now())
+			s.j.Acked("t", 1, 0, sent, replay.Source{Topic: "s", Partition: 1})
+		})
+		return s, nil
+	})
+	counts(t, func(_ *engine, s *session, c noLossCover) *NoLoss {
+		s.j.Sweep(time.Now(), 0) // as engine.noLoss does
+		return newNoLoss(s.j.Ledger(), 0, 0, noLossDrain, true, true, c)
+	})
+	synctest.Test(t, func(t *testing.T) {
+		e := pairEngine(io.Discard, Options{ConfirmBrokerLoss: true})
+		e.mirror(t.Context())
+		if n := e.r.NoLoss; n.Read != 2 || n.Lost != 0 || n.Foreign != 0 || n.Unread != 0 {
+			t.Errorf("no-loss %+v; want both records read, and none lost, foreign or unread", n)
+		}
+	})
+}
+
+// The sweep as the session closes is for a run with no ladder and no no-loss. After a ladder it
+// would count as foreign, in run.json, what the last step's sweep left; after no-loss has counted,
+// what it left. A no-loss that a signal in broker-loss kept from running leaves the sweep to it.
 func TestSessionCloseSweepsOnlyWithoutALadder(t *testing.T) {
 	for _, c := range []struct {
 		name             string
 		keepUp           *KeepUp
+		noLoss           *NoLoss
 		pending, foreign int
 	}{
-		{"no ladder", nil, 0, 1},
-		{"after a ladder", &KeepUp{}, 1, 0},
+		{"no ladder, no-loss didn't run", nil, nil, 0, 1},
+		{"no ladder, no-loss counted", nil, &NoLoss{}, 1, 0},
+		{"after a ladder", &KeepUp{}, nil, 1, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				e := aloneEngine(io.Discard, Options{})
-				e.r.KeepUp = c.keepUp
+				e.r.KeepUp, e.r.NoLoss = c.keepUp, c.noLoss
 				s := loadSession(t.Context(), e, &loadOnly{})
 				s.j.Read("t", 0, 1, time.Now()) // another writer's
 				time.Sleep(2 * time.Minute)     // past the sweep's one-minute age

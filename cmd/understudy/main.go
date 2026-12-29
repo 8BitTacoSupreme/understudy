@@ -43,9 +43,10 @@ func main() {
 }
 
 // run dispatches a subcommand and returns the process exit code.
-// 0 = success, 1 = failed (bad config, preflight, a failed run, a no-loss fail, broker-loss alone
-// that wasn't run, a refused or failed report or rerun, an init that wrote no file or left something
-// to do), 2 = usage error, 3 = aborted by a signal (a partial report was still written).
+// 0 = success, 1 = failed (bad config, preflight, a failed run, a no-loss fail, without a keep-up
+// ladder also a broker-loss that wasn't run or a no-loss that didn't pass, a refused or failed report
+// or rerun, an init that wrote no file or left something to do), 2 = usage error, 3 = aborted by a
+// signal (a partial report was still written).
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		usage(stderr)
@@ -342,8 +343,8 @@ func launch(o zrun.Options, confirmTarget, confirmTest string, stdout, stderr io
 		return 1
 	case r.NoLoss != nil && r.NoLoss.Status == "fail":
 		return 1 // records were lost, duplicated or reordered
-	case r.KeepUp == nil && r.BrokerLoss != nil && r.BrokerLoss.Status == "not run":
-		return 1 // broker-loss was the only test: nothing was measured
+	case r.KeepUp == nil && r.BrokerLoss != nil && (r.BrokerLoss.Status == "not run" || r.NoLoss != nil && r.NoLoss.Status != "pass"):
+		return 1 // without a ladder the question was what a broker loss does, and it is still open
 	}
 	return 0
 }

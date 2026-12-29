@@ -165,8 +165,8 @@ func (e *engine) preflightReplay(ctx context.Context, adm *kadm.Client, dst *kad
 	}
 	e.check("window", "pass", "%d records between %s and %s", ranges.Offsets(), cfg.Source.Window.From, cfg.Source.Window.To)
 
-	// Catch-up, broker-loss and no-loss's drain replay this plain looped window; keep-up's
-	// steps add source.conditions per call (Ruling R1).
+	// Catch-up and broker-loss replay this plain looped window; keep-up's steps add
+	// source.conditions per call (Ruling R1).
 	sched := sessionWindow(from, to)
 	tm := e.timing()
 	// Every step must replay the whole window at least once, so each multiple sees the same
@@ -336,8 +336,8 @@ func (m mirrorOrder) abortReason() string {
 }
 
 // mirror runs the replay modes, mirror and shadow: the enabled tests in order on one session,
-// keep-up, catch-up, broker-loss, then no-loss. With keep-up off there is no ladder, and
-// broker-loss is the only test on (Config.Unsupported).
+// keep-up, catch-up, broker-loss, then no-loss. With keep-up off there is no ladder: broker-loss
+// is on and sends all there is, and no-loss, when it is on too, counts that (noLossCovers).
 func (e *engine) mirror(ctx context.Context) {
 	r := e.r
 	r.E2E.Clock = r.Preflight.Clock
@@ -376,7 +376,7 @@ func (e *engine) mirror(ctx context.Context) {
 		m.brokerLossStopped = e.brokerLoss(ctx, s)
 	}
 	if m.noLoss() {
-		r.NoLoss = e.noLoss(ctx, s)
+		r.NoLoss = countNoLoss(e, ctx, s, noLossCovers(r))
 		m.noLossStopped = ctx.Err() != nil
 	}
 	r.Notes = append(r.Notes, m.notes(r.BrokerLoss)...)
@@ -398,7 +398,7 @@ func (e *engine) mirror(ctx context.Context) {
 	const totalTime = "Broker TotalTimeMs is rounded to whole ms per request by Kafka (RequestChannel.scala), so sub-ms requests count as 0."
 	if !ladder {
 		if !r.WindowEnd.IsZero() { // set by measured: the note describes that window
-			r.Notes = append(r.Notes, brokerLossAloneNote)
+			r.Notes = append(r.Notes, noLadderNote)
 		}
 		r.Notes = append(r.Notes, totalTime)
 		return
@@ -415,9 +415,9 @@ func (e *engine) mirror(ctx context.Context) {
 	)
 }
 
-// brokerLossAloneNote is the run's first note when broker-loss ran without a ladder and its
-// baseline minute was measured.
-const brokerLossAloneNote = "Broker-loss was the only test on, so there was no keep-up ladder: Understudy replayed the window at 1× its recorded rate, from its start and looped, for the whole test. This report's measured window is the minute after the warmup: the run asks for the restart only if that minute passes the checks keep-up makes of a step. Where the Broker loss section has a table, its baseline and peak are the worst single second's p99, so they differ from the whole minute's p99. E2E is send to read, matched by partition and offset on Understudy's own clock (ADR-0004), so it includes the producer's linger and batching."
+// noLadderNote is the run's first note when there was no ladder and broker-loss's baseline
+// minute was measured.
+const noLadderNote = "There was no keep-up ladder: Understudy replayed the window at 1× its recorded rate, from its start and looped, until broker-loss was over. This report's measured window is the minute after the warmup: the run asks for the restart only if that minute passes the checks keep-up makes of a step. Where the Broker loss section has a table, its baseline and peak are the worst single second's p99, so they differ from the whole minute's p99. E2E is send to read, matched by partition and offset on Understudy's own clock (ADR-0004), so it includes the producer's linger and batching."
 
 // stepSweep ends a step's matching. With no-loss on it evicts nothing: no-loss decides what
 // was lost, unread, expired or foreign once the observer has drained, so a record read more
