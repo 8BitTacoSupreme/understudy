@@ -260,7 +260,8 @@ type pageFixture struct {
 }
 
 // pageFixtures is every golden fixture, failedPreflight, and what no golden fixture has: a step that
-// passed under known limits, observed groups after a ladder, and checks.
+// passed under known limits, observed groups after a ladder, checks, and why a catch-up and a broker loss
+// didn't pass.
 func pageFixtures() []pageFixture {
 	var out []pageFixture
 	for _, fx := range goldenFixtures() {
@@ -274,6 +275,9 @@ func pageFixtures() []pageFixture {
 	full.KeepUp.Steps[0].ObservedGroups, full.KeepUp.Steps[1].ObservedGroups = groups(12), groups(-7)
 	full.CatchUp = catchUpSample()
 	full.CatchUp.ObservedGroups = groups(-90)
+	full.CatchUp.Reasons = []string{"why the catch-up failed"}
+	full.BrokerLoss = brokerLossSample()
+	full.BrokerLoss.Reasons = []string{"why the broker loss was degraded"}
 	full.Preflight.Checks = failedPreflight().Preflight.Checks[:2]
 	return append(out, pageFixture{"failed preflight", failedPreflight()}, pageFixture{"mirror, limits and groups", full})
 }
@@ -695,6 +699,9 @@ func TestPageVerdicts(t *testing.T) {
 		}, 2, "", "Broker loss: odd."},
 		{"no loss passed", func(r *run.Result) { r.NoLoss = &run.NoLoss{Status: "pass", Verdict: "✅ No records lost."} }, 3, "Pass", "No records lost."},
 		{"enabled, no result", func(r *run.Result) { r.Config.Tests.CatchUp.Enabled = &on }, 1, "Not run", ended},
+		{"broker loss enabled, no loss off, no result", func(r *run.Result) {
+			r.Config.Tests.BrokerLoss.Enabled, r.Config.Tests.NoLoss.Enabled = &on, &off
+		}, 2, "Not run", ended},
 		{"off, no result", func(r *run.Result) { r.Config.Tests.NoLoss.Enabled = &off }, 3, "Off", notPart},
 		{"keep-up off", func(r *run.Result) { r.KeepUp, r.Config.Tests.KeepUp.Enabled = nil, &off }, 0, "Off", notPart},
 		{"off, and a result all the same", func(r *run.Result) {
@@ -1227,6 +1234,9 @@ func TestPageHeader(t *testing.T) {
 			between("2026-12-22 07:12", "2026-12-22 07:25")(r)
 			r.RerunOf = &run.RerunOf{RunID: "20261221T101500Z-t-g"}
 		}, "Tested on g (tag), 22 December 2026, 07:12 to 07:25 UTC. Rerun of 20261221T101500Z-t-g.", "t on g, 22 December 07:12: Understudy report"},
+		{"a rerun that failed", func(r *run.Result) {
+			r.Status, r.Reason, r.RerunOf = "failed", "a reason", &run.RerunOf{RunID: "20261221T101500Z-t-g"}
+		}, "Tested on g (tag). Rerun of 20261221T101500Z-t-g.", "t on g: Understudy report"},
 	} {
 		r := sample()
 		c.edit(r)

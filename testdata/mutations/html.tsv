@@ -365,3 +365,9 @@ internal/report/page.go	UTC. Where the latency line breaks, no record was read. 
 internal/report/page.go	if rate < 10 {	if false {	./internal/report/	unit	-run ^TestPageLadder$
 internal/report/page.go	FormatFloat(rate, 'g', 2, 64)	FormatFloat(rate, 'g', 1, 64)	./internal/report/	unit	-run ^TestPageLadder$
 internal/report/page.go	FormatFloat(rate, 'f', -1, 64)	FormatFloat(rate, 'g', -1, 64)	./internal/report/	unit	-run ^TestPageLadder$
+# These survived until a fixture or a case had what they change.
+internal/report/page.go	Reasons: r.CatchUp.Reasons, Prose	Prose	./internal/report/	unit	-run ^TestPageNoDrift$
+internal/report/page.go	Reasons: r.BrokerLoss.Reasons, Prose	Prose	./internal/report/	unit	-run ^TestPageNoDrift$
+internal/report/page.go	missing(t.BrokerLoss.Enabled)	missing(t.NoLoss.Enabled)	./internal/report/	unit	-run ^TestPageVerdicts$
+internal/report/page.go	if r.RerunOf != nil {	if r.RerunOf != nil && r.Status == "complete" {	./internal/report/	unit	-run ^TestPageHeader$
+internal/report/chart.go	lowest, highest = min(lowest, at.V), max(highest, at.V)	highest = max(highest, at.V)	./internal/report/	unit	-run ^TestChartOfZeros$

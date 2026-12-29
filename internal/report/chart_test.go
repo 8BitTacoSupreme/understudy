@@ -580,6 +580,18 @@ func TestChartOfZeros(t *testing.T) {
 	if !slices.Equal(says, []string{"0", "5", "10"}) || math.Abs(dots[0].V-(0.3*heights[0]+0.7*heights[2])) > 0.02 {
 		t.Errorf("7 ms lies at %g between the gridlines %q at %v", dots[0].V, says, heights)
 	}
+
+	// Two clocks that differ make a latency below 0. The axis goes down to it.
+	r = quietSample()
+	r.Series = points("observer", "e2e_p99_ms", 80, -30, 80)
+	d = drawnIn(t, r, "over-time")
+	says, heights = d.scale()
+	if !slices.Equal(says, []string{"-50", "0", "50", "100"}) {
+		t.Fatalf("from -30 to 80 ms the gridlines are %q, want -50 to 100", says)
+	}
+	if dots := d.dots("blue"); len(dots) != 3 || math.Abs(dots[1].V-(0.6*heights[0]+0.4*heights[1])) > 0.02 {
+		t.Errorf("80, -30 and 80 ms lie at %v, with the gridlines %q at %v", dots, says, heights)
+	}
 }
 
 func TestChartClock(t *testing.T) {
