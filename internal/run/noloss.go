@@ -112,7 +112,7 @@ var countNoLoss = (*engine).noLoss
 // noLoss runs at the end of the tests: it waits for every buffered record's ack, reads the
 // replayAs high watermarks, gives the observer up to noLossDrain to read up to them and to
 // every acked offset, expires what retention deleted unread, and counts the joiner's ledger.
-// It sends nothing. c is what the tests before it sent.
+// It sends nothing. c is what the verdict says of the traffic it counted.
 func (e *engine) noLoss(ctx context.Context, s *session, c noLossCover) *NoLoss {
 	fctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	ferr := s.prod.Flush(fctx)
@@ -166,7 +166,11 @@ func newNoLoss(l replay.Ledger, failed, pastEnd int64, bound time.Duration, drai
 		unknown = append(unknown, fmt.Sprintf("%d sends failed", failed))
 	}
 	if c.clause != "" && failed > 0 {
-		c.clause += fmt.Sprintf("; %d failed sends aren't counted", failed)
+		counted := fmt.Sprintf("%d failed sends aren't", failed)
+		if failed == 1 {
+			counted = "1 failed send isn't"
+		}
+		c.clause += "; " + counted + " counted"
 	}
 	var why []string
 	if c.noEvent {

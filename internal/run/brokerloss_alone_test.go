@@ -186,8 +186,8 @@ func TestBrokerLossAloneChecksTheClusterBeforeItAsks(t *testing.T) {
 	}
 }
 
-// The check at 1x reads scrapes that end before the prompt, so broker-loss alone also reads the
-// cluster's metadata right before it asks, until one good poll: with a broker out, an ISR short or
+// The check at 1x reads scrapes that end before the prompt, so without a ladder broker-loss also
+// reads the cluster's metadata right before it asks, until one good poll: with a broker out, an ISR short or
 // no good poll in 5 s, nobody is asked, and a run confirmed ahead isn't told to go ahead either. A
 // signal, or a load that stops, while it reads ends it as at the prompt. The check at 1x ends at
 // 4 min 4.2 s, and the polls start there.
@@ -517,8 +517,8 @@ func (stuck) StepUntil(ctx, _ context.Context, _ float64, _ time.Duration) error
 	return ctx.Err()
 }
 
-// Ctrl-C while a broker-loss that is already not run waits for stuck sends aborts the run, alone
-// and after a ladder, and the verdict keeps its reason.
+// Ctrl-C while a broker-loss that is already not run waits for stuck sends aborts the run, without
+// a ladder and after one, and the verdict keeps its reason.
 func TestBrokerLossSignalWhileStuckSendsHoldANotRun(t *testing.T) {
 	judges(t, StepVerdict{Status: "fail", Reasons: []string{"3 under-replicated partitions on broker 11"}})
 	opens(t, func(e *engine, ctx context.Context) (*session, error) { return loadSession(ctx, e, stuck{}), nil })
@@ -851,7 +851,7 @@ func TestBrokerLossAloneWhenTheSessionDoesNotOpen(t *testing.T) {
 	}
 }
 
-// With no keep-up step to sweep the matcher, broker-loss alone does, at the baseline's end and as
+// With no keep-up step to sweep the matcher, broker-loss does, at the baseline's end and as
 // the session closes: another writer's records don't pile up, and are counted as foreign.
 func TestBrokerLossAloneSweepsTheMatcher(t *testing.T) {
 	judges(t, StepVerdict{Status: "pass"})
@@ -942,13 +942,13 @@ func TestSessionCloseSweepsOnlyWithoutALadder(t *testing.T) {
 	}
 }
 
-// Broker-loss alone checks the cluster by the minute after the warmup, which is always the same
-// recorded one: preflight refuses a window with nothing in it, and says when the window is longer
+// Without a ladder, broker-loss checks the cluster by the minute after the warmup, which is always
+// the same recorded one: preflight refuses a window with nothing in it, and says when the window is longer
 // than what is certain to be replayed. The window has one record a second from quiet on, at offset =
 // its second. A few records in the minute aren't a rate of 0.0.
 func TestPreflightBaseline(t *testing.T) {
 	const (
-		longer = "warn window length: the window is 1 h long, and broker-loss alone replays it from its start: only its first 4 min is certain to be replayed, so a later peak may never be sent (a new run can start its window at the peak)"
+		longer = "warn window length: the window is 1 h long, and without keep-up broker-loss replays it from its start: only its first 4 min is certain to be replayed, so a later peak may never be sent (a new run can start its window at the peak)"
 		none   = "fail baseline: the window has no records in the 1 min after the 3 min warmup, which the check at 1× judges: no run could pass it"
 	)
 	rates := func(minute, window string) string {
@@ -1025,7 +1025,7 @@ func TestRecordRate(t *testing.T) {
 
 // The refusal names the broker, unless the endpoint didn't give its ID.
 func TestLackDetail(t *testing.T) {
-	const rest = " doesn't export request-handler idle; offline partitions: broker-loss alone checks the cluster by them before it asks for the restart (export them with telemetry/kafka-broker-rules.yaml)"
+	const rest = " doesn't export request-handler idle; offline partitions: without keep-up, broker-loss checks the cluster by them before it asks for the restart (export them with telemetry/kafka-broker-rules.yaml)"
 	for id, want := range map[string]string{"12": "broker 12" + rest, "": "the broker" + rest} {
 		if got := lackDetail(id, []string{"request-handler idle", "offline partitions"}); got != want {
 			t.Errorf("broker ID %q: %q; want %q", id, got, want)
@@ -1033,18 +1033,20 @@ func TestLackDetail(t *testing.T) {
 	}
 }
 
-// Preflight's tests row lists the tests that are on, and names the ones that turned keep-up on when
-// keep-up itself wasn't named (D3). It doesn't say that the run does them: on a cluster of one
-// broker it won't do broker-loss.
+// Preflight's tests row lists the tests that are on, and when keep-up came on without being named,
+// one test that needs its ladder: catch-up if it is on, else no-loss. It doesn't say that the run
+// does them: on a cluster of one broker it won't do broker-loss.
 func TestTestsDetail(t *testing.T) {
 	for _, c := range []struct{ named, want string }{
 		{"broker-loss", "tests on: broker-loss"},
 		{"keep-up catch-up", "tests on: keep-up, catch-up"},
 		{"catch-up", "tests on: keep-up, catch-up; keep-up wasn't named, but catch-up needs its ladder"},
-		{"broker-loss no-loss", "tests on: keep-up, broker-loss, no-loss; keep-up wasn't named, but no-loss needs its ladder"},
-		{"no-loss catch-up", "tests on: keep-up, catch-up, no-loss; keep-up wasn't named, but catch-up and no-loss need its ladder"},
+		{"broker-loss no-loss", "tests on: broker-loss, no-loss"},
+		{"no-loss", "tests on: keep-up, no-loss; keep-up wasn't named, but no-loss needs its ladder"},
+		{"no-loss catch-up", "tests on: keep-up, catch-up, no-loss; keep-up wasn't named, but catch-up needs its ladder"},
+		{"catch-up broker-loss no-loss", "tests on: keep-up, catch-up, broker-loss, no-loss; keep-up wasn't named, but catch-up needs its ladder"},
 	} {
-		named, cfg := strings.Fields(c.named), &config.Config{}
+		named, cfg := strings.Fields(c.named), &config.Config{Source: config.Source{Mode: "mirror"}}
 		cfg.WithTests(named)
 		if got := testsDetail(cfg.Tests.Names(), named); got != c.want {
 			t.Errorf("%s named: %q, want %q", c.named, got, c.want)

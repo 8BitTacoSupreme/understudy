@@ -559,7 +559,7 @@ func TestMarkdownBrokerLossAlone(t *testing.T) {
 	}
 }
 
-// A measured broker-loss alone says under Gaps what any run does: which scrapes failed, or that
+// A measured run without a ladder says under Gaps what any run does: which scrapes failed, or that
 // none did.
 func TestMarkdownBrokerLossAloneMeasuredGaps(t *testing.T) {
 	r := fixture(t, "mirror, broker-loss alone")
@@ -576,7 +576,7 @@ func TestMarkdownBrokerLossAloneMeasuredGaps(t *testing.T) {
 	}
 }
 
-// A broker-loss alone that ended before its baseline minute was measured has a zero window:
+// A run without a ladder that ended before its baseline minute was measured has a zero window:
 // the report describes none.
 func TestMarkdownBrokerLossAloneUnmeasured(t *testing.T) {
 	r := fixture(t, "mirror, broker-loss alone")

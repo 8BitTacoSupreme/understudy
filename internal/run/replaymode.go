@@ -170,7 +170,8 @@ func (e *engine) preflightReplay(ctx context.Context, adm *kadm.Client, dst *kad
 	sched := sessionWindow(from, to)
 	tm := e.timing()
 	// Every step must replay the whole window at least once, so each multiple sees the same
-	// traffic. Broker-loss alone has no steps to compare: its baseline minute must hold records.
+	// traffic. Without a ladder there are no steps to compare: broker-loss's baseline minute must
+	// hold records.
 	if !cfg.KeepUpOn() {
 		err := e.preflightBaseline(ranges, sched, func(from, to time.Time) (replay.Ranges, error) {
 			rs, _, err := replay.WindowOffsets(ctx, srcAdm, names, from, to) // retention's notes are windowRanges' to give
@@ -211,7 +212,7 @@ func (e *engine) preflightReplay(ctx context.Context, adm *kadm.Client, dst *kad
 func (e *engine) preflightBaseline(ranges replay.Ranges, w replay.Schedule, offsets func(from, to time.Time) (replay.Ranges, error)) error {
 	warmup, base := e.timing().Warmup, e.baseline()
 	if sure := warmup + base; w.Length > sure {
-		e.check("window length", "warn", "the window is %s long, and broker-loss alone replays it from its start: only its first %s is certain to be replayed, so a later peak may never be sent (a new run can start its window at the peak)", Span(w.Length), Span(sure))
+		e.check("window length", "warn", "the window is %s long, and without keep-up broker-loss replays it from its start: only its first %s is certain to be replayed, so a later peak may never be sent (a new run can start its window at the peak)", Span(w.Length), Span(sure))
 	}
 	passes, parts := loopedParts(warmup, base, w.Length)
 	n := passes * ranges.Offsets()

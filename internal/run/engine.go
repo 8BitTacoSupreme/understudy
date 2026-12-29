@@ -273,9 +273,9 @@ func (e *engine) preflight(ctx context.Context) error {
 		st, d := catchUpRetention(e.r.Tunings, e.topics, *e.cfg.Tests.CatchUp.BacklogMinutes, err == nil)
 		e.check("catch-up retention", st, "%s", d)
 	}
-	alone := mirror && !e.cfg.KeepUpOn() // broker-loss is the only test on (Config.Unsupported)
+	noLadder := mirror && !e.cfg.KeepUpOn() // broker-loss sends all there is (Config.Unsupported)
 	if mirror && *e.cfg.Tests.BrokerLoss.Enabled {
-		st, d := brokerLossCheck(brokerLossPre{Terminal: e.o.Prompt != nil, PreflightOnly: e.o.PreflightOnly, Alone: alone, Flag: e.o.ConfirmBrokerLoss, Broker: e.brokerLossBroker(),
+		st, d := brokerLossCheck(brokerLossPre{Terminal: e.o.Prompt != nil, PreflightOnly: e.o.PreflightOnly, NoLadder: noLadder, NoLoss: *e.cfg.Tests.NoLoss.Enabled, Flag: e.o.ConfirmBrokerLoss, Broker: e.brokerLossBroker(),
 			Brokers: ids, Bootstrap: e.cluster.Brokers, Topics: cluster.Topics, Tunings: e.r.Tunings})
 		e.check("broker-loss", st, "%s", d)
 		// A fail refuses the run here, before anything is sent: with no terminal and no flag,
@@ -315,13 +315,13 @@ func (e *engine) preflight(ctx context.Context) error {
 		w := window.BrokerWindow([]*scrape.Snapshot{s}, nil)
 		pf.JMXBroker[ep] = w.ID
 		// Missing metrics don't fail a run with a ladder: their panels are empty and say why.
-		// The endpoint answering at all is what this check requires. Broker-loss alone also
-		// needs the metrics its check at 1x judges, since without them it never asks.
+		// The endpoint answering at all is what this check requires. Without a ladder broker-loss
+		// also needs the metrics its check at 1x judges, since without them it never asks.
 		found, missing := window.BrokerCoverage(s, e.topics)
 		pf.BrokerMetrics = append(pf.BrokerMetrics, MetricCoverage{Endpoint: ep, Found: found, Missing: missing})
 		lack := window.Judged(missing)
 		switch {
-		case alone && len(lack) > 0:
+		case noLadder && len(lack) > 0:
 			blind = append(blind, ep)
 			e.check("jmx "+ep, "fail", "%s", lackDetail(w.ID, lack))
 		case len(missing) == 0:
@@ -395,33 +395,27 @@ func (e *engine) preflight(ctx context.Context) error {
 	return nil
 }
 
-// lackDetail refuses broker-loss alone on a broker that doesn't export the metrics in lack. id is
-// "" when the endpoint doesn't say which broker it is.
+// lackDetail refuses a run without a ladder on a broker that doesn't export the metrics in lack.
+// id is "" when the endpoint doesn't say which broker it is.
 func lackDetail(id string, lack []string) string {
 	broker := "the broker"
 	if id != "" {
 		broker = "broker " + id
 	}
-	return fmt.Sprintf("%s doesn't export %s: broker-loss alone checks the cluster by them before it asks for the restart (export them with telemetry/kafka-broker-rules.yaml)",
+	return fmt.Sprintf("%s doesn't export %s: without keep-up, broker-loss checks the cluster by them before it asks for the restart (export them with telemetry/kafka-broker-rules.yaml)",
 		broker, strings.Join(lack, "; "))
 }
 
-// testsDetail is the tests check: the tests that are on, and which of the named ones turned
-// keep-up on.
+// testsDetail is the tests check: the tests that are on, and, when keep-up came on without being
+// named, one of those that need its ladder.
 func testsDetail(on, named []string) string {
 	d := "tests on: " + strings.Join(on, ", ")
 	if slices.Contains(on, "keep-up") && !slices.Contains(named, "keep-up") {
-		var by []string
-		for _, n := range on {
-			if n == "catch-up" || n == "no-loss" {
-				by = append(by, n)
-			}
+		by := "no-loss"
+		if slices.Contains(on, "catch-up") {
+			by = "catch-up"
 		}
-		need := "needs"
-		if len(by) > 1 {
-			need = "need"
-		}
-		d += fmt.Sprintf("; keep-up wasn't named, but %s %s its ladder", strings.Join(by, " and "), need)
+		d += "; keep-up wasn't named, but " + by + " needs its ladder"
 	}
 	return d
 }

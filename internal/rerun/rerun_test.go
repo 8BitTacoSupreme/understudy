@@ -548,6 +548,36 @@ func TestPrepareAcceptsAbortedAndFailedRuns(t *testing.T) {
 			t.Errorf("tests %q, ConfirmBrokerLoss %v; want broker-loss alone, unconfirmed", got, o.ConfirmBrokerLoss)
 		}
 	})
+	t.Run("broker-loss and no-loss without keep-up, with jitter in the file", func(t *testing.T) {
+		pair := []string{"broker-loss", "no-loss"}
+		r := recorded(t)
+		r.KeepUp = nil
+		r.Config.WithTests(pair)
+		r.TestHash = r.Config.Hash()
+		p, err := prepare(t, folder(t, r), current(t, recordedYAML), "")
+		if err != nil || p == nil {
+			t.Fatalf("Prepare = %v, %v; want a plan", p, err)
+		}
+		o := p.Options(run.Options{})
+		if got := o.Config.Tests.Names(); !slices.Equal(got, pair) || o.Config.Hash() != r.TestHash {
+			t.Errorf("tests %q, hash %s; want %q and the recorded %s", got, o.Config.Hash(), pair, r.TestHash)
+		}
+	})
+	// A pair recorded with keep-up on, as before it could run without one, keeps its ladder.
+	t.Run("broker-loss and no-loss with keep-up", func(t *testing.T) {
+		names := []string{"keep-up", "broker-loss", "no-loss"}
+		r := recorded(t)
+		r.Config.WithTests(names)
+		r.TestHash = r.Config.Hash()
+		p, err := prepare(t, folder(t, r), current(t, recordedYAML), "")
+		if err != nil || p == nil {
+			t.Fatalf("Prepare = %v, %v; want a plan", p, err)
+		}
+		o := p.Options(run.Options{})
+		if got := o.Config.Tests.Names(); !slices.Equal(got, names) || o.Seed != 424242 {
+			t.Errorf("tests %q, seed %d; want %q and the recorded 424242", got, o.Seed, names)
+		}
+	})
 	t.Run("failed before keep-up, no conditions", func(t *testing.T) {
 		r := recorded(t)
 		r.Status, r.KeepUp, r.Config.Source.Conditions = "failed", nil, nil

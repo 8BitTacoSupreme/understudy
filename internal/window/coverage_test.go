@@ -48,7 +48,7 @@ func TestBrokerCoverageReportsWhatIsMissing(t *testing.T) {
 	}
 }
 
-// The series a 1x step is judged by are among those BrokerCoverage names, so broker-loss alone can
+// The series a 1x step is judged by are among those BrokerCoverage names, so a run without a ladder can
 // refuse an exporter that lacks one before it sends anything.
 func TestJudgedIsWhatAStepCantPassWithout(t *testing.T) {
 	want := []string{"request-handler idle (RequestHandlerAvgIdlePercent)", "under-replicated partitions", "ISR shrinks (IsrShrinksPerSec)"}

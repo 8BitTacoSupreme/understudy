@@ -24,8 +24,8 @@ internal/run/brokerloss.go	step <- err // for awaitStep\n\t\t\tif ctx.Err() != n
 
 # Task 3: the names, the flags they set, and what is refused with them.
 internal/config/config.go	on("keep-up"), on("catch-up")	t.KeepUp.Enabled, on("catch-up")	./internal/config/	unit	-run ^TestWithTests$
-internal/config/config.go	if *t.CatchUp.Enabled || *t.NoLoss.Enabled {	if *t.CatchUp.Enabled {	./internal/config/	unit	-run ^TestWithTests$
-internal/config/config.go	if *t.CatchUp.Enabled || *t.NoLoss.Enabled {	if *t.NoLoss.Enabled {	./internal/config/	unit	-run ^TestWithTests$
+internal/config/config.go	if *t.CatchUp.Enabled || *t.NoLoss.Enabled && !(	if *t.CatchUp.Enabled || false && !(	./internal/config/	unit	-run ^TestWithTests$
+internal/config/config.go	if *t.CatchUp.Enabled || *t.NoLoss.Enabled && !(	if *t.NoLoss.Enabled && !(	./internal/config/	unit	-run ^TestWithTests$
 internal/config/config.go	on("no-loss"), on("broker-loss")	on("no-loss"), t.BrokerLoss.Enabled	./internal/config/	unit	-run ^TestWithTests$
 internal/config/config.go	{"catch-up", t.CatchUp.Enabled}, {"broker-loss", t.BrokerLoss.Enabled}, 	{"broker-loss", t.BrokerLoss.Enabled}, {"catch-up", t.CatchUp.Enabled}, 	./internal/config/	unit	-run ^TestWithTests$
 internal/config/config.go	if x.on != nil && *x.on {	if x.on == nil || *x.on {	./internal/config/	unit	-run ^TestWithTests$
@@ -35,9 +35,9 @@ internal/config/config.go	"unknown test %q: the tests are %s", n, strings.Join(T
 internal/config/config.go	id.Output = Output{}\n\treturn	id.Output, id.Tests.BrokerLoss.Enabled = Output{}, nil\n\treturn	./internal/config/	unit	-run ^TestHashCoversEachTestFlag$
 
 # Task 4: broker-loss alone, and the check at 1x that lets it ask.
-internal/config/config.go	alone := *c.Tests.BrokerLoss.Enabled && !*c.Tests.CatchUp.Enabled && !*c.Tests.NoLoss.Enabled	alone := *c.Tests.BrokerLoss.Enabled && !*c.Tests.CatchUp.Enabled	./internal/config/	unit	-run ^TestUnsupportedSelections$
-internal/config/config.go	alone := *c.Tests.BrokerLoss.Enabled && !*c.Tests.CatchUp.Enabled && !*c.Tests.NoLoss.Enabled	alone := *c.Tests.BrokerLoss.Enabled && !*c.Tests.NoLoss.Enabled	./internal/config/	unit	-run ^TestUnsupportedSelections$
-internal/config/config.go	case alone && c.Source.Mode == "mirror":	case alone:	./internal/config/	unit	-run ^TestUnsupportedSelections$
+internal/config/config.go	noLadder := *c.Tests.BrokerLoss.Enabled && !*c.Tests.CatchUp.Enabled	noLadder := *c.Tests.BrokerLoss.Enabled && !*c.Tests.CatchUp.Enabled && !*c.Tests.NoLoss.Enabled	./internal/config/	unit	-run ^TestUnsupportedSelections$
+internal/config/config.go	noLadder := *c.Tests.BrokerLoss.Enabled && !*c.Tests.CatchUp.Enabled	noLadder := *c.Tests.BrokerLoss.Enabled	./internal/config/	unit	-run ^TestUnsupportedSelections$
+internal/config/config.go	case noLadder && c.Source.Mode == "mirror":	case noLadder:	./internal/config/	unit	-run ^TestUnsupportedSelections$
 internal/run/brokerloss.go	if f.NotRun = e.baselineHealth(ctx, s, stepDone, start, end); f.NotRun != "" {\n\t\t\treturn\n\t\t}	_ = e.baselineHealth(ctx, s, stepDone, start, end)	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
 internal/run/brokerloss.go	var judgeBaseline = judge	var judgeBaseline = func(Step, float64, lagRule) StepVerdict { return StepVerdict{Status: "pass"} }	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
 internal/run/brokerloss.go	if v.Status == "pass" {	if v.Status != "fail" {	./internal/run/	unit	-run ^TestBrokerLossAloneChecksTheClusterBeforeItAsks$
@@ -113,12 +113,12 @@ internal/run/replaymode.go	parts = []loopPart{{at, length}, {0, end - length}}	p
 internal/run/replaymode.go	if n == 0 {\n\t\terr :=	if n < 0 {\n\t\terr :=	./internal/run/	unit	-run ^TestPreflightBaseline$
 internal/run/replaymode.go	min(r.End, w.End)-max(r.Start, w.Start)	r.End-r.Start+0*w.End	./internal/run/	unit	-run ^TestPreflightBaseline$
 internal/run/conditions.go	if !e.cfg.KeepUpOn() {	if false {	./internal/run/	unit	-run ^TestPreflightSkipsConditionsWithoutKeepUp$
-internal/run/brokerloss.go	if c.Alone {\n\t\t\treturn "fail"	if c.Alone {\n\t\t\treturn "warn"	./internal/run/	unit	-run ^TestBrokerLossCheck$
-internal/run/brokerloss.go	if c.Alone {	if true {	./internal/run/	unit	-run ^TestBrokerLossCheck$
+internal/run/brokerloss.go	return "fail", d\n	return "warn", d\n	./internal/run/	unit	-run ^TestBrokerLossCheck$
+internal/run/brokerloss.go	if c.NoLadder {	if true {	./internal/run/	unit	-run ^TestBrokerLossCheck$
 internal/window/coverage.go	"under-replicated partitions", "ISR shrinks (IsrShrinksPerSec)"}	"ISR shrinks (IsrShrinksPerSec)"}	./internal/window/	unit	-run ^TestJudgedIsWhatAStepCantPassWithout$
 internal/window/coverage.go	if slices.Contains(judged, m) {	if slices.Contains(judged, m) || true {	./internal/window/	unit	-run ^TestJudgedIsWhatAStepCantPassWithout$
 # Task 6: broker-loss alone on three brokers passes; a rerun's minute is cut to the recorded offsets at both ends and never counts below none; offsets that can't be read are an error.
-internal/run/brokerloss.go	if r := brokerLossTargetReason(c.Bootstrap, len(c.Brokers)); r != "" {	if r := brokerLossTargetReason(c.Bootstrap, len(c.Brokers)); r != "" || c.Alone {	./internal/run/	unit	-run ^TestBrokerLossCheck$
+internal/run/brokerloss.go	if r := brokerLossTargetReason(c.Bootstrap, len(c.Brokers)); r != "" {	if r := brokerLossTargetReason(c.Bootstrap, len(c.Brokers)); r != "" || c.NoLadder {	./internal/run/	unit	-run ^TestBrokerLossCheck$
 internal/run/replaymode.go	max(r.Start, w.Start)	(r.Start + 0*w.Start)	./internal/run/	unit	-run ^TestPreflightBaseline$
 internal/run/replaymode.go	n += max(0, min(r.End, w.End)-max(r.Start, w.Start))	n += min(r.End, w.End) - max(r.Start, w.Start)	./internal/run/	unit	-run ^TestPreflightBaseline$
 internal/run/replaymode.go	e.check("baseline", "fail", "%v", err)\n\t\t\treturn err	e.check("baseline", "fail", "%v", err)\n\t\t\treturn nil	./internal/run/	unit	-run ^TestPreflightBaseline$
@@ -150,7 +150,7 @@ cmd/understudy/main.go	if confirmTest != "" && !*cfg.Tests.BrokerLoss.Enabled {	
 cmd/understudy/main.go	case r.KeepUp == nil && r.BrokerLoss != nil && (r.BrokerLoss.Status == "not run" || 	case r.BrokerLoss != nil && (r.BrokerLoss.Status == "not run" || r.KeepUp == nil && 	./cmd/understudy/	unit	-run ^TestRunExitCodes$
 cmd/understudy/main.go	r.BrokerLoss.Status == "not run" ||	r.BrokerLoss.Status == "not started" ||	./cmd/understudy/	unit	-run ^TestRunExitCodes$
 cmd/understudy/main.go	r.BrokerLoss.Status == "not run" ||	r.BrokerLoss.Status != "pass" ||	./cmd/understudy/	unit	-run ^TestRunExitCodes$
-internal/run/engine.go	if n == "catch-up" || n == "no-loss" {	if n == "catch-up" {	./internal/run/	unit	-run ^TestTestsDetail$
+internal/run/engine.go	if slices.Contains(on, "catch-up") {	if false {	./internal/run/	unit	-run ^TestTestsDetail$
 internal/run/engine.go	if slices.Contains(on, "keep-up") && !slices.Contains(named, "keep-up") {	if slices.Contains(on, "keep-up") {	./internal/run/	unit	-run ^TestTestsDetail$
 # Task 8: a run that failed with no keep-up section exits 1 too, a broker-loss alone that a signal ended still exits 3, and run's --cluster is its own.
 cmd/understudy/main.go	case r.Status == "failed":	case r.Status == "failed" && r.KeepUp != nil:	./cmd/understudy/	unit	-run ^TestRunExitCodes$
@@ -215,10 +215,10 @@ internal/run/brokerloss.go	r.Reconcile = st.Brokers, st.Nodes, st.ObservedGroups
 internal/run/brokerloss.go	r.Reconcile = st.Brokers, st.Nodes, st.ObservedGroups, 	r.Reconcile = st.Brokers, st.Nodes, nil, 	./internal/run/	unit	-run ^TestMeasuredPutsTheWholeStepOnTheResult$
 internal/run/replaymode.go	return int64(dur / length), parts	if rest > 0 {\n\t\treturn 0, parts\n\t}\n\treturn int64(dur / length), parts	./internal/run/	unit	-run ^TestPreflightBaseline$
 # Fix wave: validate says when broker-loss runs alone, in place of the ladder, and only then, and prints no events at multiples when there is no ladder.
-cmd/understudy/main.go	case cfg.Source.Mode == "mirror" && *ts.	case false && *ts.	./cmd/understudy/	unit	-run ^TestValidateSaysWhenBrokerLossRunsAlone$
-cmd/understudy/main.go	cfg.KeepUpOn() && cd != nil	cd != nil	./cmd/understudy/	unit	-run ^TestValidateSaysWhenBrokerLossRunsAlone$
-cmd/understudy/main.go	case cfg.KeepUpOn():	case cfg.KeepUpOn() && !*ts.BrokerLoss.Enabled:	./cmd/understudy/	unit	-run ^TestValidateSaysWhenBrokerLossRunsAlone$
-cmd/understudy/main.go	 && *ts.BrokerLoss.Enabled && !*ts.CatchUp.Enabled	 && !*ts.CatchUp.Enabled	./cmd/understudy/	unit	-run ^TestValidateSaysWhenBrokerLossRunsAlone$
+cmd/understudy/main.go	case cfg.Source.Mode == "mirror" && *ts.	case false && *ts.	./cmd/understudy/	unit	-run ^TestValidateSaysWhatRunsWithoutALadder$
+cmd/understudy/main.go	cfg.KeepUpOn() && cd != nil	cd != nil	./cmd/understudy/	unit	-run ^TestValidateSaysWhatRunsWithoutALadder$
+cmd/understudy/main.go	case cfg.KeepUpOn():	case cfg.KeepUpOn() && !*ts.BrokerLoss.Enabled:	./cmd/understudy/	unit	-run ^TestValidateSaysWhatRunsWithoutALadder$
+cmd/understudy/main.go	 && *ts.BrokerLoss.Enabled && !*ts.CatchUp.Enabled	 && !*ts.CatchUp.Enabled	./cmd/understudy/	unit	-run ^TestValidateSaysWhatRunsWithoutALadder$
 # Fix wave: the refusals' advice also works once a test is named, and --confirm's value is checked before the file is read.
 cmd/understudy/main.go	name broker-loss too, or, with no test named, enable it in the file	name it (understudy run broker-loss --confirm broker-loss), or enable it in the file	./cmd/understudy/	unit	-run ^TestRunRefusesConfirmWithoutBrokerLoss$
 internal/config/config.go	name keep-up too, or, with no test named, set enabled: true	name keep-up too, or set enabled: true	./internal/config/	unit	-run ^TestUnsupportedSelections$
@@ -238,12 +238,12 @@ internal/run/brokerloss.go	if !e.mayAsk(ctx, step, f) {\n\t\t\treturn false	if !
 # A measured broker-loss alone keeps the Gaps text of any run.
 internal/report/markdown.go	case unmeasured:	case !r.Config.KeepUpOn():	./internal/report/	unit	-run ^TestMarkdownBrokerLossAloneMeasuredGaps$
 # validate says "broker-loss alone" only of a file that runs that; of any other with keep-up off, only that it is off, with no events.
-cmd/understudy/main.go	 && !*ts.CatchUp.Enabled && 	 && 	./cmd/understudy/	unit	-run ^TestValidateSaysWhenBrokerLossRunsAlone$
-cmd/understudy/main.go	 && !*ts.NoLoss.Enabled:	:	./cmd/understudy/	unit	-run ^TestValidateSaysWhenBrokerLossRunsAlone$
-cmd/understudy/main.go	case cfg.Source.Mode == "mirror" && *ts.	case *ts.	./cmd/understudy/	unit	-run ^TestValidateSaysWhenBrokerLossRunsAlone$
-cmd/understudy/main.go	case cfg.Source.Mode == "mirror" && *ts.	case cfg.Source.Mode != "shadow" && *ts.	./cmd/understudy/	unit	-run ^TestValidateSaysWhenBrokerLossRunsAlone$
-cmd/understudy/main.go	plan := "keep-up off"	plan := fmt.Sprintf("keep-up %v × %d min after %d min warmup", ku.Multiples, *ku.StepMinutes, *ku.WarmupMinutes)	./cmd/understudy/	unit	-run ^TestValidateSaysWhenBrokerLossRunsAlone$
-cmd/understudy/main.go	cfg.KeepUpOn() && cd != nil	(cfg.KeepUpOn() || !*ts.BrokerLoss.Enabled) && cd != nil	./cmd/understudy/	unit	-run ^TestValidateSaysWhenBrokerLossRunsAlone$
+cmd/understudy/main.go	 && !*ts.CatchUp.Enabled:	:	./cmd/understudy/	unit	-run ^TestValidateSaysWhatRunsWithoutALadder$
+cmd/understudy/main.go	 && !*ts.CatchUp.Enabled:	 && !*ts.CatchUp.Enabled && !*ts.NoLoss.Enabled:	./cmd/understudy/	unit	-run ^TestValidateSaysWhatRunsWithoutALadder$
+cmd/understudy/main.go	case cfg.Source.Mode == "mirror" && *ts.	case *ts.	./cmd/understudy/	unit	-run ^TestValidateSaysWhatRunsWithoutALadder$
+cmd/understudy/main.go	case cfg.Source.Mode == "mirror" && *ts.	case cfg.Source.Mode != "shadow" && *ts.	./cmd/understudy/	unit	-run ^TestValidateSaysWhatRunsWithoutALadder$
+cmd/understudy/main.go	plan := "keep-up off"	plan := fmt.Sprintf("keep-up %v × %d min after %d min warmup", ku.Multiples, *ku.StepMinutes, *ku.WarmupMinutes)	./cmd/understudy/	unit	-run ^TestValidateSaysWhatRunsWithoutALadder$
+cmd/understudy/main.go	cfg.KeepUpOn() && cd != nil	(cfg.KeepUpOn() || !*ts.BrokerLoss.Enabled) && cd != nil	./cmd/understudy/	unit	-run ^TestValidateSaysWhatRunsWithoutALadder$
 # With no broker gone, whichever was asked for, the note says nobody restarted one, and nothing of leadership.
 internal/report/markdown.go	no broker left while it watched.", ""	no broker left while it watched.", leadership	./internal/report/	unit	-run ^TestMarkdownBrokerLoss$
 internal/report/markdown.go	if bl.LeftBroker == nil {	if bl.LeftBroker == nil && bl.Broker == nil {	./internal/report/	unit	-run ^TestMarkdownBrokerLoss$
@@ -252,8 +252,8 @@ internal/run/brokerloss.go	if f.NotRun = e.baselineHealth(ctx, s, stepDone, star
 internal/run/engine.go	if len(e.o.Tests) > 0 {	if false {	./internal/run/	integration	-run ^TestLab3BrokerLossAlone$
 internal/run/engine.go	e.check("tests", "pass", 	defer e.check("tests", "pass", 	./internal/run/	integration	-run ^TestLab3BrokerLossAlone$
 internal/run/brokerloss.go	r.Brokers, r.Nodes, r.ObservedGroups, r.Reconcile = st.Brokers, 	r.Brokers, r.Nodes, r.ObservedGroups, r.Reconcile = nil, 	./internal/run/	integration	-run ^TestLab3BrokerLossAlone$
-internal/run/engine.go	case alone && len(lack) > 0:	case len(lack) > 99:	./internal/run/	integration	-run ^TestLab3BrokerLossAlonePreflight$
-internal/run/engine.go	case alone && len(lack) > 0:	case len(lack) > 0:	./internal/run/	integration	-run ^TestLab3BrokerLossAlonePreflight$
+internal/run/engine.go	case noLadder && len(lack) > 0:	case len(lack) > 99:	./internal/run/	integration	-run ^TestLab3BrokerLossAlonePreflight$
+internal/run/engine.go	case noLadder && len(lack) > 0:	case len(lack) > 0:	./internal/run/	integration	-run ^TestLab3BrokerLossAlonePreflight$
 internal/run/engine.go	if len(blind) > 0 {	if false {	./internal/run/	integration	-run ^TestLab3BrokerLossAlonePreflight$
 internal/run/replaymode.go	if !cfg.KeepUpOn() {\n\t\terr := e.preflightBaseline(	if false {\n\t\terr := e.preflightBaseline(	./internal/run/	integration	-run ^TestLab3BrokerLossAlonePreflight$
 internal/run/replaymode.go	if !cfg.KeepUpOn() {\n\t\terr := e.preflightBaseline(	if true {\n\t\terr := e.preflightBaseline(	./internal/run/	integration	-run ^TestLab3BrokerLossAlonePreflight$
@@ -302,3 +302,23 @@ internal/report/markdown.go	on != nil && !*on || r.KeepUp == nil {	on != nil && 
 internal/run/result.go	v = append(v, r.NoLoss.Verdict)	// no-loss verdict not listed	./internal/report/	unit	-run ^TestMarkdownBrokerLossAndNoLoss$
 internal/report/markdown.go	r.Config.Tests.Names()...	nil...	./internal/report/	unit	-run ^TestMarkdownBrokerLossAndNoLoss$
 internal/run/result.go	`json:"no_loss,omitempty"`	`json:"-"`	./internal/report/	unit	-run ^TestRebuildIsByteForByte$/^mirror,_broker-loss_and_no-loss$
+# The pair without a ladder, by name and by file: the rule, its refusal, preflight's texts and tests row, validate, help and rerun.
+internal/config/config.go	if *t.CatchUp.Enabled || *t.NoLoss.Enabled && !(*t.BrokerLoss.Enabled && c.Source.Mode == "mirror") {	if *t.CatchUp.Enabled || *t.NoLoss.Enabled {	./internal/config/	unit	-run ^TestWithTests$
+internal/config/config.go	!(*t.BrokerLoss.Enabled && c.Source.Mode == "mirror")	!(*t.BrokerLoss.Enabled)	./internal/config/	unit	-run ^TestWithTests$
+internal/config/config.go	!(*t.BrokerLoss.Enabled && c.Source.Mode == "mirror")	!(c.Source.Mode == "mirror")	./internal/config/	unit	-run ^TestWithTests$
+internal/config/config.go	noLadder := *c.Tests.BrokerLoss.Enabled && !*c.Tests.CatchUp.Enabled	noLadder := !*c.Tests.CatchUp.Enabled	./internal/config/	unit	-run ^TestUnsupportedSelections$
+internal/config/config.go	catch-up builds its backlog at the ladder's highest passing multiple)	catch-up builds its backlog)	./internal/config/	unit	-run ^TestUnsupported$
+internal/run/brokerloss.go	if c.NoLoss {	if false {	./internal/run/	unit	-run ^TestBrokerLossCheck$
+internal/run/brokerloss.go	if c.NoLoss {	if true {	./internal/run/	unit	-run ^TestBrokerLossCheck$
+internal/run/brokerloss.go	"keep-up is off, so only broker-loss would send traffic, 	"broker-loss is the only test on, 	./internal/run/	unit	-run ^TestBrokerLossCheck$
+internal/run/engine.go	without keep-up, broker-loss checks the cluster by them	broker-loss alone checks the cluster by them	./internal/run/	unit	-run ^TestLackDetail$
+internal/run/replaymode.go	and without keep-up broker-loss replays it from its start	and broker-loss alone replays it from its start	./internal/run/	unit	-run ^TestPreflightBaseline$
+internal/run/engine.go	if slices.Contains(on, "catch-up") {	if true {	./internal/run/	unit	-run ^TestTestsDetail$
+internal/run/noloss.go	if failed == 1 {	if false {	./internal/run/	unit	-run ^TestNoLossWithoutALadder$
+internal/run/noloss.go	if failed == 1 {	if failed >= 1 {	./internal/run/	unit	-run ^TestNoLossWithoutALadder$
+cmd/understudy/main.go	strings.Join(ts.Names(), " and ")	ts.Names()[0]	./cmd/understudy/	unit	-run ^TestValidateSaysWhatRunsWithoutALadder$
+cmd/understudy/main.go	, except no-loss with broker-loss in mirror mode, which then checks only the 1× traffic around the broker loss	 	./cmd/understudy/	unit	-run ^TestRunHelpSaysWhatNamingATestDoes$
+cmd/understudy/main.go	cfg.WithTests(names)	cfg.WithTests(append(names, "keep-up"))	./cmd/understudy/	unit	-run ^TestRunTakesTestNames$
+internal/rerun/rerun.go	ov.Source.Cluster = src	ov.Source.Cluster = src\n\toff := false\n\tov.Tests.KeepUp.Enabled = &off	./internal/rerun/	unit	-run ^TestPrepareAcceptsAbortedAndFailedRuns$/^broker-loss_and_no-loss_with_keep-up$
+internal/rerun/rerun.go	ov.Source.Cluster = src	ov.Source.Cluster = src\n\ton := true\n\tov.Tests.KeepUp.Enabled = &on	./internal/rerun/	unit	-run ^TestPrepareAcceptsAbortedAndFailedRuns$/^broker-loss_and_no-loss_without_keep-up
+internal/rerun/rerun.go	r.Config.KeepUpOn() && cd != nil	cd != nil	./internal/rerun/	unit	-run ^TestPrepareAcceptsAbortedAndFailedRuns$/^broker-loss_and_no-loss_without_keep-up

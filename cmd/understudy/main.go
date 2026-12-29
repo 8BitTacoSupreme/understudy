@@ -217,12 +217,12 @@ func validate(args []string, stdout, stderr io.Writer) int {
 		topics = append(topics, t.Name)
 	}
 	ts, ku, cl := cfg.Tests, cfg.Tests.KeepUp, cfg.TargetCluster()
-	plan := "keep-up off" // and not broker-loss alone: with no test named, run refuses that (Unsupported)
+	plan := "keep-up off" // and nothing to run: with no test named, run refuses the file (Unsupported)
 	switch {
 	case cfg.KeepUpOn():
 		plan = fmt.Sprintf("keep-up %v × %d min after %d min warmup", ku.Multiples, *ku.StepMinutes, *ku.WarmupMinutes)
-	case cfg.Source.Mode == "mirror" && *ts.BrokerLoss.Enabled && !*ts.CatchUp.Enabled && !*ts.NoLoss.Enabled:
-		plan = fmt.Sprintf("broker-loss alone at 1×, after %d min warmup", *ku.WarmupMinutes)
+	case cfg.Source.Mode == "mirror" && *ts.BrokerLoss.Enabled && !*ts.CatchUp.Enabled:
+		plan = fmt.Sprintf("%s at 1×, after %d min warmup", strings.Join(ts.Names(), " and "), *ku.WarmupMinutes)
 	}
 	fmt.Fprintf(stdout, "test     %s  %s (%s, topics %v, %s)\n", cfg.Hash(), cfg.Name, cfg.Source.Mode, topics, plan)
 	fmt.Fprintf(stdout, "cluster  %s  %s (bootstrap %v, prometheus %v, node %v, observer %s, generator %s)\n",
@@ -277,7 +277,7 @@ func runCmd(args []string, stdout, stderr io.Writer) int {
 	var path, cluster, confirmTarget, confirmTest string
 	fs := newFlags("run", stderr, &path, &cluster, confirmFlags(&confirmTarget, &confirmTest))
 	fs.Usage = func() {
-		fmt.Fprintf(stderr, "%s\nNaming tests (%s) runs only those, whatever the file enables; catch-up and no-loss bring keep-up with them.\n",
+		fmt.Fprintf(stderr, "%s\nNaming tests (%s) runs only those, whatever the file enables; catch-up and no-loss bring keep-up with them, except no-loss with broker-loss in mirror mode, which then checks only the 1× traffic around the broker loss.\n",
 			line, strings.Join(config.TestNames, ", "))
 		fs.PrintDefaults()
 	}

@@ -62,8 +62,8 @@ func Markdown(r *run.Result) string {
 		p("Rerun of `%s`.", o.RunID)
 		p("")
 	}
-	// Broker-loss alone that ended before its baseline minute was measured has a zero window,
-	// and the report describes none.
+	// A run without a ladder that ended before broker-loss's baseline minute was measured has a
+	// zero window, and the report describes none.
 	unmeasured := !r.Config.KeepUpOn() && r.WindowEnd.IsZero()
 	length := fmt.Sprintf("%.0f s", windowSeconds(r))
 	if unmeasured {
@@ -327,7 +327,7 @@ func retriesClause(rp *run.ReplayInfo) string {
 }
 
 // labelled is a list of per-endpoint windows with the step they belong to ("" without a keep-up
-// ladder: in observe mode, and for broker-loss alone).
+// ladder: in observe mode, and in a mirror run without one).
 type labelled[T any] struct {
 	label string
 	items []T
@@ -746,7 +746,7 @@ func dist(l consume.Latency, prec int) string {
 }
 
 // headline is the one-window summary of a run without a keep-up ladder: observe mode's window, or
-// broker-loss alone's baseline minute.
+// broker-loss's baseline minute.
 func headline(p func(string, ...any), r *run.Result) {
 	e := r.E2E.Window
 	p("## Headline")

@@ -96,6 +96,7 @@ func TestNoLossWithoutALadder(t *testing.T) {
 	}{
 		{"ran", nil, ran, clean, 0, "pass", pass + "(1200 checked" + after + ")."},
 		{"ran, sends failed", nil, ran, clean, 50, "pass", pass + "(1200 checked" + after + "; 50 failed sends aren't counted)."},
+		{"ran, one send failed", nil, ran, clean, 1, "pass", pass + "(1200 checked" + after + "; 1 failed send isn't counted)."},
 		{"ran, records lost", nil, ran, lost, 0, "fail", fail + "(1203 checked" + after + ")."},
 		{"nothing acked after the leave", nil, quiet, clean, 0, "inconclusive", unclear + "(1200 acked" + none + ")."},
 		{"nothing acked after the leave, sends failed", nil, quiet, clean, 50, "inconclusive", unclear + "(1200 acked" + none + "; 50 failed sends aren't counted)."},

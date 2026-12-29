@@ -158,9 +158,9 @@ func TestLab3BrokerLossAloneNotRunWhenTheBaselineFails(t *testing.T) {
 	rebuildCheck(t, r)
 }
 
-// Preflight refuses broker-loss alone when no run of it could pass its check at 1x: an exporter
-// without a judged metric, or a judged minute with no records. With keep-up on, the exporter only
-// gets a warning, and no minute is judged.
+// Preflight refuses a run without a ladder when its broker-loss could never pass the check at 1x:
+// an exporter without a judged metric, or a judged minute with no records. With keep-up on, the
+// exporter only gets a warning, and no minute is judged.
 func TestLab3BrokerLossAlonePreflight(t *testing.T) {
 	cfg, p, _, _ := lab3Mirror(t, "it-bl-alone-preflight")
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
