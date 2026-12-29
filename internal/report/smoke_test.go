@@ -25,10 +25,10 @@ var views = []view{{375, 800, "light"}, {375, 800, "dark"}, {1280, 900, "light"}
 //	style     the page doesn't have its style sheet; no check of its look is made then
 //	download  a click saves another name or other bytes than the file has
 //	sideways  the page is wider than the window
-//	overlap   two labels of a chart lie on each other
+//	overlap   two labels of a chart lie on each other, or a rate of the ladder lies on its state
 //	broken    a number or a column heading takes more than one line
 //	colour    a state's sign or bar has another colour than D11 gives it
-//	paper     the PDF lacks text of a folded part or of a chart, or holds a file
+//	paper     a PDF lacks text of a folded part or of a chart, or holds a file
 type finding struct{ Check, Detail string }
 
 // colours is D11's table for the classes of a state, as a browser writes them.
@@ -52,6 +52,12 @@ const inspectJS = `(colours => {
 			// A label's box is a little higher than its letters.
 			if (a.left < b.right && b.left < a.right && a.top < b.bottom - 3 && b.top < a.bottom - 3) add('overlap', quote(e) + ' and ' + quote(f));
 		}));
+	}
+
+	for (const li of document.querySelectorAll('.ladder li')) {
+		const text = document.createRange(), rate = li.querySelector('.rate'), state = li.querySelector('.state');
+		text.selectNodeContents(rate);
+		if (text.getBoundingClientRect().right > state.getBoundingClientRect().left) add('overlap', quote(rate) + ' and ' + quote(state));
 	}
 
 	for (const e of document.querySelectorAll('.num, th')) {
@@ -100,23 +106,25 @@ func inspect(t *testing.T, c *chrome, html []byte, files map[string][]byte) []fi
 				}
 				return pdf, squeezed(text)
 			}
-			pdf, text := printed(1)
-			for _, s := range folded {
-				if !strings.Contains(text, squeezed(s)) {
-					add("paper", "the PDF lacks %q", s)
+			// Once more at twice the size, which is as narrow as A5: at 100% Chrome shrinks a page that is too wide,
+			// and a chart of 680 px fits on A4 and on Letter anyway.
+			var text string
+			for _, scale := range []float64{1, 2} {
+				var pdf []byte
+				pdf, text = printed(scale)
+				for _, s := range folded {
+					if !strings.Contains(text, squeezed(s)) {
+						add("paper", "the PDF at %.0f%% lacks %q", scale*100, s)
+					}
+				}
+				if bytes.Contains(pdf, []byte("data:text")) {
+					add("paper", "the PDF at %.0f%% has a link to data:text", scale*100)
 				}
 			}
-			if bytes.Contains(pdf, []byte("data:text")) {
-				add("paper", "the PDF has a link to data:text")
-			}
-			// The charts to their right end, each label after the one that is drawn before it, because a table
-			// may say the same. Printed at twice the size: at 100% Chrome shrinks a page that is too wide, and a
-			// chart of 680 px fits on A4 and on Letter anyway.
+			// The charts to their right end, at twice the size: each label after the one that is drawn before it,
+			// because a table may say the same.
 			var charts [][]string
 			p.eval(`[...document.querySelectorAll('figure svg')].map(e => [...e.querySelectorAll('text')].map(e => e.textContent))`, &charts)
-			if len(charts) > 0 {
-				_, text = printed(2)
-			}
 			for _, labels := range charts {
 				for i := 1; i < len(labels); i++ {
 					if !strings.Contains(text, squeezed(labels[i-1]+labels[i])) {
@@ -221,6 +229,13 @@ func TestSmokeBadPages(t *testing.T) {
 			[]string{"colour"}, []string{"375-light: the path of a pass", "375-dark: the rect of a fail"}},
 		{"charts keep their least width on paper", func(css string) string { return swap(css, "  figure svg { min-width: 0; }\n", "") }, nil,
 			[]string{"paper"}, []string{`"21:04" in a chart`, `"30 s" in a chart`, `"The p99 limit, 100 ms, is above this chart." in a chart`}},
+		{"a long rate has no more room than a short one", func(css string) string { return swap(css, "minmax(52px, max-content) 1fr auto", "52px 1fr auto") },
+			func(html string) string {
+				return swap(html, `<span class="rate num">3.5x</span>`, `<span class="rate num">0.33333x</span>`)
+			},
+			[]string{"overlap"}, []string{`375-light: "0.33333x" and "Pass"`}},
+		{"numbers keep to one line on narrow paper", func(css string) string { return swap(css, "  td.num { white-space: normal; }\n", "") }, nil,
+			[]string{"paper"}, []string{`the PDF at 200% lacks "240 to 420"`}},
 		{"no rules for paper", func(css string) string { css, _, _ = strings.Cut(css, "@media print"); return css }, nil,
 			[]string{"paper"}, []string{"lacks", "data:text"}},
 	} {
@@ -292,6 +307,7 @@ func TestSmokeGoodPages(t *testing.T) {
 	c := startChrome(t)
 	long := ladderSample()
 	long.Status, long.Reason = "aborted", strings.Repeat("abcdefghij", 200)
+	long.Config.Tests.KeepUp.Multiples = append([]float64{0.33333}, long.Config.Tests.KeepUp.Multiples...)
 	good := []pageFixture{{"stopped, a long reason", long}}
 	for _, fx := range pageFixtures() {
 		if slices.Contains([]string{"mirror, every test", "mirror, every test, with a time series", "mirror, limits and groups", "shadow aborted", "failed preflight", "observe complete"}, fx.name) {

@@ -200,8 +200,8 @@ One Go function draws both, as SVG in the template.
 | Light | `#ffffff` | `#16202e` | `#55606f` | `#dde2e8` | `#eef1f5` | `#1a62c4` | `#828b99` | `#08762f` | `#8f5b00` | `#c02a2f` |
 | Dark | `#141b26` | `#e8ecf2` | `#a4aebd` | `#313b4a` | `#1e2733` | `#559cf0` | `#6c7686` | `#4cc274` | `#e0a030` | `#f27d7d` |
 
-- **Phone:** the verdict stacks; a test that was off takes one line; under a chart, `Scroll sideways for the rest.`; wide tables and charts (680 px at least) scroll sideways inside their own box, which the keyboard can reach. The page itself never scrolls sideways.
-- **Print:** light colours, folded parts open, a figure or a verdict row stays on one page, a heading stays with what follows it, charts and tables lose their minimum width (else their right end is cut off), a page number in the margin. The downloads are hidden and replaced by a line of text: otherwise their bytes go into the PDF (2.2 MB in a trial).
+- **Phone:** the verdict stacks; a long rate in the ladder, as `0.33333x`, moves its state to the right; a test that was off takes one line; under a chart, `Scroll sideways for the rest.`; wide tables and charts (680 px at least) scroll sideways inside their own box, which the keyboard can reach. The page itself never scrolls sideways.
+- **Print:** light colours, folded parts open, a figure or a verdict row stays on one page, a heading stays with what follows it, charts and tables lose their minimum width (else their right end is cut off), on narrow paper (A5, or A4 at 200%) a number may take two lines for the same reason, a page number in the margin. The downloads are hidden and replaced by a line of text: otherwise their bytes go into the PDF (2.2 MB in a trial).
 
 ### D12. Texts
 
@@ -299,12 +299,12 @@ Each unit test is seen failing first, then its mutant is KILLED (`testdata/mutat
 
 **With Chrome: `make html-smoke`.** Go drives headless Chrome through a pipe, with no new dependency, in test files behind the build tag `chrome`. `make vet` gets that tag as well. No Chrome found is a **failure**, not a skip.
 
-1. **First one bad page for each check,** each red for its own reason, and the test compares the name of the check: a picture without a policy (a local listener is hit); a picture with the policy (a request and a console message); a script with scripts on; a wrong style hash; a download with one changed byte; a box that is too wide; two labels that overlap; a number that breaks over two lines.
+1. **First one bad page for each check,** each red for its own reason, and the test compares the name of the check: a picture without a policy (a local listener is hit); a picture with the policy (a request and a console message); a script with scripts on; a wrong style hash; a download with one changed byte; a box that is too wide; two labels that overlap; a rate of the ladder that lies on its state; a number that breaks over two lines; on paper, numbers that keep to one line where there is no room.
 2. **Then the good ones** (all tests, stopped, failed preflight, observe), opened from `file://` with scripts on, so that the policy is tested too:
    - every download is clicked, and its name and bytes match;
    - no console message, and no request but the page itself;
    - at 375 and 1280 px, in light and dark: the page doesn't scroll sideways, and no two labels of a chart overlap;
-   - the PDF has the text of a folded part, the last label of the x axis and the right-hand text of a panel, and none of the embedded files.
+   - the PDF has, at 100% and at 200%, the text of every folded part, the last label of the x axis and the right-hand text of a panel, and none of the embedded files.
 3. With a folder given, it saves the pictures for the pull request. They come from fixtures: a real page names hosts and addresses.
 
 CI runs it as a step of its own after `make check`. **Call:** `ubuntu-latest` lists Chrome, but nobody has tried it there. If it can't run there, it becomes a local gate, and `ci.yml` says so, as it does for the live tests.

@@ -109,7 +109,7 @@ circle.blue { fill: var(--series); }
   .off { grid-template-columns: 100px auto 1fr; }
   .off .say { grid-column: 3; font-size: 14px; }
   .off .note { display: none; }
-  .ladder li { grid-template-columns: 52px 1fr auto; padding: 6px 0; }
+  .ladder li { grid-template-columns: minmax(52px, max-content) 1fr auto; padding: 6px 0; }
   .bar { grid-column: 1 / -1; height: 10px; margin-top: 4px; }
   /* The table scrolls sideways here: better than a sentence of one word a line. */
   td:not(.num) { min-width: 16ch; }
@@ -145,4 +145,9 @@ circle.blue { fill: var(--series); }
   /* A long word breaks here, so that the table fits; a short one doesn't. */
   td { overflow-wrap: anywhere; }
   td:not(.num) { min-width: 11ch; }
+}
+/* On narrow paper, or at twice the size, a number may take two lines: cut off, it can pass for another. */
+@media print and (max-width: 600px) {
+  td.num { white-space: normal; }
+  td:not(.num) { min-width: 0; }
 }
