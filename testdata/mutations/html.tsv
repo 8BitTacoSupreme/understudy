@@ -108,6 +108,31 @@ internal/report/page.go	share(1-idle.V, 1-fixed.MinIdle)	share(1-idle.V, 1)	./in
 internal/report/page.go	s.Consumer != nil && s.Consumer.LagGrowthPerMin.OK	s.Consumer != nil	./internal/report/	unit	-run ^TestPageLimits$
 internal/report/page.go	if len(s.Nodes) > 0 {	if len(s.Nodes) == 0 {	./internal/report/	unit	-run ^TestPageLimits$
 internal/report/page.go	More: s.Send.Acked > s.Send.Scheduled}	More: s.Send.Acked >= s.Send.Scheduled}	./internal/report/	unit	-run ^TestPageLimits$
+internal/report/page.go	worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.UnderReplicatedMax }, false), "", 1, 0), "none"	worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.UnderReplicatedMax }, false), "", 1, 0), "at most 5"	./internal/report/	unit	-run ^TestPageLimits$
+internal/report/page.tmpl	<rect class="used" width="{{.Used}}"	<rect class="used" width="{{.Measured}}"	./internal/report/	unit	-run ^TestPageLimits$
+# Each value under its own heading or beside its own label.
+internal/report/page.go	s.perSecond(), row.Acked, row.Sent, row.Scheduled, p99	s.perSecond(), row.Sent, row.Acked, row.Scheduled, p99	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	s.perSecond(), row.Acked, row.Sent, row.Scheduled, p99	s.perSecond(), row.Acked, row.Scheduled, row.Sent, p99	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	open.add(row.Multiple, row.Status	open.add(row.Step, row.Status	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	{"Send delay", s.row.Delay}, {"Time to ack", s.row.Ack}	{"Send delay", s.row.Ack}, {"Time to ack", s.row.Delay}	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	{"End-to-end", s.row.E2E}, {"Group end-to-end", s.row.Group}	{"End-to-end", s.row.Group}, {"Group end-to-end", s.row.E2E}	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	{"End-to-end", s.row.E2E}, {"Group end-to-end", s.row.Group}	{"End-to-end", s.row.E2E}	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	cell{Text: d.P50, Class: right}, cell{Text: d.P90, Class: right}, cell{Text: d.P99	cell{Text: d.P90, Class: right}, cell{Text: d.P50, Class: right}, cell{Text: d.P99	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	{Text: "p50 ms", Class: right}, {Text: "p90 ms", Class: right}	{Text: "p90 ms", Class: right}, {Text: "p50 ms", Class: right}	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	row.BytesPerSec, row.Load, row.Cores, row.Throttled)	row.BytesPerSec, row.Cores, row.Load, row.Throttled)	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	consumer.add(row.Multiple, row.Step, row.Lag, row.LagThrottled)	consumer.add(row.Multiple, row.Step, row.LagThrottled, row.Lag)	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	return cmp.Compare(rate(a), rate(b))	return 0 * cmp.Compare(rate(a), rate(b))	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	s.row.Acked+" of "+s.row.Scheduled	s.row.Scheduled+" of "+s.row.Acked	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	{"Acknowledged", nl.Acked}, {"Read back", nl.Read}	{"Acknowledged", nl.Read}, {"Read back", nl.Acked}	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	{"Out of order", nl.OutOfOrder}, {"Failed sends", nl.FailedSends}	{"Out of order", nl.FailedSends}, {"Failed sends", nl.OutOfOrder}	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	{"Test hash", ab.TestHash, "code"},\n\t\t{"Cluster", ab.Cluster, ""}, {"Cluster hash", ab.ClusterHash, "code"}	{"Test hash", ab.ClusterHash, "code"},\n\t\t{"Cluster", ab.Cluster, ""}, {"Cluster hash", ab.TestHash, "code"}	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	return cell{Text: status}	return cell{Text: ""}	./internal/report/	unit	-run ^TestPagePairs$
+# Each state with its own sign and colour.
+internal/report/page.go	case "Fail":\n\t\treturn "fail"	case "Fail":\n\t\treturn "pass"	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	case "Degraded", "Inconclusive", "Warning":	case "Inconclusive", "Warning":	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.tmpl	{{if eq . "pass"}}M4 10.5l4 4 8-9{{else if eq . "fail"}}	{{if eq . "fail"}}M4 10.5l4 4 8-9{{else if eq . "pass"}}	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.tmpl	<li class="{{sign .Word}}">	<li class="pass">	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	g.Rows[0][1] = stateCell(t.Rows[0][1])	g.Rows[0][1] = cell{Text: stateWord(t.Rows[0][1])}	./internal/report/	unit	-run ^TestPagePairs$
 # The header and the tab.
 internal/report/page.go	from, to := r.Started.UTC(), r.Finished.UTC()	from, to := r.Started.Local(), r.Finished.Local()	./internal/report/	unit	-run ^TestPageHeader$
 internal/report/page.go	return r.Started.UTC().Format(	return r.Started.Local().Format(	./internal/report/	unit	-run ^TestPageHeader$
@@ -132,8 +157,11 @@ internal/report/page.go	r.Replay != nil && r.Replay.SameCluster &&	r.Replay != n
 internal/report/page.go	r.Replay.SameCluster && !unmeasured(r)	r.Replay.SameCluster	./internal/report/	unit	-run ^TestPageStates$
 internal/report/page.go	clock.Status != "" && !clock.Gateable	!clock.Gateable	./internal/report/	unit	-run ^TestPageStates$
 internal/report/page.go	clock.Status != "" && !clock.Gateable	clock.Status != ""	./internal/report/	unit	-run ^TestPageStates$
-internal/report/page.go	add(stepRan && run.ConditionsSet(	add(!stepRan && run.ConditionsSet(	./internal/report/	unit	-run ^TestPageStates$
-internal/report/page.go	stepRan && run.ConditionsSet(r.Config.KeepUpConditions())	stepRan && r.Config.KeepUpConditions() != nil	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	add(stepRan && sendsMoved,	add(!stepRan && sendsMoved,	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	sendsMoved := cd != nil && (cd.JitterMs > 0 || len(cd.Events) > 0)	sendsMoved := cd != nil	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	sendsMoved := cd != nil && (cd.JitterMs > 0 || len(cd.Events) > 0)	sendsMoved := run.ConditionsSet(cd)	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	(cd.JitterMs > 0 || len(cd.Events) > 0)	(cd.JitterMs > 0)	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	(cd.JitterMs > 0 || len(cd.Events) > 0)	(len(cd.Events) > 0)	./internal/report/	unit	-run ^TestPageStates$
 internal/report/page.go	add(warnings > 0,	add(warnings > 1,	./internal/report/	unit	-run ^TestPageStates$
 internal/report/page.go	add(failedReads > 0 && !unmeasured(r),	add(failedReads > 0,	./internal/report/	unit	-run ^TestPageStates$
 internal/report/page.go	if r.KeepUp != nil {\n\t\tduring	if r.KeepUp == nil {\n\t\tduring	./internal/report/	unit	-run ^TestPageStates$
@@ -142,6 +170,7 @@ internal/report/page.go	func testedAt(r *run.Result) string {\n\tif r.Started.Is
 internal/report/page.go	if len(steps) == 0 && len(replay) == 0 {	if false {	./internal/report/	unit	-run ^TestPageStates$
 internal/report/page.go	if row.Status == "inconclusive" {	if false {	./internal/report/	unit	-run ^TestPageStates$
 internal/report/page.go	case r.BrokerLoss == nil || r.BrokerLoss.LeftBroker == nil:	case r.BrokerLoss == nil:	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	case r.Config.Source.Mode == "observe":\n\t\tlead	case false:\n\t\tlead	./internal/report/	unit	-run ^TestPageStates$
 internal/report/page.go	if r.BrokerLoss.LeftBroker != nil { // without	if true { // without	./internal/report/	unit	-run ^TestPageStates$
 internal/report/page.go	nl == nil || nl.Acked == 0 && nl.Foreign == 0	nl == nil	./internal/report/	unit	-run ^TestPageStates$
 internal/report/page.go	nl == nil || nl.Acked == 0 && nl.Foreign == 0	nl == nil || nl.Acked == 0	./internal/report/	unit	-run ^TestPageStates$

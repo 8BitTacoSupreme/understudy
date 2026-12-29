@@ -448,13 +448,16 @@ func rely(r *run.Result) []string {
 		during = "while a step was measured"
 	}
 	stepRan := r.KeepUp != nil && len(r.KeepUp.Steps) > 0
+	// Not run.ConditionsSet: loop: false counts there, and moves no send.
+	cd := r.Config.KeepUpConditions()
+	sendsMoved := cd != nil && (cd.JitterMs > 0 || len(cd.Events) > 0)
 	clock := r.E2E.Clock
 
 	add(r.Preflight.Isolation.Tag == "contended", "Understudy ran on the same machine as a broker. Don't compare these numbers with another platform's.")
 	add(dirtyBuild(r), "Understudy was built from uncommitted code: no commit reproduces this result.")
 	add(r.Replay != nil && r.Replay.SameCluster && !unmeasured(r), "The source topics are on the tested cluster, so reading them added load to it.")
 	add(clock.Status != "" && !clock.Gateable, "End-to-end latency is reported only, not judged: "+clock.Detail)
-	add(stepRan && run.ConditionsSet(r.Config.KeepUpConditions()), "The steps had planned pauses, bursts or late sends.")
+	add(stepRan && sendsMoved, "The steps had planned pauses, bursts or late sends.")
 	add(warnings > 0, "Preflight gave "+count(warnings, "warning", "warnings")+".")
 	add(failedReads > 0 && !unmeasured(r), count(failedReads, "metric read", "metric reads")+" failed "+during+".")
 	return out

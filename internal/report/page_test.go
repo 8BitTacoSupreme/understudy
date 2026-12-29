@@ -147,6 +147,15 @@ func texts(nodes []*node) []string {
 	return out
 }
 
+// attrs is the attribute name of each of nodes.
+func attrs(nodes []*node, name string) []string {
+	var out []string
+	for _, n := range nodes {
+		out = append(out, n.Attr[name])
+	}
+	return out
+}
+
 // cellsOf is a table's rows, the head first, as text.
 func cellsOf(table *node) [][]string {
 	var out [][]string
@@ -978,6 +987,124 @@ func TestPageLimits(t *testing.T) {
 	}
 }
 
+// TestPageNoDrift finds a text wherever it stands in its section. Here each value stands under its own
+// heading or beside its own label, and each state has its own sign and colour. The values differ in at
+// least one row of each table, so that two of them can't change places unseen.
+func TestPagePairs(t *testing.T) {
+	// rows is tb's rows, the head first. With starts, it is the head and the rows that start with it.
+	rows := func(tb *node, starts string) (out []string) {
+		for i, row := range cellsOf(tb) {
+			if s := strings.Join(row, "|"); i == 0 || strings.HasPrefix(s, starts) {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	same := func(name string, got []string, want ...string) {
+		t.Helper()
+		if !slices.Equal(got, want) {
+			t.Errorf("%s:\n%q, want\n%q", name, got, want)
+		}
+	}
+	folded := func(sec *node, label string) *node {
+		for _, d := range sec.all("details") {
+			if d.all("summary")[0].text() == label {
+				return d
+			}
+		}
+		return nil
+	}
+
+	r := keepUpSample()
+	step := &r.KeepUp.Steps[1]
+	step.GroupE2E = run.GroupE2E{Members: 1, E2E: consume.Latency{OK: true, N: 5900, P50: 301, P90: 601, P99: 901, Max: 1501}, Missed: 3}
+	step.Consumer = &run.StepConsumer{LagGrowthPerMin: ok(5), LagLast: ok(70), ThrottledMs: ok(9000)}
+	step.Host, step.Send.ThrottledMs = window.HostWindow{Load1: ok(8.1), Cores: ok(2.6), CPUs: 10}, ok(1300)
+	sec := pageOf(t, r).id("keep-up")
+	same("steps", rows(tableWith(sec, "Multiple", "Result"), ""),
+		"Multiple|Result|Records per second|Acknowledged|Sent|Due|End-to-end p99 ms|Request handlers idle",
+		"1x|Pass|200|4000|4000|4000|7.50|95.0%",
+		"2x|Fail|295|5900|6000|8000|900.00|10.0%")
+	same("latency", rows(folded(sec, "Latency in detail"), "2x|"),
+		"Multiple|Step|Latency|p50 ms|p90 ms|p99 ms|max ms",
+		"2x|1|Send delay|900.0|1500.0|1800.0|2500.0",
+		"2x|1|Time to ack|700.0|1200.0|1500.0|2400.0",
+		"2x|1|End-to-end|300.00|600.00|900.00|1500.00",
+		"2x|1|Group end-to-end; 3 missed|301.00|601.00|901.00|1501.00",
+		"2x|1|Produce request, mean of the slowest broker|9.000 ms")
+	same("Understudy's own load", rows(folded(sec, "Understudy's own load"), ""),
+		"Multiple|Step|Bytes sent per second|Host load|Understudy's cores|Throttled s",
+		"1x|0|200000|12.3|3.1|4.2",
+		"2x|1|300000|8.1|2.6|1.3")
+	same("Understudy's consumer", rows(folded(sec, "Understudy's consumer"), "2x|"),
+		"Multiple|Step|Lag growth a minute, and lag at the end|Throttled s",
+		"2x|1|+5 (70)|9.0")
+
+	// The brokers stand by rate, though 1x ran before 0.5x.
+	same("the brokers' order", column(tableWith(pageOf(t, ladderSample()).id("brokers"), "Multiple", "Broker"), "Multiple"), "0.5x", "0.75x", "1x")
+
+	r = limitsSample()
+	r.KeepUp.Steps[1].Send.Acked--
+	same("the limits", rows(tableWith(pageOf(t, r).id("keep-up"), "Check", "Measured"), "Records acknowledged"),
+		"Check|Measured|Limit|Share of the limit used",
+		"Records acknowledged, of those due|1066666 of 1066667|at least 99%|")
+
+	r = quietSample()
+	r.NoLoss = &run.NoLoss{Status: "fail", Verdict: "❌ x", Acked: 1, Read: 2, Lost: 3, Unread: 4, Expired: 5, Foreign: 6, OutOfOrder: 7, FailedSends: 8, PastStepEnd: 9}
+	r.Preflight.Checks = []run.Check{{Name: "ntp", Status: "skipped", Detail: "why"}, {Name: "jmx", Status: "fail", Detail: "refused"}}
+	root := pageOf(t, r)
+	same("no loss", rows(root.id("no-loss"), ""),
+		"Acknowledged|1", "Read back|2", "Lost|3", "Not read back by the end|4", "Deleted by retention before the read|5",
+		"Duplicate, or another writer's|6", "Out of order|7", "Failed sends|8", "Unsent when a step ended|9")
+	same("preflight, a status that this build doesn't know", rows(root.id("preflight"), ""),
+		"Check|Status|Detail", "ntp|skipped|why", "jmx|Fail|refused")
+
+	r = quietObserve()
+	r.Preflight.Isolation.Tag = "isolated"
+	r.Consumer = &run.ConsumerInfo{Group: "understudy-r1", Members: 1, CommitIntervalMs: 5000}
+	same("about", rows(pageOf(t, r).id("about"), ""),
+		"Run ID|r1", "Test|t", "Config file|lab/u.yaml", "Test hash|0123456789ab", "Cluster|g", "Cluster hash|fedcba987654", "Tag|tag",
+		"Traffic|datagen", "Generator config sha256|abcdef012345", "Window|2026-11-29 21:00:00Z → 21:00:40Z (warmup 0 min)", "Length|40 s",
+		"Isolation|isolated", "E2E clock|single-clock", "Understudy's consumer group|understudy-r1, 1 member, commits every 5000 ms",
+		"Tool|understudy dev (rev x, go1.26.0, linux/arm64)")
+
+	// Each word's sign, and the class that colours it and its bar.
+	type look struct{ class, path string }
+	check, cross := look{"pass", "M4 10.5l4 4 8-9"}, look{"fail", "M5 5l10 10M15 5L5 15"}
+	mark, dash := look{"warn", "M10 4v8M10 15.2v.6"}, look{"none", "M5 10h10"}
+	looks := map[string]look{"Pass": check, "Fail": cross, "Degraded": mark, "Inconclusive": mark, "Warning": mark,
+		"Not run": dash, "Off": dash, "Not recorded": dash}
+	seen := map[string]bool{}
+	for _, fx := range append(pageFixtures(), pageFixture{"ladder", ladderSample()}) {
+		root := pageOf(t, fx.r)
+		for _, s := range root.classed("state") {
+			word := s.text()
+			seen[word] = true
+			got := look{path: strings.Join(attrs(s.all("path"), "d"), "|")}
+			got.class, _ = strings.CutPrefix(s.Attr["class"], "state ")
+			if want, known := looks[word]; !known || got != want {
+				t.Errorf("%s: the state %q has the look %q, want %q", fx.name, word, got, want)
+			}
+		}
+		for _, ol := range root.classed("ladder") {
+			for _, li := range ol.all("li") {
+				if word := texts(li.classed("state"))[0]; li.Attr["class"] != looks[word].class {
+					t.Errorf("%s: the bar of a rate that is %q has the class %q", fx.name, word, li.Attr["class"])
+				}
+			}
+		}
+		// Catch-up and broker loss start with their status, which has a sign like every other.
+		for _, id := range []string{"catch-up", "broker-loss"} {
+			if sec := root.id(id); sec != nil && len(sec.classed("state")) != 1 {
+				t.Errorf("%s: the section %s has %d signs, want its status's", fx.name, id, len(sec.classed("state")))
+			}
+		}
+	}
+	if len(seen) != len(looks) {
+		t.Errorf("the fixtures have the states %q, want all of %q", slices.Sorted(maps.Keys(seen)), slices.Sorted(maps.Keys(looks)))
+	}
+}
+
 func TestPageHeader(t *testing.T) {
 	inZone(t, east)
 	at := func(s string) time.Time {
@@ -1151,6 +1278,11 @@ func TestPageStates(t *testing.T) {
 			{"conditions", ladder(func(r *run.Result) { r.Config.Source.Conditions = conditions }), "The steps had planned pauses, bursts or late sends."},
 			{"conditions, and no step ran", ladder(func(r *run.Result) { r.Config.Source.Conditions = conditions; none(r) }), ""},
 			{"conditions that change nothing", ladder(func(r *run.Result) { r.Config.Source.Conditions = &config.Conditions{} }), ""},
+			{"a planned pause alone", ladder(func(r *run.Result) {
+				r.Config.Source.Conditions = &config.Conditions{Loop: &on, Events: []config.Event{{At: "8s", Pause: "3s"}}}
+			}), "The steps had planned pauses, bursts or late sends."},
+			// It makes a step's window one pass of the recorded one, and moves no send.
+			{"loop: false alone", ladder(func(r *run.Result) { r.Config.Source.Conditions = &config.Conditions{Loop: &off} }), ""},
 			{"no warning", ladder(func(r *run.Result) { r.Preflight.Checks = checks("pass", "fail") }), ""},
 			{"1 warning", ladder(func(r *run.Result) { r.Preflight.Checks = checks("pass", "warn") }), "Preflight gave 1 warning."},
 			{"2 warnings", ladder(func(r *run.Result) { r.Preflight.Checks = checks("warn", "warn") }), "Preflight gave 2 warnings."},
