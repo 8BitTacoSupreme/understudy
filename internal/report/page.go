@@ -393,7 +393,9 @@ func ladder(r *run.Result) []ladderRate {
 	slices.SortStableFunc(rates, func(a, b rate) int { return cmp.Compare(a.multiple, b.multiple) })
 	var out []ladderRate
 	for _, x := range rates {
-		view := ladderRate{Rate: rateName(x.multiple), Word: "Not run", Share: share(x.multiple, rates[len(rates)-1].multiple)}
+		highest := rates[len(rates)-1].multiple
+		// At least 0.5%: 1x of 1000x would be 0.4 px long, and its colour not to be seen.
+		view := ladderRate{Rate: rateName(x.multiple), Word: "Not run", Share: share(max(x.multiple, 0.005*highest), highest)}
 		if x.step != nil {
 			view.Word, view.PerSecond, view.Ran = stateWord(x.step.Verdict.Status), x.step.perSecond()+" records/s", true
 		}

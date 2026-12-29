@@ -16,10 +16,17 @@ import (
 )
 
 // goldenOut writes b as name into $UNDERSTUDY_GOLDEN_OUT, when that is set: a person reads it and
-// copies it into testdata by name. The folder has to be outside the repo, which no test writes to.
+// copies it into testdata by name.
 func goldenOut(t *testing.T, name string, b []byte) {
 	t.Helper()
-	dir := os.Getenv("UNDERSTUDY_GOLDEN_OUT")
+	saveOut(t, "UNDERSTUDY_GOLDEN_OUT", name, b)
+}
+
+// saveOut writes b as name into the folder that the environment variable names, when it is set. The
+// folder has to be outside the repo, which no test writes to.
+func saveOut(t *testing.T, variable, name string, b []byte) {
+	t.Helper()
+	dir := os.Getenv(variable)
 	if dir == "" {
 		return
 	}
@@ -28,7 +35,7 @@ func goldenOut(t *testing.T, name string, b []byte) {
 		t.Fatal(err)
 	}
 	if !filepath.IsAbs(dir) || strings.HasPrefix(filepath.Clean(dir)+"/", repo+"/") {
-		t.Fatalf("UNDERSTUDY_GOLDEN_OUT=%s: want the absolute path of a folder outside %s", dir, repo)
+		t.Fatalf("%s=%s: want the absolute path of a folder outside %s", variable, dir, repo)
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)

@@ -1,0 +1,350 @@
+//go:build chrome
+
+package report
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// views is the windows that every check is made in: a phone and a computer, light and dark.
+var views = []view{{375, 800, "light"}, {375, 800, "dark"}, {1280, 900, "light"}, {1280, 900, "dark"}}
+
+// finding is what is wrong with a page. Check is one of:
+//
+//	listener  a server on this machine got a request
+//	request   the browser asked for anything but the page
+//	console   the page put a message on the console
+//	style     the page doesn't have its style sheet; no check of its look is made then
+//	download  a click saves another name or other bytes than the file has
+//	sideways  the page is wider than the window
+//	overlap   two labels of a chart lie on each other
+//	broken    a number or a column heading takes more than one line
+//	colour    a state's sign or bar has another colour than D11 gives it
+//	paper     the PDF lacks text of a folded part, or holds a file
+type finding struct{ Check, Detail string }
+
+// colours is D11's table for the classes of a state, as a browser writes them.
+var colours = map[string]map[string]string{
+	"light": {"pass": "rgb(8, 118, 47)", "fail": "rgb(192, 42, 47)", "warn": "rgb(143, 91, 0)"},
+	"dark":  {"pass": "rgb(76, 194, 116)", "fail": "rgb(242, 125, 125)", "warn": "rgb(224, 160, 48)"},
+}
+
+// inspectJS makes the checks of the page's look, with every fold open. It is called with the colours.
+const inspectJS = `(colours => {
+	const found = [], add = (Check, Detail) => found.push({Check, Detail});
+	const quote = e => JSON.stringify(e.textContent.trim().slice(0, 60));
+	document.querySelectorAll('details').forEach(e => e.open = true);
+
+	const page = document.documentElement;
+	if (page.scrollWidth > page.clientWidth) add('sideways', 'the page is ' + page.scrollWidth + ' px wide, the window ' + page.clientWidth);
+
+	for (const figure of document.querySelectorAll('figure')) {
+		const labels = [...figure.querySelectorAll('svg text')].map(e => [e, e.getBoundingClientRect()]).filter(([, box]) => box.width);
+		labels.forEach(([e, a], i) => labels.slice(i + 1).forEach(([f, b]) => {
+			// A label's box is a little higher than its letters.
+			if (a.left < b.right && b.left < a.right && a.top < b.bottom - 3 && b.top < a.bottom - 3) add('overlap', quote(e) + ' and ' + quote(f));
+		}));
+	}
+
+	for (const e of document.querySelectorAll('.num, th')) {
+		const text = document.createRange();
+		text.selectNodeContents(e);
+		const parts = [...text.getClientRects()].filter(box => box.width);
+		if (parts.some(box => box.top >= parts[0].bottom - 1)) add('broken', quote(e));
+	}
+
+	for (const [state, colour] of Object.entries(colours)) {
+		for (const e of document.querySelectorAll('.state.' + state + ' path, .' + state + ' .bar rect:not(.outline)')) {
+			const style = getComputedStyle(e), got = e.tagName === 'path' ? style.stroke : style.fill;
+			if (got !== colour) add('colour', 'the ' + e.tagName + ' of a ' + state + ' is ' + got + ', not ' + colour);
+		}
+	}
+	return found;
+})(%s)`
+
+// inspect opens a page from a file, with scripts on, and makes every check in every view. files is what
+// its downloads have to be.
+func inspect(t *testing.T, c *chrome, html []byte, files map[string][]byte) []finding {
+	t.Helper()
+	var found []finding
+	for _, v := range views {
+		add := func(check, format string, args ...any) {
+			found = append(found, finding{check, v.String() + ": " + fmt.Sprintf(format, args...)})
+		}
+		hits := c.hits.Load()
+		p := c.open(t, html, v)
+
+		// The body's 16 px are a browser's own size too. The title's 34 px are only the style sheet's.
+		var title string
+		p.eval(`getComputedStyle(document.querySelector('h1')).fontSize`, &title)
+		if title != "34px" {
+			add("style", "the title is %s high, not 34px", title)
+		} else {
+			// Paper first: the folds are closed, as somebody who prints the page left them.
+			var folded []string
+			p.eval(`[...document.querySelectorAll('details')].flatMap(d => [...d.querySelectorAll('summary, th, td')].map(e => e.textContent))`, &folded)
+			pdf := p.paper()
+			text, err := pdfText(pdf)
+			if err != nil {
+				add("paper", "%v", err)
+			}
+			text = strings.Join(strings.Fields(text), "")
+			for _, s := range folded {
+				if !strings.Contains(text, strings.Join(strings.Fields(s), "")) {
+					add("paper", "the PDF lacks %q", s)
+				}
+			}
+			if bytes.Contains(pdf, []byte("data:text")) {
+				add("paper", "the PDF has a link to data:text")
+			}
+
+			b, err := json.Marshal(colours[v.scheme])
+			if err != nil {
+				t.Fatal(err)
+			}
+			var faults []finding
+			p.eval(fmt.Sprintf(inspectJS, b), &faults)
+			for _, f := range faults {
+				add(f.Check, "%s", f.Detail)
+			}
+		}
+
+		var links int
+		p.eval(`document.querySelectorAll('a[download]').length`, &links)
+		missing := maps.Clone(files)
+		for i := range links {
+			name, content, err := p.save(i)
+			if err != nil {
+				add("download", "link %d: %v", i+1, err)
+				break // the next one would take as long to fail
+			}
+			if want, ok := missing[name]; !ok || !bytes.Equal(content, want) {
+				add("download", "link %d saves %s with %d bytes, not the file's %d", i+1, name, len(content), len(want))
+			} else {
+				c.saved++
+			}
+			delete(missing, name)
+		}
+		for _, name := range slices.Sorted(maps.Keys(missing)) {
+			add("download", "no link saves %s", name)
+		}
+
+		// Last, so that nothing the page did is left out.
+		urls, said := p.asked()
+		for _, u := range urls {
+			if u != p.url {
+				add("request", "%.200s", u)
+			}
+		}
+		for _, s := range said {
+			add("console", "%s", s)
+		}
+		if n := c.hits.Load() - hits; n > 0 {
+			add("listener", "%d requests came to %s", n, c.url)
+		}
+		p.close()
+	}
+	return found
+}
+
+// TestSmokeBadPages proves the checks: each page is a good one with one fault, and only the checks that
+// this fault belongs to find something.
+func TestSmokeBadPages(t *testing.T) {
+	c := startChrome(t)
+	r := fixture(t, "mirror, every test")
+	files := render(r)
+	swap := func(s, old, new string) string {
+		t.Helper()
+		if n := strings.Count(s, old); n != 1 {
+			t.Fatalf("setup: %q is there %d times, want once", old, n)
+		}
+		return strings.Replace(s, old, new, 1)
+	}
+	first := func(element string) func(string) string { // puts it on top of the page
+		return func(html string) string { return swap(html, "<main>", "<main>"+element) }
+	}
+	picture := first(`<img alt="" src="` + c.url + `/x.svg"/>`)
+	policy := regexp.MustCompile(`<meta http-equiv="Content-Security-Policy"[^>]*>`)
+	for _, bad := range []struct {
+		name string
+		css  func(string) string // the page's policy allows the changed style sheet
+		html func(string) string
+		want []string
+		says []string // is in the details
+	}{
+		{"a picture and no policy", nil, func(html string) string { return picture(policy.ReplaceAllString(html, "")) },
+			[]string{"listener", "request"}, []string{"/x.svg"}},
+		{"a picture", nil, picture,
+			[]string{"console", "request"}, []string{"/x.svg", "img-src"}},
+		{"a script", nil, first("<script>document.title</script>"),
+			[]string{"console"}, []string{"script-src"}},
+		{"one more space in the style", nil, func(html string) string { return swap(html, "</style>", " </style>") },
+			[]string{"console", "style"}, []string{"style-src"}},
+		{"one byte of a download", nil, func(html string) string {
+			link := `download="steps.csv" href="data:text/csv;charset=utf-8;base64,`
+			return swap(html, link+"c", link+"d")
+		}, []string{"download"}, []string{"steps.csv"}},
+		{"a box that is too wide", nil, first(`<svg width="2000" height="1"/>`),
+			[]string{"sideways"}, []string{"375-light", "375-dark", "1280-light", "1280-dark"}},
+		{"two labels at one place", nil, first(`<figure><svg width="300" height="40"><text x="10" y="20">due</text><text x="20" y="22">acknowledged</text><text x="200" y="20">p99</text></svg></figure>`),
+			[]string{"overlap"}, []string{`"due" and "acknowledged"`}},
+		{"a number that may break", func(css string) string { return swap(css, ".num { white-space: nowrap;", ".num { width: 20px;") }, nil,
+			[]string{"broken"}, []string{`"200 records/s"`}},
+		{"good and bad change colours", strings.NewReplacer("--good:", "--bad:", "--bad:", "--good:").Replace, nil,
+			[]string{"colour"}, []string{"375-light: the path of a pass", "375-dark: the rect of a fail"}},
+		{"no rules for paper", func(css string) string { css, _, _ = strings.Cut(css, "@media print"); return css }, nil,
+			[]string{"paper"}, []string{"lacks", "data:text"}},
+	} {
+		t.Run(slug(bad.name), func(t *testing.T) {
+			good := pageCSS
+			t.Cleanup(func() { pageCSS = good })
+			if bad.css != nil {
+				pageCSS = bad.css(good)
+			}
+			html, err := page(r, files)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if bad.html != nil {
+				html = []byte(bad.html(string(html)))
+			}
+			var red []string
+			var details strings.Builder
+			for _, f := range inspect(t, c, html, files) {
+				red = append(red, f.Check)
+				fmt.Fprintf(&details, "%s: %s\n", f.Check, f.Detail)
+			}
+			slices.Sort(red)
+			if red = slices.Compact(red); !slices.Equal(red, bad.want) {
+				t.Errorf("red are %q, want %q:\n%s", red, bad.want, details.String())
+			}
+			for _, s := range bad.says {
+				if !strings.Contains(details.String(), s) {
+					t.Errorf("no detail has %q:\n%s", s, details.String())
+				}
+			}
+		})
+	}
+}
+
+// look is what TestSmokeGoodPages asks of a page beyond inspect's checks, because it knows the page.
+type look struct {
+	Verdict float64  // where the verdict ends
+	Signs   []string // the classes of the states
+	Limits  int      // cells of the table of limits
+	Cut     []string // those of them that can't be read without scrolling
+	Banner  string
+	Lost    int // lines of the banner that aren't in it, or not in the window
+}
+
+const lookJS = `(() => {
+	const box = document.querySelector('[aria-label="Limits"]'), edge = box && box.getBoundingClientRect();
+	const limits = box ? [...box.querySelectorAll('th, td')] : [];
+	const banner = document.querySelector('.banner'), frame = banner && banner.getBoundingClientRect();
+	const text = document.createRange();
+	if (banner) text.selectNodeContents(banner);
+	return {
+		Verdict: document.getElementById('verdict').getBoundingClientRect().bottom + scrollY,
+		Signs: [...document.querySelectorAll('.state')].map(e => e.classList[1]),
+		Limits: limits.length,
+		Cut: limits.filter(e => {
+			const cell = e.getBoundingClientRect();
+			// The bar may go where there is no room: the numbers say the same.
+			return cell.width ? cell.right > edge.right + 0.5 || e.scrollWidth > e.clientWidth : e.cellIndex < 3;
+		}).map(e => e.textContent),
+		Banner: banner ? banner.textContent : '',
+		Lost: banner ? [...text.getClientRects()].filter(l => l.right > Math.min(frame.right, innerWidth) + 0.5 || l.bottom > frame.bottom + 0.5).length : 0,
+	};
+})()`
+
+func TestSmokeGoodPages(t *testing.T) {
+	c := startChrome(t)
+	long := ladderSample()
+	long.Status, long.Reason, long.KeepUp.Steps = "aborted", strings.Repeat("abcdefghij", 200), long.KeepUp.Steps[:1]
+	good := []pageFixture{{"stopped, a long reason", long}}
+	for _, fx := range pageFixtures() {
+		if slices.Contains([]string{"mirror, every test", "mirror, limits and groups", "shadow aborted", "failed preflight", "observe complete"}, fx.name) {
+			good = append(good, fx)
+		}
+	}
+	pages, limits, signs := 0, 0, map[string]bool{}
+	for _, fx := range good {
+		t.Run(slug(fx.name), func(t *testing.T) {
+			files := render(fx.r)
+			html, err := page(fx.r, files)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, f := range inspect(t, c, html, files) {
+				t.Errorf("%s: %s", f.Check, f.Detail)
+			}
+			for _, v := range views {
+				p := c.open(t, html, v)
+				var got look
+				p.eval(lookJS, &got)
+				for _, s := range got.Signs {
+					signs[s] = true
+				}
+				limits += got.Limits
+				// The verdict stands on a computer's first screen, and within two of a phone's. Only a reason of
+				// 2,000 letters may push it down, and that is all there.
+				screens := float64(v.height)
+				if v.width < 500 {
+					screens *= 2
+				}
+				if fx.r == long {
+					if !strings.Contains(got.Banner, long.Reason) {
+						t.Errorf("%s: the banner lacks the reason: %q", v, got.Banner)
+					}
+				} else if got.Verdict > screens {
+					t.Errorf("%s: the verdict ends at %.0f px, want at most %.0f", v, got.Verdict, screens)
+				}
+				if got.Lost > 0 {
+					t.Errorf("%s: %d lines of the banner are cut off", v, got.Lost)
+				}
+				if len(got.Cut) > 0 {
+					t.Errorf("%s: these cells of the limits can't be read without scrolling: %q", v, got.Cut)
+				}
+				if os.Getenv("HTML_SMOKE_PICTURES") != "" {
+					saveOut(t, "HTML_SMOKE_PICTURES", slug(fx.name)+"-"+v.String()+".png", p.picture())
+				}
+				p.close()
+			}
+			pages++
+		})
+	}
+	// Six pages, each with its six files in four views. Fewer means that something wasn't looked at.
+	if pages != 6 || c.saved != 6*6*4 {
+		t.Errorf("checked %d pages and %d downloads, want 6 and 144", pages, c.saved)
+	}
+	if !signs["pass"] || !signs["fail"] || !signs["warn"] || limits == 0 {
+		t.Errorf("the pages have the signs %v and %d cells of limits, want pass, fail and warn, and more than 0", signs, limits)
+	}
+}
+
+// TestSmokePDFText proves the reader of the check paper: a font that it can't read, or a PDF without
+// text, must not pass for a page that lacks nothing.
+func TestSmokePDFText(t *testing.T) {
+	c := startChrome(t)
+	const text = "Office’s fluffy config: (95.0%), 1,234 → 5×"
+	for _, font := range []string{"system-ui", "serif", "monospace"} {
+		p := c.open(t, []byte(`<!DOCTYPE html><meta charset="utf-8"/><p style="font-family:`+font+`">`+text+`</p>`), views[0])
+		if got, err := pdfText(p.paper()); err != nil || got != text {
+			t.Errorf("%s: read %q (%v), want %q", font, got, err, text)
+		}
+		p.close()
+	}
+	p := c.open(t, []byte(`<!DOCTYPE html><p></p>`), views[0])
+	if got, err := pdfText(p.paper()); err == nil {
+		t.Errorf("an empty page gives %q and no error", got)
+	}
+	p.close()
+}

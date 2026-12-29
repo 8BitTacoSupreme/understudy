@@ -1,5 +1,6 @@
 {{- /* The page is also well-formed XML: every tag closed, every attribute quoted (page_test.go parses it).
-Every value from a run goes through "text", and its element holds nothing else. */ -}}
+Every text from a run goes through "text", except in the tab's title, which can't hold an element. The page's
+own sentences don't need it, nor do the numbers and times in them. */ -}}
 {{define "text"}}{{range runs .}}{{if .RTL}}<bdi>{{.Text}}</bdi>{{else}}{{.Text}}{{end}}{{end}}{{end -}}
 {{define "sign"}}{{if eq . "pass"}}M4 10.5l4 4 8-9{{else if eq . "fail"}}M5 5l10 10M15 5L5 15{{else if eq . "warn"}}M10 4v8M10 15.2v.6{{else}}M5 10h10{{end}}{{end -}}
 {{define "state"}}<span class="state {{sign .}}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="{{template "sign" sign .}}"/></svg>{{.}}</span>{{end -}}
@@ -51,7 +52,7 @@ Every value from a run goes through "text", and its element holds nothing else. 
 {{with .KeepUp}}<section id="keep-up"><h2>Keep-up</h2>
 {{with .Limits}}<h3>How far from the limits at {{.Rate}}</h3>
 <p>{{.Rate}} is the highest rate that passed.</p>
-<div class="scroll" tabindex="0" role="group" aria-label="Limits"><table><thead><tr><th>Check</th><th>Measured</th><th>Limit</th><th>Share of the limit used</th></tr></thead><tbody>
+<div class="scroll" tabindex="0" role="group" aria-label="Limits"><table class="limits"><thead><tr><th>Check</th><th>Measured</th><th>Limit</th><th>Share of the limit used</th></tr></thead><tbody>
 {{- range .Rows}}
 <tr><td>{{.Check}}</td><td class="num">{{template "text" .Measured}}</td><td>{{.Limit}}</td><td>{{if .Used}}<svg class="meter" aria-hidden="true"><rect class="track" width="100%" height="100%"/><rect class="used" width="{{.Used}}" height="100%"/></svg>{{end}}</td></tr>
 {{- end}}

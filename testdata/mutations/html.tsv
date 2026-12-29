@@ -91,7 +91,8 @@ internal/report/page.tmpl	<p class="note">{{.Question}}</p>	<p class="note">{{.T
 # The ladder, and the line under it.
 internal/report/page.go	return cmp.Compare(a.Multiple, b.Multiple)	return 0	./internal/report/	unit	-run ^TestPageLadder$
 internal/report/page.go	return cmp.Compare(a.multiple, b.multiple)	return 0	./internal/report/	unit	-run ^TestPageLadder$
-internal/report/page.go	rates[len(rates)-1].multiple)	10*rates[len(rates)-1].multiple)	./internal/report/	unit	-run ^TestPageLadder$
+internal/report/page.go	highest := rates[len(rates)-1].multiple	highest := 10 * rates[len(rates)-1].multiple	./internal/report/	unit	-run ^TestPageLadder$
+internal/report/page.go	share(max(x.multiple, 0.005*highest), highest)	share(x.multiple, highest)	./internal/report/	unit	-run ^TestPageLadder$
 internal/report/page.go	math.Round(float64(s.Send.Acked) / seconds)	math.Floor(float64(s.Send.Acked) / seconds)	./internal/report/	unit	-run ^TestPageLadder$
 internal/report/page.go	if seconds <= 0 {	if false {	./internal/report/	unit	-run ^TestPageLadder$
 internal/report/page.go	if row.E2E.Why != "" {	if false {	./internal/report/	unit	-run ^TestPageLadder$
@@ -110,6 +111,8 @@ internal/report/page.go	if len(s.Nodes) > 0 {	if len(s.Nodes) == 0 {	./internal/
 internal/report/page.go	More: s.Send.Acked > s.Send.Scheduled}	More: s.Send.Acked >= s.Send.Scheduled}	./internal/report/	unit	-run ^TestPageLimits$
 internal/report/page.go	worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.UnderReplicatedMax }, false), "", 1, 0), "none"	worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.UnderReplicatedMax }, false), "", 1, 0), "at most 5"	./internal/report/	unit	-run ^TestPageLimits$
 internal/report/page.tmpl	<rect class="used" width="{{.Used}}"	<rect class="used" width="{{.Measured}}"	./internal/report/	unit	-run ^TestPageLimits$
+internal/report/page.go	max(part/whole, 0)	max(part/whole, 0.005)	./internal/report/	unit	-run ^TestPageLimits$
+internal/report/page.tmpl	<table class="limits">	<table>	./internal/report/	unit	-run ^TestPageLimits$
 # Each value under its own heading or beside its own label.
 internal/report/page.go	s.perSecond(), row.Acked, row.Sent, row.Scheduled, p99	s.perSecond(), row.Sent, row.Acked, row.Scheduled, p99	./internal/report/	unit	-run ^TestPagePairs$
 internal/report/page.go	s.perSecond(), row.Acked, row.Sent, row.Scheduled, p99	s.perSecond(), row.Acked, row.Scheduled, row.Sent, p99	./internal/report/	unit	-run ^TestPagePairs$
@@ -122,6 +125,7 @@ internal/report/page.go	{Text: "p50 ms", Class: right}, {Text: "p90 ms", Class: 
 internal/report/page.go	row.BytesPerSec, row.Load, row.Cores, row.Throttled)	row.BytesPerSec, row.Cores, row.Load, row.Throttled)	./internal/report/	unit	-run ^TestPagePairs$
 internal/report/page.go	consumer.add(row.Multiple, row.Step, row.Lag, row.LagThrottled)	consumer.add(row.Multiple, row.Step, row.LagThrottled, row.Lag)	./internal/report/	unit	-run ^TestPagePairs$
 internal/report/page.go	return cmp.Compare(rate(a), rate(b))	return 0 * cmp.Compare(rate(a), rate(b))	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	openTable(conditionsTable(r))	conditionsTable(r)	./internal/report/	unit	-run ^TestPagePairs$
 internal/report/page.go	s.row.Acked+" of "+s.row.Scheduled	s.row.Scheduled+" of "+s.row.Acked	./internal/report/	unit	-run ^TestPagePairs$
 internal/report/page.go	{"Acknowledged", nl.Acked}, {"Read back", nl.Read}	{"Acknowledged", nl.Read}, {"Read back", nl.Acked}	./internal/report/	unit	-run ^TestPagePairs$
 internal/report/page.go	{"Out of order", nl.OutOfOrder}, {"Failed sends", nl.FailedSends}	{"Out of order", nl.FailedSends}, {"Failed sends", nl.OutOfOrder}	./internal/report/	unit	-run ^TestPagePairs$

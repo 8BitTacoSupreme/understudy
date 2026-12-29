@@ -93,6 +93,13 @@ summary + * { margin-top: 8px; }
   .bar { grid-column: 1 / -1; height: 10px; margin-top: 4px; }
   /* The table scrolls sideways here: better than a sentence of one word a line. */
   td:not(.num) { min-width: 16ch; }
+  /* The limits stand nowhere else, so nothing of them is out of sight: the check on a line of its own, what
+     was measured and the limit side by side below it. The bar goes: the two numbers say the same. */
+  .limits { width: 100%; }
+  .limits tr { display: grid; grid-template-columns: minmax(150px, max-content) 1fr; gap: 0 16px; padding: 7px 0; border-bottom: 1px solid var(--rule); }
+  .limits th, .limits td { min-width: 0; padding: 0; border: 0; }
+  .limits :is(th, td):first-child { grid-column: 1 / -1; }
+  .limits :is(th, td):last-child { display: none; }
 }
 
 /* On paper: light colours, every fold open, nothing cut off at the right. */

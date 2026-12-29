@@ -791,6 +791,12 @@ func TestPageLadder(t *testing.T) {
 	if want := []string{"10.00%", "15.00%", "20.00%", "40.00% outline", "100.00% outline"}; !slices.Equal(bars, want) {
 		t.Errorf("the ladder's bars are %q, want %q", bars, want)
 	}
+	// A bar never gets too short to see its colour: 1x of 1000x would be 0.4 px long.
+	wide := ladderSample()
+	wide.Config.Tests.KeepUp.Multiples, wide.KeepUp.Steps = []float64{1, 50, 500, 1000}, wide.KeepUp.Steps[:1]
+	if _, bars := rungs(wide); !slices.Equal(bars, []string{"0.50%", "5.00% outline", "50.00% outline", "100.00% outline"}) {
+		t.Errorf("up to 1000x the ladder's bars are %q, want the first 0.50%% long", bars)
+	}
 	// Stopped before it came to 0.5x: that rate has its place below 1x all the same.
 	stopped := ladderSample()
 	stopped.KeepUp.Steps = stopped.KeepUp.Steps[:1]
@@ -907,6 +913,10 @@ func TestPageLimits(t *testing.T) {
 	if got := rows(limitsSample()); !slices.Equal(got, want) {
 		t.Errorf("the limits are %q\nwant %q", got, want)
 	}
+	// The class is what page.css goes by on a phone, where nothing of this table may be out of sight.
+	if got := pageOf(t, limitsSample()).id("keep-up").classed("limits"); len(got) != 1 || got[0].Name != "table" {
+		t.Errorf("%d elements have the class limits, want the table", len(got))
+	}
 	says := func(r *run.Result) string {
 		sec := pageOf(t, r).id("keep-up")
 		return strings.Join(append(texts(sec.all("h3")), texts(sec.all("p"))...), "\n")
@@ -917,18 +927,23 @@ func TestPageLimits(t *testing.T) {
 		}
 	}
 
-	// The bars: the share of the limit that is used.
+	// The bars: the share of the limit that is used. They are exact, however short: the ladder's aren't.
+	bars := func(r *run.Result) string {
+		var out []string
+		for _, tr := range limits(r).all("tr") {
+			out = append(out, attrs(tr.classed("used"), "width")...)
+		}
+		return strings.Join(out, " ")
+	}
 	r := limitsSample()
 	r.KeepUp.Steps[1].E2E.E2E.P99 = 25
 	r.KeepUp.Steps[1].Brokers[1].Window.RequestHandlerIdle = ok(0.6)
-	var bars []string
-	for _, tr := range limits(r).all("tr") {
-		for _, b := range tr.classed("used") {
-			bars = append(bars, b.Attr["width"])
-		}
+	if got := bars(r); got != "25.00% 50.00%" {
+		t.Errorf("the bars are %s, want 25.00%% 50.00%%: a quarter of the latency limit, and half of the 80%% that may be busy", got)
 	}
-	if want := []string{"25.00%", "50.00%"}; !slices.Equal(bars, want) {
-		t.Errorf("the bars are %q, want %q: a quarter of the latency limit, and half of the 80%% that may be busy", bars, want)
+	r.KeepUp.Steps[1].E2E.E2E.P99 = 0.1
+	if got := bars(r); got != "0.10% 50.00%" {
+		t.Errorf("0.1 ms of 100 ms: the bars are %s, want 0.10%% 50.00%%", got)
 	}
 
 	for _, c := range []struct {
@@ -1039,6 +1054,12 @@ func TestPagePairs(t *testing.T) {
 	same("Understudy's consumer", rows(folded(sec, "Understudy's consumer"), "2x|"),
 		"Multiple|Step|Lag growth a minute, and lag at the end|Throttled s",
 		"2x|1|+5 (70)|9.0")
+
+	// A step is named by its rate here too, not by its number.
+	same("the conditions", rows(tableWith(pageOf(t, fixture(t, "mirror conditions, looped, with events")).id("keep-up"), "Multiple", "Event"), "2x|"),
+		"Multiple|Event|From|To|Records",
+		"2x|pause 3s, then flush|12:01:03.000Z|12:01:06.000Z|1200",
+		"2x|burst 4s into 1s|12:01:09.500Z|12:01:10.500Z|400")
 
 	// The brokers stand by rate, though 1x ran before 0.5x.
 	same("the brokers' order", column(tableWith(pageOf(t, ladderSample()).id("brokers"), "Multiple", "Broker"), "Multiple"), "0.5x", "0.75x", "1x")
