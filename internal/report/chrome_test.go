@@ -383,11 +383,11 @@ func (p *tab) save(i int) (name string, content []byte, err error) {
 	return name, content, err
 }
 
-// paper is the page as a PDF.
-func (p *tab) paper() []byte {
+// paper is the page as a PDF, printed at that scale: 1 is 100%.
+func (p *tab) paper(scale float64) []byte {
 	p.t.Helper()
 	var pdf struct{ Data []byte }
-	p.call("Page.printToPDF", map[string]any{"preferCSSPageSize": true}, &pdf)
+	p.call("Page.printToPDF", map[string]any{"preferCSSPageSize": true, "scale": scale}, &pdf)
 	return pdf.Data
 }
 

@@ -12,6 +12,16 @@ own sentences don't need it, nor do the numbers and times in them. */ -}}
 {{- end}}
 </tbody></table></div>{{end -}}
 {{define "fold"}}<details><summary>{{.Label}}</summary>{{template "table" .}}</details>{{end -}}
+{{define "chart"}}<figure>
+{{- if .Label}}<div class="scroll" tabindex="0" role="group" aria-label="{{.Title}}"><svg viewBox="0 0 {{.Width}} {{.Height}}" role="img" aria-label="{{.Label}}">
+{{- range .Boxes}}<rect class="{{.Class}}" x="{{.X}}" y="{{.Y}}" width="{{.Width}}" height="{{.Height}}"/>{{end}}
+{{- range .Strokes}}{{if .Path}}<path class="{{.Class}}" d="{{.Path}}"/>{{end}}{{$class := .Class}}{{range .Dots}}<circle class="{{$class}}" cx="{{.X}}" cy="{{.Y}}" r="3"/>{{end}}{{end}}
+{{- range .Texts}}<text class="{{.Class}}" x="{{.X}}" y="{{.Y}}">{{.Text}}</text>{{end}}
+{{- /**/ -}}
+</svg></div><p class="note sideways">Scroll sideways for the rest.</p>{{end}}
+{{- range .Empty}}<p class="empty"><strong>{{.Title}}</strong>: {{template "text" .Why}}</p>{{end}}
+{{- if .Label}}<figcaption class="note">{{.Caption}}</figcaption>{{end}}</figure>
+{{- if and .Label .Numbers}}{{template "fold" .Numbers}}{{end}}{{end -}}
 {{define "reasons"}}{{if .}}<ul>{{range .}}<li>{{template "text" .}}</li>{{end}}</ul>{{end}}{{end -}}
 <!DOCTYPE html>
 <html lang="en">
@@ -80,6 +90,10 @@ own sentences don't need it, nor do the numbers and times in them. */ -}}
 {{template "table" .Table}}
 </section>{{end}}
 
+{{with .OverTime}}<section id="over-time"><h2>The run over time</h2>
+{{template "chart" .}}
+</section>{{end}}
+
 {{with .CatchUp}}<section id="catch-up"><h2>Catch-up</h2>
 {{template "table" .Measures}}
 {{template "reasons" .Reasons}}
@@ -87,6 +101,7 @@ own sentences don't need it, nor do the numbers and times in them. */ -}}
 </section>{{end}}
 
 {{with .BrokerLoss}}<section id="broker-loss"><h2>Broker loss</h2>
+{{with .Chart}}{{template "chart" .}}{{end}}
 {{if .Timeline}}<h3>Timeline</h3>
 {{template "table" .Timeline}}{{end}}
 <h3>Measures</h3>

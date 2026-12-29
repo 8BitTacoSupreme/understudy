@@ -84,7 +84,7 @@ internal/report/page.go	ku != nil && ku.Verdict != "" {	ku != nil {	./internal/r
 internal/report/page.go	return "Not recorded", ""	return "Not run", ""	./internal/report/	unit	-run ^TestPageVerdicts$
 internal/report/page.go	_, sentence = readVerdict(verdict)\n\t\treturn stateWord(status), sentence	return readVerdict(verdict)	./internal/report/	unit	-run ^TestPageVerdicts$
 internal/report/page.go	{"⚠️ ", "Inconclusive"}	{"⚠ ", "Inconclusive"}	./internal/report/	unit	-run ^TestPageVerdicts$
-internal/report/page.go	if r.Config.Source.Mode == "observe" {	if false {	./internal/report/	unit	-run ^TestPageVerdicts$
+internal/report/page.go	if r.Config.Source.Mode == "observe" {\n\t\treturn nil	if false {\n\t\treturn nil	./internal/report/	unit	-run ^TestPageVerdicts$
 internal/report/page.go	"warn": "Warning"}[status]	"warn": "Warn"}[status]	./internal/report/	unit	-run ^TestPageVerdicts$
 internal/report/page.tmpl	{{if .Word}}{{template "state" .Word}}{{end}}	{{template "state" .Word}}	./internal/report/	unit	-run ^TestPageVerdicts$
 internal/report/page.tmpl	<p class="note">{{.Question}}</p>	<p class="note">{{.Test}}?</p>	./internal/report/	unit	-run ^TestPageVerdicts$
@@ -175,7 +175,7 @@ internal/report/page.go	if len(steps) == 0 && len(replay) == 0 {	if false {	./in
 internal/report/page.go	if row.Status == "inconclusive" {	if false {	./internal/report/	unit	-run ^TestPageStates$
 internal/report/page.go	case r.BrokerLoss == nil || r.BrokerLoss.LeftBroker == nil:	case r.BrokerLoss == nil:	./internal/report/	unit	-run ^TestPageStates$
 internal/report/page.go	case r.Config.Source.Mode == "observe":\n\t\tlead	case false:\n\t\tlead	./internal/report/	unit	-run ^TestPageStates$
-internal/report/page.go	if r.BrokerLoss.LeftBroker != nil { // without	if true { // without	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	if left := r.BrokerLoss.LeftBroker; left != nil { // without	if left := cmp.Or(r.BrokerLoss.LeftBroker, new(int32)); left != nil { // without	./internal/report/	unit	-run ^TestPageStates$
 internal/report/page.go	nl == nil || nl.Acked == 0 && nl.Foreign == 0	nl == nil	./internal/report/	unit	-run ^TestPageStates$
 internal/report/page.go	nl == nil || nl.Acked == 0 && nl.Foreign == 0	nl == nil || nl.Acked == 0	./internal/report/	unit	-run ^TestPageStates$
 internal/report/page.go	{"Lost", nl.Lost}, {"Not read back by the end", nl.Unread}	{"Lost", nl.Unread}, {"Not read back by the end", nl.Lost}	./internal/report/	unit	-run ^TestPageStates$
@@ -193,3 +193,58 @@ internal/report/page.go	0x2066 <= c && c <= 0x2069	0x2066 < c && c <= 0x2069	./i
 internal/report/page.go	c == 0xfffe, c == 0xffff:	c == 0xfffe:	./internal/report/	unit	-run ^TestPageWritesOutControls$
 internal/report/page.go	regexp.MustCompile(letters + `(?:[ ._-]+` + letters + `)*`)	regexp.MustCompile(letters)	./internal/report/	unit	-run ^TestPageWritesOutControls$
 internal/report/page.css	* { box-sizing: border-box; }	* { box-sizing: border-box; } /* & */	./internal/report/	unit	-run ^TestPageWritesOutControls$
+# The charts: which points are drawn, where they lie, and what stands under them.
+internal/report/chart.go	float64(1.5*spacing	float64(100*spacing	./internal/report/	unit	-run ^TestSplitAtGaps$
+internal/report/chart.go	float64(1.5*spacing	float64(100*spacing	./internal/report/	unit	-run ^TestChartGaps$
+internal/report/chart.go	out = append(out, pts[min(low, high)], pts[max(low, high)])	mean := point{T: pts[i].T}\n\t\t\tfor _, p := range pts[i:end] {\n\t\t\t\tmean.V += p.V / float64(end-i)\n\t\t\t}\n\t\t\tout = append(out, mean)	./internal/report/	unit	-run ^TestThin$
+internal/report/chart.go	if !cut && i > 0 &&	if (cut || !cut) && i > 0 &&	./internal/report/	unit	-run ^TestWholeSeconds$
+internal/report/chart.go	if !cut && i > 0 &&	if (cut || !cut) && i > 0 &&	./internal/report/	unit	-run ^TestChartNumbers$
+internal/report/chart.go	if *p.Limit <= float64(last*step) {\n\t\t\tf.stroke("limit", across(plotLeft, plotRight, y(*p.Limit)))	if *p.Limit > 0 {\n\t\t\tf.stroke("limit", across(plotLeft, plotRight, y(min(*p.Limit, float64(last*step)))))	./internal/report/	unit	-run ^TestChartLimit$
+internal/report/chart.go	highest = 1\n	highest = 0\n	./internal/report/	unit	-run ^TestChartOfZeros$
+internal/report/chart.go	FormatFloat(v, 'f', 2, 64); s != "-0.00"	FormatFloat(v, 'f', 3, 64); s != "-0.00"	./internal/report/	unit	-run ^TestAxis$
+internal/report/chart.go	0).UTC() }	0).Local() }	./internal/report/	unit	-run ^TestChartClock$
+internal/report/chart.go	if r.Status != "complete" && c.To-end > 1 {	if r.Status != "complete" && c.To-end > 1e9 {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	\tif r.Consumer.Members == 0 {\n\t\treturn "The consumer group was off."\n\t}\n\tif r.KeepUp != nil && len(r.KeepUp.Steps) > 0 {\n\t\tif own := r.KeepUp.Steps[len(r.KeepUp.Steps)-1].Consumer; own != nil {\n\t\t\treturn nothingBecause(own.LagLast.Why)\n\t\t}\n\t}\n	\tif r.KeepUp != nil && len(r.KeepUp.Steps) > 0 {\n\t\tif own := r.KeepUp.Steps[len(r.KeepUp.Steps)-1].Consumer; own != nil {\n\t\t\treturn nothingBecause(own.LagLast.Why)\n\t\t}\n\t}\n\tif r.Consumer.Members == 0 {\n\t\treturn "The consumer group was off."\n\t}\n	./internal/report/	unit	-run ^TestChartEmptyPanel$
+internal/report/chart.go	\tif of := r.Preflight.BrokerMetrics; len(of) > 0 && !slices.ContainsFunc(of, has) {\n\t\treturn nothingBecause(metric + " wasn't in the brokers' metrics.")\n\t}\n\tvar last run.Gap\n\tfor _, w := range stepWindows(r) {\n\t\tfor _, b := range w.brokers {\n\t\t\tfor _, g := range b.Coverage.Gaps {\n\t\t\t\tif g.At.After(last.At) {\n\t\t\t\t\tlast = g\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n\treturn nothingBecause(last.Err)\n	\tvar last run.Gap\n\tfor _, w := range stepWindows(r) {\n\t\tfor _, b := range w.brokers {\n\t\t\tfor _, g := range b.Coverage.Gaps {\n\t\t\t\tif g.At.After(last.At) {\n\t\t\t\t\tlast = g\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n\tif last.Err != "" {\n\t\treturn nothingBecause(last.Err)\n\t}\n\tif of := r.Preflight.BrokerMetrics; len(of) > 0 && !slices.ContainsFunc(of, has) {\n\t\treturn nothingBecause(metric + " wasn't in the brokers' metrics.")\n\t}\n\treturn nothingMeasured\n	./internal/report/	unit	-run ^TestChartEmptyPanel$
+internal/report/chart.go	 && i > 0 && i < len(pts)-1 {	 && i < len(pts) {	./internal/report/	unit	-run ^TestWholeSeconds$
+internal/report/chart.go	if pts[end].V >= pts[high].V {	if pts[end].V > pts[high].V {	./internal/report/	unit	-run ^TestThin$
+internal/report/chart.go	math.Floor(lo/step) <= 3 {	math.Floor(lo/step) <= 4 {	./internal/report/	unit	-run ^TestAxis$
+internal/report/chart.go	if seconds/step <= 8 {	if seconds/step <= 9 {	./internal/report/	unit	-run ^TestAxis$
+internal/report/chart.go	FormatFloat(v, 'g', 3, 64), 64)	FormatFloat(v, 'g', 17, 64), 64)	./internal/report/	unit	-run ^TestAxis$
+internal/report/chart.go	s != "-0.00" {	s != "" {	./internal/report/	unit	-run ^TestAxis$
+internal/report/chart.go	if c.From == c.To {\n\t\treturn (plotLeft	if c.From > c.To {\n\t\treturn (plotLeft	./internal/report/	unit	-run ^TestChartOfZeros$
+internal/report/chart.go	today != day {	day == "" {	./internal/report/	unit	-run ^TestChartClock$
+internal/report/chart.go	if step < 60 {	if step < 10 {	./internal/report/	unit	-run ^TestChartClock$
+internal/report/chart.go	From: -60, To:	From: -90, To:	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	c.From = max(c.From, since(bl.BaselineStarted))	c.From = min(c.From, since(bl.BaselineStarted))	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	\tvar limit *float64\n	\tlimit := r.Config.Thresholds.P99Ms\n	./internal/report/	unit	-run ^TestChartLimit$
+internal/report/chart.go	f.text("above", plotRight, title,	f.text("above", plotRight, title+20,	./internal/report/	unit	-run ^TestChartLimit$
+internal/report/chart.go	if r.Status != "complete" && c.To-end > 1 {	if r.Status != "complete" && c.To-end > 0 {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	if r.Status != "complete" && c.To-end > 1 {	if c.To-end > 1 {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	s.WindowStart, s.WindowEnd, false)	s.WindowStart, s.WindowEnd, true)	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	To: unix(e.End)}	To: unix(e.Start)}	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	if textWidth(b.Name)+8 <= width {	if textWidth(b.Name)+8 <= width || b.Shaded {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	if first := in[0].T; b.Name == unjudged && first-b.From > 1 {	if first := in[0].T; b.Name == unjudged && first-b.From > 1e9 {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	b.To-(last+1) > 1 {	b.To-(last+1) > 1e9 {	./internal/report/	unit	-run ^TestChartNumbers$
+internal/report/chart.go	if !from.IsZero() && to.After(from) {	if to.After(from) {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	if !from.IsZero() && to.After(from) {	if !from.IsZero() {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	c.Bands[i-1].Shaded && c.Bands[i-1].To == b.From {	c.Bands[i-1].Shaded && c.Bands[i-1].To < b.From {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	len(piece) == 1 || len(l.Points) <= 30	len(piece) == 1 || len(l.Points) < 30	./internal/report/	unit	-run ^TestChartGaps$
+internal/report/chart.go	len(piece) == 1 || len(l.Points) <= 30	len(l.Points) <= 30	./internal/report/	unit	-run ^TestChartGaps$
+internal/report/chart.go	 && p.Source != source && 	 && 	./internal/report/	unit	-run ^TestChartGaps$
+internal/report/chart.go	return o.Name == l.Name })	return o.Name == l.Name && o.Class == "" })	./internal/report/	unit	-run ^TestChartGaps$
+internal/report/chart.go	if g.At.After(last.At) {	if last.At.IsZero() {	./internal/report/	unit	-run ^TestChartEmptyPanel$
+internal/report/chart.go	!slices.ContainsFunc(of, has)	slices.ContainsFunc(of, func(m run.MetricCoverage) bool { return !has(m) })	./internal/report/	unit	-run ^TestChartEmptyPanel$
+internal/report/chart.go	\t\tif p.empty() {\n\t\t\tf.Empty	\t\tif p.empty() && p.Lines == nil {\n\t\t\tf.Empty	./internal/report/	unit	-run ^TestChartEmptyPanel$
+internal/report/chart.go	b.From <= p.T && (p.T < b.To ||	b.From-1 <= p.T && (p.T < b.To ||	./internal/report/	unit	-run ^TestChartNumbers$
+internal/report/chart.go	strings.Join(ranges, ", ") + "."	strings.Join(ranges[:1], ", ") + "."	./internal/report/	unit	-run ^TestChartNumbers$
+internal/report/chart.go	{"due", "wide", series("replay", "scheduled")}	{"due", "wide", series("replay", "acked")}	./internal/report/	unit	-run ^TestChartNumbers$
+internal/report/chart.go	slices.SortStableFunc(out, func(a, b point) int { return cmp.Compare(a.T, b.T) })	slices.SortStableFunc(out, func(a, b point) int { return cmp.Compare(b.T, a.T) })	./internal/report/	unit	-run ^TestChartNumbers$
+internal/report/page.go	|of|to)+$	|of)+$	./internal/report/	unit	-run ^TestChartNumbers$
+internal/report/page.go	if len(c.Events) > 0 {\n\t\tcaption	if len(c.Bands) > 0 {\n\t\tcaption	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	if r.KeepUp != nil && len(r.KeepUp.Steps) > 0 {\n\t\tcaption	if len(c.Bands) > 0 {\n\t\tcaption	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	\tc := runChart(r)\n\tif c == nil {\n\t\treturn nil	\tc := runChart(r)\n\tif c == nil {\n\t\treturn &chartView{}	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	view := &eventView{Measures: g, Reasons: r.BrokerLoss.Reasons,	view := &eventView{Chart: &chartView{}, Measures: g, Reasons: r.BrokerLoss.Reasons,	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	if r.Config.Source.Mode == "observe" {\n\t\treturn chartPart(	if false {\n\t\treturn chartPart(	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.tmpl	Scroll sideways for the rest.	Scroll for the rest.	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.tmpl	role="img" aria-label="{{.Label}}"	role="img" aria-label="{{.Title}}"	./internal/report/	unit	-run ^TestChartNumbers$

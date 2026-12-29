@@ -181,6 +181,7 @@ func goldenFixtures() []struct {
 		{"mirror, broker-loss and no-loss", pair},
 		{"mirror with nodes", mirrorNodes},
 		{"observe with nodes", observeNodes},
+		{"mirror, every test, with a time series", timedSample()},
 	}
 }
 
@@ -443,8 +444,9 @@ func slug(name string) string {
 // run.json and every other CSV is still 6.1's.
 func TestRebuildsSchema12FoldersByteForByte(t *testing.T) {
 	// Schema 12 has no rerun_of, 6.1's build couldn't run broker-loss without a ladder, and the two
-	// with nodes are younger than its folders.
-	later := []string{"mirror rerun", "mirror, broker-loss alone", "mirror, broker-loss and no-loss", "mirror with nodes", "observe with nodes"}
+	// with nodes and the one with a time series are younger than its folders.
+	later := []string{"mirror rerun", "mirror, broker-loss alone", "mirror, broker-loss and no-loss", "mirror with nodes", "observe with nodes",
+		"mirror, every test, with a time series"}
 	var want []string
 	for _, fx := range goldenFixtures() {
 		if !slices.Contains(later, fx.name) {

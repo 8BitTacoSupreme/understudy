@@ -78,6 +78,25 @@ td { overflow-wrap: break-word; max-width: 52ch; }
 details { margin: 12px 0; }
 summary { cursor: pointer; }
 summary + * { margin-top: 8px; }
+/* The charts. Which line is which never hangs on the colour alone: due is broad, the limit is dashed. */
+figure { margin: 0 0 12px; }
+figure svg { display: block; width: 100%; min-width: 680px; }
+figure text { font-size: 14px; font-variant-numeric: tabular-nums; fill: var(--ink2); }
+figure text.title { font-weight: 650; fill: var(--ink); }
+.scale, .above { text-anchor: end; }
+.tick, .date, .band { text-anchor: middle; }
+figure path { fill: none; stroke: var(--rule); stroke-linejoin: round; }
+figure path.blue { stroke: var(--series); stroke-width: 2; }
+figure path.gray { stroke: var(--context); stroke-width: 1.5; }
+figure path.wide { stroke: var(--context); stroke-width: 5; }
+figure path.limit { stroke: var(--ink2); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.shade { fill: var(--band); }
+.split { fill: var(--surface); }
+.event, circle.gray { fill: var(--context); }
+circle.blue { fill: var(--series); }
+.sideways { display: none; }
+@media screen and (max-width: 727px) { .sideways { display: block; } }
+
 .files { list-style: none; padding: 0; }
 .files span { color: var(--ink2); font-size: 14px; }
 .paper { display: none; }
@@ -119,6 +138,7 @@ summary + * { margin-top: 8px; }
   h2, h3, summary { break-after: avoid; }
   .row, tr, figure, .banner { break-inside: avoid; }
   .scroll { overflow: visible; }
+  figure svg { min-width: 0; }
   th { white-space: normal; }
   th, td { padding-right: 10px; }
   /* A long word breaks here, so that the table fits; a short one doesn't. */

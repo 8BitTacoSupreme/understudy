@@ -44,6 +44,7 @@ type pageView struct {
 	Rely                               []string
 	KeepUp                             *keepUpView
 	Measured                           *measuredView
+	OverTime                           *chartView
 	CatchUp, BrokerLoss                *eventView
 	NoLoss, Groups                     *grid
 	Brokers                            *brokersView
@@ -72,7 +73,7 @@ func page(r *run.Result, files map[string][]byte) ([]byte, error) {
 		Tab:   ab.Name + " on " + ab.Cluster + tabTime(r) + ": Understudy report",
 		Title: ab.Name, Cluster: ab.Cluster, Tag: ab.Tag, When: testedAt(r),
 		Banner: banner(r), Verdicts: verdictViews(r), Rely: rely(r),
-		KeepUp: keepUpPart(r), Measured: measuredPart(r), CatchUp: catchUpPart(r), BrokerLoss: brokerLossPart(r),
+		KeepUp: keepUpPart(r), Measured: measuredPart(r), OverTime: overTimePart(r), CatchUp: catchUpPart(r), BrokerLoss: brokerLossPart(r),
 		NoLoss: noLossGrid(r), Groups: gridOf("Observed groups", openTable(groupsTable(r))),
 		Brokers: brokersPart(r), Preflight: preflightPart(r),
 		TuningsProse: fmt.Sprintf(tuningsProse, "tunings.csv"),
@@ -91,6 +92,7 @@ func page(r *run.Result, files map[string][]byte) ([]byte, error) {
 		{link{"rely", "Before you rely on this run"}, len(view.Rely) > 0},
 		{link{"keep-up", "Keep-up"}, view.KeepUp != nil},
 		{link{"measured", "What was measured"}, view.Measured != nil},
+		{link{"over-time", "The run over time"}, view.OverTime != nil},
 		{link{"catch-up", "Catch-up"}, view.CatchUp != nil},
 		{link{"broker-loss", "Broker loss"}, view.BrokerLoss != nil},
 		{link{"no-loss", "No loss"}, view.NoLoss != nil},
@@ -483,7 +485,7 @@ type grid struct {
 
 var (
 	digit  = regexp.MustCompile(`[0-9]`)
-	number = regexp.MustCompile(`^(?:[-+±0-9.,:/%() ]|x|Z|ms|min|s|GiB|B/s|of)+$`)
+	number = regexp.MustCompile(`^(?:[-+±0-9.,:/%() ]|x|Z|ms|min|s|GiB|B/s|of|to)+$`)
 )
 
 func isNumber(s string) bool { return digit.MatchString(s) && number.MatchString(s) }
@@ -739,8 +741,42 @@ func measuredPart(r *run.Result) *measuredView {
 	return &measuredView{lead, g}
 }
 
-// eventView is the section of catch-up, or of a broker loss, which has a timeline too.
+// chartView is a chart with what stands under it: how to read it, and its numbers, folded.
+type chartView struct {
+	figure
+	Caption string
+	Numbers *grid
+}
+
+// chartPart is c on the page, nil when there is no chart.
+func chartPart(c *chart, caption string) *chartView {
+	if c == nil {
+		return nil
+	}
+	return &chartView{draw(c), caption, gridOf("The numbers behind this chart", bandTable(c))}
+}
+
+func overTimePart(r *run.Result) *chartView {
+	c := runChart(r)
+	if c == nil {
+		return nil
+	}
+	if r.Config.Source.Mode == "observe" {
+		return chartPart(c, "Times are UTC. Where a line breaks, nothing was measured. The first and last second are left out of the rates: they aren't whole.")
+	}
+	caption := "Times are UTC. Not shaded: a step's measured time. Shaded: warmup, and the other tests. Where a line breaks, nothing was measured. The first and last second of each part are left out of the rates: they aren't whole."
+	if r.KeepUp != nil && len(r.KeepUp.Steps) > 0 {
+		caption += " One second over the limit doesn't fail a step: a step is judged on all records of its measured time together."
+	}
+	if len(c.Events) > 0 {
+		caption += " Thin gray bars on top: planned pauses and bursts."
+	}
+	return chartPart(c, caption)
+}
+
+// eventView is the section of catch-up, or of a broker loss, which has a chart and a timeline too.
 type eventView struct {
+	Chart              *chartView
 	Timeline, Measures *grid
 	Reasons            []string
 	Prose              string
@@ -769,8 +805,9 @@ func brokerLossPart(r *run.Result) *eventView {
 		return nil
 	}
 	view := &eventView{Measures: g, Reasons: r.BrokerLoss.Reasons, Prose: brokerLossProse(r)}
-	if r.BrokerLoss.LeftBroker != nil { // without a leave there is no time to count from
+	if left := r.BrokerLoss.LeftBroker; left != nil { // without a leave there is no time to count from
 		view.Timeline = gridOf("Timeline", timelineTable(r))
+		view.Chart = chartPart(brokerLossChart(r), fmt.Sprintf("Seconds from when broker %d left. Where the latency line breaks, no record was read. Where a broker's line breaks, its metrics couldn't be read.", *left))
 	}
 	return view
 }

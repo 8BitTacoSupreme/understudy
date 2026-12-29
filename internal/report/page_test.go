@@ -245,8 +245,8 @@ func pageFixtures() []pageFixture {
 
 // What the page may be made of. Anything else is a mistake, or text from a run that became markup.
 var (
-	pageElements = strings.Fields("html head meta title style body main header section nav h1 h2 h3 p ul ol li a strong code div span table thead tbody tr th td details summary svg rect path bdi")
-	pageAttrs    = strings.Fields("lang charset http-equiv content name class id href download tabindex role aria-label aria-hidden viewBox d width height colspan")
+	pageElements = strings.Fields("html head meta title style body main header section nav h1 h2 h3 p ul ol li a strong code div span table thead tbody tr th td details summary figure figcaption svg rect path circle text bdi")
+	pageAttrs    = strings.Fields("lang charset http-equiv content name class id href download tabindex role aria-label aria-hidden viewBox d x y cx cy r width height colspan")
 	pageIDs      = strings.Fields("verdict rely keep-up measured over-time catch-up broker-loss no-loss groups brokers preflight settings gaps about files")
 )
 
@@ -1430,6 +1430,50 @@ func TestPageStates(t *testing.T) {
 			if strings.Contains(folded, s) || !strings.Contains(root.text(), s) {
 				t.Errorf("%q is folded, or isn't on the page", s)
 			}
+		}
+	})
+
+	t.Run("the charts", func(t *testing.T) {
+		const (
+			parts   = "Times are UTC. Not shaded: a step's measured time. Shaded: warmup, and the other tests. Where a line breaks, nothing was measured. The first and last second of each part are left out of the rates: they aren't whole."
+			judged  = " One second over the limit doesn't fail a step: a step is judged on all records of its measured time together."
+			events  = " Thin gray bars on top: planned pauses and bursts."
+			observe = "Times are UTC. Where a line breaks, nothing was measured. The first and last second are left out of the rates: they aren't whole."
+			leave   = "Seconds from when broker 12 left. Where the latency line breaks, no record was read. Where a broker's line breaks, its metrics couldn't be read."
+		)
+		noEvents, noSteps, watched := timedSample(), timedSample(), quietObserve()
+		for i := range noEvents.KeepUp.Steps {
+			noEvents.KeepUp.Steps[i].Events = nil
+		}
+		noSteps.KeepUp = nil
+		watched.Series = points("observer", "records", 5, 6, 7, 8)
+		for _, c := range []struct {
+			name, section string
+			r             *run.Result
+			want          string
+		}{
+			{"steps with a pause and a burst", "over-time", timedSample(), parts + judged + events},
+			{"steps", "over-time", noEvents, parts + judged},
+			{"no steps", "over-time", noSteps, parts},
+			{"observe mode", "over-time", watched, observe},
+			{"a broker loss", "broker-loss", timedSample(), leave},
+		} {
+			sec := pageOf(t, c.r).id(c.section)
+			if got := texts(sec.all("figcaption")); !slices.Equal(got, []string{c.want}) {
+				t.Errorf("%s: the caption is %q, want %q", c.name, got, c.want)
+			}
+			if got := texts(sec.classed("sideways")); !slices.Equal(got, []string{"Scroll sideways for the rest."}) {
+				t.Errorf("%s: for a phone it says %q", c.name, got)
+			}
+		}
+		// No time series, no chart, and no link to one. Without a leave there is none of the broker loss.
+		stayed := timedSample()
+		stayed.BrokerLoss.LeftBroker = nil
+		if sec := pageOf(t, quietSample()).id("over-time"); sec != nil {
+			t.Errorf("a run without a time series has the section %q", sec.text())
+		}
+		if sec := pageOf(t, stayed).id("broker-loss"); sec == nil || len(sec.all("figure")) != 0 {
+			t.Error("a broker loss without a leave has a chart, or no section")
 		}
 	})
 

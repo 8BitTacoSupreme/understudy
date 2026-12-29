@@ -28,7 +28,7 @@ var views = []view{{375, 800, "light"}, {375, 800, "dark"}, {1280, 900, "light"}
 //	overlap   two labels of a chart lie on each other
 //	broken    a number or a column heading takes more than one line
 //	colour    a state's sign or bar has another colour than D11 gives it
-//	paper     the PDF lacks text of a folded part, or holds a file
+//	paper     the PDF lacks text of a folded part or of a chart, or holds a file
 type finding struct{ Check, Detail string }
 
 // colours is D11's table for the classes of a state, as a browser writes them.
@@ -91,19 +91,38 @@ func inspect(t *testing.T, c *chrome, html []byte, files map[string][]byte) []fi
 			// Paper first: the folds are closed, as somebody who prints the page left them.
 			var folded []string
 			p.eval(`[...document.querySelectorAll('details')].flatMap(d => [...d.querySelectorAll('summary, th, td')].map(e => e.textContent))`, &folded)
-			pdf := p.paper()
-			text, err := pdfText(pdf)
-			if err != nil {
-				add("paper", "%v", err)
+			squeezed := func(s string) string { return strings.Join(strings.Fields(s), "") }
+			printed := func(scale float64) (pdf []byte, text string) {
+				pdf = p.paper(scale)
+				text, err := pdfText(pdf)
+				if err != nil {
+					add("paper", "%v", err)
+				}
+				return pdf, squeezed(text)
 			}
-			text = strings.Join(strings.Fields(text), "")
+			pdf, text := printed(1)
 			for _, s := range folded {
-				if !strings.Contains(text, strings.Join(strings.Fields(s), "")) {
+				if !strings.Contains(text, squeezed(s)) {
 					add("paper", "the PDF lacks %q", s)
 				}
 			}
 			if bytes.Contains(pdf, []byte("data:text")) {
 				add("paper", "the PDF has a link to data:text")
+			}
+			// The charts to their right end, each label after the one that is drawn before it, because a table
+			// may say the same. Printed at twice the size: at 100% Chrome shrinks a page that is too wide, and a
+			// chart of 680 px fits on A4 and on Letter anyway.
+			var charts [][]string
+			p.eval(`[...document.querySelectorAll('figure svg')].map(e => [...e.querySelectorAll('text')].map(e => e.textContent))`, &charts)
+			if len(charts) > 0 {
+				_, text = printed(2)
+			}
+			for _, labels := range charts {
+				for i := 1; i < len(labels); i++ {
+					if !strings.Contains(text, squeezed(labels[i-1]+labels[i])) {
+						add("paper", "the PDF lacks %q in a chart", labels[i])
+					}
+				}
 			}
 
 			b, err := json.Marshal(colours[v.scheme])
@@ -159,7 +178,7 @@ func inspect(t *testing.T, c *chrome, html []byte, files map[string][]byte) []fi
 // this fault belongs to find something.
 func TestSmokeBadPages(t *testing.T) {
 	c := startChrome(t)
-	r := fixture(t, "mirror, every test")
+	r := fixture(t, "mirror, every test, with a time series")
 	files := render(r)
 	swap := func(s, old, new string) string {
 		t.Helper()
@@ -194,12 +213,14 @@ func TestSmokeBadPages(t *testing.T) {
 		}, []string{"download"}, []string{"steps.csv"}},
 		{"a box that is too wide", nil, first(`<svg width="2000" height="1"/>`),
 			[]string{"sideways"}, []string{"375-light", "375-dark", "1280-light", "1280-dark"}},
-		{"two labels at one place", nil, first(`<figure><svg width="300" height="40"><text x="10" y="20">due</text><text x="20" y="22">acknowledged</text><text x="200" y="20">p99</text></svg></figure>`),
+		{"two labels at one place", nil, first(`<figure><div class="scroll"><svg width="300" height="40"><text x="10" y="20">due</text><text x="20" y="22">acknowledged</text><text x="200" y="20">p99</text></svg></div></figure>`),
 			[]string{"overlap"}, []string{`"due" and "acknowledged"`}},
 		{"a number that may break", func(css string) string { return swap(css, ".num { white-space: nowrap;", ".num { width: 20px;") }, nil,
-			[]string{"broken"}, []string{`"200 records/s"`}},
+			[]string{"broken"}, []string{`"837 records/s"`}},
 		{"good and bad change colours", strings.NewReplacer("--good:", "--bad:", "--bad:", "--good:").Replace, nil,
 			[]string{"colour"}, []string{"375-light: the path of a pass", "375-dark: the rect of a fail"}},
+		{"charts keep their least width on paper", func(css string) string { return swap(css, "  figure svg { min-width: 0; }\n", "") }, nil,
+			[]string{"paper"}, []string{`"21:04" in a chart`, `"30 s" in a chart`, `"The p99 limit, 100 ms, is above this chart." in a chart`}},
 		{"no rules for paper", func(css string) string { css, _, _ = strings.Cut(css, "@media print"); return css }, nil,
 			[]string{"paper"}, []string{"lacks", "data:text"}},
 	} {
@@ -243,6 +264,7 @@ type look struct {
 	Cut     []string // those of them that can't be read without scrolling
 	Banner  string
 	Lost    int // lines of the banner that aren't in it, or not in the window
+	Charts  int
 }
 
 const lookJS = `(() => {
@@ -262,20 +284,21 @@ const lookJS = `(() => {
 		}).map(e => e.textContent),
 		Banner: banner ? banner.textContent : '',
 		Lost: banner ? [...text.getClientRects()].filter(l => l.right > Math.min(frame.right, innerWidth) + 0.5 || l.bottom > frame.bottom + 0.5).length : 0,
+		Charts: document.querySelectorAll('figure svg').length,
 	};
 })()`
 
 func TestSmokeGoodPages(t *testing.T) {
 	c := startChrome(t)
 	long := ladderSample()
-	long.Status, long.Reason, long.KeepUp.Steps = "aborted", strings.Repeat("abcdefghij", 200), long.KeepUp.Steps[:1]
+	long.Status, long.Reason = "aborted", strings.Repeat("abcdefghij", 200)
 	good := []pageFixture{{"stopped, a long reason", long}}
 	for _, fx := range pageFixtures() {
-		if slices.Contains([]string{"mirror, every test", "mirror, limits and groups", "shadow aborted", "failed preflight", "observe complete"}, fx.name) {
+		if slices.Contains([]string{"mirror, every test", "mirror, every test, with a time series", "mirror, limits and groups", "shadow aborted", "failed preflight", "observe complete"}, fx.name) {
 			good = append(good, fx)
 		}
 	}
-	pages, limits, signs := 0, 0, map[string]bool{}
+	pages, limits, charts, signs := 0, 0, 0, map[string]bool{}
 	for _, fx := range good {
 		t.Run(slug(fx.name), func(t *testing.T) {
 			files := render(fx.r)
@@ -294,6 +317,7 @@ func TestSmokeGoodPages(t *testing.T) {
 					signs[s] = true
 				}
 				limits += got.Limits
+				charts += got.Charts
 				// The verdict stands on a computer's first screen, and within two of a phone's. Only a reason of
 				// 2,000 letters may push it down, and that is all there.
 				screens := float64(v.height)
@@ -321,9 +345,10 @@ func TestSmokeGoodPages(t *testing.T) {
 			pages++
 		})
 	}
-	// Six pages, each with its six files in four views. Fewer means that something wasn't looked at.
-	if pages != 6 || c.saved != 6*6*4 {
-		t.Errorf("checked %d pages and %d downloads, want 6 and 144", pages, c.saved)
+	// Seven pages, each with its six files in four views, and one of them with both charts. Fewer means that
+	// something wasn't looked at.
+	if pages != 7 || c.saved != 7*6*4 || charts != 2*4 {
+		t.Errorf("checked %d pages, %d downloads and %d charts, want 7, 168 and 8", pages, c.saved, charts)
 	}
 	if !signs["pass"] || !signs["fail"] || !signs["warn"] || limits == 0 {
 		t.Errorf("the pages have the signs %v and %d cells of limits, want pass, fail and warn, and more than 0", signs, limits)
@@ -337,13 +362,13 @@ func TestSmokePDFText(t *testing.T) {
 	const text = "Office’s fluffy config: (95.0%), 1,234 → 5×"
 	for _, font := range []string{"system-ui", "serif", "monospace"} {
 		p := c.open(t, []byte(`<!DOCTYPE html><meta charset="utf-8"/><p style="font-family:`+font+`">`+text+`</p>`), views[0])
-		if got, err := pdfText(p.paper()); err != nil || got != text {
+		if got, err := pdfText(p.paper(1)); err != nil || got != text {
 			t.Errorf("%s: read %q (%v), want %q", font, got, err, text)
 		}
 		p.close()
 	}
 	p := c.open(t, []byte(`<!DOCTYPE html><p></p>`), views[0])
-	if got, err := pdfText(p.paper()); err == nil {
+	if got, err := pdfText(p.paper(1)); err == nil {
 		t.Errorf("an empty page gives %q and no error", got)
 	}
 	p.close()
