@@ -339,6 +339,13 @@ internal/run/brokerloss.go	NoLadder: !e.cfg.KeepUpOn()	NoLadder: false	./interna
 internal/run/brokerloss.go	NoLadder: !e.cfg.KeepUpOn()	NoLadder: true	./internal/run/	unit	-run ^TestPreflightRefusesOneBrokerWithoutALadder$
 internal/run/brokerloss.go	NoLoss: *e.cfg.Tests.NoLoss.Enabled	NoLoss: false	./internal/run/	unit	-run ^TestPreflightRefusesOneBrokerWithoutALadder$
 internal/run/brokerloss.go	NoLoss: *e.cfg.Tests.NoLoss.Enabled	NoLoss: true	./internal/run/	unit	-run ^TestPreflightRefusesOneBrokerWithoutALadder$
+# The status line has a label for the isolation and the clock when run.json holds a value, and only then.
+internal/report/markdown.go	tag != "" {	true {	./internal/report/	unit	-run ^TestMarkdownStatusLine$
+internal/report/markdown.go	tag != "" {	tag != "" && false {	./internal/report/	unit	-run ^TestMarkdownStatusLine$
+internal/report/markdown.go	clock != "" {	true {	./internal/report/	unit	-run ^TestMarkdownStatusLine$
+internal/report/markdown.go	clock != "" {	clock != "" && false {	./internal/report/	unit	-run ^TestMarkdownStatusLine$
+# A pool that no idle value came from isn't named.
+internal/report/markdown.go	b.Window.RequestHandlerIdle.OK && n != ""	n != ""	./internal/report/	unit	-run ^TestMarkdownNamesTheRequestHandlerPools$
 # What the report says of a ladder: the pools and the hardware of its steps, the cap only when a step reached it, and the phases that replay.
 internal/report/markdown.go	if pools := poolNames(r); pools != "" {	if pools := poolNames(r); true {	./internal/report/	unit	-run ^TestMarkdownNamesTheRequestHandlerPools$
 internal/report/markdown.go	brokers, _ := measuredEndpoints(r)	brokers := r.Brokers	./internal/report/	unit	-run ^TestMarkdownNamesTheRequestHandlerPools$

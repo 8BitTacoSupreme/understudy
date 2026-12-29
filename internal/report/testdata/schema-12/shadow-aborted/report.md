@@ -1,6 +1,6 @@
 # Understudy run `r1`
 
-**Status:** aborted · **Window:** 40 s · **Isolation:**  · **E2E clock:** 
+**Status:** aborted · **Window:** 40 s
 
 > signal during keep-up
 

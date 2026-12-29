@@ -70,7 +70,14 @@ func Markdown(r *run.Result) string {
 	if unmeasured {
 		length = "not measured"
 	}
-	p("**Status:** %s · **Window:** %s · **Isolation:** %s · **E2E clock:** %s", r.Status, length, r.Preflight.Isolation.Tag, r.E2E.Clock.Status)
+	status := fmt.Sprintf("**Status:** %s · **Window:** %s", r.Status, length)
+	if tag := r.Preflight.Isolation.Tag; tag != "" {
+		status += " · **Isolation:** " + tag
+	}
+	if clock := r.E2E.Clock.Status; clock != "" {
+		status += " · **E2E clock:** " + clock
+	}
+	p("%s", status)
 	if r.Reason != "" {
 		p("")
 		p("> %s", r.Reason)
@@ -786,13 +793,13 @@ func headline(p func(string, ...any), r *run.Result) {
 }
 
 // poolNames is the request-handler pools the measured windows' idle values came from, "" when none
-// is known.
+// is known. A broker with no idle value names none: its pool is only the last one looked for.
 func poolNames(r *run.Result) string {
 	seen := map[string]bool{}
 	var out []string
 	brokers, _ := measuredEndpoints(r)
 	for _, b := range brokers {
-		if n := b.Window.RequestHandlerPool; n != "" && !seen[n] {
+		if n := b.Window.RequestHandlerPool; b.Window.RequestHandlerIdle.OK && n != "" && !seen[n] {
 			seen[n] = true
 			out = append(out, n)
 		}

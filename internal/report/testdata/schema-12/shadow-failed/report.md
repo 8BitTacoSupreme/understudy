@@ -1,6 +1,6 @@
 # Understudy run `r1`
 
-**Status:** failed · **Window:** not measured · **Isolation:**  · **E2E clock:** 
+**Status:** failed · **Window:** not measured
 
 > tail: boom
 

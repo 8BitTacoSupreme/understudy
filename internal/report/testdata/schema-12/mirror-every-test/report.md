@@ -1,6 +1,6 @@
 # Understudy run `r1`
 
-**Status:** complete · **Window:** 40 s · **Isolation:**  · **E2E clock:** 
+**Status:** complete · **Window:** 40 s
 
 **Understudy's consumer group:** understudy-r1, 1 member, commits every 5000 ms
 

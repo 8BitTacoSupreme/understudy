@@ -584,7 +584,7 @@ func TestMarkdownBrokerLossAloneUnmeasured(t *testing.T) {
 	r.BrokerLoss = &run.BrokerLoss{Status: "not run", Verdict: "⚠️ Broker loss: not run: the session didn't open."}
 	md := Markdown(r)
 	for _, want := range []string{
-		" · **Window:** not measured · ",
+		" · **Window:** not measured\n",
 		"\n| Window | not measured |\n",
 		"## Broker loss\n\n**" + r.BrokerLoss.Verdict + "**\n",
 		"## Gaps\n\nNo window was measured.\n\n## Notes\n",
@@ -651,7 +651,7 @@ func TestMarkdownWithoutAWindow(t *testing.T) {
 	} {
 		md := Markdown(c.r)
 		for _, want := range []string{
-			" · **Window:** not measured · ",
+			" · **Window:** not measured\n",
 			"\n| Window | not measured |\n",
 			"## Gaps\n\nNo window was measured.\n\n## Notes\n",
 		} {
@@ -673,8 +673,27 @@ func TestMarkdownWithoutAWindow(t *testing.T) {
 	}
 }
 
+// The status line has a label for the isolation and for the clock only when run.json holds a value:
+// preflight can fail before it has either, and a replay that never began has the isolation alone.
+func TestMarkdownStatusLine(t *testing.T) {
+	for _, c := range []struct{ tag, clock, want string }{
+		{"isolated", "single-clock", " · **Isolation:** isolated · **E2E clock:** single-clock"},
+		{"contended", "", " · **Isolation:** contended"},
+		{"", "single-clock", " · **E2E clock:** single-clock"},
+		{"", "", ""},
+	} {
+		r := sample()
+		r.Preflight.Isolation.Tag, r.E2E.Clock.Status = c.tag, c.clock
+		want := "\n**Status:** complete · **Window:** 40 s" + c.want + "\n"
+		if md := Markdown(r); !strings.Contains(md, want) {
+			t.Errorf("isolation %q, clock %q: report.md is missing %q:\n%s", c.tag, c.clock, want, clip(md))
+		}
+	}
+}
+
 // The request-handler pools are those of the measured windows: the run's own or, with a ladder, each
-// step's. When none is known, report.md says nothing of a pool.
+// step's. When none is known, report.md says nothing of a pool. A broker whose exporter has neither
+// metric still has a pool's name in run.json, the last one looked for: no idle value came from it.
 func TestMarkdownNamesTheRequestHandlerPools(t *testing.T) {
 	const broker, all = "BrokerRequestHandlerAvgIdlePercent", "RequestHandlerAvgIdlePercent"
 	ladder := keepUpSample()
@@ -684,6 +703,12 @@ func TestMarkdownNamesTheRequestHandlerPools(t *testing.T) {
 	mixed.KeepUp.Steps[1].Brokers[0].Window.RequestHandlerPool = all
 	observe := sample()
 	observe.Brokers[0].Window.RequestHandlerPool = all
+	unread := keepUpSample()
+	for _, s := range unread.KeepUp.Steps {
+		s.Brokers[0].Window.RequestHandlerPool, s.Brokers[0].Window.RequestHandlerIdle = all, unknown("not in the first scrape")
+	}
+	oneRead := sample() // its second broker has no idle value
+	oneRead.Brokers[0].Window.RequestHandlerPool, oneRead.Brokers[1].Window.RequestHandlerPool = broker, all
 	for _, c := range []struct {
 		name string
 		r    *run.Result
@@ -694,6 +719,8 @@ func TestMarkdownNamesTheRequestHandlerPools(t *testing.T) {
 		{"one window", observe, "\n\nRequest-handler pool used: " + all + ".\n\n## Nodes\n"},
 		{"a ladder, none known", keepUpSample(), " |\n\n## Nodes\n"},
 		{"one window, none known", sample(), " |\n\n## Nodes\n"},
+		{"a ladder, no idle value read", unread, " |\n\n## Nodes\n"},
+		{"one window, one broker's idle value read", oneRead, "\n\nRequest-handler pool used: " + broker + ".\n\n## Nodes\n"},
 	} {
 		if md := Markdown(c.r); !strings.Contains(md, c.want) {
 			t.Errorf("%s: report.md is missing %q:\n%s", c.name, c.want, clip(md))

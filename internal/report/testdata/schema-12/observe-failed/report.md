@@ -1,6 +1,6 @@
 # Understudy run `f`
 
-**Status:** failed · **Window:** not measured · **Isolation:**  · **E2E clock:** 
+**Status:** failed · **Window:** not measured
 
 > kafka: cannot describe
 

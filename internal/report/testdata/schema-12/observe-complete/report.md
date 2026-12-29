@@ -1,6 +1,6 @@
 # Understudy run `r1`
 
-**Status:** complete · **Window:** 40 s · **Isolation:**  · **E2E clock:** 
+**Status:** complete · **Window:** 40 s
 
 | | |
 |---|---|
