@@ -54,6 +54,7 @@ Success: a step passes only if 99% of its bytes arrived in time too, a record th
 
 - The size is the most that franz-go counts, before compression: 65 bytes for the batch (its 61-byte header, and 4 for its length), then the record with its key, value, headers and length fields. For a record without key or headers and a value of 140,000 bytes that is 140,076. It is never under what franz-go counts, so what franz-go refuses is never sent. It is exact until franz-go knows the broker's produce version, and 3 bytes over from version 9 on (Known limits).
 - The count goes up each time such a record is due, as every count of a step does: a looped window can count one record more than once, and shadow counts each copy.
+- An event of `source.conditions` doesn't count it either: the `records` of a pause are those that it held and that were sent at its end.
 - `validate` gets no new limit. A `batchBytes` over 33,554,432 is accepted today and works for smaller records.
 
 **Verdict.** One such record in a step's window makes the step **inconclusive**. When something else failed the step, it stays a fail, and this reason follows the others. When everything that was due was too large, it is the only reason: "no E2E was measured" and "nothing was scheduled in the window" are left out, because it explains both. **Call:** one is enough, because one line in the config fixes it, and "your real traffic" has to mean all of it. Cost: nothing above that rate is tried, and catch-up and broker-loss don't run unless a lower step at 1x or above passed.
@@ -378,7 +379,8 @@ Each unit test is seen failing first, then its mutant is KILLED. Live tests use 
 | Slice | Test | Mutant |
 |---|---|---|
 | A | The size check against franz-go's own refusal, live: every value size around the limit, with and without headers, as a client's first record and after others. None that franz-go refuses gets past; at most 3 bytes are given away | the 65 bytes changed |
-| A | A record too large: `scheduled`, `sent` and the bytes are without it; counted by the second it was due; mirror, and each copy in shadow | not taken back from `scheduled` |
+| A | A record too large: `scheduled`, `sent` and the bytes are without it; counted by the second it was due; mirror, and each copy in shadow | not taken back from `scheduled`; now for the time it was due, in both senders |
+| A | A pause with a record too large among those it holds, in mirror and in shadow: its `records` are without it | the size not asked, in each |
 | A | One in the window: inconclusive; with a produce error too: fail, both reasons. One only in the warmup, in catch-up or in the event: the note, the page's line and no-loss's clause, and no reason in a step. Over 33,554,432: the other text. Every record too large: that reason alone | each condition inverted |
 | A | One, many, with and without the clauses about 1x and failed sends | singular and plural swapped |
 | A | `report` takes 12 to 14 and `rerun` 13 and 14; 15 is refused by both; the 12 golden folders of schema 12 stay `same` | a schema dropped |

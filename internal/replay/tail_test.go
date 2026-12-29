@@ -25,7 +25,7 @@ var tailT0 = time.Unix(1_800_000_000, 0)
 
 // newTailCall is a call at multiple m from tailT0, a minute long, with no conditions.
 func newTailCall(m float64) *tailCall {
-	return &tailCall{start: tailT0, end: tailT0.Add(time.Minute), m: m, stats: NewStats()}
+	return &tailCall{start: tailT0, end: tailT0.Add(time.Minute), m: m, stats: NewStats(), batchBytes: 1 << 20}
 }
 
 // tailOffsets is offsets 0 through n-1.

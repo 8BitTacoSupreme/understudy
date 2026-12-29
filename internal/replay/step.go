@@ -154,13 +154,7 @@ func (r *Replayer) stepUntil(ctx, until context.Context, multiple float64, step 
 					k := newShaper(s, c, rt.Source, p, pass)
 					// Each event's records, counted here and added up once, below: no per-record lock (R19).
 					held := make([]int64, len(c.Events))
-					for rec := range ch { // past the step: drain until the reader stops
-						due, ev := k.sendTime(start, clock, rec.Timestamp, rec.Offset)
-						if ev >= 0 && due.Before(end) {
-							held[ev]++
-						}
-						r.Producer.sendAt(ctx, sctx, end, rec, rt, due, base+int64(pass))
-					}
+					r.Producer.sendPass(ctx, sctx, start, end, &k, clock, ch, rt, base+int64(pass), held)
 					if counts != nil {
 						counts.add(held)
 					}
@@ -177,6 +171,19 @@ func (r *Replayer) stepUntil(ctx, until context.Context, multiple float64, step 
 		older, prev = prev, done
 	}
 	return nil
+}
+
+// sendPass sends one partition's pass from ch, each record when k has it due, and adds to held
+// each event's records, without those too large to send.
+func (p *Producer) sendPass(ctx, step context.Context, start, end time.Time, k *shaper, clock *PartitionClock,
+	ch <-chan *kgo.Record, rt Route, copy int64, held []int64) {
+	for rec := range ch { // past the step: drain until the reader stops
+		due, ev := k.sendTime(start, clock, rec.Timestamp, rec.Offset)
+		if ev >= 0 && due.Before(end) && batchSize(rec) <= p.batchBytes {
+			held[ev]++
+		}
+		p.sendAt(ctx, step, end, rec, rt, due, copy)
+	}
 }
 
 // sendAt sends rec when due, unless the step (which ends at end) is over by then.

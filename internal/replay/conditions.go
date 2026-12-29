@@ -120,7 +120,7 @@ type Realized struct {
 	Kind    string    `json:"kind"`    // pause or burst
 	Start   time.Time `json:"start"`   // the call's start + At, UTC
 	End     time.Time `json:"end"`     // the flush (Start + Pause) or the burst's end (Start + Into)
-	Records int64     `json:"records"` // held by the pause, or sent within the burst
+	Records int64     `json:"records"` // held by the pause, or sent within the burst; none too large to send
 }
 
 // Ran is what one StepWith call did.

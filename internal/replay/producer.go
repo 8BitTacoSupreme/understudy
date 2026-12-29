@@ -184,7 +184,8 @@ func (p *Producer) Close(timeout time.Duration) error {
 // time).
 type SendSecond struct {
 	Unix int64 `json:"unix"`
-	// Scheduled counts records due in this second, whenever they were actually sent.
+	// Scheduled counts records due in this second, whenever they were actually sent, without those
+	// too large to send.
 	Scheduled int64 `json:"scheduled"`
 	Sent      int64 `json:"sent"`
 	Acked     int64 `json:"acked"`

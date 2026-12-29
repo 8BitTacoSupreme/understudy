@@ -2,6 +2,7 @@ package replay
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -119,4 +120,63 @@ func TestSendLeavesOutARecordThatIsTooLarge(t *testing.T) {
 	if sum != (TooLarge{Records: 2, Needs: 500}) {
 		t.Errorf("500 plus a smaller one of 100: %+v, want 2 that need 500", sum)
 	}
+}
+
+// Three records due at the end of a pause, 9 s ago, and the second is too large. The pause held the
+// two that are sent, and the other is counted in the second it was due, by mirror's sender and by
+// shadow's.
+func TestAPauseHoldsWhatIsSent(t *testing.T) {
+	const batchBytes = 3_073
+	start := time.Now().Add(-10 * time.Second)
+	due, end := start.Add(time.Second).Unix(), start.Add(time.Hour)
+	pause := []Event{{Pause: time.Second}}
+	recs := records(0, 1, 2)
+	recs[1].Value = make([]byte, 3_000)
+	rt := Route{Source: "t", Target: "dst"}
+	check := func(name string, p *Producer, copies int64, held []int64) {
+		t.Helper()
+		if !slices.Equal(held, []int64{2 * copies}) {
+			t.Errorf("%s: the pause held %d, want the %d that fit", name, held, 2*copies)
+		}
+		w := p.stats.Window(due, due+1)
+		if w.Scheduled != 2*copies || w.TooLarge != (TooLarge{Records: copies, Needs: 3_074}) {
+			t.Errorf("%s: in the second they were due: %d scheduled, too large %+v; want %d, and %d that needs 3074",
+				name, w.Scheduled, w.TooLarge, 2*copies, copies)
+		}
+	}
+
+	p := &Producer{cl: offlineClient(t), stats: NewStats(), batchBytes: batchBytes}
+	s := sched(1, false)
+	s.Timeline = NewTimeline(pause)
+	k := newShaper(s, Conditions{Events: pause}, "t", 0, 0)
+	ch := make(chan *kgo.Record, len(recs))
+	for _, r := range recs {
+		r.Timestamp = s.From
+		ch <- r
+	}
+	close(ch)
+	held := make([]int64, 1)
+	p.sendPass(context.Background(), context.Background(), start, end, &k, &PartitionClock{}, ch, rt, 0, held)
+	check("mirror", p, 1, held)
+
+	p = &Producer{cl: offlineClient(t), stats: NewStats(), batchBytes: batchBytes}
+	pt := newTailPart("t", 0, 1<<20, 0, 1)
+	pt.take(p.cl, &tailCall{start: start, end: end, m: 2, events: pause, stats: p.stats, batchBytes: batchBytes}, recs, start)
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		p.sendQueued(context.Background(), ctx, p.cl, end, pt, rt, 0)
+	}()
+	queued := func() int64 {
+		pt.mu.Lock()
+		defer pt.mu.Unlock()
+		return pt.queued
+	}
+	for give := time.Now().Add(5 * time.Second); queued() > 0 && time.Now().Before(give); {
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	<-stopped
+	check("shadow", p, 2, pt.counts)
 }

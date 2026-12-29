@@ -83,8 +83,8 @@ type lagRule struct {
 
 // SendSummary is what Understudy's producer did in a step's window.
 type SendSummary struct {
-	// Scheduled counts records due in the window; Sent, Acked and Failed count by when
-	// they happened.
+	// Scheduled counts records due in the window, without those too large to send; Sent, Acked and
+	// Failed count by when they happened.
 	Scheduled   int64   `json:"scheduled"`
 	Sent        int64   `json:"sent"`
 	Acked       int64   `json:"acked"`
