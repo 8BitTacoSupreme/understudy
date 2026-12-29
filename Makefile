@@ -38,7 +38,7 @@ IT_NETWORK := broker-1:29092,broker-2:29092,broker-3:29092
 # Static s390x test binaries + runner for a real s390x host (see scripts/s390x-kit-run.sh).
 KIT := dist/s390x-tests
 
-.PHONY: build cross release release-check test test-s390x test-darwin-amd64 it it-s390x it-aio it-lab3 it-seed s390x-kit vet fmt-check mutation-targets check clean
+.PHONY: build cross release release-check test test-s390x test-darwin-amd64 it it-s390x it-aio it-lab3 it-seed s390x-kit html-smoke vet fmt-check mutation-targets check clean
 
 build:
 	CGO_ENABLED=0 $(GO) build $(BUILDFLAGS) -o bin/understudy ./cmd/understudy
@@ -133,9 +133,16 @@ s390x-kit:
 	cp scripts/s390x-kit-run.sh $(KIT)/run.sh
 	@echo "kit ready: scp -r $(KIT) <host>:/tmp/understudy-kit && ssh <host> bash /tmp/understudy-kit/run.sh"
 
-# -tags integration: otherwise vet never compiles the integration test files.
+# The HTML report in a real browser: first one bad page for each check, then the good ones (offline,
+# downloads, layout on a phone and a computer, light and dark, paper). It needs Google Chrome or
+# Chromium, or CHROME_BIN with its path, and fails without one. With HTML_SMOKE_PICTURES=<absolute
+# folder outside the repo> it saves a picture of each good page there.
+html-smoke:
+	bash scripts/gotest-count.sh -tags chrome -run '^TestSmoke' ./internal/report/
+
+# -tags: otherwise vet never compiles the integration tests and the browser's.
 vet:
-	$(GO) vet -tags integration $(PKGS)
+	$(GO) vet -tags integration,chrome $(PKGS)
 
 # gofmt -l prints files that need formatting; any output is a failure.
 fmt-check:

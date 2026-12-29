@@ -12,10 +12,13 @@ package run_test
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
+	"html"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -142,27 +145,43 @@ thresholds:
 	}
 
 	dir := t.TempDir()
-	if err := report.Write(dir, r); err != nil {
+	if _, err := report.Write(dir, r); err != nil {
 		t.Fatal(err)
 	}
 	files, err := os.ReadDir(dir)
 	if err != nil || len(files) != len(report.Files) {
 		t.Fatalf("wrote %d files, want %d: %v", len(files), len(report.Files), err)
 	}
-	// The sentinel scan must be able to see: the mechanism is in run.json and tunings.csv.
+	// The sentinel scan must be able to see: the mechanism is in run.json and tunings.csv, and in the
+	// tunings.csv inside the page, which holds its files in base64.
 	seen := map[string]bool{}
+	scan := func(name string, b []byte) {
+		if strings.Contains(string(b), password) {
+			t.Errorf("%s contains the SASL password", name)
+		}
+		seen[name] = strings.Contains(string(b), "SCRAM-SHA-512")
+	}
 	for _, f := range files {
 		b, err := os.ReadFile(filepath.Join(dir, f.Name()))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(b), password) {
-			t.Errorf("%s contains the SASL password", f.Name())
+		scan(f.Name(), b)
+		if f.Name() != "report.html" {
+			continue
 		}
-		seen[f.Name()] = strings.Contains(string(b), "SCRAM-SHA-512")
+		for _, d := range regexp.MustCompile(`download="([^"]+)" href="data:[^,"]+;base64,([^"]*)"`).FindAllStringSubmatch(string(b), -1) {
+			inside, err := base64.StdEncoding.DecodeString(html.UnescapeString(d[2]))
+			if err != nil {
+				t.Errorf("%s inside the page: %v", d[1], err)
+			}
+			scan("the page's "+d[1], inside)
+		}
 	}
-	if !seen["run.json"] || !seen["tunings.csv"] {
-		t.Errorf("SCRAM-SHA-512 not found in run.json (%v) or tunings.csv (%v): the scan read nothing useful", seen["run.json"], seen["tunings.csv"])
+	for _, name := range []string{"run.json", "tunings.csv", "the page's tunings.csv"} {
+		if !seen[name] {
+			t.Errorf("SCRAM-SHA-512 not found in %s: the scan read nothing useful there", name)
+		}
 	}
 	if strings.Contains(out.String(), password) {
 		t.Errorf("the run's output contains the SASL password")

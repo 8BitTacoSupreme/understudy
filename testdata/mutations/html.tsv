@@ -1,0 +1,373 @@
+# Mutations for the HTML report (6.5): report.md's tables and prose as shared functions, which the page uses too.
+# Columns (TAB-separated): file, old, new, package[, tags[, go test args]].
+
+# Task 1: report.md keeps its bytes.
+internal/report/markdown.go	fmt.Sprintf("%.*f", prec, x)	fmt.Sprintf("%.*f", prec+1, x)	./internal/report/	unit	-run ^TestMarkdownKeepsItsBytes$
+internal/report/markdown.go	cells[col] = esc(cells[col])	_ = esc(cells[col])	./internal/report/	unit	-run ^TestMarkdownKeepsItsBytes$
+internal/report/markdown.go	for _, br := range sw.brokers {\n\t\t\tw := br.Window	for _, br := range sw.brokers[:max(len(sw.brokers)-1, 0)] {\n\t\t\tw := br.Window	./internal/report/	unit	-run ^TestMarkdownKeepsItsBytes$
+internal/report/markdown.go	mdTable(p, joinStep(brokersTable(r)), lastCell)	mdTable(p, brokersTable(r), lastCell)	./internal/report/	unit	-run ^TestMarkdownKeepsItsBytes$
+internal/report/markdown.go	mdTable(p, joinStep(nodesTable(r)), lastCell)	mdTable(p, joinStep(nodesTable(r)), nil)	./internal/report/	unit	-run ^TestMarkdownKeepsItsBytes$
+internal/report/markdown.go	add(sw.step, n.Endpoint, n.Coverage.Gaps)	add(nil, n.Endpoint, n.Coverage.Gaps)	./internal/report/	unit	-run ^TestMarkdownKeepsItsBytes$
+# The shared cells are plain text, each formatted once.
+internal/report/markdown.go	fmt.Sprintf("%.*f", prec, x)	fmt.Sprintf("%.*f", prec+1, x)	./internal/report/	unit	-run ^TestSharedCellsArePlain$
+internal/report/markdown.go	cells[col] = esc(cells[col])	_ = esc(cells[col])	./internal/report/	unit	-run ^TestSharedCellsArePlain$
+internal/report/markdown.go	Reasons: s.Verdict.Reasons,	Reasons: s.Verdict.Reasons[:0],	./internal/report/	unit	-run ^TestSharedCellsArePlain$
+internal/report/markdown.go	cell.Note += " (cap reached)"	cell.Why += " (cap reached)"	./internal/report/	unit	-run ^TestSharedCellsArePlain$
+internal/report/markdown.go	t.add(c.Name, c.Status, c.Detail)	t.add(c.Name, strings.ToUpper(c.Status), c.Detail)	./internal/report/	unit	-run ^TestSharedCellsArePlain$
+internal/report/markdown.go	TestHash: short(r.TestHash)	TestHash: "`" + short(r.TestHash) + "`"	./internal/report/	unit	-run ^TestSharedCellsArePlain$
+internal/report/markdown.go	fmt.Sprintf("%s (%s): %s", r.E2E.Clock.Status	fmt.Sprintf("**%s** (%s): %s", r.E2E.Clock.Status	./internal/report/	unit	-run ^TestSharedCellsArePlain$
+internal/report/markdown.go	valueOf("E2E clock", "Cross-check	valueOf("Cross-check	./internal/report/	unit	-run ^TestSharedCellsArePlain$
+internal/report/markdown.go	if step == "" {	if false {	./internal/report/	unit	-run ^TestSharedCellsArePlain$
+internal/report/markdown.go	pct(w.CPUIOWait), w.Release, w.OS})	pct(w.CPUIOWait), w.OS})	./internal/report/	unit	-run ^TestSharedCellsArePlain$
+internal/report/markdown.go	defaults included, is in %s."	defaults included, is in `%s`."	./internal/report/	unit	-run ^TestSharedCellsArePlain$
+# A keep-up without a verdict prints no empty bold line.
+internal/report/markdown.go	if verdict := r.KeepUp.Verdict; verdict != "" {	if verdict := r.KeepUp.Verdict; true {	./internal/report/	unit	-run ^TestMarkdownWithoutAKeepUpVerdict$
+# A "|" in a value adds no cell to its row: each place where Markdown names the cells to escape.
+internal/report/markdown.go	mdTable(p, tuningsTable(r), everyCell)	mdTable(p, tuningsTable(r), nil)	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
+internal/report/markdown.go	mdTable(p, joinStep(brokersTable(r)), lastCell)	mdTable(p, joinStep(brokersTable(r)), nil)	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
+internal/report/markdown.go	return col != 1 })	return col == 2 })	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
+internal/report/markdown.go	return col == len(row)-3 }	return false }	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
+internal/report/markdown.go	mdTable(p, t, func(_ []string, col int) bool { return col == 1 })	mdTable(p, t, nil)	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
+internal/report/markdown.go	return col == 1 && strings.HasPrefix(row[1], "confirmed (") }	return false }	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
+internal/report/markdown.go	valueOf("Status", "E2E p99"	valueOf("E2E p99"	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
+internal/report/markdown.go	valueOf("Status", "E2E p99", "Sends	valueOf("Status", "Sends	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
+internal/report/markdown.go	"E2E p99", "Sends in the event", "Host")	"E2E p99", "Host")	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
+internal/report/markdown.go	"Sends in the event", "Host")	"Sends in the event")	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
+internal/report/markdown.go	mdTable(p, t, lastCell)	mdTable(p, t, nil)	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
+internal/report/markdown.go	valueOf("E2E clock", "Cross-check: observer vs broker bytes")	valueOf("E2E clock")	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
+# A failed scrape is listed though no window was measured.
+internal/report/markdown.go	if gaps := gapRows(r); len(gaps) > 0 {	if gaps := gapRows(r); len(gaps) > 0 && !unmeasured(r) {	./internal/report/	unit	-run ^TestMarkdownWithoutAWindow$
+
+# Task 2: the page without charts.
+# Three rules of the shared functions that only the page shows.
+internal/report/markdown.go	row.Step, row.Multiple = step[0], step[1]	row.Step = step[0]	./internal/report/	unit	-run ^TestSharedCellsArePlain$
+internal/report/markdown.go	row.Step, row.Multiple = step[0], step[1]	row.Step, row.Multiple = step[0], step[0]	./internal/report/	unit	-run ^TestSharedCellsArePlain$
+internal/report/markdown.go	if r.KeepUp != nil || unmeasured(r) {	if unmeasured(r) {	./internal/report/	unit	-run ^TestSharedCellsArePlain$
+internal/report/markdown.go	if r.KeepUp == nil || !run.ConditionsSet(	if !run.ConditionsSet(	./internal/report/	unit	-run ^TestSharedCellsArePlain$
+# The page states the fixed limits, so each is pinned with what judge does at it and just over it.
+internal/run/keepup.go	minRequestHandlerIdle = 0.20	minRequestHandlerIdle = 0.25	./internal/run/	unit	-run ^TestFixedLimits$
+internal/run/keepup.go	maxSteal              = 0.05	maxSteal              = 0.06	./internal/run/	unit	-run ^TestFixedLimits$
+internal/run/keepup.go	keptSchedule          = 0.99	keptSchedule          = 0.98	./internal/run/	unit	-run ^TestFixedLimits$
+internal/run/keepup.go	maxSendDelayMs        = 1000	maxSendDelayMs        = 2000	./internal/run/	unit	-run ^TestFixedLimits$
+internal/run/keepup.go	minMatched            = 0.99	minMatched            = 0.98	./internal/run/	unit	-run ^TestFixedLimits$
+internal/run/keepup.go	if snd.Failed > 0 {	if snd.Failed > 1 {	./internal/run/	unit	-run ^TestFixedLimits$
+internal/run/keepup.go	case v.V > 0:\n\t\t\tf("%.0f under-replicated	case v.V > 1:\n\t\t\tf("%.0f under-replicated	./internal/run/	unit	-run ^TestFixedLimits$
+internal/run/keepup.go	case v.V > 0:\n\t\t\tf("%.0f ISR shrinks	case v.V > 1:\n\t\t\tf("%.0f ISR shrinks	./internal/run/	unit	-run ^TestFixedLimits$
+# The page is well-formed, runs nothing and leads nowhere.
+internal/report/page.tmpl	</section>\n</main>	</section>\n<script></script></main>	./internal/report/	unit	-run ^TestPageIsStrict$
+internal/report/page.tmpl	<a href="#{{.ID}}">	<a href="https://example.com/{{.ID}}">	./internal/report/	unit	-run ^TestPageIsStrict$
+internal/report/page.tmpl	<section id="files">	<section id="file">	./internal/report/	unit	-run ^TestPageIsStrict$
+internal/report/page.tmpl	<p class="sub">	<p class="sub" style="color:red">	./internal/report/	unit	-run ^TestPageIsStrict$
+internal/report/page.go	sha256.Sum256([]byte(pageCSS))	sha256.Sum256([]byte(pageCSS + " "))	./internal/report/	unit	-run ^TestPageIsStrict$
+internal/report/page.go	{link{"gaps", "Gaps and notes"}, true},	{link{"gaps", "Gaps"}, true},	./internal/report/	unit	-run ^TestPageIsStrict$
+internal/report/page.go	return cell{Text: s, Class: "num"}	return cell{Text: s}	./internal/report/	unit	-run ^TestPageIsStrict$
+internal/report/page.go	Title: ab.Name, Cluster	Title: string(template.HTML(ab.Name)), Cluster	./internal/report/	unit	-run ^TestPageIsStrict$
+# The six files inside it.
+internal/report/page.go	content := files[name]	content := files[strings.NewReplacer("steps", "tunings", "tunings", "steps").Replace(name)]	./internal/report/	unit	-run ^TestPageDownloads$
+internal/report/page.go	if len(content) > maxEmbed {	if len(content) > 2*maxEmbed {	./internal/report/	unit	-run ^TestPageDownloads$
+internal/report/page.go	if len(content) > maxEmbed {	if len(content) >= maxEmbed {	./internal/report/	unit	-run ^TestPageDownloads$
+internal/report/page.go	var maxEmbed = 32 << 20	var maxEmbed = 48 << 20	./internal/report/	unit	-run ^TestPageDownloads$
+internal/report/page.go	if size >= 999.5 {	if size >= 1000 {	./internal/report/	unit	-run ^TestPageDownloads$
+internal/report/page.go	if size < 9.95 {	if size < 10 {	./internal/report/	unit	-run ^TestPageDownloads$
+internal/report/page.tmpl	<p class="note paper">The Markdown and CSV files are in the HTML page.</p>	<p class="note paper"></p>	./internal/report/	unit	-run ^TestPageDownloads$
+# It says all that report.md says.
+internal/report/page.go	"Leader Δ", "GC s/s", "JVM")),	"Leader Δ", "GC s/s")),	./internal/report/	unit	-run ^TestPageNoDrift$
+internal/report/page.tmpl	{{with .Groups}}<section	{{with ""}}<section	./internal/report/	unit	-run ^TestPageNoDrift$
+internal/report/page.tmpl	{{template "reasons" .Notes}}	{{/* no notes */}}	./internal/report/	unit	-run ^TestPageNoDrift$
+internal/report/page.tmpl	{{template "text" .Text}}<span>{{template "text" .Note}}</span>	{{template "text" .Text}}	./internal/report/	unit	-run ^TestPageNoDrift$
+internal/report/page.tmpl	{{range .Replay}}<p class="note">	{{range .Replay}}<p class="note">- 	./internal/report/	unit	-run ^TestPageNoDrift$
+internal/report/page.go	ended, row.Reasons})	ended, row.Reasons[:1]})	./internal/report/	unit	-run ^TestPageNoDrift$
+internal/report/page.go	return pick(table{t.Head, rows}, t.Head[1:]...)	return pick(table{t.Head, rows}, t.Head...)	./internal/report/	unit	-run ^TestPageNoDrift$
+# The four verdicts.
+internal/report/page.go	if len(ku.Steps) == 0 { // whatever the mark	if false { // whatever the mark	./internal/report/	unit	-run ^TestPageVerdicts$
+internal/report/page.go	ku != nil && ku.Verdict != "" {	ku != nil {	./internal/report/	unit	-run ^TestPageVerdicts$
+internal/report/page.go	return "Not recorded", ""	return "Not run", ""	./internal/report/	unit	-run ^TestPageVerdicts$
+internal/report/page.go	_, sentence = readVerdict(verdict)\n\t\treturn stateWord(status), sentence	return readVerdict(verdict)	./internal/report/	unit	-run ^TestPageVerdicts$
+internal/report/page.go	{"⚠️ ", "Inconclusive"}	{"⚠ ", "Inconclusive"}	./internal/report/	unit	-run ^TestPageVerdicts$
+internal/report/page.go	if r.Config.Source.Mode == "observe" {\n\t\treturn nil	if false {\n\t\treturn nil	./internal/report/	unit	-run ^TestPageVerdicts$
+internal/report/page.go	"warn": "Warning"}[status]	"warn": "Warn"}[status]	./internal/report/	unit	-run ^TestPageVerdicts$
+internal/report/page.tmpl	{{if .Word}}{{template "state" .Word}}{{end}}	{{template "state" .Word}}	./internal/report/	unit	-run ^TestPageVerdicts$
+internal/report/page.tmpl	<p class="note">{{.Question}}</p>	<p class="note">{{.Test}}?</p>	./internal/report/	unit	-run ^TestPageVerdicts$
+# The ladder, and the line under it.
+internal/report/page.go	return cmp.Compare(a.Multiple, b.Multiple)	return 0	./internal/report/	unit	-run ^TestPageLadder$
+internal/report/page.go	return cmp.Compare(a.multiple, b.multiple)	return 0	./internal/report/	unit	-run ^TestPageLadder$
+internal/report/page.go	highest := rates[len(rates)-1].multiple	highest := 10 * rates[len(rates)-1].multiple	./internal/report/	unit	-run ^TestPageLadder$
+internal/report/page.go	share(max(x.multiple, 0.005*highest), highest)	share(x.multiple, highest)	./internal/report/	unit	-run ^TestPageLadder$
+internal/report/page.go	math.Round(rate)	math.Floor(rate)	./internal/report/	unit	-run ^TestPageLadder$
+internal/report/page.go	if seconds <= 0 {	if false {	./internal/report/	unit	-run ^TestPageLadder$
+internal/report/page.go	if row.E2E.Why != "" {	if false {	./internal/report/	unit	-run ^TestPageLadder$
+internal/report/page.tmpl	{{if not .Ran}} class="outline"{{end}}	{{if .Ran}} class="outline"{{end}}	./internal/report/	unit	-run ^TestPageLadder$
+internal/report/page.go	from, to = from.UTC(), to.UTC()	from, to = from.Local(), to.Local()	./internal/report/	unit	-run ^TestPageLadder$
+internal/report/page.go	end = to.Format(time.DateTime)	end = to.Format(time.TimeOnly)	./internal/report/	unit	-run ^TestPageLadder$
+internal/report/page.go	if err != nil || err2 != nil {	if err != nil && err2 != nil {	./internal/report/	unit	-run ^TestPageLadder$
+internal/report/page.go	case src.Mode == "shadow":	case false:	./internal/report/	unit	-run ^TestPageLadder$
+# How far from the limits.
+internal/report/page.go	func(s rung) bool { return s.Verdict.Status != "pass" }	func(s rung) bool { return false }	./internal/report/	unit	-run ^TestPageLimits$
+internal/report/page.go	func(s rung) bool { return s.Verdict.Status != "pass" }	func(s rung) bool { return s.Refine || s.Verdict.Status != "pass" }	./internal/report/	unit	-run ^TestPageLimits$
+internal/report/page.go	share(s.E2E.E2E.P99, *set.P99Ms)	share(s.E2E.E2E.P90, *set.P99Ms)	./internal/report/	unit	-run ^TestPageLimits$
+internal/report/page.go	share(1-idle.V, 1-fixed.MinIdle)	share(1-idle.V, 1)	./internal/report/	unit	-run ^TestPageLimits$
+internal/report/page.go	s.Consumer != nil && s.Consumer.LagGrowthPerMin.OK	s.Consumer != nil	./internal/report/	unit	-run ^TestPageLimits$
+internal/report/page.go	if len(s.Nodes) > 0 {	if len(s.Nodes) == 0 {	./internal/report/	unit	-run ^TestPageLimits$
+internal/report/page.go	More: s.Send.Acked > s.Send.Scheduled}	More: s.Send.Acked >= s.Send.Scheduled}	./internal/report/	unit	-run ^TestPageLimits$
+internal/report/page.go	worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.UnderReplicatedMax }, false), "", 1, 0), "none"	worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.UnderReplicatedMax }, false), "", 1, 0), "at most 5"	./internal/report/	unit	-run ^TestPageLimits$
+internal/report/page.tmpl	<rect class="used" width="{{.Used}}"	<rect class="used" width="{{.Measured}}"	./internal/report/	unit	-run ^TestPageLimits$
+internal/report/page.go	max(part/whole, 0)	max(part/whole, 0.005)	./internal/report/	unit	-run ^TestPageLimits$
+internal/report/page.tmpl	<table class="limits">	<table>	./internal/report/	unit	-run ^TestPageLimits$
+# Each value under its own heading or beside its own label.
+internal/report/page.go	s.perSecond(), row.Acked, row.Sent, row.Scheduled, p99	s.perSecond(), row.Sent, row.Acked, row.Scheduled, p99	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	s.perSecond(), row.Acked, row.Sent, row.Scheduled, p99	s.perSecond(), row.Acked, row.Scheduled, row.Sent, p99	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	open.add(row.Multiple, row.Status	open.add(row.Step, row.Status	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	{"Send delay", s.row.Delay}, {"Time to ack", s.row.Ack}	{"Send delay", s.row.Ack}, {"Time to ack", s.row.Delay}	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	{"End-to-end", s.row.E2E}, {"Group end-to-end", s.row.Group}	{"End-to-end", s.row.Group}, {"Group end-to-end", s.row.E2E}	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	{"End-to-end", s.row.E2E}, {"Group end-to-end", s.row.Group}	{"End-to-end", s.row.E2E}	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	cell{Text: d.P50, Class: right}, cell{Text: d.P90, Class: right}, cell{Text: d.P99	cell{Text: d.P90, Class: right}, cell{Text: d.P50, Class: right}, cell{Text: d.P99	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	{Text: "p50 ms", Class: right}, {Text: "p90 ms", Class: right}	{Text: "p90 ms", Class: right}, {Text: "p50 ms", Class: right}	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	row.BytesPerSec, row.Load, row.Cores, row.Throttled)	row.BytesPerSec, row.Cores, row.Load, row.Throttled)	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	consumer.add(row.Multiple, row.Step, row.Lag, row.LagThrottled)	consumer.add(row.Multiple, row.Step, row.LagThrottled, row.Lag)	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	return cmp.Compare(rate(a), rate(b))	return 0 * cmp.Compare(rate(a), rate(b))	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	openTable(conditionsTable(r))	conditionsTable(r)	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	s.row.Acked+" of "+s.row.Scheduled	s.row.Scheduled+" of "+s.row.Acked	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	{"Acknowledged", nl.Acked}, {"Read back", nl.Read}	{"Acknowledged", nl.Read}, {"Read back", nl.Acked}	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	{"Out of order", nl.OutOfOrder}, {"Failed sends", nl.FailedSends}	{"Out of order", nl.FailedSends}, {"Failed sends", nl.OutOfOrder}	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	{"Test hash", ab.TestHash, "code"},\n\t\t{"Cluster", ab.Cluster, ""}, {"Cluster hash", ab.ClusterHash, "code"}	{"Test hash", ab.ClusterHash, "code"},\n\t\t{"Cluster", ab.Cluster, ""}, {"Cluster hash", ab.TestHash, "code"}	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	return cell{Text: status}	return cell{Text: ""}	./internal/report/	unit	-run ^TestPagePairs$
+# Each state with its own sign and colour.
+internal/report/page.go	case "Fail":\n\t\treturn "fail"	case "Fail":\n\t\treturn "pass"	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	case "Degraded", "Inconclusive", "Warning":	case "Inconclusive", "Warning":	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.tmpl	{{if eq . "pass"}}M4 10.5l4 4 8-9{{else if eq . "fail"}}	{{if eq . "fail"}}M4 10.5l4 4 8-9{{else if eq . "pass"}}	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.tmpl	<li class="{{sign .Word}}">	<li class="pass">	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.go	g.Rows[0][1] = stateCell(t.Rows[0][1])	g.Rows[0][1] = cell{Text: stateWord(t.Rows[0][1])}	./internal/report/	unit	-run ^TestPagePairs$
+# The header and the tab.
+internal/report/page.go	from, to := r.Started.UTC(), r.Finished.UTC()	from, to := r.Started.Local(), r.Finished.Local()	./internal/report/	unit	-run ^TestPageHeader$
+internal/report/page.go	return r.Started.UTC().Format(	return r.Started.Local().Format(	./internal/report/	unit	-run ^TestPageHeader$
+internal/report/page.go	case from.Year() == to.Year():	case true:	./internal/report/	unit	-run ^TestPageHeader$
+internal/report/page.go	case from.Format(time.DateOnly) == to.Format(time.DateOnly):	case from.Day() == to.Day():	./internal/report/	unit	-run ^TestPageHeader$
+internal/report/page.go	case r.Finished.IsZero():	case false:	./internal/report/	unit	-run ^TestPageHeader$
+internal/report/page.go	view.RerunOf = r.RerunOf.RunID	view.RerunOf = r.RunID	./internal/report/	unit	-run ^TestPageHeader$
+internal/report/page.tmpl	{{if .Tag}} ({{template "text" .Tag}}){{end}}	 ({{template "text" .Tag}})	./internal/report/	unit	-run ^TestPageHeader$
+internal/report/page.tmpl	{{if .When}}, {{.When}}{{end}}	, {{.When}}	./internal/report/	unit	-run ^TestPageHeader$
+# The banner.
+internal/report/page.go	case "complete":	case "":	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	case "aborted":	case "stopped":	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	if len(failed) > 0 { // the reason	if false { // the reason	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	func(s run.Step) bool { return s.Verdict.Status != "pass" }	func(s run.Step) bool { return false }	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	s.Multiple == m && !s.Refine	s.Multiple == m	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	if ran == len(asked) {	if false {	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	if n == 1 {	if false {	./internal/report/	unit	-run ^TestPageStates$
+# Before you rely on this run: each line has its condition.
+internal/report/page.go	r.Preflight.Isolation.Tag == "contended"	r.Preflight.Isolation.Tag != "contended"	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	add(dirtyBuild(r),	add(!dirtyBuild(r),	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	r.Replay != nil && r.Replay.SameCluster &&	r.Replay != nil && !r.Replay.SameCluster &&	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	r.Replay.SameCluster && !unmeasured(r)	r.Replay.SameCluster	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	clock.Status != "" && !clock.Gateable	!clock.Gateable	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	clock.Status != "" && !clock.Gateable	clock.Status != ""	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	add(stepRan && sendsMoved,	add(!stepRan && sendsMoved,	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	sendsMoved := cd != nil && (cd.JitterMs > 0 || len(cd.Events) > 0)	sendsMoved := cd != nil	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	sendsMoved := cd != nil && (cd.JitterMs > 0 || len(cd.Events) > 0)	sendsMoved := run.ConditionsSet(cd)	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	(cd.JitterMs > 0 || len(cd.Events) > 0)	(cd.JitterMs > 0)	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	(cd.JitterMs > 0 || len(cd.Events) > 0)	(len(cd.Events) > 0)	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	add(warnings > 0,	add(warnings > 1,	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	add(failedReads > 0 && !unmeasured(r),	add(failedReads > 0,	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	if r.KeepUp != nil {\n\t\tduring	if r.KeepUp == nil {\n\t\tduring	./internal/report/	unit	-run ^TestPageStates$
+# Which sections there are, and what stands open in them.
+internal/report/page.go	func testedAt(r *run.Result) string {\n\tif r.Started.IsZero() {	func testedAt(r *run.Result) string {\n\tif false {	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	if len(steps) == 0 && len(replay) == 0 {	if false {	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	if row.Status == "inconclusive" {	if false {	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	case r.BrokerLoss == nil || r.BrokerLoss.LeftBroker == nil:	case r.BrokerLoss == nil:	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	case r.Config.Source.Mode == "observe":\n\t\tlead	case false:\n\t\tlead	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	if left := r.BrokerLoss.LeftBroker; left != nil { // without	if left := cmp.Or(r.BrokerLoss.LeftBroker, new(int32)); left != nil { // without	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	nl == nil || nl.Acked == 0 && nl.Foreign == 0	nl == nil	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	nl == nil || nl.Acked == 0 && nl.Foreign == 0	nl == nil || nl.Acked == 0	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	{"Lost", nl.Lost}, {"Not read back by the end", nl.Unread}	{"Lost", nl.Unread}, {"Not read back by the end", nl.Lost}	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	if len(brokers.Rows) == 0 && len(nodes.Rows) == 0 {	if false {	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.tmpl	{{else}}<p>No node metrics were configured.</p>{{end}}	{{end}}<p>No node metrics were configured.</p>	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	if row[1] == "pass" {	if row[1] != "fail" {	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.tmpl	{{template "reasons" .Notes}}	<details><summary>Notes</summary>{{template "reasons" .Notes}}</details>	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	row.Word == "Off" || row.Word == "Not recorded"	row.Word == "Off"	./internal/report/	unit	-run ^TestPageStates$
+# Text from a config, a broker or an exporter stays text.
+internal/report/page.go	"runs": textRuns	"runs": func(s string) []any { return []any{map[string]any{"RTL": false, "Text": template.HTML(s)}} }	./internal/report/	unit	-run ^TestPageHostileText$
+internal/report/page.go	return writeOutControls(b.Bytes()), nil	return b.Bytes(), nil	./internal/report/	unit	-run ^TestPageHostileText$
+internal/report/page.go	rtl.FindAllStringIndex(s, -1)	rtl.FindAllStringIndex(s, 0)	./internal/report/	unit	-run ^TestPageHostileText$
+internal/report/page.go	unicode.IsControl(c) && c != '\\t'	unicode.IsControl(c) && c < 0x20 && c != '\\t'	./internal/report/	unit	-run ^TestPageWritesOutControls$
+internal/report/page.go	0x2066 <= c && c <= 0x2069	0x2066 < c && c <= 0x2069	./internal/report/	unit	-run ^TestPageWritesOutControls$
+internal/report/page.go	c == 0xfffe, c == 0xffff:	c == 0xfffe:	./internal/report/	unit	-run ^TestPageWritesOutControls$
+internal/report/page.go	regexp.MustCompile(letters + `(?:[ ._-]+` + letters + `)*`)	regexp.MustCompile(letters)	./internal/report/	unit	-run ^TestPageWritesOutControls$
+internal/report/page.css	* { box-sizing: border-box; }	* { box-sizing: border-box; } /* & */	./internal/report/	unit	-run ^TestPageWritesOutControls$
+# The charts: which points are drawn, where they lie, and what stands under them.
+internal/report/chart.go	float64(1.5*spacing	float64(100*spacing	./internal/report/	unit	-run ^TestSplitAtGaps$
+internal/report/chart.go	float64(1.5*spacing	float64(100*spacing	./internal/report/	unit	-run ^TestChartGaps$
+internal/report/chart.go	out = append(out, pts[min(low, high)], pts[max(low, high)])	mean := point{T: pts[i].T}\n\t\t\tfor _, p := range pts[i:end] {\n\t\t\t\tmean.V += p.V / float64(end-i)\n\t\t\t}\n\t\t\tout = append(out, mean)	./internal/report/	unit	-run ^TestThin$
+internal/report/chart.go	if !cut && i > 0 &&	if (cut || !cut) && i > 0 &&	./internal/report/	unit	-run ^TestWholeSeconds$
+internal/report/chart.go	if !cut && i > 0 &&	if (cut || !cut) && i > 0 &&	./internal/report/	unit	-run ^TestChartNumbers$
+internal/report/chart.go	if *p.Limit <= float64(last*step) {\n\t\t\tf.stroke("limit", across(plotLeft, plotRight, y(*p.Limit)))	if *p.Limit > 0 {\n\t\t\tf.stroke("limit", across(plotLeft, plotRight, y(min(*p.Limit, float64(last*step)))))	./internal/report/	unit	-run ^TestChartLimit$
+internal/report/chart.go	highest = 1\n	highest = 0\n	./internal/report/	unit	-run ^TestChartOfZeros$
+internal/report/chart.go	FormatFloat(v, 'f', 2, 64); s != "-0.00"	FormatFloat(v, 'f', 3, 64); s != "-0.00"	./internal/report/	unit	-run ^TestAxis$
+internal/report/chart.go	0).UTC() }	0).Local() }	./internal/report/	unit	-run ^TestChartClock$
+internal/report/chart.go	if r.Status != "complete" && c.To-end > 1 {	if r.Status != "complete" && c.To-end > 1e9 {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	\tif r.Consumer.Members == 0 {\n\t\treturn "The consumer group was off."\n\t}\n\tif r.KeepUp != nil && len(r.KeepUp.Steps) > 0 {\n\t\tif own := r.KeepUp.Steps[len(r.KeepUp.Steps)-1].Consumer; own != nil {\n\t\t\treturn nothingBecause(own.LagLast.Why)\n\t\t}\n\t}\n	\tif r.KeepUp != nil && len(r.KeepUp.Steps) > 0 {\n\t\tif own := r.KeepUp.Steps[len(r.KeepUp.Steps)-1].Consumer; own != nil {\n\t\t\treturn nothingBecause(own.LagLast.Why)\n\t\t}\n\t}\n\tif r.Consumer.Members == 0 {\n\t\treturn "The consumer group was off."\n\t}\n	./internal/report/	unit	-run ^TestChartEmptyPanel$
+internal/report/chart.go	\tif of := r.Preflight.BrokerMetrics; len(of) > 0 && !slices.ContainsFunc(of, has) {\n\t\treturn nothingBecause(metric + " wasn't in the brokers' metrics.")\n\t}\n\tvar last run.Gap\n\tfor _, w := range stepWindows(r) {\n\t\tfor _, b := range w.brokers {\n\t\t\tfor _, g := range b.Coverage.Gaps {\n\t\t\t\tif g.At.After(last.At) {\n\t\t\t\t\tlast = g\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n\treturn nothingBecause(last.Err)\n	\tvar last run.Gap\n\tfor _, w := range stepWindows(r) {\n\t\tfor _, b := range w.brokers {\n\t\t\tfor _, g := range b.Coverage.Gaps {\n\t\t\t\tif g.At.After(last.At) {\n\t\t\t\t\tlast = g\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n\tif last.Err != "" {\n\t\treturn nothingBecause(last.Err)\n\t}\n\tif of := r.Preflight.BrokerMetrics; len(of) > 0 && !slices.ContainsFunc(of, has) {\n\t\treturn nothingBecause(metric + " wasn't in the brokers' metrics.")\n\t}\n\treturn nothingMeasured\n	./internal/report/	unit	-run ^TestChartEmptyPanel$
+internal/report/chart.go	 && i > 0 && i < len(pts)-1 {	 && i < len(pts) {	./internal/report/	unit	-run ^TestWholeSeconds$
+internal/report/chart.go	if pts[end].V >= pts[high].V {	if pts[end].V > pts[high].V {	./internal/report/	unit	-run ^TestThin$
+internal/report/chart.go	math.Floor(lo/step) <= 3 {	math.Floor(lo/step) <= 4 {	./internal/report/	unit	-run ^TestAxis$
+internal/report/chart.go	if seconds/step <= 8 {	if seconds/step <= 9 {	./internal/report/	unit	-run ^TestAxis$
+internal/report/chart.go	FormatFloat(v, 'g', 3, 64), 64)	FormatFloat(v, 'g', 17, 64), 64)	./internal/report/	unit	-run ^TestAxis$
+internal/report/chart.go	s != "-0.00" {	s != "" {	./internal/report/	unit	-run ^TestAxis$
+internal/report/chart.go	if c.From == c.To {\n\t\treturn (plotLeft	if c.From > c.To {\n\t\treturn (plotLeft	./internal/report/	unit	-run ^TestChartOfZeros$
+internal/report/chart.go	today != day {	day == "" {	./internal/report/	unit	-run ^TestChartClock$
+internal/report/chart.go	if step < 60 {	if step < 10 {	./internal/report/	unit	-run ^TestChartClock$
+internal/report/chart.go	From: -60, To:	From: -90, To:	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	c.From = max(c.From, since(bl.BaselineStarted))	c.From = min(c.From, since(bl.BaselineStarted))	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	\tvar limit *float64\n	\tlimit := r.Config.Thresholds.P99Ms\n	./internal/report/	unit	-run ^TestChartLimit$
+internal/report/chart.go	f.text("above", plotRight, title,	f.text("above", plotRight, title+20,	./internal/report/	unit	-run ^TestChartLimit$
+internal/report/chart.go	if r.Status != "complete" && c.To-end > 1 {	if r.Status != "complete" && c.To-end > 0 {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	if r.Status != "complete" && c.To-end > 1 {	if c.To-end > 1 {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	s.WindowStart, s.WindowEnd, false)	s.WindowStart, s.WindowEnd, true)	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	To: unix(e.End)}	To: unix(e.Start)}	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	if fits(name, width) {	if fits(name, width) || b.Shaded {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	first-b.From > 1 ||	first-b.From > 1e9 ||	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	b.To-(last+1) > 1 {	b.To-(last+1) > 1e9 {	./internal/report/	unit	-run ^TestChartNumbers$
+internal/report/chart.go	if !from.IsZero() && to.After(from) {	if to.After(from) {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	if !from.IsZero() && to.After(from) {	if !from.IsZero() {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	c.Bands[i-1].Shaded && left-c.x(c.Bands[i-1].To) < 2 {	c.Bands[i-1].Shaded && c.Bands[i-1].To == b.From {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	c.Bands[i-1].Shaded && left-c.x(c.Bands[i-1].To) < 2 {	c.Bands[i-1].Shaded {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/page.css	circle.gray, circle.wide {	circle.gray {	./internal/report/	unit	-run ^TestChartColours$
+internal/report/chart.go	len(piece) == 1 || len(l.Points) <= 30	len(piece) == 1 || len(l.Points) < 30	./internal/report/	unit	-run ^TestChartGaps$
+internal/report/chart.go	len(piece) == 1 || len(l.Points) <= 30	len(l.Points) <= 30	./internal/report/	unit	-run ^TestChartGaps$
+internal/report/chart.go	 && p.Source != source && 	 && 	./internal/report/	unit	-run ^TestChartGaps$
+internal/report/chart.go	return o.Name == l.Name })	return o.Name == l.Name && o.Class == "" })	./internal/report/	unit	-run ^TestChartGaps$
+internal/report/chart.go	if g.At.After(last.At) {	if last.At.IsZero() {	./internal/report/	unit	-run ^TestChartEmptyPanel$
+internal/report/chart.go	!slices.ContainsFunc(of, has)	slices.ContainsFunc(of, func(m run.MetricCoverage) bool { return !has(m) })	./internal/report/	unit	-run ^TestChartEmptyPanel$
+internal/report/chart.go	\t\tif p.empty() {\n\t\t\tf.Empty	\t\tif p.empty() && p.Lines == nil {\n\t\t\tf.Empty	./internal/report/	unit	-run ^TestChartEmptyPanel$
+internal/report/chart.go	b.From <= p.T && (p.T < b.To ||	b.From-1 <= p.T && (p.T < b.To ||	./internal/report/	unit	-run ^TestChartNumbers$
+internal/report/chart.go	strings.Join(ranges, ", ") + "."	strings.Join(ranges[:1], ", ") + "."	./internal/report/	unit	-run ^TestChartNumbers$
+internal/report/chart.go	{"due", "wide", series("replay", "scheduled")}	{"due", "wide", series("replay", "acked")}	./internal/report/	unit	-run ^TestChartNumbers$
+internal/report/chart.go	slices.SortStableFunc(out, func(a, b point) int { return cmp.Compare(a.T, b.T) })	slices.SortStableFunc(out, func(a, b point) int { return cmp.Compare(b.T, a.T) })	./internal/report/	unit	-run ^TestChartNumbers$
+internal/report/page.go	|of|to)+$	|of)+$	./internal/report/	unit	-run ^TestChartNumbers$
+internal/report/page.go	if len(c.Events) > 0 {\n\t\tcaption	if len(c.Bands) > 0 {\n\t\tcaption	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	if r.KeepUp != nil && len(r.KeepUp.Steps) > 0 {\n\t\tcaption	if len(c.Bands) > 0 {\n\t\tcaption	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	\tc := runChart(r)\n\tif c == nil {\n\t\treturn nil	\tc := runChart(r)\n\tif c == nil {\n\t\treturn &chartView{}	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	view := &eventView{Measures: g, Reasons: r.BrokerLoss.Reasons,	view := &eventView{Chart: &chartView{}, Measures: g, Reasons: r.BrokerLoss.Reasons,	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	if r.Config.Source.Mode == "observe" {\n\t\treturn chartPart(	if false {\n\t\treturn chartPart(	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.tmpl	Scroll sideways for the rest.	Scroll for the rest.	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.tmpl	role="img" aria-label="{{.Label}}"	role="img" aria-label="{{.Title}}"	./internal/report/	unit	-run ^TestChartNumbers$
+internal/report/chart.go	cu.BaselineStarted, cmp.Or(cu.Stopped, cu.Ended)	cu.BaselineStarted, cu.Stopped	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	cu.Stopped, cmp.Or(cu.Rejoined, cu.Ended)	cu.Stopped, cu.Rejoined	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	first-b.From > 1 || b.Group != "" || b.Name == "broker loss" || b.Name == unjudged {	b.Name == unjudged && first-b.From > 1 {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	|| b.Group != "" ||	||	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	|| b.Name == "broker loss"	|| b.Name == "none"	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	|| b.Name == unjudged {	|| b.Name == "none" {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	crowded[b.Group] = true	crowded[b.Group] = false	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	!fits(b.Name, c.x(b.To)-c.x(b.From))	b.Name != ""	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	if b.Group != "" && !fits	if b.Name == "steady" && !fits	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	f.text("band", left+width/2, 14, name)	f.text("band", left+(c.x(b.To)-left)/2, 14, name)	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	if i > 0 && c.Bands[i-1].Group == b.Group {	if i > 99 && c.Bands[i-1].Group == b.Group {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	if fits(name, width) {	if fits(name, width) || crowded[b.Group] {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	if !bl.IsrFullAt.IsZero() {	if bl != nil {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	pos(max(c.x(e.To)-c.x(e.From), 2))	pos(max(c.x(e.To)-c.x(e.From), 0))	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	min(c.x(t), chartWidth-textWidth(s)/2-4)	c.x(t)	./internal/report/	unit	-run ^TestChartClock$
+internal/report/chart.go	[]bool{false, true} { // blue	[]bool{true, false} { // blue	./internal/report/	unit	-run ^TestChartGaps$
+internal/report/chart.go	(p.T < b.To || p.T == b.To && b.To == c.To)	(p.T < b.To)	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	i > 0 && i < len(pts)-1 {	i > 0 && i < len(pts) {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	math.Abs(v) >= 1000 {	math.Abs(v) > 1000 {	./internal/report/	unit	-run ^TestChartNumbers$
+internal/report/chart.go	math.Abs(v) >= 1000 {	math.Abs(v) >= 1e9 {	./internal/report/	unit	-run ^TestChartNumbers$
+internal/report/chart.go	if named[b.Group] {	if false {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	if named[b.Group] {	if true {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	if named[b.Group] {	if crowded[b.Group] {	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	y = bandsHeight - 8	y = 10	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	pos(2), pos(bottom - y)	pos(2), pos(bottom)	./internal/report/	unit	-run ^TestChartBands$
+internal/report/chart.go	text("date", bottom+38, today)	f.text("date", min(c.x(t)+20, chartWidth-textWidth(today)/2-4), bottom+38, today)	./internal/report/	unit	-run ^TestChartClock$
+
+# Task 5: the files that output.formats asks for, a page that fails, results/latest.
+internal/report/report.go	return name != "run.json" && len(formats) > 0 &&	return len(formats) > 0 &&	./internal/report/	unit	-run ^TestFormats$
+internal/report/report.go	len(formats) > 0 && !slices.Contains(formats,	!slices.Contains(formats,	./internal/report/	unit	-run ^TestFormats$
+internal/report/rebuild.go	states, err := writeDerived(dir, out)	states, err := writeDerived(dir, out)\n\tfor _, s := range states {\n\t\tif !slices.Contains(asked(r.Config.Output.Formats), s.Name) {\n\t\t\tos.Remove(filepath.Join(dir, s.Name))\n\t\t}\n\t}	./internal/report/	unit	-run ^TestFormats$
+internal/report/markdown.go	formats := r.Config.Output.Formats; len(formats) > 0 {	formats := r.Config.Output.Formats; len(formats) > 99 {	./internal/report/	unit	-run ^TestFormats$
+internal/report/markdown.go	strings.Join(asked(formats), ", ")	strings.Join(Files, ", ")	./internal/report/	unit	-run ^TestFormats$
+internal/report/markdown.go	hardware.csv, tunings.csv, report.md.")	hardware.csv, tunings.csv, report.md, report.html.")	./internal/report/	unit	-run ^TestFormats$
+internal/report/report.go	if v := recover(); v != nil {	if v := any(nil); v != nil {	./internal/report/	unit	-run ^TestWriteWhenThePageFails$
+internal/report/report.go	err = fmt.Errorf("%v", v)	_ = v	./internal/report/	unit	-run ^TestWriteWhenThePageFails$
+internal/report/report.go	"report.md", "report.html"}	"report.html", "report.md"}	./internal/report/	unit	-run ^TestWriteWhenThePageFails$
+internal/report/report.go	&PageError{p, bare(err)}	&PageError{p, err}	./internal/report/	unit	-run ^TestWriteWhenThePageFails$
+internal/report/report.go	return wrote, &PageError{p, bare(err)}	return nil, &PageError{p, bare(err)}	./internal/report/	unit	-run ^TestWriteWhenThePageFails$
+internal/report/rebuild.go	if err != nil {\n\t\t\tout, err = nil,	if false {\n\t\t\tout, err = nil,	./internal/report/	unit	-run ^TestWriteWhenThePageFails$
+internal/report/rebuild.go	out["report.html"], err = makePage(r, out)	_, err = makePage(r, out)	./internal/report/	unit	-run ^TestRenderCoversEveryDerivedFile$
+internal/report/report.go	"report.md", "report.html"}	"report.md"}	./internal/report/	unit	-run ^TestDerivedIsFilesWithoutRunJSON$
+internal/report/report.go	"report.md", "report.html"}	"report.md"}	./internal/report/	unit	-run ^TestRebuildsSchema12FoldersByteForByte$
+internal/report/report.go	"report.md", "report.html"}	"report.md"}	./internal/report/	unit	-run ^TestRebuildStates$
+internal/report/report.go	"report.md", "report.html"}	"report.md"}	./cmd/understudy/	unit	-run ^TestReportRebuildsAFolder$
+internal/report/report.go	"report.md", "report.html"}	"report.md"}	./cmd/understudy/	unit	-run ^TestRerunWritesANewFolderAndLeavesTheOriginal$
+internal/report/page.go	r.Started.UTC().Format(", 2 January 15:04")	r.Started.Local().Format(", 2 January 15:04")	./internal/report/	unit	-run ^TestRebuildInAnotherTimeZone$
+internal/report/chart.go	FormatFloat(v, 'f', 2, 64); s != "-0.00"	FormatFloat(v, 'f', 3, 64); s != "-0.00"	./internal/report/	unit	-run ^TestGoldenPage$
+internal/report/latest.go	st.Mode()&fs.ModeSymlink == 0:	st.Mode()&fs.ModeSymlink == 0 && false:	./internal/report/	unit	-run ^TestLatest$
+internal/report/latest.go	os.Symlink(runID, next)	os.Symlink(filepath.Join(outputDir, runID), next)	./internal/report/	unit	-run ^TestLatest$
+internal/report/latest.go	os.Rename(next, latest); err != nil {	errors.Join(os.RemoveAll(latest), os.Symlink(runID, latest)); err != nil {	./internal/report/	unit	-run ^TestLatest$
+internal/report/rebuild.go	return le.Err	return le	./internal/report/	unit	-run ^TestLatest$
+internal/config/config.go	c.Output.Formats = []string{"html", "md", "json", "csv"}	c.Output.Formats = []string{"html", "md", "json"}	./internal/config/	unit	-run ^TestFormatsDefault$
+internal/config/config.go	if len(c.Output.Formats) == 0 {	if c.Output.Formats == nil {	./internal/config/	unit	-run ^TestFormatsDefault$
+internal/config/config.go	id.Output = Output{}	id.Output.Dir = ""	./internal/config/	unit	-run ^TestFormatsDefault$
+internal/config/config.go	c.Output.Formats = []string{"html", "md", "json", "csv"}	c.Output.Formats = []string{"html", "md", "json"}	./internal/config/	unit	-run ^TestSchemaDefaultsAreTheLoadDefaults$
+internal/config/config.go	\treturn u\n}	\tif slices.Contains(c.Output.Formats, "html") {\n\t\tadd("output.formats: html is not built yet")\n\t}\n\treturn u\n}	./internal/config/	unit	-run ^TestUnsupported$
+cmd/understudy/main.go	if werr != nil && !errors.As(werr, &pageErr) {	if werr != nil {	./cmd/understudy/	unit	-run ^TestRunWhenThePageFails$
+cmd/understudy/main.go	if code == 0 && pageErr != nil {	if pageErr != nil {	./cmd/understudy/	unit	-run ^TestRunWhenThePageFails$
+cmd/understudy/main.go	if code == 0 && pageErr != nil {	if false {	./cmd/understudy/	unit	-run ^TestRunWhenThePageFails$
+cmd/understudy/main.go	if lerr := report.Latest(	if pageErr != nil {\n\t} else if lerr := report.Latest(	./cmd/understudy/	unit	-run ^TestRunWhenThePageFails$
+cmd/understudy/main.go	if len(wrote) == 1 {	if len(wrote) == 0 {	./cmd/understudy/	unit	-run ^TestRunCountsItsFiles$
+cmd/understudy/main.go	dir, len(wrote), files)	dir, len(report.Files), files)	./cmd/understudy/	unit	-run ^TestRunCountsItsFiles$
+cmd/understudy/main.go	if lerr := report.Latest(r.Config.Output.Dir, r.RunID); lerr != nil {	if lerr := error(nil); lerr != nil {	./cmd/understudy/	unit	-run ^TestRunMovesLatest$
+cmd/understudy/main.go	if lerr := report.Latest(	if r.Status != "complete" {\n\t} else if lerr := report.Latest(	./cmd/understudy/	unit	-run ^TestRunMovesLatest$
+cmd/understudy/main.go	"latest"), lerr)	"latest"), lerr)\n\t\treturn 1	./cmd/understudy/	unit	-run ^TestRunMovesLatest$
+cmd/understudy/main.go	dir := fs.Arg(0)	dir, _ := filepath.EvalSymlinks(fs.Arg(0))	./cmd/understudy/	unit	-run ^TestReportThroughLatest$
+internal/report/report.go	"report.md", "report.html"}	"report.md"}	./cmd/understudy/	unit	-run ^TestReportThroughLatest$
+# Task 6: a results file other than the page that can't be written ends the run there (T5-R1).
+internal/report/report.go	} else if err := os.WriteFile(p, files[name], 0o644); err != nil {	} else if err := os.WriteFile(p, files[name], 0o644); err != nil && false {	./internal/report/	unit	-run ^TestWriteWhenAnotherFileFails$
+internal/report/report.go	return wrote, pathError(p, err)	return wrote, &PageError{p, bare(err)}	./internal/report/	unit	-run ^TestWriteWhenAnotherFileFails$
+cmd/understudy/main.go	if werr != nil && !errors.As(werr, &pageErr) {	if errors.As(werr, &pageErr); false {	./cmd/understudy/	unit	-run ^TestRunWhenAnotherFileFails$
+
+# After the review of the whole branch.
+# results/latest can move while a command works on the folder behind it.
+internal/report/rebuild.go	dir = Follow(dir)	// dir = Follow(dir)	./internal/report/	unit	-run ^TestRebuildThroughAMovingLink$
+internal/rerun/rerun.go	dir = report.Follow(dir)	// dir = report.Follow(dir)	./internal/rerun/	unit	-run ^TestPrepareThroughAMovingLink$
+internal/report/latest.go	link := filepath.Clean(dir)	link := dir	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	case err != nil: // not a link, or not there\n\t\treturn dir	case err != nil: // not a link, or not there\n\t\treturn link	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	case filepath.IsAbs(to):	case false:	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	case filepath.IsLocal(to):	case true:	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	return filepath.Join(filepath.Dir(link), to)	return to	./internal/report/	unit	-run ^TestFollow$
+# The page is whole or not there, with the mode of the files beside it.
+internal/report/report.go	return replaceFile(p, b, 0o644)	return os.WriteFile(p, b, 0o644)	./internal/report/	unit	-run ^TestWriteWhenThePageFails$
+internal/report/report.go	os.Remove(next)	_ = next	./internal/report/	unit	-run ^TestWriteWhenThePageFails$
+internal/report/rebuild.go	write = replaceFile	write = os.WriteFile	./internal/report/	unit	-run ^TestThePageIsMovedIntoPlace$
+internal/report/report.go	return replaceFile(p, b, 0o644)	return replaceFile(p, b, 0o600)	./internal/report/	unit	-run ^TestThePageIsMovedIntoPlace$
+internal/report/rebuild.go	write(p, out[name], 0o644)	write(p, out[name], 0o600)	./internal/report/	unit	-run ^TestThePageIsMovedIntoPlace$
+internal/report/report.go	mode = st.Mode().Perm()	_ = st	./internal/report/	unit	-run ^TestThePageIsMovedIntoPlace$
+# The broker loss's latency counts in whole seconds, as the judge does; the brokers' scrapes have exact times.
+internal/report/chart.go	float64(bl.LeftAt.Unix()), c.From	unix(bl.LeftAt), c.From	./internal/report/	unit	-run ^TestChartCountsSecondsAsTheJudge$
+internal/report/chart.go	float64(bl.EndedAt.Unix()-bl.LeftAt.Unix()-1)	c.To	./internal/report/	unit	-run ^TestChartCountsSecondsAsTheJudge$
+internal/report/chart.go	float64(bl.EndedAt.Unix()-bl.LeftAt.Unix()-1)	c.To	./internal/report/	unit	-run ^TestChartGaps$
+internal/report/chart.go	if source == "observer" { // whole seconds	if true { // whole seconds	./internal/report/	unit	-run ^TestChartCountsSecondsAsTheJudge$
+# A pass below 1x doesn't answer whether the cluster keeps up with the traffic.
+internal/report/page.go	if 0 < ku.CapacityLow && ku.CapacityLow < 1 {	if false {	./internal/report/	unit	-run ^TestPageVerdicts$
+internal/report/page.go	if 0 < ku.CapacityLow && ku.CapacityLow < 1 {	if ku.CapacityLow < 1 {	./internal/report/	unit	-run ^TestPageVerdicts$
+internal/report/page.go	if 0 < ku.CapacityLow && ku.CapacityLow < 1 {	if 0 < ku.CapacityLow && ku.CapacityLow <= 1 {	./internal/report/	unit	-run ^TestPageVerdicts$
+# A second without a point is a 0 inside a part, and nowhere else.
+internal/report/chart.go	withZeros(wholeSeconds(l.Points, edgesOf(l.Points, c.Bands)), l.Points, c.Bands)	wholeSeconds(l.Points, edgesOf(l.Points, c.Bands))	./internal/report/	unit	-run ^TestChartQuietSeconds$
+internal/report/chart.go	withZeros(wholeSeconds(l.Points, edgesOf(l.Points, c.Bands)), l.Points, c.Bands)	wholeSeconds(withZeros(l.Points, l.Points, c.Bands), edgesOf(l.Points, c.Bands))	./internal/report/	unit	-run ^TestChartQuietSeconds$
+internal/report/chart.go	if !has[t] {	if true {	./internal/report/	unit	-run ^TestChartQuietSeconds$
+internal/report/chart.go	part(p) >= 0 && part(p) == part(whole[i-1])	part(p) >= 0	./internal/report/	unit	-run ^TestChartQuietSeconds$
+internal/report/chart.go	part(p) >= 0 && part(p) == part(whole[i-1])	part(p) == part(whole[i-1])	./internal/report/	unit	-run ^TestChartQuietSeconds$
+internal/report/chart.go	if len(parts) == 0 {	if false {	./internal/report/	unit	-run ^TestChartQuietSeconds$
+internal/report/chart.go	 && p.T-whole[i-1].T <= day {	 {	./internal/report/	unit	-run ^TestChartQuietSeconds$
+internal/report/chart.go	const day = 86400\n	const day = 3600\n	./internal/report/	unit	-run ^TestChartQuietSeconds$
+internal/report/chart.go	out[n-1].Name == b.Name+" warmup"	false	./internal/report/	unit	-run ^TestChartQuietSeconds$
+internal/report/chart.go	range partsOf(bands) {	range bands {	./internal/report/	unit	-run ^TestChartQuietSeconds$
+internal/report/page.go	tests. Where the latency line breaks, no record was read. Where another line	tests. Where a line	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	UTC. Where the latency line breaks, no record was read. Where another line	UTC. Where a line	./internal/report/	unit	-run ^TestPageStates$
+# A slow step isn't one that did nothing.
+internal/report/page.go	if rate < 10 {	if false {	./internal/report/	unit	-run ^TestPageLadder$
+internal/report/page.go	FormatFloat(rate, 'g', 2, 64)	FormatFloat(rate, 'g', 1, 64)	./internal/report/	unit	-run ^TestPageLadder$
+internal/report/page.go	FormatFloat(rate, 'f', -1, 64)	FormatFloat(rate, 'g', -1, 64)	./internal/report/	unit	-run ^TestPageLadder$
+# These survived until a fixture or a case had what they change.
+internal/report/page.go	Reasons: r.CatchUp.Reasons, Prose	Prose	./internal/report/	unit	-run ^TestPageNoDrift$
+internal/report/page.go	Reasons: r.BrokerLoss.Reasons, Prose	Prose	./internal/report/	unit	-run ^TestPageNoDrift$
+internal/report/page.go	missing(t.BrokerLoss.Enabled)	missing(t.NoLoss.Enabled)	./internal/report/	unit	-run ^TestPageVerdicts$
+internal/report/page.go	if r.RerunOf != nil {	if r.RerunOf != nil && r.Status == "complete" {	./internal/report/	unit	-run ^TestPageHeader$
+internal/report/chart.go	lowest, highest = min(lowest, at.V), max(highest, at.V)	highest = max(highest, at.V)	./internal/report/	unit	-run ^TestChartOfZeros$

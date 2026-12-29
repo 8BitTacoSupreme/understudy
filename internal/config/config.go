@@ -413,6 +413,9 @@ func (c *Config) applyDefaults() {
 	if c.Output.Dir == "" {
 		c.Output.Dir = "results"
 	}
+	if len(c.Output.Formats) == 0 {
+		c.Output.Formats = []string{"html", "md", "json", "csv"}
+	}
 	for _, cl := range c.Clusters {
 		if cl == nil {
 			continue // reported by checkClusters
@@ -1160,9 +1163,6 @@ func (c *Config) Unsupported() []string {
 		if len(cl.Metrics.Jolokia) > 0 {
 			add("%s.metrics.jolokia: not built yet", p)
 		}
-	}
-	if slices.Contains(c.Output.Formats, "html") {
-		add("output.formats: html is not built yet (md, json and csv are)")
 	}
 	return u
 }

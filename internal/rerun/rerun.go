@@ -38,6 +38,7 @@ type Plan struct {
 // to the recorded one, and points the result at cluster, or at the recorded cluster when
 // cluster is "" (D4, R10).
 func Prepare(dir, configPath, cluster string, lookup func(string) (string, bool)) (*Plan, error) {
+	dir = report.Follow(dir)
 	r, err := reader.Load(dir)
 	if err != nil {
 		return nil, err

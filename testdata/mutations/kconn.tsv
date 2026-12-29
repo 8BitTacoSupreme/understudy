@@ -21,6 +21,8 @@ internal/config/config.go	(sa.Mechanism == "OAUTHBEARER" || sa.Mechanism == "GSS
 internal/report/report.go	rows = append(rows, []string{"client", key, "sasl.mechanism", sa.Mechanism, "declared", "", ""})	_ = sa // mechanism row dropped	./internal/report/
 internal/report/report.go	if r.Replay != nil && r.Replay.SourceCluster != r.Cluster {	if false {	./internal/report/
 # Known-bad for the secret sentinel: plant the password in the run's output, then in a
-# written file. TestLiveMirrorOverSASLSSL must fail on each.
+# written file, then only in a file inside the page, where base64 hides it from a search of the page's
+# text. TestLiveMirrorOverSASLSSL must fail on each.
 internal/run/engine.go	e.logf("  bootstrap %v, jmx %v, node %v", cl.Brokers, e.jmx, e.node)	e.logf("  bootstrap %v, jmx %v, node %v %s", cl.Brokers, e.jmx, e.node, os.Getenv("UNDERSTUDY_IT_SASL_PASSWORD"))	./internal/run/	integration	-run TestLiveMirrorOverSASLSSL
 internal/report/report.go	rows = append(rows, []string{"client", key, "sasl.mechanism", sa.Mechanism, "declared", "", ""})	rows = append(rows, []string{"client", key, "sasl.mechanism", sa.Mechanism, "declared", "", os.Getenv(sa.PasswordEnv)})	./internal/run/	integration	-run TestLiveMirrorOverSASLSSL
+internal/report/report.go	b, err := makePage(r, files)	files["tunings.csv"] = append(files["tunings.csv"], os.Getenv("UNDERSTUDY_IT_SASL_PASSWORD")...)\n\tb, err := makePage(r, files)	./internal/run/	integration	-run TestLiveMirrorOverSASLSSL

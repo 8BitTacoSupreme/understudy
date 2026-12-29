@@ -82,4 +82,5 @@ thresholds:
 
 output:
   dir: results
+  # what a run writes; run.json always, because report and rerun read it
   formats: [html, md, json, csv]

@@ -1,0 +1,166 @@
+{{- /* The page is also well-formed XML: every tag closed, every attribute quoted (page_test.go parses it).
+Every text from a run goes through "text", except in the tab's title, which can't hold an element. The page's
+own sentences don't need it, nor do the numbers and times in them. */ -}}
+{{define "text"}}{{range runs .}}{{if .RTL}}<bdi>{{.Text}}</bdi>{{else}}{{.Text}}{{end}}{{end}}{{end -}}
+{{define "sign"}}{{if eq . "pass"}}M4 10.5l4 4 8-9{{else if eq . "fail"}}M5 5l10 10M15 5L5 15{{else if eq . "warn"}}M10 4v8M10 15.2v.6{{else}}M5 10h10{{end}}{{end -}}
+{{define "state"}}<span class="state {{sign .}}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="{{template "sign" sign .}}"/></svg>{{.}}</span>{{end -}}
+{{define "table"}}<div class="scroll" tabindex="0" role="group" aria-label="{{.Label}}"><table>
+{{- if .Head}}<thead><tr>{{range .Head}}<th{{if .Class}} class="{{.Class}}"{{end}}>{{.Text}}</th>{{end}}</tr></thead>{{end}}<tbody>
+{{- range .Rows}}
+<tr>{{range .}}<td{{if .Class}} class="{{.Class}}"{{end}}{{if .Span}} colspan="{{.Span}}"{{end}}>
+{{- if .State}}{{template "state" .Text}}{{else if .Note}}{{template "text" .Text}}<span>{{template "text" .Note}}</span>{{else}}{{template "text" .Text}}{{end}}</td>{{end}}</tr>
+{{- end}}
+</tbody></table></div>{{end -}}
+{{define "fold"}}<details><summary>{{.Label}}</summary>{{template "table" .}}</details>{{end -}}
+{{define "chart"}}<figure>
+{{- if .Label}}<div class="scroll" tabindex="0" role="group" aria-label="{{.Title}}"><svg viewBox="0 0 {{.Width}} {{.Height}}" role="img" aria-label="{{.Label}}">
+{{- range .Boxes}}<rect class="{{.Class}}" x="{{.X}}" y="{{.Y}}" width="{{.Width}}" height="{{.Height}}"/>{{end}}
+{{- range .Strokes}}{{if .Path}}<path class="{{.Class}}" d="{{.Path}}"/>{{end}}{{$class := .Class}}{{range .Dots}}<circle class="{{$class}}" cx="{{.X}}" cy="{{.Y}}" r="3"/>{{end}}{{end}}
+{{- range .Texts}}<text class="{{.Class}}" x="{{.X}}" y="{{.Y}}">{{.Text}}</text>{{end}}
+{{- /**/ -}}
+</svg></div><p class="note sideways">Scroll sideways for the rest.</p>{{end}}
+{{- range .Empty}}<p class="empty"><strong>{{.Title}}</strong>: {{template "text" .Why}}</p>{{end}}
+{{- if .Label}}<figcaption class="note">{{.Caption}}</figcaption>{{end}}</figure>
+{{- if and .Label .Numbers}}{{template "fold" .Numbers}}{{end}}{{end -}}
+{{define "reasons"}}{{if .}}<ul>{{range .}}<li>{{template "text" .}}</li>{{end}}</ul>{{end}}{{end -}}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta http-equiv="Content-Security-Policy" {{.Policy}}/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>{{.Tab}}</title>
+<style>{{.Style}}</style>
+</head>
+<body>
+<main>
+<header>
+<h1>{{template "text" .Title}}</h1>
+<p class="sub">Tested on <strong>{{template "text" .Cluster}}</strong>{{if .Tag}} ({{template "text" .Tag}}){{end}}{{if .When}}, {{.When}}{{end}}.{{if .RerunOf}} Rerun of <code>{{template "text" .RerunOf}}</code>.{{end}}</p>
+</header>
+{{if .Banner}}<div class="banner">{{range $i, $line := .Banner}}<p>{{if $i}}{{template "text" $line}}{{else}}<strong>{{template "text" $line}}</strong>{{end}}</p>{{end}}</div>{{end}}
+<section id="verdict" aria-label="Verdict">
+{{- range .Verdicts}}
+<div class="row{{if .Off}} off{{end}}"><h2>{{.Test}}</h2>{{if .Word}}{{template "state" .Word}}{{end}}
+{{- if .Sentence}}<p class="say">{{template "text" .Sentence}}</p>{{end}}<p class="note">{{.Question}}</p>
+{{- if .Ladder}}
+<ol class="ladder">
+{{- range .Ladder}}
+<li class="{{sign .Word}}"><span class="rate num">{{.Rate}}</span>{{template "state" .Word}}<span class="num">{{.PerSecond}}</span><svg class="bar" aria-hidden="true"><rect{{if not .Ran}} class="outline"{{end}} width="{{.Share}}" height="100%"/></svg></li>
+{{- end}}
+</ol>{{end}}
+{{- if .Under}}<p class="note under">{{.Under}}</p>{{end}}</div>
+{{- else}}<p class="say">This run measured traffic that something else produced. It gives no verdict.</p>
+{{- end}}
+</section>
+<nav aria-label="Sections"><ul>{{range .Links}}<li><a href="#{{.ID}}">{{.Title}}</a></li>{{end}}</ul></nav>
+
+{{if .Rely}}<section id="rely"><h2>Before you rely on this run</h2>
+{{template "reasons" .Rely}}
+</section>{{end}}
+
+{{with .KeepUp}}<section id="keep-up"><h2>Keep-up</h2>
+{{with .Limits}}<h3>How far from the limits at {{.Rate}}</h3>
+<p>{{.Rate}} is the highest rate that passed.</p>
+<div class="scroll" tabindex="0" role="group" aria-label="Limits"><table class="limits"><thead><tr><th>Check</th><th>Measured</th><th>Limit</th><th>Share of the limit used</th></tr></thead><tbody>
+{{- range .Rows}}
+<tr><td>{{.Check}}</td><td class="num">{{template "text" .Measured}}</td><td>{{.Limit}}</td><td>{{if .Used}}<svg class="meter" aria-hidden="true"><rect class="track" width="100%" height="100%"/><rect class="used" width="{{.Used}}" height="100%"/></svg>{{end}}</td></tr>
+{{- end}}
+</tbody></table></div>
+<p class="note">{{.Own}}</p>
+{{if .More}}<p class="note">A few records were acknowledged in this time that were due just before it.</p>{{end}}{{end}}
+{{if .Steps}}<h3>Steps</h3>
+{{template "table" .Steps}}
+<p class="note">p99: 99 of 100 records were at least this fast. End-to-end: from Understudy's send until its consumer had the record.</p>{{end}}
+{{range .Replay}}<p class="note">{{template "text" .}}</p>
+{{end}}
+{{range .Why}}<h3>{{.Title}}</h3>
+{{template "reasons" .Reasons}}
+{{end}}
+{{if .Conditions}}<h3>Conditions</h3>
+{{template "table" .Conditions}}{{end}}
+{{if .ConditionsProse}}<p class="note">{{.ConditionsProse}}</p>{{end}}
+{{range .Folds}}{{template "fold" .}}
+{{end}}
+{{if .GroupProse}}<p class="note">{{.GroupProse}}</p>{{end}}
+</section>{{end}}
+
+{{with .Measured}}<section id="measured"><h2>What was measured</h2>
+<p>{{.Lead}}</p>
+{{template "table" .Table}}
+</section>{{end}}
+
+{{with .OverTime}}<section id="over-time"><h2>The run over time</h2>
+{{template "chart" .}}
+</section>{{end}}
+
+{{with .CatchUp}}<section id="catch-up"><h2>Catch-up</h2>
+{{template "table" .Measures}}
+{{template "reasons" .Reasons}}
+<p class="note">{{.Prose}}</p>
+</section>{{end}}
+
+{{with .BrokerLoss}}<section id="broker-loss"><h2>Broker loss</h2>
+{{with .Chart}}{{template "chart" .}}{{end}}
+{{if .Timeline}}<h3>Timeline</h3>
+{{template "table" .Timeline}}{{end}}
+<h3>Measures</h3>
+{{template "table" .Measures}}
+{{template "reasons" .Reasons}}
+<p class="note">{{.Prose}}</p>
+</section>{{end}}
+
+{{with .NoLoss}}<section id="no-loss"><h2>No loss</h2>
+{{template "table" .}}
+</section>{{end}}
+
+{{with .Groups}}<section id="groups"><h2>Observed groups (reported, not judged)</h2>
+{{template "table" .}}
+</section>{{end}}
+
+{{with .Brokers}}<section id="brokers"><h2>Brokers and nodes</h2>
+{{if .Load}}<h3>Load</h3>
+{{template "table" .Load}}
+<h3>Health</h3>
+{{template "table" .Health}}{{end}}
+{{if .Pools}}<p class="note">{{template "text" .Pools}}</p>{{end}}
+{{if .Nodes}}<h3>Nodes</h3>
+{{template "table" .Nodes}}{{else}}<p>No node metrics were configured.</p>{{end}}
+</section>{{end}}
+
+{{with .Preflight}}<section id="preflight"><h2>Preflight</h2>
+{{if .Open}}{{template "table" .Open}}{{end}}
+{{if .Passed}}{{template "fold" .Passed}}{{end}}
+</section>{{end}}
+
+<section id="settings"><h2>Settings and hardware</h2>
+<p>{{.TuningsProse}}</p>
+{{if .Tunings}}{{template "fold" .Tunings}}{{end}}
+{{if .Hardware}}{{template "fold" .Hardware}}{{end}}
+</section>
+
+<section id="gaps"><h2>Gaps and notes</h2>
+<p>{{.GapsProse}}</p>
+{{if .Gaps}}<ul>{{range .Gaps}}<li><span class="num">{{.At}}</span>{{if .Multiple}} <span class="num">{{.Multiple}}</span>{{end}} <span>{{template "text" .Endpoint}}</span>: <span>{{template "text" .Err}}</span></li>{{end}}</ul>{{end}}
+{{if .Notes}}<h3>Notes</h3>
+{{template "reasons" .Notes}}{{end}}
+</section>
+
+<section id="about"><h2>About this run</h2>
+{{template "table" .About}}
+<p><code>{{template "text" .Command}}</code></p>
+<p class="note">{{.CommandNote}}</p>
+</section>
+
+<section id="files"><h2>Files</h2>
+<ul class="files">
+{{- range .Files}}
+<li>{{if .TooLarge}}{{.TooLarge}}{{else if .Markdown}}<a download="{{.Name}}" href="data:text/markdown;charset=utf-8;base64,{{.Data}}">{{.Name}}</a> <span class="num">{{.Size}}</span>{{else}}<a download="{{.Name}}" href="data:text/csv;charset=utf-8;base64,{{.Data}}">{{.Name}}</a> <span class="num">{{.Size}}</span>{{end}}</li>
+{{- end}}
+</ul>
+<p class="note screen">These files are inside this page: they work without the results folder. run.json isn't: it stays in the folder, and understudy report and rerun need it.</p>
+<p class="note paper">The Markdown and CSV files are in the HTML page.</p>
+</section>
+</main>
+</body>
+</html>

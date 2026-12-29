@@ -50,7 +50,7 @@ func checkRebuild(t *testing.T, r *run.Result) {
 	// Written as run writes it, then rebuilt from run.json alone: a copy of the folder with
 	// its derived files removed.
 	a, b := filepath.Join(t.TempDir(), "written"), t.TempDir()
-	if err := report.Write(a, r); err != nil {
+	if _, err := report.Write(a, r); err != nil {
 		t.Fatal(err)
 	}
 	js, err := os.ReadFile(filepath.Join(a, "run.json"))

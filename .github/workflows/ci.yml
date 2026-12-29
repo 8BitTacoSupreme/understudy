@@ -1,4 +1,5 @@
-# CI: the same gate as `make check` on the laptop, on every pull request and on main.
+# CI: the same gates as `make check` and `make html-smoke` on the laptop, on every pull request and
+# on main.
 #
 # What it does not run, and why: the live tests (`make it-aio`) need the Kafka lab, and the
 # s390x tests run under qemu emulation, which is too slow for every push. Both stay local
@@ -29,10 +30,17 @@ jobs:
           go-version-file: go.mod
       - name: Go version
         run: go version
-      # vet (with the integration tag, so live tests still compile), gofmt, and the unit
-      # tests through scripts/gotest-count.sh, which fails when zero tests passed.
+      # vet (with the tags of the live and the browser tests, so both still compile), gofmt, and
+      # the unit tests through scripts/gotest-count.sh, which fails when zero tests passed.
       - name: make check
         run: make check
+      # The HTML report in the Chrome that ubuntu-latest has: it asks for nothing but itself, its
+      # downloads are the run's files, and paper has the folded parts and the charts to their right
+      # end. On a phone and on a computer the page doesn't scroll sideways (a wide table does, in
+      # its box), no number breaks, and the limits and the banner are whole. A page with a planted
+      # fault comes first for each check. No Chrome is a failure, not a skip.
+      - name: make html-smoke
+        run: make html-smoke
       # The release build (release.yml) with a test tag: the five binaries, SHA256SUMS and
       # release-check. Nothing is published here; it proves a tag would find it working.
       - name: make release (not published)

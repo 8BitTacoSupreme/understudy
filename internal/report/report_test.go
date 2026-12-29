@@ -1,7 +1,9 @@
 package report
 
 import (
+	"bytes"
 	"encoding/csv"
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
@@ -668,7 +670,7 @@ func TestMarkdownWithoutAWindow(t *testing.T) {
 
 	// One scrape of the window is no window, and when it failed the gap is still listed.
 	inWarmup.Brokers[1].Coverage = run.Coverage{Attempted: 1, Gaps: []run.Gap{{At: t0, Err: "connection refused"}}}
-	if md := Markdown(inWarmup); !strings.Contains(md, "\n- 21:00:00Z http://b2/metrics: connection refused\n\n## Notes\n") {
+	if md := Markdown(inWarmup); !strings.Contains(md, "## Gaps\n\nFailed scrapes in the window. They are gaps, never zeros; window values span the successful scrapes.\n\n- 21:00:00Z http://b2/metrics: connection refused\n\n## Notes\n") {
 		t.Errorf("report.md without a window doesn't list the failed scrape:\n%s", clip(md))
 	}
 }
@@ -1302,7 +1304,7 @@ func TestFailedPreflightStillRenders(t *testing.T) {
 
 func TestWriteProducesEveryFile(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "out")
-	if err := Write(dir, sample()); err != nil {
+	if _, err := Write(dir, sample()); err != nil {
 		t.Fatal(err)
 	}
 	for _, f := range Files {
@@ -1324,6 +1326,246 @@ func TestWriteProducesEveryFile(t *testing.T) {
 	// consumer settings
 	if want := 1 + 2 + 1 + 1 + len(consume.Settings); len(rows) != want {
 		t.Errorf("tunings.csv has %d rows, want %d", len(rows), want)
+	}
+}
+
+// filesIn is the names in dir, sorted.
+func filesIn(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names
+}
+
+// allFiles is every name in a results folder, in the order that Write writes them.
+var allFiles = append([]string{"run.json"}, derivedFiles...)
+
+// output.formats says which files a run writes, and the last line of report.md, on disk or inside the
+// page, names them. run.json is always one of them. A rebuild writes every file, whatever the run did.
+func TestFormats(t *testing.T) {
+	const all = "run.json, summary.csv, steps.csv, timeseries.csv, hardware.csv, tunings.csv, report.md"
+	for _, c := range []struct {
+		name    string
+		formats []string
+		want    []string
+		last    string // "" when neither report.md nor the page is written
+	}{
+		{"none recorded", nil, allFiles, "Files: " + all + "."}, // as every run before output.formats counted
+		{"all four", []string{"html", "md", "json", "csv"}, allFiles, "Files the run wrote: " + all + ", report.html."},
+		{"html", []string{"html"}, []string{"run.json", "report.html"}, "Files the run wrote: run.json, report.html."},
+		{"md", []string{"md"}, []string{"run.json", "report.md"}, "Files the run wrote: run.json, report.md."},
+		{"csv", []string{"csv"}, allFiles[:6], ""},
+		{"json", []string{"json"}, allFiles[:1], ""},
+		{"html and md", []string{"html", "md"}, []string{"run.json", "report.md", "report.html"}, "Files the run wrote: run.json, report.md, report.html."},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			r := sample()
+			r.SchemaVersion, r.Config.Output.Formats = run.ResultSchemaVersion, c.formats
+			got, err := Write(dir, r)
+			if err != nil || !slices.Equal(got, c.want) {
+				t.Errorf("Write = %q, %v; want %q", got, err, c.want)
+			}
+			if got, want := filesIn(t, dir), slices.Sorted(slices.Values(c.want)); !slices.Equal(got, want) {
+				t.Errorf("the folder holds %q, want %q", got, want)
+			}
+			md := map[string][]byte{}
+			if slices.Contains(c.want, "report.md") {
+				md["report.md"] = readFile(t, filepath.Join(dir, "report.md"))
+			}
+			if slices.Contains(c.want, "report.html") {
+				md["report.md inside the page"] = download(t, readFile(t, filepath.Join(dir, "report.html")), "report.md")
+			}
+			for where, b := range md {
+				lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+				if got := lines[len(lines)-1]; got != c.last {
+					t.Errorf("%s ends with %q, want %q", where, got, c.last)
+				}
+			}
+
+			if _, _, err := Rebuild(dir); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := filesIn(t, dir), slices.Sorted(slices.Values(allFiles)); !slices.Equal(got, want) {
+				t.Errorf("after a rebuild the folder holds %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// D9: a page that can't be made or written costs a run nothing else. The other seven files are there by
+// the time it is made, and the error says which file is missing and why.
+func TestWriteWhenThePageFails(t *testing.T) {
+	t.Cleanup(func() { makePage = page })
+	seven := allFiles[:7]
+	whole := writeFixture(t, fixture(t, "mirror, every test"))
+	for _, c := range []struct {
+		name string
+		page func(*run.Result, map[string][]byte) ([]byte, error) // nil: a folder is in the page's place
+		why  string
+	}{
+		{"it panics", func(*run.Result, map[string][]byte) ([]byte, error) { panic("boom") }, "boom"},
+		{"it returns an error", func(*run.Result, map[string][]byte) ([]byte, error) { return nil, errors.New("no such field") }, "no such field"},
+		{"it can't be written", nil, "file exists"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			defer func() {
+				if v := recover(); v != nil {
+					t.Fatalf("the page's panic (%v) comes through", v)
+				}
+			}()
+			// folder is an empty results folder, but for what stands in the page's way.
+			folder := func() string {
+				dir := t.TempDir()
+				if c.page == nil {
+					if err := os.Mkdir(filepath.Join(dir, "report.html"), 0o755); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return dir
+			}
+			dir := folder()
+			p := filepath.Join(dir, "report.html")
+			called := false
+			makePage = page
+			if c.page != nil {
+				makePage = func(r *run.Result, files map[string][]byte) ([]byte, error) {
+					called = true
+					sameBytes(t, seven, whole, dir) // written before the page is made
+					return c.page(r, files)
+				}
+			}
+			r := fixture(t, "mirror, every test")
+			r.SchemaVersion = run.ResultSchemaVersion
+			got, err := Write(dir, r)
+			var pageErr *PageError
+			if !errors.As(err, &pageErr) || pageErr.Path != p {
+				t.Fatalf("Write's error = %v, want a *PageError for %s", err, p)
+			}
+			if want := p + ": can't make the page (" + c.why + "); the other files are written"; err.Error() != want {
+				t.Errorf("the error is %q, want %q", err, want)
+			}
+			if c.page != nil && !called {
+				t.Error("Write made no page")
+			}
+			if !slices.Equal(got, seven) {
+				t.Errorf("Write names %q, want %q", got, seven)
+			}
+			sameBytes(t, seven, whole, dir)
+			there := slices.DeleteFunc(filesIn(t, dir), func(name string) bool { return name == "report.html" }) // the folder, if any
+			if want := slices.Sorted(slices.Values(seven)); !slices.Equal(there, want) {
+				t.Errorf("beside the page's place the folder holds %q, want %q", there, want)
+			}
+
+			// A rebuild renders before it writes: without a page it writes nothing.
+			dir = folder()
+			p = filepath.Join(dir, "report.html")
+			if err := os.WriteFile(filepath.Join(dir, "run.json"), readFile(t, filepath.Join(whole, "run.json")), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if c.page != nil {
+				makePage = c.page
+				_, states, err := Rebuild(dir)
+				if want := filepath.Join(dir, "run.json") + ": can't render it (" + c.why + "): it was likely edited by hand"; err == nil || err.Error() != want || states != nil {
+					t.Errorf("Rebuild = %v, %v; want the refusal %q", states, err, want)
+				}
+				noDerived(t, dir)
+				return
+			}
+			_, states, err := Rebuild(dir)
+			if want := p + ": is a directory"; err == nil || err.Error() != want || !slices.Equal(states, statesOf(Written)[:6]) {
+				t.Errorf("Rebuild = %v, %v; want six files written and %q", states, err, want)
+			}
+			sameBytes(t, seven, whole, dir)
+		})
+	}
+}
+
+// The page is written beside its place and moved into it. Written in place, one that stops midway, as on a
+// full disk, would stand there cut off, and a browser shows half a page as if it were all of it. A hard
+// link tells the two apart: what is written in place changes behind it too.
+func TestThePageIsMovedIntoPlace(t *testing.T) {
+	dir := writeFixture(t, fixture(t, "mirror, every test"))
+	p := filepath.Join(dir, "report.html")
+	whole := readFile(t, p)
+	mode := func(name string) os.FileMode {
+		t.Helper()
+		st, err := os.Stat(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st.Mode()
+	}
+	rebuilt := func(want string) {
+		t.Helper()
+		if _, states, err := Rebuild(dir); err != nil || states[6] != (FileState{"report.html", want}) {
+			t.Fatalf("Rebuild = %v, %v; want the page %s", states, err, want)
+		}
+		if !bytes.Equal(readFile(t, p), whole) {
+			t.Errorf("the page that is %s isn't the run's", want)
+		}
+		if got, want := filesIn(t, dir), slices.Sorted(slices.Values(allFiles)); !slices.Equal(got, want) {
+			t.Errorf("the folder holds %q, want %q", got, want)
+		}
+	}
+	if got, want := mode("report.html"), mode("report.md"); got != want {
+		t.Errorf("a run writes the page with the mode %v and report.md with %v", got, want)
+	}
+
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	rebuilt(Written)
+	if got, want := mode("report.html"), mode("report.md"); got != want {
+		t.Errorf("a rebuild writes the page with the mode %v, report.md has %v", got, want)
+	}
+
+	// An old page that only its owner may read stays so, like every file that is written in place.
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	kept := filepath.Join(t.TempDir(), "kept.html")
+	if err := os.Link(p, kept); err != nil {
+		t.Fatal(err)
+	}
+	rebuilt(Updated)
+	if got := string(readFile(t, kept)); got != "old" {
+		t.Errorf("the old page's own bytes are now %.20q: the new page was written over them", got)
+	}
+	if got := mode("report.html"); got != 0o600 {
+		t.Errorf("a page with the mode 0600 has %v after a rebuild", got)
+	}
+}
+
+// A file other than the page that can't be written ends Write there: the error names it, and it isn't a
+// *PageError, which says that only the page is missing.
+func TestWriteWhenAnotherFileFails(t *testing.T) {
+	dir := t.TempDir()
+	bad := filepath.Join(dir, "timeseries.csv")
+	if err := os.Mkdir(bad, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r := fixture(t, "mirror, every test")
+	r.SchemaVersion = run.ResultSchemaVersion
+	got, err := Write(dir, r)
+	if want := bad + ": is a directory"; err == nil || err.Error() != want {
+		t.Errorf("Write's error = %v, want %q", err, want)
+	}
+	var pageErr *PageError
+	if errors.As(err, &pageErr) {
+		t.Errorf("Write's error %v is a *PageError: the run would say that only the page is missing", err)
+	}
+	if want := []string{"run.json", "summary.csv", "steps.csv"}; !slices.Equal(got, want) {
+		t.Errorf("Write names %q, want %q", got, want)
 	}
 }
 

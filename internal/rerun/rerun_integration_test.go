@@ -176,7 +176,7 @@ func original(t *testing.T, cfgPath string) (*run.Result, string) {
 		t.Fatalf("the original's status is %q (%s), want complete", r.Status, r.Reason)
 	}
 	dir := filepath.Join(t.TempDir(), r.RunID)
-	if err := report.Write(dir, r); err != nil {
+	if _, err := report.Write(dir, r); err != nil {
 		t.Fatal(err)
 	}
 	return r, dir
@@ -404,7 +404,7 @@ func TestLiveRerunRepeatsTheRecordedWindow(t *testing.T) {
 		t.Errorf("the original's folder changed: %d files before, %d after", len(before), len(after))
 	}
 	again := filepath.Join(t.TempDir(), r.RunID)
-	if err := report.Write(again, r); err != nil {
+	if _, err := report.Write(again, r); err != nil {
 		t.Fatal(err)
 	}
 	md, err := os.ReadFile(filepath.Join(again, "report.md"))

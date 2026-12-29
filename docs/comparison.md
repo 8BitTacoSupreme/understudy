@@ -40,7 +40,7 @@ What Understudy hasn't built yet is under "Still planned in Understudy" below an
 
 ## Still planned in Understudy
 
-The HTML report and the TUI.
+The TUI.
 
 ## Sources
 

@@ -44,9 +44,9 @@ func main() {
 
 // run dispatches a subcommand and returns the process exit code.
 // 0 = success, 1 = failed (bad config, preflight, a failed run, a no-loss fail, without a keep-up
-// ladder also a broker-loss that wasn't run or a no-loss that didn't pass, a refused or failed report
-// or rerun, an init that wrote no file or left something to do), 2 = usage error, 3 = aborted by a
-// signal (a partial report was still written).
+// ladder also a broker-loss that wasn't run or a no-loss that didn't pass, results that couldn't all be
+// written, a refused or failed report or rerun, an init that wrote no file or left something to do),
+// 2 = usage error, 3 = aborted by a signal (a partial report was still written).
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		usage(stderr)
@@ -308,7 +308,7 @@ func runCmd(args []string, stdout, stderr io.Writer) int {
 
 // launch is run's and rerun's last part. It executes o with this build's version, stdout,
 // the terminal and the confirmations, writes the results folder under o's output.dir,
-// prints the verdicts, and returns run's exit code.
+// prints the verdicts, points latest at the folder, and returns run's exit code.
 func launch(o zrun.Options, confirmTarget, confirmTest string, stdout, stderr io.Writer) int {
 	o.Version, o.Out = versionString(), stdout
 	o.ConfirmBrokerLoss = confirmTest == "broker-loss"
@@ -321,14 +321,35 @@ func launch(o zrun.Options, confirmTarget, confirmTest string, stdout, stderr io
 		return 1
 	}
 	dir := filepath.Join(r.Config.Output.Dir, r.RunID)
-	if werr := report.Write(dir, r); werr != nil {
+	wrote, werr := report.Write(dir, r)
+	var pageErr *report.PageError // the other files are there, so the run ends as it would have, and then says so
+	if werr != nil && !errors.As(werr, &pageErr) {
 		fmt.Fprintf(stderr, "understudy: writing results: %v\n", werr)
 		return 1
 	}
-	fmt.Fprintf(stdout, "\n%s: results in %s/ (%d files)\n", r.Status, dir, len(report.Files))
+	files := "files"
+	if len(wrote) == 1 {
+		files = "file"
+	}
+	fmt.Fprintf(stdout, "\n%s: results in %s/ (%d %s)\n", r.Status, dir, len(wrote), files)
 	if v := r.Verdicts(); len(v) > 0 {
 		fmt.Fprintf(stdout, "\n%s\n", strings.Join(v, "\n"))
 	}
+	if lerr := report.Latest(r.Config.Output.Dir, r.RunID); lerr != nil { // some network drives have no links
+		fmt.Fprintf(stderr, "understudy: %s not updated: %v\n", filepath.Join(r.Config.Output.Dir, "latest"), lerr)
+	}
+	if pageErr != nil {
+		fmt.Fprintf(stderr, "understudy: writing results: %v\n", pageErr)
+	}
+	code := exitCode(r, err, stderr)
+	if code == 0 && pageErr != nil {
+		code = 1
+	}
+	return code
+}
+
+// exitCode is the exit code of a run that ended with r and err. It says on stderr why a run failed.
+func exitCode(r *zrun.Result, err error, stderr io.Writer) int {
 	switch {
 	case errors.Is(err, zrun.ErrPreflight):
 		fmt.Fprintln(stderr, err)

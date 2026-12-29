@@ -1,6 +1,7 @@
 // Package report writes a run's results: run.json (the source of truth) and the files
-// derived from it, summary.csv, steps.csv, timeseries.csv, hardware.csv, tunings.csv and
-// report.md. Rebuild rewrites a results folder's derived files from its run.json alone.
+// derived from it, summary.csv, steps.csv, timeseries.csv, hardware.csv, tunings.csv,
+// report.md and report.html, or those of them that output.formats asks for. Rebuild rewrites
+// all of a results folder's derived files from its run.json alone. Latest moves results/latest.
 package report
 
 import (
@@ -21,27 +22,93 @@ import (
 	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
 
-// Files are the outputs Write produces, in the order it writes them.
-var Files = []string{"run.json", "summary.csv", "steps.csv", "timeseries.csv", "hardware.csv", "tunings.csv", "report.md"}
+// Files are the outputs Write can produce, in the order it writes them.
+var Files = []string{"run.json", "summary.csv", "steps.csv", "timeseries.csv", "hardware.csv", "tunings.csv", "report.md", "report.html"}
 
-// Write creates dir and writes every output file into it: run.json, then the files derived
-// from r, by the path Rebuild takes too.
-func Write(dir string, r *run.Result) error {
+// asked is the files that a run with this output.formats writes, in Files' order: each file whose ending
+// is on the list, or all of them without a list. run.json is always one, because report and rerun read
+// nothing else.
+func asked(formats []string) []string {
+	return slices.DeleteFunc(slices.Clone(Files), func(name string) bool {
+		return name != "run.json" && len(formats) > 0 && !slices.Contains(formats, strings.TrimPrefix(filepath.Ext(name), "."))
+	})
+}
+
+// PageError says that report.html, and only it, is missing from a results folder.
+type PageError struct {
+	Path string // of report.html
+	Err  error
+}
+
+func (e *PageError) Error() string {
+	return fmt.Sprintf("%s: can't make the page (%v); the other files are written", e.Path, e.Err)
+}
+
+// makePage is page; tests replace it with one that fails.
+var makePage = page
+
+// Write creates dir, writes the files into it that r's output.formats asks for, and returns their names.
+// The page is made last: when that fails, the others are there and the error is a *PageError.
+func Write(dir string, r *run.Result) ([]string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
+		return nil, err
 	}
 	b, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := os.WriteFile(filepath.Join(dir, "run.json"), append(b, '\n'), 0o644); err != nil {
+		return nil, err
+	}
+	wrote, files := []string{"run.json"}, render(r)
+	for _, name := range asked(r.Config.Output.Formats)[1:] {
+		p := filepath.Join(dir, name)
+		if name == "report.html" {
+			if err := writePage(p, r, files); err != nil {
+				return wrote, &PageError{p, bare(err)}
+			}
+		} else if err := os.WriteFile(p, files[name], 0o644); err != nil {
+			return wrote, pathError(p, err)
+		}
+		wrote = append(wrote, name)
+	}
+	return wrote, nil
+}
+
+// writePage makes the page from the other files and writes it to p. A panic in it is an error: the run
+// goes on to its verdicts.
+func writePage(p string, r *run.Result, files map[string][]byte) (err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			err = fmt.Errorf("%v", v)
+		}
+	}()
+	b, err := makePage(r, files)
+	if err != nil {
 		return err
 	}
-	_, err = writeDerived(dir, render(r))
+	return replaceFile(p, b, 0o644)
+}
+
+// replaceFile is os.WriteFile by way of a file beside p, which then takes p's place: p is whole, or as it
+// was. A browser shows half a page as if it were all of it. A file that is there keeps its mode, as far as
+// the umask lets it, and a link there becomes a file.
+func replaceFile(p string, b []byte, mode os.FileMode) error {
+	if st, err := os.Stat(p); err == nil {
+		mode = st.Mode().Perm()
+	}
+	next := filepath.Join(filepath.Dir(p), fmt.Sprintf(".%s-%d", filepath.Base(p), os.Getpid()))
+	err := os.WriteFile(next, b, mode)
+	if err == nil {
+		err = os.Rename(next, p)
+	}
+	if err != nil {
+		os.Remove(next)
+	}
 	return err
 }
 
-// render is every derived file's bytes, keyed by name.
+// render is every derived file's bytes, keyed by name, but for report.html, which holds the others.
 func render(r *run.Result) map[string][]byte {
 	out := map[string][]byte{"report.md": []byte(Markdown(r))}
 	for name, rows := range map[string][][]string{

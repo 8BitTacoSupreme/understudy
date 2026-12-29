@@ -1,6 +1,7 @@
 package rerun
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -586,6 +587,36 @@ func TestPrepareAcceptsAbortedAndFailedRuns(t *testing.T) {
 			t.Errorf("Prepare = %v, %v; want a plan", p, err)
 		}
 	})
+}
+
+// A run that ends while a rerun of results/latest is prepared moves the link. The ID and the hash are
+// those of one run: the one whose test is repeated.
+func TestPrepareThroughAMovingLink(t *testing.T) {
+	older, newer := recorded(t), recorded(t)
+	newer.RunID = "20261226T110000Z-newer"
+	dir, next := folder(t, older), folder(t, newer)
+	latest := filepath.Join(t.TempDir(), "latest")
+	if err := os.Symlink(dir, latest); err != nil {
+		t.Fatal(err)
+	}
+	moved := 0
+	p, err := Prepare(latest, current(t, recordedWith(t, "bootstrap: localhost:9092\n", "bootstrap: ${BROKER}\n")), "", func(string) (string, bool) {
+		if moved++; moved == 1 {
+			if err := cmp.Or(os.Remove(latest), os.Symlink(next, latest)); err != nil {
+				t.Error(err)
+			}
+		}
+		return "localhost:9092", true
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if to, err := os.Readlink(latest); err != nil || to != next {
+		t.Fatalf("setup: latest points at %q (%v) after %d lookups, want the newer run", to, err, moved)
+	}
+	if want := fileSHA256(t, filepath.Join(dir, "run.json")); p.Of.RunID != older.RunID || p.SHA256 != want {
+		t.Errorf("the plan is of run %s with the hash %.12s, want %s with its own, %.12s", p.Of.RunID, p.SHA256, older.RunID, want)
+	}
 }
 
 // Clusters, and the folder their files resolve against, come from the current file

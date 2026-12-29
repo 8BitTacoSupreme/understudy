@@ -161,6 +161,29 @@ func TestLoadAppliesSchemaDefaults(t *testing.T) {
 	}
 }
 
+// Without a list of formats a run writes all four, and run.json records that. No list changes the test.
+func TestFormatsDefault(t *testing.T) {
+	base := mustLoad(t, validMirror, benchEnv).Hash()
+	all := []string{"html", "md", "json", "csv"}
+	for _, c := range []struct {
+		name, output string
+		want         []string
+	}{
+		{"no output", "", all},
+		{"no list", "output:\n  dir: elsewhere\n", all},
+		{"an empty list", "output:\n  formats: []\n", all},
+		{"md", "output:\n  formats: [md]\n", []string{"md"}},
+	} {
+		got := mustLoad(t, edit(t, validMirror, "target:\n", c.output+"target:\n"), benchEnv)
+		if !slices.Equal(got.Output.Formats, c.want) {
+			t.Errorf("%s: output.formats is %q, want %q", c.name, got.Output.Formats, c.want)
+		}
+		if got.Hash() != base {
+			t.Errorf("%s: the test hash changed", c.name)
+		}
+	}
+}
+
 // In observe mode Understudy can't raise the rate, so the only multiple is 1.
 func TestObserveDefaultsToOneMultiple(t *testing.T) {
 	c := mustLoad(t, validObserve, nil)
@@ -549,13 +572,12 @@ func TestUnsupported(t *testing.T) {
 	if strings.Contains(got, "source.mode") {
 		t.Errorf("mirror mode is built; got %q", got)
 	}
-	for _, want := range []string{
-		"flink: not built yet",
-		"output.formats: html is not built yet",
-	} {
-		if !strings.Contains(got, want) {
-			t.Errorf("Unsupported() is missing %q; got:\n%s", want, got)
-		}
+	if want := "flink: not built yet"; !strings.Contains(got, want) {
+		t.Errorf("Unsupported() is missing %q; got:\n%s", want, got)
+	}
+	// Every format is built, and the example lists all four.
+	if len(ex.Output.Formats) != 4 || strings.Contains(got, "output.formats") {
+		t.Errorf("every format is built (the example has %q); got:\n%s", ex.Output.Formats, got)
 	}
 	// Traffic conditions are built (R18): the example's burst and pause list nothing.
 	for _, u := range ex.Unsupported() {

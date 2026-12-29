@@ -17,14 +17,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/8BitTacoSupreme/understudy/internal/clock"
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
 	"github.com/8BitTacoSupreme/understudy/internal/replay"
 	"github.com/8BitTacoSupreme/understudy/internal/run"
+	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
 
 // derivedFiles is the list TestDerivedIsFilesWithoutRunJSON pins. The other tests check
 // against it, not Derived(), so a broken Derived can't make their checks vacuous.
-var derivedFiles = []string{"summary.csv", "steps.csv", "timeseries.csv", "hardware.csv", "tunings.csv", "report.md"}
+var derivedFiles = []string{"summary.csv", "steps.csv", "timeseries.csv", "hardware.csv", "tunings.csv", "report.md", "report.html"}
 
 // goldenFixtures are results in every mode and status, built fresh on each call from the
 // samples in report_test.go.
@@ -122,6 +124,42 @@ func goldenFixtures() []struct {
 	pair.NoLoss = &run.NoLoss{Status: "pass", Acked: 25000, Read: 25000, FailedSends: 4, Drained: true,
 		Verdict: "✅ No records lost, duplicated or out of order within a partition (25000 checked at 1× traffic only, 990 of them after broker 2 left; 4 failed sends aren't counted)."}
 
+	// Node metrics: two nodes, the second with one failed scrape. The "|" are in cells whose "|"
+	// report.md escapes.
+	nodes := func(windowStart time.Time) []run.EndpointNode {
+		return []run.EndpointNode{
+			{Endpoint: "http://n1/metrics", Coverage: run.Coverage{Attempted: 9, OK: 9},
+				Window: window.Node{Nodename: "n1", Machine: "s390x", Release: "5.14.0", OS: "RHEL 9.4 | LPAR", CPUs: 4, MemTotalBytes: ok(17179869184),
+					CPUBusy: ok(0.421), CPUSteal: ok(0.003), CPUIOWait: ok(0.012)}},
+			{Endpoint: "http://n2/metrics", Coverage: run.Coverage{Attempted: 9, OK: 8, Gaps: []run.Gap{{At: windowStart.Add(15 * time.Second), Err: "timeout"}}},
+				Window: window.Node{Nodename: "n2", Machine: "x86_64", Release: "6.8.0", OS: "Ubuntu 24.04", CPUs: 16, MemTotalBytes: ok(68719476736),
+					CPUBusy: ok(0.187), CPUSteal: ok(0.021), CPUIOWait: ok(0.004)}},
+		}
+	}
+	warmup := 3
+
+	// A step that a refinement added, and nodes in every step.
+	mirrorNodes := keepUpSample()
+	mirrorNodes.Config.Tests.KeepUp.WarmupMinutes = &warmup
+	refined := mirrorNodes.KeepUp.Steps[0]
+	refined.Index, refined.Multiple, refined.Refine = 2, 1.5, true
+	refined.WindowStart, refined.WindowEnd = t0.Add(100*time.Second), t0.Add(120*time.Second)
+	mirrorNodes.KeepUp.Steps = append(mirrorNodes.KeepUp.Steps, refined)
+	for i, s := range mirrorNodes.KeepUp.Steps {
+		mirrorNodes.KeepUp.Steps[i].Nodes = nodes(s.WindowStart)
+	}
+
+	// Observe mode without an end-to-end latency, and with every broker's idle value read.
+	observeNodes := sample()
+	observeNodes.Config.Tests.KeepUp.WarmupMinutes = &warmup
+	observeNodes.Nodes = nodes(t0)
+	observeNodes.E2E.Window.E2E = consume.Latency{}
+	observeNodes.E2E.Clock = clock.E2E{Status: "cross-clock", Detail: "generator host and observer host differ | NTP offset unknown"}
+	observeNodes.Brokers[1].Window.RequestHandlerIdle, observeNodes.Brokers[1].Window.RequestHandlerIdleBound = ok(0.7), 0.002
+	for i := range observeNodes.Brokers {
+		observeNodes.Brokers[i].Window.RequestHandlerPool = "RequestHandlerAvgIdlePercent"
+	}
+
 	return []struct {
 		name string
 		r    *run.Result
@@ -141,6 +179,9 @@ func goldenFixtures() []struct {
 		{"mirror rerun", mirrorRerun},
 		{"mirror, broker-loss alone", alone},
 		{"mirror, broker-loss and no-loss", pair},
+		{"mirror with nodes", mirrorNodes},
+		{"observe with nodes", observeNodes},
+		{"mirror, every test, with a time series", timedSample()},
 	}
 }
 
@@ -162,7 +203,7 @@ func writeFixture(t *testing.T, r *run.Result) string {
 	t.Helper()
 	r.SchemaVersion = run.ResultSchemaVersion
 	dir := filepath.Join(t.TempDir(), "run")
-	if err := Write(dir, r); err != nil {
+	if _, err := Write(dir, r); err != nil {
 		t.Fatal(err)
 	}
 	return dir
@@ -319,16 +360,17 @@ func TestDerivedIsFilesWithoutRunJSON(t *testing.T) {
 	}
 }
 
-// A derived file with no renderer, or a renderer with no derived file, is drift (6.5's
-// report.html, say): writeDerived relies on render covering Derived exactly.
+// A derived file with no renderer, or a renderer with no derived file, is drift: writeDerived relies
+// on safeRender covering Derived exactly.
 func TestRenderCoversEveryDerivedFile(t *testing.T) {
 	want := Derived()
 	if len(want) == 0 {
 		t.Fatal("Derived() is empty: nothing to compare")
 	}
 	slices.Sort(want)
-	if got := slices.Sorted(maps.Keys(render(sample()))); !slices.Equal(got, want) {
-		t.Errorf("render's files = %v, want Derived's %v", got, want)
+	out, err := safeRender(sample())
+	if got := slices.Sorted(maps.Keys(out)); err != nil || !slices.Equal(got, want) {
+		t.Errorf("safeRender's files = %v (%v), want Derived's %v", got, err, want)
 	}
 }
 
@@ -395,16 +437,20 @@ func slug(name string) string {
 
 // 6.2 D2: testdata/schema-12 holds each fixture as 6.1's build (main 7588c38, schema 12)
 // wrote it. This build must rebuild them byte for byte, so these bytes are never regenerated
-// by a later build. One exception: report.md and hardware.csv said things that were false (a pool
+// by a later build. Two exceptions. report.md and hardware.csv said things that were false (a pool
 // "none", a window nobody measured, no broker rows after a ladder) or empty (a label with no
-// value), and were written again once, with the corrected texts, by "understudy report". No release
-// has written schema 12 or 13, so no user's folder differs from these. Every run.json and every
-// other CSV is still 6.1's.
+// value), and were written again once, with the corrected texts, by "understudy report". And the
+// report.md of "mirror failed" and "shadow failed" lost the bare "****" of a keep-up without a
+// verdict. No release has written schema 12 or 13, so no user's folder differs from these. Every
+// run.json and every other CSV is still 6.1's. That build wrote no report.html: a rebuild adds it.
 func TestRebuildsSchema12FoldersByteForByte(t *testing.T) {
+	// Schema 12 has no rerun_of, 6.1's build couldn't run broker-loss without a ladder, and the two
+	// with nodes and the one with a time series are younger than its folders.
+	later := []string{"mirror rerun", "mirror, broker-loss alone", "mirror, broker-loss and no-loss", "mirror with nodes", "observe with nodes",
+		"mirror, every test, with a time series"}
 	var want []string
 	for _, fx := range goldenFixtures() {
-		// Schema 12 has no rerun_of, and 6.1's build couldn't run broker-loss without a ladder.
-		if fx.name != "mirror rerun" && fx.name != "mirror, broker-loss alone" && fx.name != "mirror, broker-loss and no-loss" {
+		if !slices.Contains(later, fx.name) {
 			want = append(want, filepath.Join("testdata", "schema-12", slug(fx.name)))
 		}
 	}
@@ -416,6 +462,8 @@ func TestRebuildsSchema12FoldersByteForByte(t *testing.T) {
 	if len(dirs) != 12 || !slices.Equal(dirs, want) {
 		t.Fatalf("schema-12 folders = %v, want %v", dirs, want)
 	}
+	last := len(derivedFiles) - 1 // report.html
+	stored := append([]string{"run.json"}, derivedFiles[:last]...)
 	for _, d := range dirs {
 		t.Run(filepath.Base(d), func(t *testing.T) {
 			c := copyDir(t, d)
@@ -426,17 +474,19 @@ func TestRebuildsSchema12FoldersByteForByte(t *testing.T) {
 			if got.SchemaVersion != 12 {
 				t.Errorf("schema_version = %d, want 12", got.SchemaVersion)
 			}
-			if want := statesOf(Same); !slices.Equal(states, want) {
+			if want := append(statesOf(Same)[:last], FileState{"report.html", Written}); !slices.Equal(states, want) {
 				t.Errorf("Rebuild(a copy) states = %v, want %v", states, want)
 			}
-			sameBytes(t, Files, d, c)
+			sameBytes(t, stored, d, c)
 
-			c2 := copyDir(t, d)
-			removeDerived(t, c2)
+			c2 := t.TempDir()
+			if err := os.WriteFile(filepath.Join(c2, "run.json"), readFile(t, filepath.Join(d, "run.json")), 0o644); err != nil {
+				t.Fatal(err)
+			}
 			if _, states, err := Rebuild(c2); err != nil || !slices.Equal(states, statesOf(Written)) {
 				t.Errorf("Rebuild(run.json alone) = %v, %v; want every file written", states, err)
 			}
-			sameBytes(t, Files, d, c2)
+			sameBytes(t, stored, d, c2)
 
 			r, err := reportReader.Load(d)
 			if err != nil {
@@ -616,7 +666,7 @@ func TestRebuildStates(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []FileState{{"summary.csv", Same}, {"steps.csv", Written}, {"timeseries.csv", Written},
-		{"hardware.csv", Same}, {"tunings.csv", Same}, {"report.md", Updated}}
+		{"hardware.csv", Same}, {"tunings.csv", Same}, {"report.md", Updated}, {"report.html", Same}}
 	if !slices.Equal(states, want) {
 		t.Errorf("states = %v, want %v", states, want)
 	}

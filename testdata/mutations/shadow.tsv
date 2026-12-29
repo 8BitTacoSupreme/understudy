@@ -164,10 +164,10 @@ internal/run/shadow.go	if mode == "shadow" {	if mode != "shadow" {	./internal/ru
 internal/run/shadow.go	"Mirror mode: each step	"Mirror mode: a step	./internal/run/	unit	-run ^TestModeNote$
 internal/config/config.go	cp.Loop = nil	// cp.Loop = nil	./internal/run/	unit	-run ^TestShadowConditionsWording$
 internal/run/analyze.go	ok(float64(s.Scheduled)))	ok(float64(max(0, s.Scheduled))))	./internal/run/	unit	-run ^TestShadowSeriesKeepsANegativeScheduled$
-internal/report/markdown.go	if shadow {\n\t\t\tp("Tailed	if !shadow {\n\t\t\tp("Tailed	./internal/report/	unit	-run ^TestKeepUpShadowReplayLine$
-internal/report/markdown.go	if shadow {\n\t\t\t\toutbound =	if !shadow {\n\t\t\t\toutbound =	./internal/report/	unit	-run ^TestShadowSameClusterLine$
-internal/report/markdown.go	if shadow {\n\t\t\tnote =	if !shadow {\n\t\t\tnote =	./internal/report/	unit	-run ^TestKeepUpShadowConditionsNote$
-internal/report/markdown.go	cd := r.Config.KeepUpConditions()	cd := r.Config.Source.Conditions	./internal/report/	unit	-run ^TestKeepUpShadowConditionsNote$
+internal/report/markdown.go	if shadow {\n\t\tadd("Tailed	if !shadow {\n\t\tadd("Tailed	./internal/report/	unit	-run ^TestKeepUpShadowReplayLine$
+internal/report/markdown.go	if shadow {\n\t\t\toutbound =	if !shadow {\n\t\t\toutbound =	./internal/report/	unit	-run ^TestShadowSameClusterLine$
+internal/report/markdown.go	rp != nil && rp.Mode == "shadow" {	rp != nil && rp.Mode != "shadow" {	./internal/report/	unit	-run ^TestKeepUpShadowConditionsNote$
+internal/report/markdown.go	cd := r.Config.KeepUpConditions()\n\tshadow :=	cd := r.Config.Source.Conditions\n\tshadow :=	./internal/report/	unit	-run ^TestKeepUpShadowConditionsNote$
 internal/report/report.go	{"mode", r.Config.Source.Mode},	{"mode", "mirror"},	./internal/report/	unit	-run ^TestShadowCSVsKeepTheirColumns$
 cmd/understudy/main.go	cd != nil && cfg.Source.Mode == "mirror" {	cd != nil {	./cmd/understudy/	unit	-run ^TestValidateShadowPrintsNoRecordedTimeReading$
 # Fix wave (final review I1, RS-F1): each sample read has until the next tick and a timeout is a miss, past ticks are skipped, the last read may outlive the step's end by a tick, and a window with no end tick is unmeasured, so keep-up's step is inconclusive.

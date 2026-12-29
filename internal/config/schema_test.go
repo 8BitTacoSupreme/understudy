@@ -164,17 +164,11 @@ target:
 	if err := json.Unmarshal(b, &loaded); err != nil {
 		t.Fatal(err)
 	}
-	// Defaults Load deliberately doesn't fill in, and why.
-	skip := map[string]string{
-		// Output is never part of the test identity, and "everything this build writes" is
-		// the honest default while html isn't built.
-		"output.formats": "left empty: means every format this build writes",
-	}
 	root := readSchema(t)
 	n := 0
 	walkSchema(root, root, "", func(p string, node schemaNode) {
 		want, ok := node["default"]
-		if !ok || skip[p] != "" {
+		if !ok {
 			return
 		}
 		n++
