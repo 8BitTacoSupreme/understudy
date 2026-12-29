@@ -1,6 +1,6 @@
 # Understudy run `r1`
 
-**Status:** complete · **Window:** 40 s · **Isolation:**  · **E2E clock:** 
+**Status:** complete · **Window:** 40 s
 
 **Understudy's consumer group:** understudy-r1, 1 member, commits every 5000 ms
 
@@ -33,7 +33,7 @@ The replay reader opened 5 broker connections on cluster lab (one client per ste
 | 0 | 1x | pass | 4000 / 4000 / 4000 | 200000 | 0.5 / 1.0 / 1.5 / 3.0 ms | 2.0 / 3.0 / 4.0 / 8.0 ms | 5.00 / 6.00 / 7.50 / 12.00 ms | n/a (group off) | 95.0% | 0.400 ms | 12.3 / 3.1 | 4.2 | n/a | n/a |  |
 | 1 | 2x | **fail** | 5900 / 6000 / 8000 | 300000 | 900.0 / 1500.0 / 1800.0 / 2500.0 ms | 700.0 / 1200.0 / 1500.0 / 2400.0 ms | 300.00 / 600.00 / 900.00 / 1500.00 ms | n/a (group off) | 10.0% | 9.000 ms | n/a (no samples in the window) / n/a (fewer than two samples in the window) | n/a (acks=0: no produce response carries a throttle) | n/a | n/a | E2E p99 900.0 ms is over the 100 ms threshold; request handlers 10% idle on broker 1 (below 20%) |
 
-On a live tail every condition is a delay, timed from the start of each keep-up step's window: catch-up, broker-loss and no-loss's drain tail without them. A pause holds what arrives during it and sends it at its end; a burst holds what arrives during its compress and sends it within that compress's last into, so nothing after it moves. Jitter delays each record by up to jitterMs before either, and each partition still sends in log order. A held record is held once, whatever the multiple: its copies are made as it is sent. A hold that fills the tail's memory share pauses that partition's fetching, so the rest waits on the source and is caught up under source.quotaPercent.
+On a live tail every condition is a delay, timed from the start of each keep-up step's window: catch-up and broker-loss tail without them. A pause holds what arrives during it and sends it at its end; a burst holds what arrives during its compress and sends it within that compress's last into, so nothing after it moves. Jitter delays each record by up to jitterMs before either, and each partition still sends in log order. A held record is held once, whatever the multiple: its copies are made as it is sent. A hold that fills the tail's memory share pauses that partition's fetching, so the rest waits on the source and is caught up under source.quotaPercent.
 
 ## Preflight
 
@@ -46,8 +46,6 @@ On a live tail every condition is a delay, timed from the start of each keep-up 
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 0 (1x) | 1 | 5/5 | n/a () | n/a () | 95.0% | n/a () | 0.400 | n/a () | 0 | 0 | n/a () | n/a () |  |
 | 1 (2x) | 1 | 4/5 | n/a () | n/a () | 10.0% | n/a () | 9.000 | n/a () | 0 | 0 | n/a () | n/a () |  |
-
-Request-handler pool used: none.
 
 ## Nodes
 
@@ -66,6 +64,7 @@ Request-handler pool used: none.
 | cluster | placement.observer | isolated | declared |
 | cluster | placement.generator | observer-host | declared |
 | cluster | isolation | :  | assessed (ADR-0002) |
+| broker:1 | jmx_endpoint | http://b1/metrics | declared |
 
 ## Tunings
 

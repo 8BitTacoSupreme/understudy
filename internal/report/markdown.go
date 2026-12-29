@@ -62,14 +62,22 @@ func Markdown(r *run.Result) string {
 		p("Rerun of `%s`.", o.RunID)
 		p("")
 	}
-	// A run without a ladder that ended before broker-loss's baseline minute was measured has a
-	// zero window, and the report describes none.
-	unmeasured := !r.Config.KeepUpOn() && r.WindowEnd.IsZero()
+	// A run that measured no window, and the report describes none: its window is zero when it ended
+	// before one, its ladder has no finished step, or, in observe mode, it stopped before two
+	// scrapes of its window, which then ends where it starts.
+	unmeasured := !r.WindowEnd.After(r.WindowStart) || r.KeepUp != nil && len(r.KeepUp.Steps) == 0
 	length := fmt.Sprintf("%.0f s", windowSeconds(r))
 	if unmeasured {
 		length = "not measured"
 	}
-	p("**Status:** %s · **Window:** %s · **Isolation:** %s · **E2E clock:** %s", r.Status, length, r.Preflight.Isolation.Tag, r.E2E.Clock.Status)
+	status := fmt.Sprintf("**Status:** %s · **Window:** %s", r.Status, length)
+	if tag := r.Preflight.Isolation.Tag; tag != "" {
+		status += " · **Isolation:** " + tag
+	}
+	if clock := r.E2E.Clock.Status; clock != "" {
+		status += " · **E2E clock:** " + clock
+	}
+	p("%s", status)
 	if r.Reason != "" {
 		p("")
 		p("> %s", r.Reason)
@@ -181,8 +189,10 @@ func Markdown(r *run.Result) string {
 		}
 	}
 	p("")
-	p("Request-handler pool used: %s.", poolNames(r))
-	p("")
+	if pools := poolNames(r); pools != "" {
+		p("Request-handler pool used: %s.", pools)
+		p("")
+	}
 
 	p("## Nodes")
 	p("")
@@ -244,16 +254,16 @@ func Markdown(r *run.Result) string {
 	p("## Gaps")
 	p("")
 	switch {
-	case unmeasured:
-		p("No window was measured.")
-	case len(gaps) == 0:
-		p("None: every window scrape succeeded.")
-	default:
+	case len(gaps) > 0:
 		p("Failed scrapes in the window. They are gaps, never zeros; window values span the successful scrapes.")
 		p("")
 		for _, g := range gaps {
 			p("%s", g)
 		}
+	case unmeasured:
+		p("No window was measured.")
+	default:
+		p("None: every window scrape succeeded.")
 	}
 	p("")
 	p("## Notes")
@@ -308,9 +318,10 @@ func pollEvery(ms int) string {
 
 // capSentence is the group note's sentence on the join's cap, with a leading space:
 // " Cap reached: 1,000,000 records were already waiting for the group, so later ones
-// weren't timed and count as missed." "" when c is nil or MaxHeld is 0.
-func capSentence(c *run.ConsumerInfo) string {
-	if c == nil || c.MaxHeld == 0 {
+// weren't timed and count as missed." It explains the table's "(cap reached)", so it is ""
+// when no step has that. MaxHeld is only the cap: it is set in every run whose group is on.
+func capSentence(c *run.ConsumerInfo, steps []run.Step) string {
+	if c == nil || c.MaxHeld == 0 || !slices.ContainsFunc(steps, func(s run.Step) bool { return s.GroupE2E.CapReached }) {
 		return ""
 	}
 	return " Cap reached: " + run.Thousands(int64(c.MaxHeld)) + " records were already waiting for the group, so later ones weren't timed and count as missed."
@@ -416,7 +427,7 @@ func keepUpMarkdown(p func(string, ...any), r *run.Result) {
 	p("")
 	for _, s := range ku.Steps {
 		if s.GroupE2E.Members > 0 {
-			p("Group E2E is Understudy's own consumer group's end-to-end latency, timed as the observer's is: each member takes a record's read time when its fetch is buffered, against the same send times, on the same clock, over the same window. With one member the group fetches as the observer does, so the two should agree; with more, each member has its own fetch per broker. Missed counts records acked during the step that the group had not fetched by the step's end.%s Reported, never judged.", capSentence(r.Consumer))
+			p("Group E2E is Understudy's own consumer group's end-to-end latency, timed as the observer's is: each member takes a record's read time when its fetch is buffered, against the same send times, on the same clock, over the same window. With one member the group fetches as the observer does, so the two should agree; with more, each member has its own fetch per broker. Missed counts records acked during the step that the group had not fetched by the step's end.%s Reported, never judged.", capSentence(r.Consumer, ku.Steps))
 			p("")
 			break
 		}
@@ -445,9 +456,9 @@ func keepUpMarkdown(p func(string, ...any), r *run.Result) {
 		if limits := bufferLimits(r.Replay); limits != "" {
 			buffer = " (" + limits + ")"
 		}
-		note := "Conditions shape keep-up's steps only, timed from the start of each step's window: catch-up, broker-loss and no-loss's drain replay without them. A pause holds the records due during it and sends them at its end, in each partition's order; a burst sends compress of the step's traffic within into and brings the rest forward. Jitter delays each record by up to jitterMs before either, and since a partition never sends a record before the one ahead of it, jitter wider than a partition's gap between records clumps them. Send delay is measured against the shaped schedule. Time to ack and E2E start when a record is handed to Understudy's producer, so a pause's hold is in neither; a flush that fills the producer's buffer" + buffer + " shows as send delay and in the kept schedule, and what waits in the buffer is in time to ack and E2E too. Steps are judged as usual. A record gets the same jitter in every looped step; with loop: false, each window's draws continue from its warmup's passes, so a record's jitter can differ between steps."
+		note := "Conditions shape keep-up's steps only, timed from the start of each step's window: catch-up and broker-loss replay without them. A pause holds the records due during it and sends them at its end, in each partition's order; a burst sends compress of the step's traffic within into and brings the rest forward. Jitter delays each record by up to jitterMs before either, and since a partition never sends a record before the one ahead of it, jitter wider than a partition's gap between records clumps them. Send delay is measured against the shaped schedule. Time to ack and E2E start when a record is handed to Understudy's producer, so a pause's hold is in neither; a flush that fills the producer's buffer" + buffer + " shows as send delay and in the kept schedule, and what waits in the buffer is in time to ack and E2E too. Steps are judged as usual. A record gets the same jitter in every looped step; with loop: false, each window's draws continue from its warmup's passes, so a record's jitter can differ between steps."
 		if shadow {
-			note = "On a live tail every condition is a delay, timed from the start of each keep-up step's window: catch-up, broker-loss and no-loss's drain tail without them. A pause holds what arrives during it and sends it at its end; a burst holds what arrives during its compress and sends it within that compress's last into, so nothing after it moves. Jitter delays each record by up to jitterMs before either, and each partition still sends in log order. A held record is held once, whatever the multiple: its copies are made as it is sent. A hold that fills the tail's memory share pauses that partition's fetching, so the rest waits on the source and is caught up under source.quotaPercent."
+			note = "On a live tail every condition is a delay, timed from the start of each keep-up step's window: catch-up and broker-loss tail without them. A pause holds what arrives during it and sends it at its end; a burst holds what arrives during its compress and sends it within that compress's last into, so nothing after it moves. Jitter delays each record by up to jitterMs before either, and each partition still sends in log order. A held record is held once, whatever the multiple: its copies are made as it is sent. A hold that fills the tail's memory share pauses that partition's fetching, so the rest waits on the source and is caught up under source.quotaPercent."
 		}
 		p("%s", note)
 		p("")
@@ -681,12 +692,8 @@ func brokerLossMarkdown(p func(string, ...any), r *run.Result) {
 	if every := pollEvery(bl.PollIntervalMs); every != "" {
 		reads += " " + every
 	}
-	noLoss := ", and no-loss runs through that"
-	if on := r.Config.Tests.NoLoss.Enabled; on != nil && !*on || r.KeepUp == nil {
-		noLoss = "" // it didn't run, or, without a ladder, the load ended soon after the event
-	}
 	who := "Understudy restarted nothing: the operator did, and Understudy watched."
-	leadership := " Leadership stays off the restarted broker until the cluster's preferred-leader election runs (leader.imbalance.check.interval.seconds, 300 s by default)" + noLoss + "."
+	leadership := " Leadership stays off the restarted broker until the cluster's preferred-leader election runs (leader.imbalance.check.interval.seconds, 300 s by default)."
 	if bl.LeftBroker == nil {
 		who, leadership = "Understudy restarts nothing; no broker left while it watched.", ""
 	}
@@ -785,17 +792,17 @@ func headline(p func(string, ...any), r *run.Result) {
 	p("")
 }
 
+// poolNames is the request-handler pools the measured windows' idle values came from, "" when none
+// is known. A broker with no idle value names none: its pool is only the last one looked for.
 func poolNames(r *run.Result) string {
 	seen := map[string]bool{}
 	var out []string
-	for _, b := range r.Brokers {
-		if n := b.Window.RequestHandlerPool; n != "" && !seen[n] {
+	brokers, _ := measuredEndpoints(r)
+	for _, b := range brokers {
+		if n := b.Window.RequestHandlerPool; b.Window.RequestHandlerIdle.OK && n != "" && !seen[n] {
 			seen[n] = true
 			out = append(out, n)
 		}
-	}
-	if len(out) == 0 {
-		return "none"
 	}
 	return strings.Join(out, ", ")
 }

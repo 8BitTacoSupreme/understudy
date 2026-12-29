@@ -164,7 +164,7 @@ func newNoLoss(l replay.Ledger, failed, pastEnd int64, bound time.Duration, drai
 		unknown = append(unknown, "the final flush didn't finish")
 	}
 	if failed > 0 {
-		unknown = append(unknown, fmt.Sprintf("%d sends failed", failed))
+		unknown = append(unknown, fmt.Sprintf("%d %s failed", failed, agree(failed, "send", "sends")))
 	}
 	if c.clause != "" && failed > 0 {
 		counted := fmt.Sprintf("%d failed sends aren't", failed)
@@ -178,13 +178,13 @@ func newNoLoss(l replay.Ledger, failed, pastEnd int64, bound time.Duration, drai
 		why = append(why, c.reason)
 	}
 	if n.Foreign > 0 && len(unknown) > 0 {
-		why = append(why, fmt.Sprintf("%d read with no ack may be Understudy's own record (%s)", n.Foreign, strings.Join(unknown, ", ")))
+		why = append(why, fmt.Sprintf("%d read with no ack may be Understudy's own %s (%s)", n.Foreign, agree(n.Foreign, "record", "records"), strings.Join(unknown, ", ")))
 	}
 	if n.Unread > 0 {
-		why = append(why, fmt.Sprintf("%d of %d acked records were not read back within %v of the end", n.Unread, n.Acked, bound))
+		why = append(why, fmt.Sprintf("%d of %d acked records %s not read back within %v of the end", n.Unread, n.Acked, agree(n.Unread, "was", "were"), bound))
 	}
 	if n.Expired > 0 {
-		why = append(why, fmt.Sprintf("retention deleted %d of %d acked records before the observer read them", n.Expired, n.Acked))
+		why = append(why, fmt.Sprintf("retention deleted %d of %d acked records before the observer read %s", n.Expired, n.Acked, agree(n.Expired, "it", "them")))
 	}
 	// Records past where the observer stopped went unread: a duplicate there goes unseen.
 	// Unread records already say the observer stopped short.
@@ -206,6 +206,14 @@ func newNoLoss(l replay.Ledger, failed, pastEnd int64, bound time.Duration, drai
 		n.Verdict = fmt.Sprintf("✅ No records lost, duplicated or out of order within a partition (%d checked%s).", n.Acked, c.clause)
 	}
 	return n
+}
+
+// agree is the word that goes with a count of n: one for 1, else many.
+func agree(n int64, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }
 
 // drain polls readTo every poll until the observer has read each partition in to up to its

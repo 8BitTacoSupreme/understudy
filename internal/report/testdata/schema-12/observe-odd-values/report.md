@@ -1,6 +1,6 @@
 # Understudy run `r1`
 
-**Status:** complete · **Window:** 40 s · **Isolation:**  · **E2E clock:** 
+**Status:** complete · **Window:** 40 s
 
 | | |
 |---|---|
@@ -44,8 +44,6 @@ Reproduce: `understudy run -c lab/u.yaml --cluster g`. Two runs ran the same tes
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 1 | 9/9 | 1000 | n/a () | 90.0% ± 0.1% | n/a () | 0.500 | n/a () | n/a () | n/a () | n/a () | n/a () |  |
 | 2 | 1/9 | n/a () | n/a () | n/a (fewer than 2 successful scrapes in the window (1)) | n/a () | n/a () | n/a () | n/a () | n/a () | n/a () | n/a () |  |
-
-Request-handler pool used: none.
 
 ## Nodes
 

@@ -283,7 +283,7 @@ func TestKeepUpShadowConditionsNote(t *testing.T) {
 	loop := false
 	r.Config.Source.Conditions = &config.Conditions{Loop: &loop, Events: []config.Event{{At: "8s", Pause: "3s"}}}
 	md := Markdown(r)
-	const note = "On a live tail every condition is a delay, timed from the start of each keep-up step's window: catch-up, broker-loss and no-loss's drain tail without them. A pause holds what arrives during it and sends it at its end; a burst holds what arrives during its compress and sends it within that compress's last into, so nothing after it moves. Jitter delays each record by up to jitterMs before either, and each partition still sends in log order. A held record is held once, whatever the multiple: its copies are made as it is sent. A hold that fills the tail's memory share pauses that partition's fetching, so the rest waits on the source and is caught up under source.quotaPercent."
+	const note = "On a live tail every condition is a delay, timed from the start of each keep-up step's window: catch-up and broker-loss tail without them. A pause holds what arrives during it and sends it at its end; a burst holds what arrives during its compress and sends it within that compress's last into, so nothing after it moves. Jitter delays each record by up to jitterMs before either, and each partition still sends in log order. A held record is held once, whatever the multiple: its copies are made as it is sent. A hold that fills the tail's memory share pauses that partition's fetching, so the rest waits on the source and is caught up under source.quotaPercent."
 	if !strings.Contains(md, "\n\n"+note+"\n\n") {
 		t.Errorf("report.md lacks shadow's note as its own paragraph:\n  %q", note)
 	}
@@ -545,7 +545,6 @@ func TestMarkdownBrokerLossAlone(t *testing.T) {
 			t.Errorf("report.md holds %q %d times, want once:\n%s", want, n, clip(md))
 		}
 	}
-	// no-loss is off, so the note can't say that it runs through the leader imbalance.
 	for _, not := range []string{"## Keep-up", "no-loss runs through that"} {
 		if strings.Contains(md, not) {
 			t.Errorf("report.md of broker-loss alone says %q", not)
@@ -585,7 +584,7 @@ func TestMarkdownBrokerLossAloneUnmeasured(t *testing.T) {
 	r.BrokerLoss = &run.BrokerLoss{Status: "not run", Verdict: "⚠️ Broker loss: not run: the session didn't open."}
 	md := Markdown(r)
 	for _, want := range []string{
-		" · **Window:** not measured · ",
+		" · **Window:** not measured\n",
 		"\n| Window | not measured |\n",
 		"## Broker loss\n\n**" + r.BrokerLoss.Verdict + "**\n",
 		"## Gaps\n\nNo window was measured.\n\n## Notes\n",
@@ -601,17 +600,17 @@ func TestMarkdownBrokerLossAloneUnmeasured(t *testing.T) {
 	}
 }
 
-// The broker-loss note says that no-loss runs through the leader imbalance only when no-loss was on,
-// after a ladder. Without one no-loss ends right after the event, before the leadership is back.
-func TestMarkdownBrokerLossNoLossClause(t *testing.T) {
+// The broker-loss note ends with when the leadership returns. It says nothing of no-loss, with or
+// without a ladder: no-loss ends soon after the last ISR is full, before the leaders move back.
+func TestMarkdownBrokerLossNoteSaysNothingOfNoLoss(t *testing.T) {
+	const end = " (leader.imbalance.check.interval.seconds, 300 s by default).\n"
 	for _, c := range []struct {
 		named  []string
 		ladder bool
-		end    string
 	}{
-		{[]string{"keep-up", "broker-loss", "no-loss"}, true, " (leader.imbalance.check.interval.seconds, 300 s by default), and no-loss runs through that.\n"},
-		{[]string{"keep-up", "broker-loss"}, true, " (leader.imbalance.check.interval.seconds, 300 s by default).\n"},
-		{[]string{"broker-loss", "no-loss"}, false, " (leader.imbalance.check.interval.seconds, 300 s by default).\n"},
+		{[]string{"keep-up", "broker-loss", "no-loss"}, true},
+		{[]string{"keep-up", "broker-loss"}, true},
+		{[]string{"broker-loss", "no-loss"}, false},
 	} {
 		r := keepUpSample()
 		r.Config.WithTests(c.named)
@@ -619,9 +618,152 @@ func TestMarkdownBrokerLossNoLossClause(t *testing.T) {
 			*r.Config.Tests.KeepUp.Enabled, r.KeepUp = false, nil
 		}
 		r.BrokerLoss = brokerLossSample()
-		if md := Markdown(r); !strings.Contains(md, c.end) {
-			t.Errorf("%q named: report.md's broker-loss note doesn't end %q:\n%s", c.named, c.end, clip(md))
+		if md := Markdown(r); !strings.Contains(md, end) {
+			t.Errorf("%q named: report.md's broker-loss note doesn't end %q:\n%s", c.named, end, clip(md))
 		}
+	}
+}
+
+// A run that measured no window describes none: no time in the year 0001, no headline, and no claim
+// that every scrape succeeded. That is a start that failed, in any mode, a ladder that finished no
+// step, and observe mode stopped before two scrapes of its window.
+func TestMarkdownWithoutAWindow(t *testing.T) {
+	refused := keepUpSample() // the ladder was on, and preflight refused the run
+	refused.Status, refused.KeepUp = "failed", nil
+	refused.WindowStart, refused.WindowEnd, refused.E2E = time.Time{}, time.Time{}, run.E2E{}
+	stopped := keepUpSample() // a signal in step 0
+	stopped.Status, stopped.KeepUp.Steps = "aborted", nil
+	stopped.WindowStart, stopped.WindowEnd, stopped.E2E = time.Time{}, time.Time{}, run.E2E{}
+	inWarmup := sample() // observe's window then ends where it would have started
+	inWarmup.Status, inWarmup.WindowEnd = "aborted", inWarmup.WindowStart
+	for i := range inWarmup.Brokers {
+		inWarmup.Brokers[i].Coverage = run.Coverage{}
+	}
+	for _, c := range []struct {
+		name string
+		r    *run.Result
+	}{
+		{"observe, the start failed", fixture(t, "observe failed")},
+		{"a ladder, preflight refused", refused},
+		{"a ladder, stopped in step 0", stopped},
+		{"a ladder, failed before step 0 ended", fixture(t, "mirror failed")},
+		{"observe, stopped in the warmup", inWarmup},
+	} {
+		md := Markdown(c.r)
+		for _, want := range []string{
+			" · **Window:** not measured\n",
+			"\n| Window | not measured |\n",
+			"## Gaps\n\nNo window was measured.\n\n## Notes\n",
+		} {
+			if !strings.Contains(md, want) {
+				t.Errorf("%s: report.md is missing %q:\n%s", c.name, want, clip(md))
+			}
+		}
+		for _, not := range []string{"0001-01-01", "00:00:00Z", "## Headline", "every window scrape succeeded"} {
+			if strings.Contains(md, not) {
+				t.Errorf("%s: report.md says %q", c.name, not)
+			}
+		}
+	}
+
+	// One scrape of the window is no window, and when it failed the gap is still listed.
+	inWarmup.Brokers[1].Coverage = run.Coverage{Attempted: 1, Gaps: []run.Gap{{At: t0, Err: "connection refused"}}}
+	if md := Markdown(inWarmup); !strings.Contains(md, "\n- 21:00:00Z http://b2/metrics: connection refused\n\n## Notes\n") {
+		t.Errorf("report.md without a window doesn't list the failed scrape:\n%s", clip(md))
+	}
+}
+
+// The status line has a label for the isolation and for the clock only when run.json holds a value:
+// preflight can fail before it has either, and a replay that never began has the isolation alone.
+func TestMarkdownStatusLine(t *testing.T) {
+	for _, c := range []struct{ tag, clock, want string }{
+		{"isolated", "single-clock", " · **Isolation:** isolated · **E2E clock:** single-clock"},
+		{"contended", "", " · **Isolation:** contended"},
+		{"", "single-clock", " · **E2E clock:** single-clock"},
+		{"", "", ""},
+	} {
+		r := sample()
+		r.Preflight.Isolation.Tag, r.E2E.Clock.Status = c.tag, c.clock
+		want := "\n**Status:** complete · **Window:** 40 s" + c.want + "\n"
+		if md := Markdown(r); !strings.Contains(md, want) {
+			t.Errorf("isolation %q, clock %q: report.md is missing %q:\n%s", c.tag, c.clock, want, clip(md))
+		}
+	}
+}
+
+// The request-handler pools are those of the measured windows: the run's own or, with a ladder, each
+// step's. When none is known, report.md says nothing of a pool. A broker whose exporter has neither
+// metric still has a pool's name in run.json, the last one looked for: no idle value came from it.
+func TestMarkdownNamesTheRequestHandlerPools(t *testing.T) {
+	const broker, all = "BrokerRequestHandlerAvgIdlePercent", "RequestHandlerAvgIdlePercent"
+	ladder := keepUpSample()
+	ladder.KeepUp.Steps[0].Brokers[0].Window.RequestHandlerPool = broker
+	mixed := keepUpSample()
+	mixed.KeepUp.Steps[0].Brokers[0].Window.RequestHandlerPool = broker
+	mixed.KeepUp.Steps[1].Brokers[0].Window.RequestHandlerPool = all
+	observe := sample()
+	observe.Brokers[0].Window.RequestHandlerPool = all
+	unread := keepUpSample()
+	for _, s := range unread.KeepUp.Steps {
+		s.Brokers[0].Window.RequestHandlerPool, s.Brokers[0].Window.RequestHandlerIdle = all, unknown("not in the first scrape")
+	}
+	oneRead := sample() // its second broker has no idle value
+	oneRead.Brokers[0].Window.RequestHandlerPool, oneRead.Brokers[1].Window.RequestHandlerPool = broker, all
+	for _, c := range []struct {
+		name string
+		r    *run.Result
+		want string // between the Brokers table and the Nodes heading
+	}{
+		{"a ladder", ladder, "\n\nRequest-handler pool used: " + broker + ".\n\n## Nodes\n"},
+		{"a ladder, two pools", mixed, "\n\nRequest-handler pool used: " + broker + ", " + all + ".\n\n## Nodes\n"},
+		{"one window", observe, "\n\nRequest-handler pool used: " + all + ".\n\n## Nodes\n"},
+		{"a ladder, none known", keepUpSample(), " |\n\n## Nodes\n"},
+		{"one window, none known", sample(), " |\n\n## Nodes\n"},
+		{"a ladder, no idle value read", unread, " |\n\n## Nodes\n"},
+		{"one window, one broker's idle value read", oneRead, "\n\nRequest-handler pool used: " + broker + ".\n\n## Nodes\n"},
+	} {
+		if md := Markdown(c.r); !strings.Contains(md, c.want) {
+			t.Errorf("%s: report.md is missing %q:\n%s", c.name, c.want, clip(md))
+		}
+	}
+}
+
+// With a ladder the brokers' and nodes' facts are in its steps. hardware.csv has each endpoint's
+// once, from the first step that could name the broker or the node, and never a node of 0 CPUs.
+func TestHardwareCSVAfterALadder(t *testing.T) {
+	r := keepUpSample()
+	broker := func(ep, id, jvm string) run.EndpointBroker {
+		return run.EndpointBroker{Endpoint: ep, Window: window.Broker{ID: id, JVM: jvm}}
+	}
+	node := func(ep string, w window.Node) run.EndpointNode { return run.EndpointNode{Endpoint: ep, Window: w} }
+	n1 := window.Node{Nodename: "n1", Machine: "s390x", Release: "5.14", OS: "RHEL 9", CPUs: 4, MemTotalBytes: ok(8589934592)}
+	unknownNode := window.Node{MemTotalBytes: unknown("no successful scrape")}
+	r.KeepUp.Steps[0].Brokers = []run.EndpointBroker{broker("http://b1/metrics", "1", "IBM J9 17"), broker("http://b2/metrics", "", "")}
+	r.KeepUp.Steps[1].Brokers = []run.EndpointBroker{broker("http://b1/metrics", "1", "IBM J9 17"), broker("http://b2/metrics", "2", "IBM J9 21")}
+	r.KeepUp.Steps[0].Nodes = []run.EndpointNode{node("http://n1/metrics", n1), node("http://n2/metrics", unknownNode)}
+	r.KeepUp.Steps[1].Nodes = []run.EndpointNode{node("http://n1/metrics", unknownNode), node("http://n2/metrics", unknownNode)}
+	const jmx, exporter = "detected (jmx_exporter jvm_runtime_info)", "detected (node_exporter)"
+	want := [][]string{
+		{"broker:1", "jvm", "IBM J9 17", jmx},
+		{"broker:1", "jmx_endpoint", "http://b1/metrics", "declared"},
+		{"broker:2", "jvm", "IBM J9 21", jmx},
+		{"broker:2", "jmx_endpoint", "http://b2/metrics", "declared"},
+		{"node:n1", "machine", "s390x", exporter},
+		{"node:n1", "kernel", "5.14", exporter},
+		{"node:n1", "os", "RHEL 9", exporter},
+		{"node:n1", "cpus", "4", exporter},
+		{"node:n1", "mem_total_bytes", "8589934592", exporter},
+		{"node:n1", "endpoint", "http://n1/metrics", "declared"},
+		{"node:", "endpoint", "http://n2/metrics", "declared"}, // it never answered
+	}
+	var got [][]string
+	for _, row := range hardware(r)[1:] {
+		if strings.HasPrefix(row[0], "broker:") || strings.HasPrefix(row[0], "node:") {
+			got = append(got, row)
+		}
+	}
+	if !slices.EqualFunc(got, want, slices.Equal[[]string]) {
+		t.Errorf("hardware.csv's broker and node rows = %q\nwant %q", got, want)
 	}
 }
 
@@ -668,7 +810,7 @@ func brokerLossSample() *run.BrokerLoss {
 	}
 }
 
-const brokerLossNote = "Understudy restarted nothing: the operator did, and Understudy watched. It reads cluster metadata every second, uncached, and starts the clock at the first sign of the leave: the broker dropping out of every ISR it replicates, or out of the broker list. Full ISR means every partition of the replayAs topics, not the cluster's other topics; the scraped under-replicated count is beside it. Failed sends count only non-retriable errors: the producer retries the rest without limit, so a broker going away delays sends rather than failing them. Leadership stays off the restarted broker until the cluster's preferred-leader election runs (leader.imbalance.check.interval.seconds, 300 s by default), and no-loss runs through that."
+const brokerLossNote = "Understudy restarted nothing: the operator did, and Understudy watched. It reads cluster metadata every second, uncached, and starts the clock at the first sign of the leave: the broker dropping out of every ISR it replicates, or out of the broker list. Full ISR means every partition of the replayAs topics, not the cluster's other topics; the scraped under-replicated count is beside it. Failed sends count only non-retriable errors: the producer retries the rest without limit, so a broker going away delays sends rather than failing them. Leadership stays off the restarted broker until the cluster's preferred-leader election runs (leader.imbalance.check.interval.seconds, 300 s by default)."
 
 func TestMarkdownBrokerLoss(t *testing.T) {
 	r := keepUpSample()
@@ -1153,8 +1295,8 @@ func TestFailedPreflightStillRenders(t *testing.T) {
 	if !strings.Contains(md, "**Status:** failed") || !strings.Contains(md, "> kafka: cannot describe") {
 		t.Errorf("failed report:\n%s", md)
 	}
-	if !strings.Contains(md, "| E2E latency | n/a") {
-		t.Error("a failed run must not show a latency")
+	if strings.Contains(md, "E2E latency") {
+		t.Error("a run that measured nothing must not show a latency")
 	}
 }
 
@@ -1400,10 +1542,16 @@ func TestMarkdownGroupE2ECell(t *testing.T) {
 	}
 	r := keepUpSample()
 	r.KeepUp.Steps[0].GroupE2E = run.GroupE2E{Members: 1, E2E: d}
+	r.KeepUp.Steps[1].GroupE2E = run.GroupE2E{Members: 1, E2E: d, Missed: 12, CapReached: true}
 	r.Consumer = &run.ConsumerInfo{Group: "understudy-r1", Members: 1, CommitIntervalMs: 5000, MaxHeld: 1_000_000}
 	const note = "Group E2E is Understudy's own consumer group's end-to-end latency, timed as the observer's is: each member takes a record's read time when its fetch is buffered, against the same send times, on the same clock, over the same window. With one member the group fetches as the observer does, so the two should agree; with more, each member has its own fetch per broker. Missed counts records acked during the step that the group had not fetched by the step's end. Cap reached: 1,000,000 records were already waiting for the group, so later ones weren't timed and count as missed. Reported, never judged."
 	if md := Markdown(r); !strings.Contains(md, "\n\n"+note+"\n") {
 		t.Errorf("report.md lacks the group note as its own paragraph")
+	}
+	// No step reached the cap: max_held alone doesn't say that one did, though the group missed some.
+	r.KeepUp.Steps[1].GroupE2E.CapReached = false
+	if md := Markdown(r); !strings.Contains(md, "had not fetched by the step's end. Reported, never judged.\n") || strings.Contains(md, "Cap reached") {
+		t.Errorf("report.md of a run that never reached the cap speaks of it:\n%s", clip(md))
 	}
 }
 
@@ -1418,8 +1566,9 @@ func conditionsSample(loop bool) *run.Result {
 	return r
 }
 
-// conditionsNote is the keep-up section's note on conditions; its last sentence is C-F14's.
-const conditionsNote = "Conditions shape keep-up's steps only, timed from the start of each step's window: catch-up, broker-loss and no-loss's drain replay without them. A pause holds the records due during it and sends them at its end, in each partition's order; a burst sends compress of the step's traffic within into and brings the rest forward. Jitter delays each record by up to jitterMs before either, and since a partition never sends a record before the one ahead of it, jitter wider than a partition's gap between records clumps them. Send delay is measured against the shaped schedule. Time to ack and E2E start when a record is handed to Understudy's producer, so a pause's hold is in neither; a flush that fills the producer's buffer (50,000 records or 32 MB) shows as send delay and in the kept schedule, and what waits in the buffer is in time to ack and E2E too. Steps are judged as usual." +
+// conditionsNote is the keep-up section's note on conditions; its last sentence is C-F14's. It names
+// the phases that replay, so not no-loss, which sends nothing.
+const conditionsNote = "Conditions shape keep-up's steps only, timed from the start of each step's window: catch-up and broker-loss replay without them. A pause holds the records due during it and sends them at its end, in each partition's order; a burst sends compress of the step's traffic within into and brings the rest forward. Jitter delays each record by up to jitterMs before either, and since a partition never sends a record before the one ahead of it, jitter wider than a partition's gap between records clumps them. Send delay is measured against the shaped schedule. Time to ack and E2E start when a record is handed to Understudy's producer, so a pause's hold is in neither; a flush that fills the producer's buffer (50,000 records or 32 MB) shows as send delay and in the kept schedule, and what waits in the buffer is in time to ack and E2E too. Steps are judged as usual." +
 	" A record gets the same jitter in every looped step; with loop: false, each window's draws continue from its warmup's passes, so a record's jitter can differ between steps."
 
 // R16: right after the "Replayed …" line, one sentence names the conditions, the seed with the
@@ -1649,7 +1798,7 @@ func TestMarkdownStatesTheRunsOwnNumbers(t *testing.T) {
 
 	d := consume.Latency{OK: true, N: 3990, P50: 5.1, P90: 6.2, P95: 6.9, P99: 7.6, P999: 10.2, Max: 12.4}
 	r = keepUpSample()
-	r.KeepUp.Steps[0].GroupE2E = run.GroupE2E{Members: 1, E2E: d}
+	r.KeepUp.Steps[0].GroupE2E = run.GroupE2E{Members: 1, E2E: d, CapReached: true}
 	r.Consumer = &run.ConsumerInfo{Group: "understudy-r1", Members: 1, CommitIntervalMs: 5000, MaxHeld: 250000}
 	has("cap", r, "Cap reached: 250,000 records were already waiting for the group, so later ones weren't timed and count as missed.")
 	r.Consumer.MaxHeld = 0

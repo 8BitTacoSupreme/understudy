@@ -1,6 +1,6 @@
 # Understudy run `r1`
 
-**Status:** aborted · **Window:** 40 s · **Isolation:**  · **E2E clock:** 
+**Status:** aborted · **Window:** 40 s
 
 > signal during no-loss
 
@@ -47,8 +47,6 @@ The source topics are on the target cluster, so reading them added outbound load
 | 0 (1x) | 1 | 5/5 | n/a () | n/a () | 95.0% | n/a () | 0.400 | n/a () | 0 | 0 | n/a () | n/a () |  |
 | 1 (2x) | 1 | 4/5 | n/a () | n/a () | 10.0% | n/a () | 9.000 | n/a () | 0 | 0 | n/a () | n/a () |  |
 
-Request-handler pool used: none.
-
 ## Nodes
 
 | Step | Node | Scrapes ok | Machine | CPUs | Memory | CPU busy | Steal | iowait | Kernel | OS |
@@ -66,6 +64,7 @@ Request-handler pool used: none.
 | cluster | placement.observer | isolated | declared |
 | cluster | placement.generator | observer-host | declared |
 | cluster | isolation | :  | assessed (ADR-0002) |
+| broker:1 | jmx_endpoint | http://b1/metrics | declared |
 
 ## Tunings
 

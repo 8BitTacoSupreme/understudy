@@ -395,7 +395,11 @@ func slug(name string) string {
 
 // 6.2 D2: testdata/schema-12 holds each fixture as 6.1's build (main 7588c38, schema 12)
 // wrote it. This build must rebuild them byte for byte, so these bytes are never regenerated
-// by a later build.
+// by a later build. One exception: report.md and hardware.csv said things that were false (a pool
+// "none", a window nobody measured, no broker rows after a ladder) or empty (a label with no
+// value), and were written again once, with the corrected texts, by "understudy report". No release
+// has written schema 12 or 13, so no user's folder differs from these. Every run.json and every
+// other CSV is still 6.1's.
 func TestRebuildsSchema12FoldersByteForByte(t *testing.T) {
 	var want []string
 	for _, fx := range goldenFixtures() {

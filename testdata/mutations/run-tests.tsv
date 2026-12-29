@@ -125,13 +125,16 @@ internal/run/replaymode.go	e.check("baseline", "fail", "%v", err)\n\t\t\treturn 
 # Task 7: the report and the rerun.
 internal/report/markdown.go	r.Config.Tests.Names()...	nil...	./internal/report/	unit	-run ^TestMarkdownReproducesTheTestsThatWereOn$
 internal/report/markdown.go	headline(p, r)\n\t\t}\n\t\tbrokerLossMarkdown(p, r)	headline(p, r)\n\t\t}	./internal/report/	unit	-run ^TestMarkdownBrokerLossAlone$
-internal/report/markdown.go	on != nil && !*on || r.KeepUp == nil {	on != nil && !*on && false {	./internal/report/	unit	-run ^TestMarkdownBrokerLossAlone$
-internal/report/markdown.go	on != nil && !*on || r.KeepUp == nil {	on == nil || r.KeepUp == nil {	./internal/report/	unit	-run ^TestMarkdownBrokerLoss$
+internal/report/markdown.go	300 s by default)."	300 s by default), and no-loss runs through that."	./internal/report/	unit	-run ^TestMarkdownBrokerLossAlone$
 internal/rerun/rerun.go	if cd := r.Config.KeepUpConditions(); r.Config.KeepUpOn() && cd	if cd := r.Config.KeepUpConditions(); cd	./internal/rerun/	unit	-run ^TestPrepareAcceptsAbortedAndFailedRuns$
-# A broker-loss alone with no measured minute has no window to describe; a run with keep-up on, and a measured one, keep theirs.
-internal/report/markdown.go	!r.Config.KeepUpOn() && r.WindowEnd.IsZero()	!r.Config.KeepUpOn() && r.WindowEnd.IsZero() && false	./internal/report/	unit	-run ^TestMarkdownBrokerLossAloneUnmeasured$
-internal/report/markdown.go	!r.Config.KeepUpOn() && r.WindowEnd.IsZero()	!r.Config.KeepUpOn()	./internal/report/	unit	-run ^TestMarkdownBrokerLossAlone$
-internal/report/markdown.go	!r.Config.KeepUpOn() && r.WindowEnd.IsZero()	r.WindowEnd.IsZero()	./internal/report/	unit	-run ^TestRebuildsSchema12FoldersByteForByte$
+# A run with no measured window has none to describe, whatever its mode: a zero window, one that ends where it starts, or a ladder with no finished step. A measured one keeps its own.
+internal/report/markdown.go	!r.WindowEnd.After(r.WindowStart) ||	false ||	./internal/report/	unit	-run ^TestMarkdownBrokerLossAloneUnmeasured$
+internal/report/markdown.go	!r.WindowEnd.After(r.WindowStart) ||	!r.Config.KeepUpOn() ||	./internal/report/	unit	-run ^TestMarkdownBrokerLossAlone$
+internal/report/markdown.go	!r.WindowEnd.After(r.WindowStart) ||	r.WindowEnd.IsZero() ||	./internal/report/	unit	-run ^TestMarkdownWithoutAWindow$
+internal/report/markdown.go	!r.WindowEnd.After(r.WindowStart) ||	!r.Config.KeepUpOn() && !r.WindowEnd.After(r.WindowStart) ||	./internal/report/	unit	-run ^TestMarkdownWithoutAWindow$
+internal/report/markdown.go	 || r.KeepUp != nil && len(r.KeepUp.Steps) == 0	 || false	./internal/report/	unit	-run ^TestMarkdownWithoutAWindow$
+internal/report/markdown.go	 || r.KeepUp != nil && len(r.KeepUp.Steps) == 0	 || r.KeepUp != nil	./internal/report/	unit	-run ^TestRebuildsSchema12FoldersByteForByte$
+internal/report/markdown.go	case len(gaps) > 0:	case len(gaps) > 0 && !unmeasured:	./internal/report/	unit	-run ^TestMarkdownWithoutAWindow$
 internal/report/markdown.go	if !unmeasured {	if true {	./internal/report/	unit	-run ^TestMarkdownBrokerLossAloneUnmeasured$
 internal/report/markdown.go	win = length\n	_ = length\n	./internal/report/	unit	-run ^TestMarkdownBrokerLossAloneUnmeasured$
 # Task 8: the command.
@@ -223,9 +226,7 @@ cmd/understudy/main.go	 && *ts.BrokerLoss.Enabled && !*ts.CatchUp.Enabled	 && !*
 cmd/understudy/main.go	name broker-loss too, or, with no test named, enable it in the file	name it (understudy run broker-loss --confirm broker-loss), or enable it in the file	./cmd/understudy/	unit	-run ^TestRunRefusesConfirmWithoutBrokerLoss$
 internal/config/config.go	name keep-up too, or, with no test named, set enabled: true	name keep-up too, or set enabled: true	./internal/config/	unit	-run ^TestUnsupportedSelections$
 cmd/understudy/main.go	if !checkConfirm("run", confirmTest, stderr) {\n\t\treturn 2\n\t}\n\tcfg := readConfig(path, cluster, stderr)\n\tif cfg == nil {\n\t\treturn 1\n\t}	cfg := readConfig(path, cluster, stderr)\n\tif cfg == nil {\n\t\treturn 1\n\t}\n\tif !checkConfirm("run", confirmTest, stderr) {\n\t\treturn 2\n\t}	./cmd/understudy/	unit	-run ^TestRunChecksConfirmBeforeItReadsTheFile$
-# Fix wave: the report's no-loss clause follows no-loss's own flag, an unmeasured run says so under Gaps, only broker-loss alone does, and with no broker gone nobody is said to have restarted one.
-internal/report/markdown.go	on != nil && !*on || r.KeepUp == nil {	on != nil || r.KeepUp == nil {	./internal/report/	unit	-run ^TestMarkdownBrokerLossNoLossClause$
-internal/report/markdown.go	if on := r.Config.Tests.NoLoss.Enabled; on	if on := r.Config.Tests.KeepUp.Enabled; on	./internal/report/	unit	-run ^TestMarkdownBrokerLossNoLossClause$
+# Fix wave: an unmeasured run says so under Gaps, and with no broker gone nobody is said to have restarted one.
 internal/report/markdown.go	case unmeasured:	case false:	./internal/report/	unit	-run ^TestMarkdownBrokerLossAloneUnmeasured$
 internal/report/markdown.go	case unmeasured:	case r.WindowEnd.IsZero():	./internal/report/	unit	-run ^TestRebuildsSchema12FoldersByteForByte$
 internal/report/markdown.go	if bl.LeftBroker == nil {	if false {	./internal/report/	unit	-run ^TestMarkdownBrokerLoss$
@@ -302,9 +303,8 @@ cmd/understudy/main.go	 || r.NoLoss != nil && r.NoLoss.Status != "pass"):	 || r.
 cmd/understudy/main.go	r.NoLoss.Status != "pass"):	r.NoLoss.Status == "fail"):	./cmd/understudy/	unit	-run ^TestRunExitCodes$
 cmd/understudy/main.go	r.NoLoss.Status != "pass"):	r.NoLoss.Status != ""):	./cmd/understudy/	unit	-run ^TestRunExitCodes$
 # report.md of the pair: no-loss's line is at the top, the note says nothing of no-loss, the Reproduce line names both, and run.json holds all of it.
-internal/report/markdown.go	on != nil && !*on || r.KeepUp == nil {	on != nil && !*on {	./internal/report/	unit	-run ^TestMarkdownBrokerLossNoLossClause$
-internal/report/markdown.go	on != nil && !*on || r.KeepUp == nil {	on != nil && !*on && false || r.KeepUp == nil {	./internal/report/	unit	-run ^TestMarkdownBrokerLossNoLossClause$
-internal/report/markdown.go	on != nil && !*on || r.KeepUp == nil {	on != nil && !*on {	./internal/report/	unit	-run ^TestMarkdownBrokerLossAndNoLoss$
+internal/report/markdown.go	300 s by default)."	300 s by default), and no-loss runs through that."	./internal/report/	unit	-run ^TestMarkdownBrokerLossNoteSaysNothingOfNoLoss$
+internal/report/markdown.go	300 s by default)."	300 s by default), and no-loss runs through that."	./internal/report/	unit	-run ^TestMarkdownBrokerLossAndNoLoss$
 internal/run/result.go	v = append(v, r.NoLoss.Verdict)	// no-loss verdict not listed	./internal/report/	unit	-run ^TestMarkdownBrokerLossAndNoLoss$
 internal/report/markdown.go	r.Config.Tests.Names()...	nil...	./internal/report/	unit	-run ^TestMarkdownBrokerLossAndNoLoss$
 internal/run/result.go	`json:"no_loss,omitempty"`	`json:"-"`	./internal/report/	unit	-run ^TestRebuildIsByteForByte$/^mirror,_broker-loss_and_no-loss$
@@ -339,6 +339,35 @@ internal/run/brokerloss.go	NoLadder: !e.cfg.KeepUpOn()	NoLadder: false	./interna
 internal/run/brokerloss.go	NoLadder: !e.cfg.KeepUpOn()	NoLadder: true	./internal/run/	unit	-run ^TestPreflightRefusesOneBrokerWithoutALadder$
 internal/run/brokerloss.go	NoLoss: *e.cfg.Tests.NoLoss.Enabled	NoLoss: false	./internal/run/	unit	-run ^TestPreflightRefusesOneBrokerWithoutALadder$
 internal/run/brokerloss.go	NoLoss: *e.cfg.Tests.NoLoss.Enabled	NoLoss: true	./internal/run/	unit	-run ^TestPreflightRefusesOneBrokerWithoutALadder$
+# The status line has a label for the isolation and the clock when run.json holds a value, and only then.
+internal/report/markdown.go	tag != "" {	true {	./internal/report/	unit	-run ^TestMarkdownStatusLine$
+internal/report/markdown.go	tag != "" {	tag != "" && false {	./internal/report/	unit	-run ^TestMarkdownStatusLine$
+internal/report/markdown.go	clock != "" {	true {	./internal/report/	unit	-run ^TestMarkdownStatusLine$
+internal/report/markdown.go	clock != "" {	clock != "" && false {	./internal/report/	unit	-run ^TestMarkdownStatusLine$
+# A pool that no idle value came from isn't named.
+internal/report/markdown.go	b.Window.RequestHandlerIdle.OK && n != ""	n != ""	./internal/report/	unit	-run ^TestMarkdownNamesTheRequestHandlerPools$
+# What the report says of a ladder: the pools and the hardware of its steps, the cap only when a step reached it, and the phases that replay.
+internal/report/markdown.go	if pools := poolNames(r); pools != "" {	if pools := poolNames(r); true {	./internal/report/	unit	-run ^TestMarkdownNamesTheRequestHandlerPools$
+internal/report/markdown.go	brokers, _ := measuredEndpoints(r)	brokers := r.Brokers	./internal/report/	unit	-run ^TestMarkdownNamesTheRequestHandlerPools$
+internal/report/report.go	brokers, nodes = slices.Clone(r.Brokers), slices.Clone(r.Nodes)	brokers, nodes = slices.Clone(r.Brokers[:0]), slices.Clone(r.Nodes[:0])	./internal/report/	unit	-run ^TestMarkdownNamesTheRequestHandlerPools$
+internal/report/report.go	brokers, nodes = append(brokers, s.Brokers...), append(nodes, s.Nodes...)	brokers = append(brokers, s.Brokers...)	./internal/report/	unit	-run ^TestHardwareCSVAfterALadder$
+internal/report/report.go	brokers, nodes = append(brokers, s.Brokers...), append(nodes, s.Nodes...)	nodes = append(nodes, s.Nodes...)	./internal/report/	unit	-run ^TestHardwareCSVAfterALadder$
+internal/report/report.go	if !seen {	if !seen || true {	./internal/report/	unit	-run ^TestHardwareCSVAfterALadder$
+internal/report/report.go	name == "" {	name == "" && false {	./internal/report/	unit	-run ^TestHardwareCSVAfterALadder$
+internal/report/report.go	name == "" {	name == "" || true {	./internal/report/	unit	-run ^TestHardwareCSVAfterALadder$
+internal/report/report.go	if w.CPUs > 0 {	if true {	./internal/report/	unit	-run ^TestHardwareCSVAfterALadder$
+internal/report/markdown.go	return s.GroupE2E.CapReached })	return s.GroupE2E.CapReached || true })	./internal/report/	unit	-run ^TestMarkdownGroupE2ECell$
+internal/report/markdown.go	return s.GroupE2E.CapReached })	return false })	./internal/report/	unit	-run ^TestMarkdownGroupE2ECell$
+internal/report/markdown.go	window: catch-up and broker-loss replay	window: catch-up, broker-loss and no-loss's drain replay	./internal/report/	unit	-run ^TestKeepUpConditionsTable$
+internal/report/markdown.go	window: catch-up and broker-loss tail	window: catch-up, broker-loss and no-loss's drain tail	./internal/report/	unit	-run ^TestKeepUpShadowConditionsNote$
+# No-loss's line agrees with a count of 1, and with more.
+internal/run/noloss.go	agree(failed, "send", "sends")	"sends"	./internal/run/	unit	-run ^TestJudgeNoLoss$
+internal/run/noloss.go	agree(n.Foreign, "record", "records")	"record"	./internal/run/	unit	-run ^TestJudgeNoLoss$
+internal/run/noloss.go	agree(n.Unread, "was", "were")	"were"	./internal/run/	unit	-run ^TestJudgeNoLoss$
+internal/run/noloss.go	agree(n.Expired, "it", "them")	"them"	./internal/run/	unit	-run ^TestJudgeNoLoss$
+internal/run/noloss.go	if n == 1 {	if true {	./internal/run/	unit	-run ^TestJudgeNoLoss$
+# The example's window is as long as its step, and no longer.
+examples/understudy.yaml	to:   "2026-10-31T21:20:00Z"	to:   "2026-10-31T21:20:01Z"	./internal/run/	unit	-run ^TestExampleWindowFitsItsStep$
 # Live, on the 3-broker lab: the pair through a restart, its control, and its refusal on an exporter without a judged metric.
 internal/run/replaymode.go	if m.noLoss() {	if m.noLoss() && ladder {	./internal/run/	integration	-run ^TestLab3BrokerLossAndNoLoss$
 internal/run/replaymode.go	countNoLoss(e, ctx, s, noLossCovers(r))	countNoLoss(e, ctx, s, noLossCover{})	./internal/run/	integration	-run ^TestLab3BrokerLossAndNoLoss$

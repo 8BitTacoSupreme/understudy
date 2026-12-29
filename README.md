@@ -111,7 +111,7 @@ chmod +x understudy-linux-s390x && mv understudy-linux-s390x /usr/local/bin/unde
 #    (v0.5.0 doesn't have init yet: until the next release, build it from source with make build, which writes bin/understudy, or start from a file in lab/)
 understudy init
 
-# 3. Check everything before you start (connectivity, ACLs, disk, safety)
+# 3. Check the setup before you start (connections, topics, metrics, window, quotas, safety)
 understudy preflight
 
 # 4. Run the tests (it prints progress lines; the live-view TUI isn't built yet)
@@ -176,7 +176,7 @@ Before you start `init`, have the paths of your CA and client certificate files 
 | --- | --- |
 | `understudy init` | Asks about your cluster, topics and endpoints, finds the topics' busiest 20 minutes, and writes a commented `understudy.yaml` for `mirror` mode on one cluster. Exits 1 if it writes no file, or while something it found is left to do before a run can pass (read-only) |
 | `understudy validate` | Checks the config file without connecting: prints its test hash and lists anything it asks for that this build can't run |
-| `understudy preflight` | Checks connectivity, ACLs, disk, retention, quotas and safety; warns when a broker client quota applies to Understudy's producer or observer, since it would cap a step's rate by policy (read-only) |
+| `understudy preflight` | Checks the connections, topics, broker and node metrics, clock, window, retention for catch-up's backlog, client quotas and safety (the approved cluster ID, and whether the cluster is production). It doesn't check ACLs or disk space. Warns when a broker client quota applies to Understudy's producer or observer, since it would cap a step's rate by policy (read-only) |
 | `understudy run [test…]` | Runs the tests the file enables (broker-loss is off unless the file turns it on), or only the ones named: `keep-up`, `catch-up`, `no-loss`, `broker-loss`. Catch-up and no-loss bring keep-up with them, except no-loss named with broker-loss in mirror mode |
 | `understudy rerun results/<run>/` | Repeats a past run exactly, here or against another cluster |
 | `understudy report <dir>` | Rebuilds the report from a results folder |

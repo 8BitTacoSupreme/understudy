@@ -1,6 +1,6 @@
 # Understudy run `r1`
 
-**Status:** complete · **Window:** 40 s · **Isolation:**  · **E2E clock:** 
+**Status:** complete · **Window:** 40 s
 
 **Understudy's consumer group:** understudy-r1, 1 member, commits every 5000 ms
 
@@ -85,7 +85,7 @@ Understudy's consumer group drops what it reads, so the drain time is how fast t
 | Other brokers left | 1, 3 |
 | Host | 2.0 / 4.0 |
 
-Understudy restarted nothing: the operator did, and Understudy watched. It reads cluster metadata every second, uncached, and starts the clock at the first sign of the leave: the broker dropping out of every ISR it replicates, or out of the broker list. Full ISR means every partition of the replayAs topics, not the cluster's other topics; the scraped under-replicated count is beside it. Failed sends count only non-retriable errors: the producer retries the rest without limit, so a broker going away delays sends rather than failing them. Leadership stays off the restarted broker until the cluster's preferred-leader election runs (leader.imbalance.check.interval.seconds, 300 s by default), and no-loss runs through that.
+Understudy restarted nothing: the operator did, and Understudy watched. It reads cluster metadata every second, uncached, and starts the clock at the first sign of the leave: the broker dropping out of every ISR it replicates, or out of the broker list. Full ISR means every partition of the replayAs topics, not the cluster's other topics; the scraped under-replicated count is beside it. Failed sends count only non-retriable errors: the producer retries the rest without limit, so a broker going away delays sends rather than failing them. Leadership stays off the restarted broker until the cluster's preferred-leader election runs (leader.imbalance.check.interval.seconds, 300 s by default).
 
 ## Preflight
 
@@ -98,8 +98,6 @@ Understudy restarted nothing: the operator did, and Understudy watched. It reads
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 0 (1x) | 1 | 5/5 | n/a () | n/a () | 95.0% | n/a () | 0.400 | n/a () | 0 | 0 | n/a () | n/a () |  |
 | 1 (2x) | 1 | 4/5 | n/a () | n/a () | 10.0% | n/a () | 9.000 | n/a () | 0 | 0 | n/a () | n/a () |  |
-
-Request-handler pool used: none.
 
 ## Nodes
 
@@ -118,6 +116,7 @@ Request-handler pool used: none.
 | cluster | placement.observer | isolated | declared |
 | cluster | placement.generator | observer-host | declared |
 | cluster | isolation | :  | assessed (ADR-0002) |
+| broker:1 | jmx_endpoint | http://b1/metrics | declared |
 
 ## Tunings
 
