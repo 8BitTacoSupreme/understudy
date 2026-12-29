@@ -91,8 +91,8 @@ func writePage(p string, r *run.Result, files map[string][]byte) (err error) {
 }
 
 // replaceFile is os.WriteFile by way of a file beside p, which then takes p's place: p is whole, or as it
-// was. A browser shows half a page as if it were all of it. As with os.WriteFile, a file that is there
-// keeps its mode.
+// was. A browser shows half a page as if it were all of it. A file that is there keeps its mode, as far as
+// the umask lets it, and a link there becomes a file.
 func replaceFile(p string, b []byte, mode os.FileMode) error {
 	if st, err := os.Stat(p); err == nil {
 		mode = st.Mode().Perm()

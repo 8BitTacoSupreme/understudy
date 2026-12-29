@@ -108,7 +108,8 @@ sha256sum -c --ignore-missing SHA256SUMS   # macOS: shasum -a 256 -c --ignore-mi
 chmod +x understudy-linux-s390x && mv understudy-linux-s390x /usr/local/bin/understudy
 
 # 2. Answer the wizard's questions: it finds your topics and their peak, and writes understudy.yaml
-#    (v0.5.0 doesn't have init yet: until the next release, build it from source with make build, which writes bin/understudy, or start from a file in lab/)
+#    (v0.5.0 has neither init nor the HTML report yet: until the next release, build it from source with make build, which writes bin/understudy.
+#    With v0.5.0 you can start from a file in lab/ instead: read such a run in the report.md of its results folder, not as in step 5)
 understudy init
 
 # 3. Check the setup before you start (connections, topics, metrics, window, quotas, safety)

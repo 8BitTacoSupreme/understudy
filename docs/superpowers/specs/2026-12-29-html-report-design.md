@@ -70,13 +70,13 @@ Smaller choices, tried on one Mac:
 - **An old folder of schema 12 or 13 gets a `report.html`: state `written`.** Its other files stay `same`, as far as they are today, but for the `report.md` of a run with an empty keep-up verdict (anti-goals), which says `updated`. Schemas 1 to 11 are still refused and get no page.
 - **Byte for byte** covers the page too, for the build that wrote it, on any machine and in any time zone. So the page holds no "made at" time and no version but the run's own. A later build may draw it differently and then says `updated`.
 - **`rerun`** needs only `run.json`, as today, and takes `output` from the current config file (`rerun.go:153`).
-- **`report.md`'s last line** names the files (`markdown.go:275`). With no recorded list, so for every run before this slice, it stays as it is: seven names. With a list it reads `Files the run wrote: run.json, report.md, report.html.`, from that list.
+- **`report.md`'s last line** names the files (`markdown.go:265`). With no recorded list, so for every run before this slice, it stays as it is: seven names. With a list it reads `Files the run wrote: run.json, report.md, report.html.`, from that list.
 
 ### D3. Where the page's facts come from
 
 - `internal/report` gets one function per table: about the run, headline, keep-up steps, conditions, catch-up, broker-loss timeline and measures, observed groups, preflight, brokers, nodes, hardware, tunings, gaps. Each returns plain, unescaped text. A distribution comes as separate values, and `report.md` joins them with ` / `. The prose that both files use becomes shared text as well.
 - **Facts only the page has** come from `run.json`: start and end, tests that were off, the recorded window, records per second per step, D5's limits, no-loss's counts, and the charts.
-- **The fixed limits are the exception.** Request handlers at least 20% idle, 99% of records acknowledged, no under-replicated partition, ISR shrink or produce error: these are fixed in `internal/run/keepup.go` (from `:113`), not in `run.json`. The page takes them from there: `internal/run/limits.go` returns them, because the constants aren't exported. **Call:** the constants haven't changed since keep-up was written (0b647af), so they hold for every folder this build can read. A test pins the values and says that a change needs a new schema version. Cost: whoever changes one later has that extra step.
+- **The fixed limits are the exception.** Request handlers at least 20% idle, 99% of records acknowledged, no under-replicated partition, ISR shrink or produce error: these are fixed in `internal/run/keepup.go` (from `:113`), not in `run.json`. The page takes them from there: `internal/run/limits.go` returns those that are a number, because the constants aren't exported. The three that are "none at all" have no number to return. **Call:** the constants haven't changed since keep-up was written (0b647af), so they hold for every folder this build can read. A test pins the values and says that a change needs a new schema version. Cost: whoever changes one later has that extra step.
 - **No window was measured** when a ladder has no finished step, when `window_end` is zero, or when the window ends where it starts. One function, `unmeasured`, says so for both files. Then no file says that every read succeeded.
 - Counts that only the page shows are written with `run.Thousands`. Shared text stays as `report.md` has it. D5's table is the exception: its counts have no separators, like the cells of `report.md` beside them.
 
@@ -265,6 +265,8 @@ Times, counts and rates above are examples.
 - A password written into a metrics URL shows in the page, as in `report.md` and `run.json` today. The page is the file most likely to be mailed on.
 - A folder that an earlier build made with a `formats` list gets a changed last line in `report.md`. None of the 85 folders at hand has one.
 - A cluster with 30 brokers and 6 steps gives tables of 180 rows.
+- The downloads don't work in a copy that a browser saved as `.mhtml`: nothing happens on a click. They work in `report.html` itself.
+- When all of a run's records lie in seconds that are left out, as with a few records minutes apart, the rates' panel says that nothing was measured. And when a step sends nothing at its start or its end, that part of its line is missing and isn't a 0: from the time series alone it can't be told from a sending that started late or stopped early.
 - Not tried: Safari itself, Windows, Edge, phones, and printing outside Chrome, where folded parts may stay closed.
 
 ## Tests
