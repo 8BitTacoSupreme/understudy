@@ -359,6 +359,8 @@ internal/run/noloss.go	agree(n.Foreign, "record", "records")	"record"	./internal
 internal/run/noloss.go	agree(n.Unread, "was", "were")	"were"	./internal/run/	unit	-run ^TestJudgeNoLoss$
 internal/run/noloss.go	agree(n.Expired, "it", "them")	"them"	./internal/run/	unit	-run ^TestJudgeNoLoss$
 internal/run/noloss.go	if n == 1 {	if true {	./internal/run/	unit	-run ^TestJudgeNoLoss$
+# The example's window is as long as its step, and no longer.
+examples/understudy.yaml	to:   "2026-10-31T21:20:00Z"	to:   "2026-10-31T21:20:01Z"	./internal/run/	unit	-run ^TestExampleWindowFitsItsStep$
 # Live, on the 3-broker lab: the pair through a restart, its control, and its refusal on an exporter without a judged metric.
 internal/run/replaymode.go	if m.noLoss() {	if m.noLoss() && ladder {	./internal/run/	integration	-run ^TestLab3BrokerLossAndNoLoss$
 internal/run/replaymode.go	countNoLoss(e, ctx, s, noLossCovers(r))	countNoLoss(e, ctx, s, noLossCover{})	./internal/run/	integration	-run ^TestLab3BrokerLossAndNoLoss$

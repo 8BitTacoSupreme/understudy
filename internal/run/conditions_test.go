@@ -342,6 +342,21 @@ func TestSessionWindowAlwaysLoops(t *testing.T) {
 	}
 }
 
+// The example's window passes preflight's "window length" check at the example's own step and lowest
+// multiple. Load can't say so: it takes a longer window.
+func TestExampleWindowFitsItsStep(t *testing.T) {
+	cfg, err := config.Load("../../examples/understudy.yaml", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	from, _ := time.Parse(time.RFC3339Nano, cfg.Source.Window.From) // Load checked both
+	to, _ := time.Parse(time.RFC3339Nano, cfg.Source.Window.To)
+	step := (&engine{cfg: cfg}).timing().Step
+	if err := sessionWindow(from, to).CheckSameTraffic(step, slices.Min(cfg.Tests.KeepUp.Multiples)); err != nil {
+		t.Errorf("examples/understudy.yaml: preflight refuses source.window: %v", err)
+	}
+}
+
 func TestConditionParts(t *testing.T) {
 	seed := uint64(99)
 	for _, c := range []struct {
