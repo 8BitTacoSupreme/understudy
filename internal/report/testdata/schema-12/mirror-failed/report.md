@@ -22,8 +22,6 @@ Reproduce: `understudy run -c lab/u.yaml --cluster g`. Two runs ran the same tes
 
 ## Keep-up
 
-****
-
 Replayed 2000 records from users (cluster g) into users.replay, in steps of 5 s warmup + 20 s window.
 The replay reader opened 0 broker connections on cluster g (one client per step; steps.csv has each step's count).
 

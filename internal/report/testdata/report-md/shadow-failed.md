@@ -22,8 +22,6 @@ Reproduce: `understudy run -c lab/u.yaml --cluster g`. Two runs ran the same tes
 
 ## Keep-up
 
-****
-
 Tailed understudy.m1.datagen (cluster lab) into understudy-it-dst, in steps of 5 s warmup + 20 s window; the source topics received 812 records/s when preflight sampled them.
 The replay reader opened 0 broker connections on cluster lab (one client per step; steps.csv has each step's count).
 

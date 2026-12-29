@@ -37,7 +37,9 @@ func goldenOut(t *testing.T, name string, b []byte) {
 }
 
 // testdata/report-md holds every fixture's report.md as main 9916e13 wrote it, the last build whose
-// markdown.go formatted its cells in place: moving them into shared functions moves no byte.
+// markdown.go formatted its cells in place: moving them into shared functions moves no byte. Only
+// "mirror failed" and "shadow failed" were written again, without the bare "****" of a keep-up that
+// has no verdict.
 func TestMarkdownKeepsItsBytes(t *testing.T) {
 	dir := filepath.Join("testdata", "report-md")
 	var names []string
@@ -69,6 +71,33 @@ func TestMarkdownKeepsItsBytes(t *testing.T) {
 		if !slices.Contains(names, e.Name()) {
 			t.Errorf("%s holds %s, which no fixture is named after", dir, e.Name())
 		}
+	}
+}
+
+// A keep-up that failed before its verdict has none to print: no empty bold line, which Markdown
+// shows as four asterisks.
+func TestMarkdownWithoutAKeepUpVerdict(t *testing.T) {
+	want := map[string]string{"mirror failed": "Replayed ", "shadow failed": "Tailed "}
+	found := 0
+	for _, fx := range goldenFixtures() {
+		lead, ok := want[fx.name]
+		if !ok {
+			continue
+		}
+		found++
+		if fx.r.KeepUp == nil || fx.r.KeepUp.Verdict != "" {
+			t.Fatalf("%s: the fixture has to have a keep-up without a verdict", fx.name)
+		}
+		md := Markdown(fx.r)
+		if slices.Contains(strings.Split(md, "\n"), "****") {
+			t.Errorf("%s: report.md has a line that is ****", fx.name)
+		}
+		if head := "\n## Keep-up\n\n" + lead; !strings.Contains(md, head) {
+			t.Errorf("%s: report.md lacks %q", fx.name, head)
+		}
+	}
+	if found != len(want) {
+		t.Fatalf("found %d of the %d fixtures", found, len(want))
 	}
 }
 

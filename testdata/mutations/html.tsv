@@ -20,5 +20,7 @@ internal/report/markdown.go	valueOf("E2E clock", "Cross-check	valueOf("Cross-che
 internal/report/markdown.go	if step == "" {	if false {	./internal/report/	unit	-run ^TestSharedCellsArePlain$
 internal/report/markdown.go	pct(w.CPUIOWait), w.Release, w.OS})	pct(w.CPUIOWait), w.OS})	./internal/report/	unit	-run ^TestSharedCellsArePlain$
 internal/report/markdown.go	defaults included, is in %s."	defaults included, is in `%s`."	./internal/report/	unit	-run ^TestSharedCellsArePlain$
+# A keep-up without a verdict prints no empty bold line.
+internal/report/markdown.go	if verdict := r.KeepUp.Verdict; verdict != "" {	if verdict := r.KeepUp.Verdict; true {	./internal/report/	unit	-run ^TestMarkdownWithoutAKeepUpVerdict$
 # A failed scrape is listed though no window was measured.
 internal/report/markdown.go	if gaps := gapRows(r); len(gaps) > 0 {	if gaps := gapRows(r); len(gaps) > 0 && !unmeasured(r) {	./internal/report/	unit	-run ^TestMarkdownWithoutAWindow$

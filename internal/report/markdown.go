@@ -481,8 +481,10 @@ func retriesClause(rp *run.ReplayInfo) string {
 func keepUpMarkdown(p func(string, ...any), r *run.Result) {
 	p("## Keep-up")
 	p("")
-	p("**%s**", r.KeepUp.Verdict)
-	p("")
+	if verdict := r.KeepUp.Verdict; verdict != "" { // a keep-up that failed before one has none
+		p("**%s**", verdict)
+		p("")
+	}
 	if lines := replayProse(r); len(lines) > 0 {
 		for i, line := range lines {
 			if r.Replay.SameCluster && i == len(lines)-1 { // that sentence is a paragraph of its own
