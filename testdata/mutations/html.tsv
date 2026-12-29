@@ -322,3 +322,13 @@ internal/report/report.go	"report.md", "report.html"}	"report.md"}	./cmd/underst
 internal/report/report.go	} else if err := os.WriteFile(p, files[name], 0o644); err != nil {	} else if err := os.WriteFile(p, files[name], 0o644); err != nil && false {	./internal/report/	unit	-run ^TestWriteWhenAnotherFileFails$
 internal/report/report.go	return wrote, pathError(p, err)	return wrote, &PageError{p, bare(err)}	./internal/report/	unit	-run ^TestWriteWhenAnotherFileFails$
 cmd/understudy/main.go	if werr != nil && !errors.As(werr, &pageErr) {	if errors.As(werr, &pageErr); false {	./cmd/understudy/	unit	-run ^TestRunWhenAnotherFileFails$
+
+# After the review of the whole branch.
+# results/latest can move while a command works on the folder behind it.
+internal/report/rebuild.go	dir = Follow(dir)	// dir = Follow(dir)	./internal/report/	unit	-run ^TestRebuildThroughAMovingLink$
+internal/rerun/rerun.go	dir = report.Follow(dir)	// dir = report.Follow(dir)	./internal/rerun/	unit	-run ^TestPrepareThroughAMovingLink$
+internal/report/latest.go	link := filepath.Clean(dir)	link := dir	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	case err != nil: // not a link, or not there\n\t\treturn dir	case err != nil: // not a link, or not there\n\t\treturn link	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	case filepath.IsAbs(to):	case false:	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	case filepath.IsLocal(to):	case true:	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	return filepath.Join(filepath.Dir(link), to)	return to	./internal/report/	unit	-run ^TestFollow$

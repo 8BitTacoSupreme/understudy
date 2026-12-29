@@ -6,7 +6,90 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/8BitTacoSupreme/understudy/internal/run"
 )
+
+func TestFollow(t *testing.T) {
+	out := t.TempDir()
+	at := func(name string) string { return filepath.Join(out, name) }
+	for _, dir := range []string{"disk/results/r1", "disk/archive/r0"} {
+		if err := os.MkdirAll(at(dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, to := range map[string]string{
+		"results":              "disk/results",
+		"disk/results/latest":  "r1",
+		"disk/results/again":   "latest",
+		"disk/results/kept":    at("disk/archive/r0"),
+		"disk/results/sibling": "../archive/r0",
+		"disk/results/gone":    "r9",
+	} {
+		if err := os.Symlink(to, at(name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct{ name, dir, want string }{
+		{"a link", at("results/latest"), at("results/r1")},
+		{"a link, with a slash", at("results/latest") + "/", at("results/r1")},
+		{"a link to an absolute path", at("results/kept"), at("disk/archive/r0")},
+		{"a link to a link, which is followed once", at("results/again"), at("results/latest")},
+		{"a link to a folder that is gone", at("results/gone"), at("results/r9")},
+		// Beside the link results/, "../archive" is nothing. Beside the folder that it points at, it is one.
+		{"a link up and out of a folder that is a link too", at("results/sibling"), at("results/sibling")},
+		{"a folder", at("results/r1"), at("results/r1")},
+		{"a folder, with a slash", at("results/r1") + "/", at("results/r1") + "/"},
+		{"nothing there", at("results/r8"), at("results/r8")},
+		{"no name", "", ""}, // not the folder that the command runs in
+	} {
+		if got := Follow(c.dir); got != c.want {
+			t.Errorf("%s: Follow(%q) = %q, want %q", c.name, c.dir, got, c.want)
+		}
+	}
+}
+
+// A run that ends while results/latest is rebuilt moves the link. The files go to the folder that run.json
+// was read from.
+func TestRebuildThroughAMovingLink(t *testing.T) {
+	out := t.TempDir()
+	older, newer := filepath.Join(out, "older"), filepath.Join(out, "newer")
+	for _, dir := range []string{older, newer} {
+		r := fixture(t, "mirror, every test")
+		r.RunID, r.SchemaVersion = filepath.Base(dir), run.ResultSchemaVersion
+		if _, err := Write(dir, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	whole := copyDir(t, older)
+	untouched := copyDir(t, newer)
+	removeDerived(t, older)
+	if err := Latest(out, "older"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { makePage = page })
+	moved := 0
+	makePage = func(r *run.Result, files map[string][]byte) ([]byte, error) {
+		moved++
+		if err := Latest(out, "newer"); err != nil {
+			t.Error(err)
+		}
+		return page(r, files)
+	}
+
+	r, states, err := Rebuild(filepath.Join(out, "latest"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if to, err := os.Readlink(filepath.Join(out, "latest")); moved != 1 || err != nil || to != "newer" {
+		t.Fatalf("setup: latest was moved %d times and points at %q (%v), want once, at newer", moved, to, err)
+	}
+	if r.RunID != "older" || !slices.Equal(states, statesOf(Written)) {
+		t.Errorf("Rebuild = %s, %v; want older, with every file written", r.RunID, states)
+	}
+	sameBytes(t, Files, untouched, newer)
+	sameBytes(t, Files, whole, older)
+}
 
 func TestLatest(t *testing.T) {
 	const notALink = "it exists and isn't a link"

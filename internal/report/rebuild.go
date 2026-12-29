@@ -34,6 +34,7 @@ const (
 // A refusal (load or render) returns a nil result and writes nothing. A failed write returns
 // the result, the states so far, and an error naming the file.
 func Rebuild(dir string) (*run.Result, []FileState, error) {
+	dir = Follow(dir)
 	r, err := reportReader.Load(dir)
 	if err != nil {
 		return nil, nil, err

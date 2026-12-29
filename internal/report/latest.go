@@ -7,6 +7,22 @@ import (
 	"path/filepath"
 )
 
+// Follow is where dir points when dir itself is a link, as results/latest is, and dir when it isn't. A run
+// that ends moves that link, so a command that comes back to a folder follows it once, before it reads.
+func Follow(dir string) string {
+	link := filepath.Clean(dir)
+	to, err := os.Readlink(link)
+	switch {
+	case err != nil: // not a link, or not there
+		return dir
+	case filepath.IsAbs(to):
+		return to
+	case filepath.IsLocal(to):
+		return filepath.Join(filepath.Dir(link), to)
+	}
+	return dir // up through "..": when the link's folder is a link too, the joined path leads elsewhere
+}
+
 // Latest points outputDir/latest at outputDir/runID. The link is relative, so it stays right when the
 // folder is moved or mounted elsewhere, and it is made under another name and moved into place, so there
 // is always one. What isn't a link is somebody's own and is left alone. The error names no path.

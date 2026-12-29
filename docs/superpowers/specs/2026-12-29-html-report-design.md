@@ -186,6 +186,7 @@ One Go function draws both, as SVG in the template.
 - If something called `latest` is there and isn't a link, it is left alone. This needs its own check: in a trial, the move replaced a user's file without an error.
 - A failure is one line on stderr and never changes the exit code: some network drives have no links.
 - `report` doesn't touch it.
+- **`report results/latest` and `rerun results/latest` follow the link once, before they read `run.json`.** A run that ends in the meantime moves the link, and its folder stays as it is: every file goes to, or comes from, the folder that was read first.
 - **Call.** Cost: `results/*/run.json` in somebody's script now finds the newest run twice.
 
 ### D11. The look, and paper
@@ -285,6 +286,7 @@ Each unit test is seen failing first, then its mutant is KILLED (`testdata/mutat
 | `formats`: each single value, none, empty, all: the files, the count, `report.md`'s last line; the hash doesn't move; `report` writes all seven | `run.json` made optional; `report` following the list |
 | A panic and a template error in the page: on a run the other seven files are there and the error names `report.html`; the verdicts are printed, `latest` is moved and a stopped run still exits 3; `report` writes nothing | the recover dropped; the page rendered first |
 | `latest`: new, moved, a folder or a file in its place, a folder that can't be written | the check for a non-link dropped; the exit code changed |
+| `latest` moves while `report` renders, and while `rerun` reads its config: no file of the newer folder changes, and the ID and the hash are of one run | the link read again each time |
 
 - **New fixture:** a mirror run with all four tests, three brokers, a failed and an added step, a pause, and a time series from a fixed formula. Today's fixtures have next to no series.
 - `config.tsv:73` goes with the refusal it tests. `report-rebuild.tsv:39-40` are checked and repointed. The `formats` exception in `schema_test.go:167` goes, because `Load` now fills the default.
