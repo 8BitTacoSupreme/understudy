@@ -41,8 +41,8 @@ internal/replay/producer.go	if a == nil || a.clusterID == "" {	if false {	./inte
 internal/replay/producer.go	r.Partition = src.Partition	_ = src.Partition	./internal/replay/	integration	-run TestLive
 internal/replay/producer.go	if p.keepSource {	if true {	./internal/replay/	integration	-run TestLive
 internal/replay/producer.go	p.joiner.Acked(r.Topic, r.Partition, r.Offset, sentAt, from)	_, _ = sentAt, from	./internal/replay/	integration	-run TestLive
-internal/replay/producer.go	p.stats.acked(ackedAt, ackedAt.Sub(sentAt), bytes)	_ = ackedAt	./internal/replay/	integration	-run TestLive
-internal/replay/producer.go	p.stats.acked(ackedAt, ackedAt.Sub(sentAt), bytes)	p.stats.acked(ackedAt, 0, bytes)	./internal/replay/	integration	-run TestLive
+internal/replay/producer.go	p.stats.acked(time.Now(), sentAt, bytes)	_ = sentAt	./internal/replay/	integration	-run TestLive
+internal/replay/producer.go	p.stats.acked(time.Now(), sentAt, bytes)	now := time.Now()\n\t\tp.stats.acked(now, now, bytes)	./internal/replay/	integration	-run TestLive
 internal/replay/producer.go	hdr.LatencyOf(b.delay.Read()), hdr.LatencyOf(b.ack.Read())	hdr.LatencyOf(b.delay.Read()), hdr.Latency{}	./internal/replay/
 # A window's send delay and time to ack are the distributions of every send and ack in
 # it (Stats.Window, hdr.MergedLatency, hdr.LatencyOf), never combined from its seconds'.

@@ -270,9 +270,11 @@ func TestSendCopiesAtSendsEveryCopyWhenDue(t *testing.T) {
 	p := &Producer{cl: cl, stats: NewStats(), batchBytes: 1 << 20}
 	ctx, cancel := context.WithCancel(context.Background())
 	now := time.Now()
-	p.sendCopiesAt(ctx, context.Background(), now.Add(time.Hour), &kgo.Record{Topic: "src"}, Route{Source: "src", Target: "dst"}, now, 0, 3)
+	rec := &kgo.Record{Topic: "src", Key: make([]byte, 20), Value: make([]byte, 300)}
+	p.sendCopiesAt(ctx, context.Background(), now.Add(time.Hour), rec, Route{Source: "src", Target: "dst"}, now, 0, 3)
 	cancel()
-	if w := p.stats.Window(0, 1<<62); w.Sent != 3 || w.Scheduled != 0 || p.PastStepEnd() != 0 {
-		t.Errorf("3 copies due now: %d sent, %d scheduled, %d past the step end; want 3, 0, 0", w.Sent, w.Scheduled, p.PastStepEnd())
+	if w := p.stats.Window(0, 1<<62); w.Sent != 3 || w.Bytes != 3*320 || w.Scheduled != 0 || p.PastStepEnd() != 0 {
+		t.Errorf("3 copies due now, of 320 bytes each: %d sent, %d bytes, %d scheduled, %d past the step end; want 3, 960, 0, 0",
+			w.Sent, w.Bytes, w.Scheduled, p.PastStepEnd())
 	}
 }

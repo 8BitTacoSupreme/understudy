@@ -215,7 +215,7 @@ func (r *volumeRig) follow(sent time.Time, bytes int, delay, ack, read time.Dura
 		r.j.Read("t", 0, r.offset, sent.Add(read))
 	}
 	if ack != never {
-		r.s.acked(sent.Add(ack), ack, bytes)
+		r.s.acked(sent.Add(ack), sent, bytes)
 		r.j.Acked("t", 0, r.offset, sent, Source{Bytes: int64(bytes)})
 	}
 	if read != never && read >= ack {
@@ -285,7 +285,7 @@ func TestVolumeFollowsTheSameRecords(t *testing.T) {
 		p50, largest, busiest int64
 	}{
 		{"one size", [][]int{{50_001, 50_001}, {50_001}}, 50_001, 50_001, 100_002},
-		{"two sizes", [][]int{{50_001, 50_001}, {120_001, 50_001}}, 50_001, 120_001, 170_002},
+		{"two sizes", [][]int{{120_001, 50_001}, {50_001, 50_001}, {50_001}}, 50_001, 120_001, 170_002},
 	} {
 		r := newVolumeRig(100 * ms)
 		for _, outside := range []int{-1, len(c.seconds)} {
@@ -296,14 +296,42 @@ func TestVolumeFollowsTheSameRecords(t *testing.T) {
 				r.follow(from.Add(time.Duration(i)*sec), n, 0, 5*ms, 6*ms)
 			}
 		}
-		v := r.s.Volume(from.Unix(), from.Unix()+int64(len(c.seconds)), from.Add(time.Minute))
-		if v.Sizes.Largest != c.largest || v.BusiestSecond != c.busiest {
-			t.Errorf("%s: largest %d, busiest second %d; want %d and %d", c.name, v.Sizes.Largest, v.BusiestSecond, c.largest, c.busiest)
-		}
-		if v.Sizes.P50 < c.p50 || v.Sizes.P50 > min(c.p50+c.p50/1000, c.largest) {
-			t.Errorf("%s: median %d, want %d or up to 0.1%% more, and at most the largest, %d", c.name, v.Sizes.P50, c.p50, c.largest)
+		for range 20 { // the seconds come out of a map, in another order each time
+			v := r.s.Volume(from.Unix(), from.Unix()+int64(len(c.seconds)), from.Add(time.Minute))
+			if v.Sizes.Largest != c.largest || v.BusiestSecond != c.busiest {
+				t.Fatalf("%s: largest %d, busiest second %d; want %d and %d", c.name, v.Sizes.Largest, v.BusiestSecond, c.largest, c.busiest)
+			}
+			if v.Sizes.P50 < c.p50 || v.Sizes.P50 > min(c.p50+c.p50/1000, c.largest) {
+				t.Fatalf("%s: median %d, want %d or up to 0.1%% more, and at most the largest, %d", c.name, v.Sizes.P50, c.p50, c.largest)
+			}
 		}
 	}
+}
+
+// An acknowledgement counts in the second in which sent counted its record, by the same reading of the
+// clock. The wall clock and the one that measures how long it took are read one after the other and drift
+// apart, so the time of the acknowledgement less what it took can be in another second.
+func TestAckedCountsInTheSecondOfTheSend(t *testing.T) {
+	for range 1_000_000 {
+		sentAt, at := time.Now(), time.Now()
+		workedOut := at.Add(-at.Sub(sentAt))
+		if workedOut.UnixNano() == sentAt.UnixNano() {
+			continue
+		}
+		// Move both, so that a second begins at the later of the two.
+		later := max(workedOut.UnixNano(), sentAt.UnixNano())
+		shift := time.Second - time.Duration(later%int64(time.Second))
+		sentAt, at = sentAt.Add(shift), at.Add(shift)
+		s := NewStats()
+		s.sent(sentAt, 0, 10)
+		s.acked(at, sentAt, 10)
+		v := s.Volume(sentAt.Unix(), sentAt.Unix()+1, at.Add(time.Minute))
+		if want := (Count{Records: 1, Bytes: 10}); v.Sent != want || v.Acked != want {
+			t.Errorf("in the second of the send: sent %+v, acknowledged %+v; want one of 10 bytes in both", v.Sent, v.Acked)
+		}
+		return
+	}
+	t.Error("the two clocks agreed a million times: nothing was tested")
 }
 
 // A second whose records could still be read back in time isn't in the six counts yet. In each of 20
@@ -429,15 +457,16 @@ func TestVolumeLeavesOutTheLargestMissingRecord(t *testing.T) {
 		name                    string
 		sizes                   []int // of the records with this fate, in seconds 1, 5 and 9
 		delay, ack, read        time.Duration
-		lost                    int   // one more in second 5, never acknowledged
+		lost                    int   // one more in second 5, as late as the others and never acknowledged
 		inTime, withinP99, late int64 // left out
 	}{
 		{"none", nil, 0, 0, 0, 0, 0, 0, 0},
 		{"one never acknowledged", many[:1], 0, never, never, 0, 50_000, 50_000, 0},
 		{"three never acknowledged", many, 0, never, never, 0, 120_000, 120_000, 0},
 		{"three sent 2 s late, and read", many, 2 * sec, 5 * ms, 6 * ms, 0, 0, 0, 120_000},
+		{"the same, then one of 600 B as late", many, 2 * sec, 5 * ms, 6 * ms, 600, 600, 600, 120_000},
 		{"three read after 500 ms", many, 0, 5 * ms, 500 * ms, 0, 0, 120_000, 0},
-		{"the same, and one of 600 B never acknowledged", many, 0, 5 * ms, 500 * ms, 600, 600, 120_000, 0},
+		{"the same, then one of 600 B never acknowledged", many, 0, 5 * ms, 500 * ms, 600, 600, 120_000, 0},
 	} {
 		r := newVolumeRig(100 * ms)
 		for i := range 1_000 {
@@ -451,7 +480,7 @@ func TestVolumeLeavesOutTheLargestMissingRecord(t *testing.T) {
 			r.follow(second(i), n, c.delay, c.ack, c.read)
 		}
 		if c.lost > 0 {
-			r.follow(second(1), c.lost, 0, never, never)
+			r.follow(second(1), c.lost, c.delay, never, never)
 		}
 		for _, packed := range []bool{false, true} {
 			if packed {

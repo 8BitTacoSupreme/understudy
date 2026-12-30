@@ -163,8 +163,7 @@ func (p *Producer) Send(ctx context.Context, src *kgo.Record, route Route, due t
 			p.stats.failed(time.Now(), err)
 			return
 		}
-		ackedAt := time.Now()
-		p.stats.acked(ackedAt, ackedAt.Sub(sentAt), bytes)
+		p.stats.acked(time.Now(), sentAt, bytes)
 		p.joiner.Acked(r.Topic, r.Partition, r.Offset, sentAt, from)
 	})
 }
@@ -291,14 +290,14 @@ func (s *Stats) sent(at time.Time, delay time.Duration, bytes int) {
 	s.wrote(b.Unix)
 }
 
-func (s *Stats) acked(at time.Time, took time.Duration, bytes int) {
+// acked counts the acknowledgement, at at, of a record sent at sentAt.
+func (s *Stats) acked(at, sentAt time.Time, bytes int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	b := s.bucket(at.Unix())
 	b.Acked++
-	_ = b.ack.Record(max(took.Microseconds(), 1)) // over an hour: off the histogram, and the step long failed
-	// Volume counts it in the second of its send.
-	s.bucket(at.Add(-took).Unix()).volume.acked.add(int64(bytes))
+	_ = b.ack.Record(max(at.Sub(sentAt).Microseconds(), 1)) // over an hour: off the histogram, and the step long failed
+	s.bucket(sentAt.Unix()).volume.acked.add(int64(bytes))  // Volume counts it in the second of its send
 	s.wrote(b.Unix)
 }
 

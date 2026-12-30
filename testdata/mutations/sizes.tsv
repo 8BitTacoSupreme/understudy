@@ -126,16 +126,20 @@ internal/replay/volume.go	p99, max(p99, LateAfter)	p99, p99	./internal/replay/	u
 internal/replay/volume.go	p99, max(p99, LateAfter)	p99, LateAfter	./internal/replay/	unit	-run ^TestVolumeFollowsTheSameRecords$
 internal/replay/producer.go	if delay > LateAfter {	if delay >= LateAfter {	./internal/replay/	unit	-run ^TestVolumeFollowsTheSameRecords$
 internal/replay/volume.go	s.bucket(sentAt.Unix()).volume	s.bucket(sentAt.Add(e2e).Unix()).volume	./internal/replay/	unit	-run ^TestVolumeFollowsTheSameRecords$
-internal/replay/producer.go	s.bucket(at.Add(-took).Unix()).volume.acked	s.bucket(at.Unix()).volume.acked	./internal/replay/	unit	-run ^TestVolumeFollowsTheSameRecords$
+internal/replay/producer.go	s.bucket(sentAt.Unix()).volume.acked	s.bucket(at.Unix()).volume.acked	./internal/replay/	unit	-run ^TestVolumeFollowsTheSameRecords$
+internal/replay/producer.go	s.bucket(sentAt.Unix()).volume.acked	s.bucket(at.Add(-at.Sub(sentAt)).Unix()).volume.acked	./internal/replay/	unit	-run ^TestAckedCountsInTheSecondOfTheSend$
 internal/replay/volume.go	if b.Unix < from || b.Unix >= to {	if b.Unix < from-1 || b.Unix >= to {	./internal/replay/	unit	-run ^TestVolumeFollowsTheSameRecords$
 internal/replay/volume.go	if b.Unix < from || b.Unix >= to {	if b.Unix < from || b.Unix > to {	./internal/replay/	unit	-run ^TestVolumeFollowsTheSameRecords$
-# Their bytes reach Stats through the joiner, read first or acknowledged first.
+# Their bytes are of the key and the value, and reach Stats through the joiner, read first or acknowledged first.
+internal/replay/producer.go	bytes := len(src.Key) + len(src.Value)	bytes := len(src.Value)	./internal/replay/	unit	-run ^TestSendCopiesAtSendsEveryCopyWhenDue$
+internal/replay/producer.go	bytes := len(src.Key) + len(src.Value)	bytes := len(src.Key)	./internal/replay/	unit	-run ^TestSendCopiesAtSendsEveryCopyWhenDue$
 internal/replay/joiner.go	if j.matched != nil {	if false {	./internal/replay/	unit	-run ^TestVolumeFollowsTheSameRecords$
 internal/replay/joiner.go	j.match(readAt, ackedRecord{sentAt, src.Bytes})	j.match(readAt, ackedRecord{sentAt, 0})	./internal/replay/	unit	-run ^TestVolumeFollowsTheSameRecords$
 internal/replay/joiner.go	j.sent[k] = ackedRecord{sentAt, src.Bytes}	j.sent[k] = ackedRecord{sentAt, 0}	./internal/replay/	unit	-run ^TestVolumeFollowsTheSameRecords$
 # The busiest second, the largest and the median.
 internal/replay/volume.go	max(v.BusiestSecond, b.Bytes)	v.BusiestSecond + b.Bytes	./internal/replay/	unit	-run ^TestVolumeFollowsTheSameRecords$
 internal/replay/producer.go	b.volume.largest = max(b.volume.largest, int64(bytes))	b.volume.largest = int64(bytes)	./internal/replay/	unit	-run ^TestVolumeFollowsTheSameRecords$
+internal/replay/volume.go	max(v.Sizes.Largest, b.volume.largest)	b.volume.largest	./internal/replay/	unit	-run ^TestVolumeFollowsTheSameRecords$
 internal/replay/volume.go	min(hdr.Median(sizes), v.Sizes.Largest)	hdr.Median(sizes)	./internal/replay/	unit	-run ^TestVolumeFollowsTheSameRecords$
 internal/hdr/hdr.go	return m.ValueAtQuantile(50)	return m.ValueAtQuantile(75)	./internal/hdr/	unit	-run ^TestMedian$
 internal/hdr/hdr.go	return 0\n\t}\n\treturn m.ValueAtQuantile(50)	return 1\n\t}\n\treturn m.ValueAtQuantile(50)	./internal/hdr/	unit	-run ^TestMedian$
@@ -159,6 +163,7 @@ internal/replay/volume.go	b.volume.withinP99, &b.volume.withinP99Sizes)	b.volume
 internal/replay/volume.go	_ = v.inTimeSizes.Record(bytes)	// not recorded	./internal/replay/	unit	-run ^TestVolumeLeavesOutTheLargestMissingRecord$
 internal/replay/volume.go	_ = v.withinP99Sizes.Record(bytes)	// not recorded	./internal/replay/	unit	-run ^TestVolumeLeavesOutTheLargestMissingRecord$
 internal/replay/producer.go	b.volume.late.LeftOut = max(b.volume.late.LeftOut, int64(bytes))	// not set	./internal/replay/	unit	-run ^TestVolumeLeavesOutTheLargestMissingRecord$
+internal/replay/producer.go	b.volume.late.LeftOut = max(b.volume.late.LeftOut, int64(bytes))	b.volume.late.LeftOut = int64(bytes)	./internal/replay/	unit	-run ^TestVolumeLeavesOutTheLargestMissingRecord$
 internal/hdr/hdr.go	return bars[i].To	return bars[i].From	./internal/replay/	unit	-run ^TestVolumeLeavesOutTheLargestMissingRecord$
 internal/hdr/hdr.go	return bars[i].To	return bars[i].From	./internal/hdr/	unit	-run ^TestLargestMissing$
 internal/hdr/hdr.go	n -= had[i].Count	n -= 0 * had[i].Count	./internal/hdr/	unit	-run ^TestLargestMissing$
