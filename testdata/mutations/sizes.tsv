@@ -354,3 +354,16 @@ internal/rerun/rerun.go	r.SchemaVersion < 14 ||	r.SchemaVersion < 0 ||	./interna
 internal/rerun/rerun.go	return s.Volume == nil	return s.Volume == nil && false	./internal/rerun/	unit	-run ^TestOptionsSayWhenTheOriginalWasJudgedByRecordsOnly$
 internal/rerun/rerun.go	return s.Volume == nil	return s.Volume != nil	./internal/rerun/	unit	-run ^TestOptionsSayWhenTheOriginalWasJudgedByRecordsOnly$
 internal/rerun/rerun.go	RecordsOnly: recordsOnly(r)	RecordsOnly: false	./internal/rerun/	unit	-run ^TestOptionsSayWhenTheOriginalWasJudgedByRecordsOnly$
+# Task 9, live. What no unit test sees: that a run counts what is read, what Producer.Send hands on of a record's bytes, and
+# that an acknowledged record leaves the count of the producer's buffer.
+internal/run/session.go	s.stats.Reads(s.j, time.Duration(*e.cfg.Thresholds.P99Ms*float64(time.Millisecond)))	// nobody counts what is read	./internal/run/	integration	-run ^TestLab3LargeRecordsLand$
+internal/replay/producer.go	p.stats.acked(time.Now(), sentAt, bytes)	p.stats.acked(time.Now(), sentAt, 0)	./internal/run/	integration	-run ^TestLab3LargeRecordsLand$
+internal/replay/producer.go	Offset: src.Offset, Bytes: int64(bytes)}	Offset: src.Offset}	./internal/run/	integration	-run ^TestLab3LargeRecordsLand$
+internal/replay/producer.go	Offset: src.Offset, Bytes: int64(bytes)}	Offset: src.Offset}	./internal/run/	integration	-run ^TestLab3OneSize$
+internal/replay/producer.go	\t\tp.room.leave(size)\n\t\tif err != nil {\n	\t\tif err != nil {\n\t\t\tp.room.leave(size)\n	./internal/replay/	integration	-run ^TestLiveReplayRoundTrip$
+# The three rules, each by its own run.
+internal/run/keepup.go	f("%s", missing)	u("%s", missing)	./internal/run/	integration	-run ^TestLab3LargeRecordsNeverAcknowledged$/^0.5%_of_the_records$
+internal/run/keepup.go	s.E2E.E2E.OK && tooManyBytes(	s.E2E.E2E.OK && okSoFar && tooManyBytes(	./internal/run/	integration	-run ^TestLab3LargeRecordsNeverAcknowledged$/^1.5%_of_the_records$
+internal/run/keepup.go	tooManyBytes(v, v.InTime) {	tooManyBytes(v, v.Read) {	./internal/run/	integration	-run ^TestLab3LargeRecordsLate$
+internal/replay/producer.go	held = max(held, time.Since(sentAt))	_ = held	./internal/run/	integration	-run ^TestLab3LargeRecordsFillTheBuffer$
+internal/replay/producer.go	if delay > LateAfter {	if delay > time.Hour {	./internal/run/	integration	-run ^TestLab3LargeRecordsLateAtTheSource$
