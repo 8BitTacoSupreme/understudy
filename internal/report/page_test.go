@@ -970,7 +970,7 @@ func limitsSample() *run.Result {
 func TestPageLimits(t *testing.T) {
 	const own = "The step also passed the checks on Understudy itself: 99% of the records sent on time, with a p99 delay of at most 1000 ms, and 99% of the acknowledged records read back."
 	const more = "A few records were acknowledged in this time that were due just before it."
-	const sizes = "The checks that count bytes are under Record sizes."
+	const sizes = "How many bytes came late is under Record sizes, and the limits are in the notes."
 	limits := func(r *run.Result) *node { return tableWith(pageOf(t, r).id("keep-up"), "Check", "Measured", "Limit") }
 	rows := func(r *run.Result) []string {
 		var out []string

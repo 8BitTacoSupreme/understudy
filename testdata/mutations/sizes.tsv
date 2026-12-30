@@ -328,6 +328,7 @@ internal/report/markdown.go	both := p99 != nil && *p99 < limit	both := p99 != ni
 internal/report/markdown.go	limit = max(limit, *p99)	limit = *p99	./internal/report/	unit	-run ^TestSizesTable$
 internal/report/markdown.go	limit = max(limit, *p99)	_ = limit	./internal/report/	unit	-run ^TestSizesTable$
 internal/report/markdown.go	if ms >= 1000 {	if ms > 1000 {	./internal/report/	unit	-run ^TestSizesTable$
+internal/report/markdown.go	fmt.Sprintf("%g s", ms/1000)	fmt.Sprintf("%.0f s", ms/1000)	./internal/report/	unit	-run ^TestSizesTable$
 internal/report/markdown.go	if v.Sent.Records == 0 { // or	if v.Sent.Records < 0 { // or	./internal/report/	unit	-run ^TestSizesTable$
 internal/report/markdown.go	if s.Send.Sent > 0 {\n\t\t\tsize	if s.Send.Sent >= 0 {\n\t\t\tsize	./internal/report/	unit	-run ^TestSizesTable$
 internal/report/markdown.go	if s.Send.Sent > 0 {\n\t\t\tsize	if v.Sent.Records > 0 {\n\t\t\tsize	./internal/report/	unit	-run ^TestSizesTable$
@@ -341,7 +342,9 @@ internal/report/markdown.go	case mb == 0:	case mb < 0:	./internal/report/	unit	-
 internal/report/markdown.go	case mb < 0.001:	case mb <= 0.001:	./internal/report/	unit	-run ^TestSizesTable$
 internal/report/markdown.go	case mb < 9.95:	case mb < 10:	./internal/report/	unit	-run ^TestSizesTable$
 internal/report/markdown.go	"%#.2g"	"%.2g"	./internal/report/	unit	-run ^TestSizesTable$
-# Its prose, with the sentence on one size only where a step has it, and neither without a row, in both files.
+# Its prose, with the sentence on one size only where a step has it, and neither without a row, in both files. It says that what
+# was sent late has no column.
+internal/report/markdown.go	 Records that Understudy sent late have no column: where they kept a step from passing, its reasons name them. Behind	 Behind	./internal/report/	unit	-run ^TestSizesTable$
 internal/report/markdown.go	if slices.ContainsFunc(r.KeepUp.Steps, func(s run.Step) bool { return s.Send.OneSize }) {	if len(text) > 0 {	./internal/report/	unit	-run ^TestSizesTable$
 internal/report/markdown.go	if slices.ContainsFunc(r.KeepUp.Steps, func(s run.Step) bool { return s.Send.OneSize }) {	if r.KeepUp.Steps[0].Send.OneSize {	./internal/report/	unit	-run ^TestSizesTable$
 internal/report/markdown.go	if len(sizesTable(r).Rows) == 0 {	if r.KeepUp == nil {	./internal/report/	unit	-run ^TestSizesTable$
@@ -351,7 +354,7 @@ internal/report/markdown.go	\tparagraph(p, groupE2EProse(r))\n\tif t := sizesTab
 internal/report/markdown.go	if s.Send.BehindMs > 0 {	if s.Send.BehindMs > 0 && !s.Send.OneSize {	./internal/report/	unit	-run ^TestMarkdownKeepsItsBytes$
 internal/report/markdown.go	mdTable(p, t, lastCell)\n\t\tp("")\n\t\tparagraph(p, sizesProse(r))	mdTable(p, t, nil)\n\t\tp("")\n\t\tparagraph(p, sizesProse(r))	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
 internal/report/markdown.go	"n/a", "n/a", "under 1 s"	"n/a", "n/a", "**under 1 s**"	./internal/report/	unit	-run ^TestSharedCellsArePlain$
-internal/report/markdown.go	"Sizes are of key and value.	"Sizes are of `key` and value.	./internal/report/	unit	-run ^TestSharedCellsArePlain$
+internal/report/markdown.go	"Sizes are of key and value,	"Sizes are of `key` and value,	./internal/report/	unit	-run ^TestSharedCellsArePlain$
 internal/report/markdown.go	s.Send.BehindMs/1000, s.Send.BehindTopic)	s.Send.BehindMs/1000, esc(s.Send.BehindTopic))	./internal/report/	unit	-run ^TestPageHostileText$
 internal/report/markdown.go	s.Send.BehindMs/1000, s.Send.BehindTopic)	s.Send.BehindMs/1000, "a topic")	./internal/report/	unit	-run ^TestPageHostileText$
 # On the page: open, by rate, after the reasons and before the conditions; and the sentence under the limits, for its own step.

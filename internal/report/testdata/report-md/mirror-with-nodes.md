@@ -40,7 +40,7 @@ The source topics are on the target cluster, so reading them added outbound load
 | 0 | 1x | 1.0 kB / 1.0 kB | 0.20 / 0.21 | 0.00% / 0.00% | 1.1 s on users |
 | 1 | 2x | n/a | n/a | n/a | 22.5 s on users |
 
-Sizes are of key and value. Later or never: of the records sent in the window, those that weren't read back within that time of their send; the largest of them is left out of the bytes. Behind at the end: how far behind its schedule a partition was when the window ended, because the cluster hadn't acknowledged what was sent before. What was due there since is in no count. With one record size it is shown and not judged.
+Sizes are of key and value, of the records sent in the window. Later or never: those of them that weren't read back within that time of their send; the largest of these is left out of the bytes. Records that Understudy sent late have no column: where they kept a step from passing, its reasons name them. Behind at the end: how far behind its schedule a partition was when the window ended, because the cluster hadn't acknowledged what was sent before, there or on another topic. What was due there since is in no count. With one record size it is shown and not judged.
 
 ## Preflight
 

@@ -51,7 +51,7 @@ Group E2E is Understudy's own consumer group's end-to-end latency, timed as the 
 | 2 | 5x | 50 B / 1.3 kB | 0.42 / 0.82 | 62.00% / 61.99% | 38.00% / 37.99% | 4.2 s on users |
 | 3 | 3.5x | 50 B / 1.3 kB | 0.29 / 0.56 | 0.20% / 0.18% | 0.20% / 0.18% | under 1 s |
 
-Sizes are of key and value. Later or never: of the records sent in the window, those that weren't read back within that time of their send; the largest of them is left out of the bytes. Behind at the end: how far behind its schedule a partition was when the window ended, because the cluster hadn't acknowledged what was sent before. What was due there since is in no count.
+Sizes are of key and value, of the records sent in the window. Later or never: those of them that weren't read back within that time of their send; the largest of these is left out of the bytes. Records that Understudy sent late have no column: where they kept a step from passing, its reasons name them. Behind at the end: how far behind its schedule a partition was when the window ended, because the cluster hadn't acknowledged what was sent before, there or on another topic. What was due there since is in no count.
 
 **Conditions per step**
 

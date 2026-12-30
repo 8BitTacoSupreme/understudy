@@ -643,7 +643,7 @@ func groupE2EProse(r *run.Result) string {
 // whose bytes run.json doesn't count has no row.
 func sizesTable(r *run.Result) table {
 	limit, p99 := run.FixedLimits().MaxLateMs, r.Config.Thresholds.P99Ms
-	both := p99 != nil && *p99 < limit // else p99Ms is the limit
+	both := p99 != nil && *p99 < limit // else the two would be the same, or run.json has no p99Ms
 	if p99 != nil {
 		limit = max(limit, *p99)
 	}
@@ -710,7 +710,7 @@ func sizesProse(r *run.Result) string {
 	if len(sizesTable(r).Rows) == 0 {
 		return ""
 	}
-	text := "Sizes are of key and value. Later or never: of the records sent in the window, those that weren't read back within that time of their send; the largest of them is left out of the bytes. Behind at the end: how far behind its schedule a partition was when the window ended, because the cluster hadn't acknowledged what was sent before. What was due there since is in no count."
+	text := "Sizes are of key and value, of the records sent in the window. Later or never: those of them that weren't read back within that time of their send; the largest of these is left out of the bytes. Records that Understudy sent late have no column: where they kept a step from passing, its reasons name them. Behind at the end: how far behind its schedule a partition was when the window ended, because the cluster hadn't acknowledged what was sent before, there or on another topic. What was due there since is in no count."
 	if slices.ContainsFunc(r.KeepUp.Steps, func(s run.Step) bool { return s.Send.OneSize }) {
 		text += " With one record size it is shown and not judged."
 	}

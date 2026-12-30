@@ -362,7 +362,7 @@ func TestSharedCellsArePlain(t *testing.T) {
 func TestSizesTable(t *testing.T) {
 	const (
 		over100ms, over1s, over2s = "Later than 100 ms or never, records / bytes", "Later than 1 s or never, records / bytes", "Later than 2 s or never, records / bytes"
-		prose                     = "Sizes are of key and value. Later or never: of the records sent in the window, those that weren't read back within that time of their send; the largest of them is left out of the bytes. Behind at the end: how far behind its schedule a partition was when the window ended, because the cluster hadn't acknowledged what was sent before. What was due there since is in no count."
+		prose                     = "Sizes are of key and value, of the records sent in the window. Later or never: those of them that weren't read back within that time of their send; the largest of these is left out of the bytes. Records that Understudy sent late have no column: where they kept a step from passing, its reasons name them. Behind at the end: how far behind its schedule a partition was when the window ended, because the cluster hadn't acknowledged what was sent before, there or on another topic. What was due there since is in no count."
 		notJudged                 = " With one record size it is shown and not judged."
 	)
 	head := func(later ...string) []string {
@@ -413,6 +413,7 @@ func TestSizesTable(t *testing.T) {
 			"1|2x|100 B / 100 kB|1.2 / 2.5|0.17% / 29.16%|0.12% / 20.83%|15.2 s on payments-docs"}},
 		// From 1 s on, both limits are the same.
 		{"a p99Ms of 1 s", ms(1000), []run.Step{second}, head(over1s), []string{"1|2x|100 B / 100 kB|1.2 / 2.5|0.12% / 20.83%|15.2 s on payments-docs"}},
+		{"a p99Ms of 1.5 s", ms(1500), []run.Step{second}, head("Later than 1.5 s or never, records / bytes"), []string{"1|2x|100 B / 100 kB|1.2 / 2.5|0.12% / 20.83%|15.2 s on payments-docs"}},
 		{"a p99Ms of 2 s", ms(2000), []run.Step{second}, head(over2s), []string{"1|2x|100 B / 100 kB|1.2 / 2.5|0.12% / 20.83%|15.2 s on payments-docs"}},
 		{"a p99Ms of 999.5 ms", ms(999.5), []run.Step{first}, head("Later than 999.5 ms or never, records / bytes", over1s),
 			[]string{"0|1x|100 B / 100 kB|0.60 / 1.3|0.07% / 12.49%|0.00% / 0.00%|under 1 s"}},
