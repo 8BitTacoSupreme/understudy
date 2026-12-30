@@ -103,7 +103,7 @@ func TestStatsPacksFinishedSeconds(t *testing.T) {
 		s.scheduled(at.Add(75 * time.Second))
 		for i := int64(0); i < 200; i++ {
 			d, a := time.Duration(i*50+sec)*time.Microsecond, time.Duration(2000+i*13)*time.Microsecond
-			s.sent(at, d, 10)
+			s.sent(partitionKey{}, at, d, 10)
 			s.acked(at, at.Add(-a), 10)
 			add(delays, sec, max(d.Microseconds(), 1))
 			add(acks, sec, a.Microseconds())
@@ -116,7 +116,7 @@ func TestStatsPacksFinishedSeconds(t *testing.T) {
 			t.Errorf("second %d of %d holds %d + %d bytes, want both live (%d)", sec, n, b.delay.Size(), b.ack.Size(), live)
 		}
 	}
-	s.sent(base.Add(5*time.Second), 3*time.Second, 10)
+	s.sent(partitionKey{}, base.Add(5*time.Second), 3*time.Second, 10)
 	add(delays, 5, 3_000_000)
 
 	held := 0
@@ -155,12 +155,12 @@ func TestStatsWindowPercentilesAreOfEverySend(t *testing.T) {
 		}
 		at := base.Add(time.Duration(sec) * time.Second)
 		s.scheduled(at)
-		s.sent(at, time.Duration(ms)*time.Millisecond, 10)
+		s.sent(partitionKey{}, at, time.Duration(ms)*time.Millisecond, 10)
 		s.acked(at, at.Add(-time.Duration(2*ms)*time.Millisecond), 10)
 	}
 	s.failed(base.Add(3*time.Second), errors.New("boom"))
-	s.sent(base, time.Hour/2, 10) // second 0, outside the window
-	s.sent(base.Add(10*time.Second), time.Hour/2, 10)
+	s.sent(partitionKey{}, base, time.Hour/2, 10) // second 0, outside the window
+	s.sent(partitionKey{}, base.Add(10*time.Second), time.Hour/2, 10)
 	w := s.Window(base.Unix()+1, base.Unix()+10)
 	near := func(got, want float64) bool { return got >= want && got <= want*1.001 } // HDR: the top of a 0.1% bucket
 	if w.Sent != 1000 || w.Delay.N != 1000 || !near(w.Delay.P50, 500) || !near(w.Delay.P90, 900) || !near(w.Delay.P95, 950) ||
@@ -261,7 +261,7 @@ func TestStatsFailedCountsEveryFailedSend(t *testing.T) {
 	for i := range 3 {
 		s.failed(base.Add(time.Duration(i*20)*time.Second), errors.New("boom")) // seconds apart, some packed
 	}
-	s.sent(base.Add(time.Minute), time.Millisecond, 10)
+	s.sent(partitionKey{}, base.Add(time.Minute), time.Millisecond, 10)
 	if got, want := s.Failed(), s.Window(0, 1<<62).Failed; got != 3 || want != 3 {
 		t.Errorf("Failed = %d, Window's = %d; want 3", got, want)
 	}

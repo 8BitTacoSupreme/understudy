@@ -1,6 +1,7 @@
 package replay
 
 import (
+	"sync/atomic"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kbin"
@@ -144,6 +145,108 @@ func (c *Count) leaveOut(b *SendSecond, made Count, sizes *hdr.Hist) {
 	if b.Sent > made.Records && b.volume.largest > c.LeftOut {
 		c.LeftOut = max(c.LeftOut, min(hdr.LargestMissing(&b.volume.sizes, sizes), b.volume.largest))
 	}
+}
+
+// lane is one source partition's sender, as of the last record that it took.
+type lane struct {
+	sent   time.Time     // when it took that record
+	behind time.Duration // how far behind its schedule waiting for acknowledgements had put it then
+	// held is how long after sent Produce let go of the record, in ns: 0 while it still holds it, and 1
+	// when the record didn't have to wait for room in the producer's buffer.
+	held atomic.Int64
+}
+
+// Behind is the sender that waiting for acknowledgements had put furthest behind its schedule.
+type Behind struct {
+	Topic   string // the source topic
+	By      time.Duration
+	OneSize bool // every record that the senders took since the run began had one size
+}
+
+// took is from's sender taking its next record at at, delay after that was due. The caller holds mu.
+func (s *Stats) took(from partitionKey, at time.Time, delay time.Duration) *lane {
+	l := s.lanes[from]
+	if l == nil {
+		l = &lane{}
+		s.lanes[from] = l
+	}
+	held := time.Duration(l.held.Load())
+	if l.behind+held > LateAfter {
+		// A step is judged some seconds after its window's end: keep where the sender stood at each whole
+		// second since its last record. This one was next in line then, so the sender was behind by no more
+		// than this one was late by that second.
+		for sec := l.sent.Unix() + 1; sec <= at.Unix(); sec++ {
+			end := time.Unix(sec, 0)
+			by := min(l.behind+min(held, end.Sub(l.sent)), delay-at.Sub(end))
+			if by > max(LateAfter, s.behind[sec].By) {
+				s.behind[sec] = Behind{Topic: from.topic, By: by}
+			}
+		}
+	}
+	// What makes it late beyond the waits is its source, or Understudy. Once it is on time, the waits are
+	// made up for.
+	l.sent, l.behind = at, max(0, min(l.behind+held, delay))
+	l.held.Store(0)
+	return l
+}
+
+// Behind is the sender that was furthest behind at end (unix seconds), or the zero Behind when none was by
+// more than LateAfter. What was due there and not taken yet is in no count.
+func (s *Stats) Behind(end int64) Behind {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b := s.behind[end]
+	for from, l := range s.lanes {
+		since := time.Unix(end, 0).Sub(l.sent)
+		if since < 0 {
+			continue // it has taken a record after end, and took kept where it stood
+		}
+		held := time.Duration(l.held.Load())
+		if held == 0 || held > since {
+			held = since // Produce still had the record at end
+		}
+		// A sender that is behind takes its next record at once. One that took none for longer had none due.
+		if by := l.behind + held; since-held < LateAfter && by > max(LateAfter, b.By) {
+			b = Behind{Topic: from.topic, By: by}
+		}
+	}
+	b.OneSize = b.By > 0 && s.smallest == s.largest
+	return b
+}
+
+// room tells whether the producer's buffer was full while Produce held a record. Without that, the time
+// that ordinary calls take would add up to a wait for the cluster. It counts as franz-go does, but a
+// record is in it from just before its Produce, also while that waits for room, until its promise. So
+// whichever came last while a record waits has found the buffer full, and it came no earlier than that
+// record.
+type room struct {
+	records, bytes atomic.Int64
+	full           atomic.Int64 // how many records found it full
+}
+
+// enter counts a record of size bytes in. It returns full as it was before: when that has grown by the
+// time that Produce returns, the record may have waited for room.
+func (r *room) enter(size int64) (full int64) {
+	full = r.full.Load()
+	records, bytes := r.records.Add(1), r.bytes.Add(size)
+	if records > maxBufferedRecords || bytes > maxBufferedBytes {
+		r.full.Add(1)
+	}
+	return full
+}
+
+func (r *room) leave(size int64) {
+	r.records.Add(-1)
+	r.bytes.Add(-size)
+}
+
+// bufferSize is what franz-go counts for rec in its buffer.
+func bufferSize(rec *kgo.Record) int64 {
+	n := len(rec.Key) + len(rec.Value)
+	for _, h := range rec.Headers {
+		n += len(h.Key) + len(h.Value)
+	}
+	return int64(n)
 }
 
 // TooLarge is the records that don't fit: how many, and the batchBytes that the largest needs.

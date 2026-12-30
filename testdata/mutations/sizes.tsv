@@ -13,7 +13,7 @@ internal/replay/volume.go	const batchHeader = 61 + 4	const batchHeader = 61 + 0	
 internal/replay/volume.go	const batchHeader = 61 + 4	const batchHeader = 61 + 5	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
 internal/replay/volume.go	n := 3 + field(len(rec.Key)) +	n := 3 + 1 +	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
 internal/replay/volume.go	kbin.VarintLen(int32(len(rec.Headers)))	1	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
-internal/replay/volume.go	for _, h := range rec.Headers {	for _, h := range rec.Headers[:0] {	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
+internal/replay/volume.go	for _, h := range rec.Headers {\n\t\tn += field(	for _, h := range rec.Headers[:0] {\n\t\tn += field(	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
 internal/replay/volume.go	n += field(len(h.Key)) + field(len(h.Value))	n += 1 + field(len(h.Value))	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
 internal/replay/volume.go	n += field(len(h.Key)) + field(len(h.Value))	n += 2 + len(h.Key) + len(h.Value)	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
 internal/replay/producer.go	if n := batchSize(src); n > p.batchBytes {	if n := batchSize(src); n > 2*p.batchBytes {	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
@@ -173,6 +173,40 @@ internal/replay/producer.go	b.volume.sizes.Pack()	// stays live	./internal/repla
 internal/replay/producer.go	b.volume.inTimeSizes.Pack()	// stays live	./internal/replay/	unit	-run ^TestVolumeLeavesOutTheLargestMissingRecord$
 internal/replay/producer.go	b.volume.withinP99Sizes.Pack()	// stays live	./internal/replay/	unit	-run ^TestVolumeLeavesOutTheLargestMissingRecord$
 internal/replay/producer.go	hdr.Hist{}, hdr.Hist{}, volumeSecond{}, nil	hdr.Hist{}, hdr.Hist{}, b.volume, nil	./internal/replay/	unit	-run ^TestStatsPacksFinishedSeconds$
+# How far behind its schedule waiting for the producer's buffer has put a sender: the sum of its waits, never more than its
+# record's own delay, and as it stood at the second that is asked for.
+internal/replay/volume.go	if l.behind+held > LateAfter {	if false {	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
+internal/replay/volume.go	end.Sub(l.sent)), delay-at.Sub(end))	end.Sub(l.sent)), time.Hour)	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
+internal/replay/volume.go	min(held, end.Sub(l.sent))	held	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
+internal/replay/volume.go	max(0, min(l.behind+held, delay))	max(0, l.behind+held)	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
+internal/replay/volume.go	max(0, min(l.behind+held, delay))	max(0, min(max(l.behind, held), delay))	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
+internal/replay/volume.go	max(0, min(l.behind+held, delay))	max(0, delay)	./internal/replay/	unit	-run ^TestBehindLeavesTheCallsOfALateSourceOut$
+internal/replay/volume.go	if held == 0 || held > since {	if held > since {	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
+internal/replay/volume.go	if held == 0 || held > since {	if held == 0 {	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
+internal/replay/volume.go	since-held < LateAfter && by	by	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
+internal/replay/volume.go	by > max(LateAfter, b.By) {	by >= max(LateAfter, b.By) {	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
+internal/replay/volume.go	by > max(LateAfter, b.By) {	by > LateAfter {	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
+internal/replay/volume.go	by > max(LateAfter, s.behind[sec].By) {	by >= max(LateAfter, s.behind[sec].By) {	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
+internal/replay/volume.go	by > max(LateAfter, s.behind[sec].By) {	by > LateAfter {	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
+internal/replay/volume.go	b.OneSize = b.By > 0 && s.smallest	b.OneSize = s.smallest	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
+internal/replay/volume.go	s.smallest == s.largest	s.smallest == s.bucket(end-1).volume.largest	./internal/replay/	unit	-run ^TestBehindKnowsTheSizesSinceTheRunBegan$
+internal/replay/producer.go	min(s.smallest, int64(bytes))	int64(bytes)	./internal/replay/	unit	-run ^TestBehindKnowsTheSizesSinceTheRunBegan$
+internal/replay/producer.go	max(s.largest, int64(bytes))	int64(bytes)	./internal/replay/	unit	-run ^TestBehindKnowsTheSizesSinceTheRunBegan$
+# What Send tells of Produce: that it still holds the record, and for how long, where the buffer was full meanwhile.
+internal/replay/volume.go	\tl.held.Store(0)\n	\t// as it was\n	./internal/replay/	unit	-run ^TestSendSeesThatProduceWaits$
+internal/replay/producer.go	\tl.held.Store(int64(held))	\t_, _ = l, held	./internal/replay/	unit	-run ^TestSendSeesThatProduceWaits$
+internal/replay/producer.go	partitionKey{src.Topic, src.Partition}, sentAt	partitionKey{src.Topic, 0}, sentAt	./internal/replay/	unit	-run ^TestSendSeesAFullBufferWithManySenders$
+internal/replay/producer.go	if p.room.full.Load() > full {	if p.room.full.Load() >= full {	./internal/replay/	unit	-run ^TestBehindLeavesTheCallsOfALateSourceOut$
+internal/replay/producer.go	if p.room.full.Load() > full {	if p.room.full.Load() < full {	./internal/replay/	unit	-run ^TestSendSeesAFullBuffer$
+internal/replay/producer.go	\t\tp.room.leave(size)\n	\t\t_ = size\n	./internal/replay/	unit	-run ^TestSendSeesAFullBuffer$
+internal/replay/volume.go	if records > maxBufferedRecords || bytes	if records > 2*maxBufferedRecords || bytes	./internal/replay/	unit	-run ^TestSendSeesAFullBuffer$
+internal/replay/volume.go	|| bytes > maxBufferedBytes {	|| bytes > 2*maxBufferedBytes {	./internal/replay/	unit	-run ^TestSendSeesAFullBuffer$
+internal/replay/volume.go	n := len(rec.Key) + len(rec.Value)	n := len(rec.Value)	./internal/replay/	unit	-run ^TestSendSeesAFullBuffer$
+internal/replay/volume.go	n += len(h.Key) + len(h.Value)	n += len(h.Key)	./internal/replay/	unit	-run ^TestSendSeesAFullBuffer$
+internal/replay/volume.go	n += len(h.Key) + len(h.Value)	n += len(h.Value)	./internal/replay/	unit	-run ^TestSendSeesAFullBuffer$
+internal/replay/volume.go	\treturn full\n	\treturn r.full.Load()\n	./internal/replay/	unit	-run ^TestSendSeesAFullBuffer$
+# A record that waits need not have found the buffer full itself: here it counts only then.
+internal/replay/volume.go	\treturn full\n	\tif records <= maxBufferedRecords && bytes <= maxBufferedBytes {\n\t\treturn 1 << 62\n\t}\n\treturn full\n	./internal/replay/	unit	-run ^TestSendSeesAFullBufferWithManySenders$
 # The records with known sizes that tests replay.
 internal/seedtest/seedtest.go	n, size, size, 0)	n, size+1, size, 0)	./internal/seedtest/	unit	-run ^TestSame$
 internal/seedtest/seedtest.go	_, _ = rand.Read(value)	_ = rand.Read	./internal/seedtest/	unit	-run ^TestSame$

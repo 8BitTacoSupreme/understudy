@@ -210,7 +210,7 @@ const never = time.Duration(-1) // no acknowledgement came, or no read
 // read after its send, in the order of the two.
 func (r *volumeRig) follow(sent time.Time, bytes int, delay, ack, read time.Duration) {
 	r.offset++
-	r.s.sent(sent, delay, bytes)
+	r.s.sent(partitionKey{}, sent, delay, bytes).held.Store(1)
 	if read != never && read < ack {
 		r.j.Read("t", 0, r.offset, sent.Add(read))
 	}
@@ -323,7 +323,7 @@ func TestAckedCountsInTheSecondOfTheSend(t *testing.T) {
 		shift := time.Second - time.Duration(later%int64(time.Second))
 		sentAt, at = sentAt.Add(shift), at.Add(shift)
 		s := NewStats()
-		s.sent(sentAt, 0, 10)
+		s.sent(partitionKey{}, sentAt, 0, 10)
 		s.acked(at, sentAt, 10)
 		v := s.Volume(sentAt.Unix(), sentAt.Unix()+1, at.Add(time.Minute))
 		if want := (Count{Records: 1, Bytes: 10}); v.Sent != want || v.Acked != want {
@@ -484,7 +484,7 @@ func TestVolumeLeavesOutTheLargestMissingRecord(t *testing.T) {
 		}
 		for _, packed := range []bool{false, true} {
 			if packed {
-				r.s.sent(from.Add(time.Minute), 0, 1) // packs every second of the window
+				r.s.sent(partitionKey{}, from.Add(time.Minute), 0, 1) // packs every second of the window
 			}
 			for i := range many {
 				b := &r.s.secs[second(i).Unix()].volume
@@ -507,5 +507,152 @@ func TestVolumeLeavesOutTheLargestMissingRecord(t *testing.T) {
 				t.Errorf("%s, packed %v: %d left out of late, want %d", c.name, packed, v.Late.LeftOut, c.late)
 			}
 		}
+	}
+}
+
+// paced is the sender of a topic's one partition, without a producer. A record reaches it every so often,
+// late after it was due, and it takes each as soon as Produce has let go of the one before. Times are
+// after from.
+type paced struct {
+	s           *Stats
+	topic       string
+	from        time.Time
+	every, late time.Duration
+	hold        func(at time.Duration) time.Duration // how long Produce holds a record taken at at
+
+	taken    int
+	at, held time.Duration // of the last one
+	lane     *lane
+}
+
+// takeUntil takes every record that it can before end. Produce can still hold the last one then.
+func (p *paced) takeUntil(end time.Duration) {
+	for {
+		came := time.Duration(p.taken) * p.every
+		at := max(came, p.at+p.held)
+		if p.lane != nil && p.at+p.held <= end {
+			p.letGo()
+		}
+		if at >= end {
+			return
+		}
+		p.at, p.held = at, max(1, p.hold(at))
+		p.lane = p.s.sent(partitionKey{p.topic, 0}, p.from.Add(at), at-came+p.late, 100)
+		p.taken++
+	}
+}
+
+func (p *paced) letGo() { p.lane.held.Store(int64(p.held)) }
+
+// A sender whose source is on time is late only because it waited: it is behind by the end less the time
+// at which the record that Produce holds then was due. Once the next one is taken, by the end less the
+// time at which that one was due.
+func TestBehindIsWhatWaitingForTheBufferCost(t *testing.T) {
+	const ms, sec = time.Millisecond, time.Second
+	from := time.Unix(1_800_000_000, 0)
+	always := func(hold time.Duration) func(time.Duration) time.Duration {
+		return func(time.Duration) time.Duration { return hold }
+	}
+	once := func(taken, hold time.Duration) func(time.Duration) time.Duration {
+		return func(at time.Duration) time.Duration {
+			if at == taken {
+				return hold
+			}
+			return 0
+		}
+	}
+	for _, c := range []struct {
+		name             string
+		end, every, late time.Duration
+		hold             func(time.Duration) time.Duration
+		want, later      time.Duration // while the record that is held then is the last, and after the next one
+	}{
+		{"one wait of 300 s, and on", 400 * sec, 100 * ms, 0, once(100*sec, 350*sec), 300 * sec, 299_900 * ms},
+		{"waits of 11 s", 120 * sec, 100 * ms, 0, always(11 * sec), 119 * sec, 118_900 * ms},
+		{"waits of 0.9 s", 120 * sec, 100 * ms, 0, always(900 * ms), 106_700 * ms, 106_600 * ms},
+		{"a wait that began after the end", 120 * sec, 100 * ms, 0, once(121*sec, 5*sec), 0, 0},
+		{"a wait over the end", 120 * sec, 100 * ms, 0, once(117*sec, 5*sec), 3 * sec, 2_900 * ms},
+		{"the same, with a source 30 s late", 120 * sec, 100 * ms, 30 * sec, once(117*sec, 5*sec), 3 * sec, 3 * sec},
+		{"a wait that was made up for", 120 * sec, 100 * ms, 0, once(60*sec, 5*sec), 0, 0},
+		{"exactly 1 s", 120 * sec, 100 * ms, 0, once(119*sec, 5*sec), 0, 0},
+		{"1.1 s, and then exactly 1 s", 120 * sec, 100 * ms, 0, once(118_900*ms, 5*sec), 1_100 * ms, 0},
+		{"a wait with nothing due behind it", 120 * sec, 100 * sec, 0, once(100*sec, 5*sec), 0, 0},
+	} {
+		p := &paced{s: NewStats(), topic: "docs", from: from, every: c.every, late: c.late, hold: c.hold}
+		check := func(when string, by time.Duration) {
+			t.Helper()
+			want := Behind{Topic: "docs", By: by, OneSize: true}
+			if by == 0 {
+				want = Behind{}
+			}
+			got := p.s.Behind(from.Add(c.end).Unix())
+			got.By = got.By.Round(ms) // with a late source, 1 ns for each record that didn't wait stays in it
+			if got != want {
+				t.Errorf("%s, asked %s: %+v, want %+v", c.name, when, got, want)
+			}
+		}
+		p.takeUntil(c.end)
+		check("at the end", c.want)
+		p.letGo()
+		check("when Produce had let go", c.want)
+		p.takeUntil(c.end + 100*sec)
+		check("after the next record", c.later)
+	}
+
+	// Of two senders it is the one that is further behind, in whatever order they come.
+	s := NewStats()
+	images := &paced{s: s, topic: "images", from: from, every: 100 * ms, hold: once(110*sec, 12*sec)}
+	docs := &paced{s: s, topic: "docs", from: from, every: 100 * ms, hold: once(117*sec, 5*sec)}
+	for _, c := range []struct{ until, by time.Duration }{{120 * sec, 10 * sec}, {200 * sec, 9_900 * ms}} {
+		images.takeUntil(c.until)
+		docs.takeUntil(c.until)
+		for range 20 { // the senders come out of a map, in another order each time
+			if got, want := s.Behind(from.Unix()+120), (Behind{Topic: "images", By: c.by, OneSize: true}); got != want {
+				t.Fatalf("two senders, asked at %v: %+v, want %+v", c.until, got, want)
+			}
+		}
+	}
+}
+
+// A record that is stuck since the warmup isn't in the window, and it is the one that the size is about.
+func TestBehindKnowsTheSizesSinceTheRunBegan(t *testing.T) {
+	const ms, sec = time.Millisecond, time.Second
+	from := time.Unix(1_800_000_000, 0)
+	for _, c := range []struct {
+		stuck   int
+		oneSize bool
+	}{{50_000, false}, {50, false}, {100, true}} {
+		s := NewStats()
+		s.sent(partitionKey{"docs", 0}, from.Add(-30*sec), 0, c.stuck) // Produce never lets go of it
+		for i := range 1_200 {
+			s.sent(partitionKey{"small", 0}, from.Add(time.Duration(i)*100*ms), 0, 100).held.Store(1)
+		}
+		if v := s.Volume(from.Unix(), from.Unix()+120, from.Add(time.Hour)); v.Sent.Records != 1_200 || v.Sizes.Largest != 100 {
+			t.Errorf("the window has %d records, the largest of %d bytes; want 1200 of 100", v.Sent.Records, v.Sizes.Largest)
+		}
+		want := Behind{Topic: "docs", By: 150 * sec, OneSize: c.oneSize}
+		if got := s.Behind(from.Unix() + 120); got != want {
+			t.Errorf("one of %d bytes stuck, and all others have 100: %+v, want %+v", c.stuck, got, want)
+		}
+	}
+}
+
+// BenchmarkRecordAccounting is what one record costs in Stats and the Joiner: scheduled, sent, acknowledged
+// and read back, at 100,000 a second.
+func BenchmarkRecordAccounting(b *testing.B) {
+	const ms = time.Millisecond
+	r := newVolumeRig(100 * ms)
+	from := time.Now()
+	b.ReportAllocs()
+	for i := 0; b.Loop(); i++ {
+		at, bytes := from.Add(time.Duration(i)*10*time.Microsecond), 100
+		if i%111 == 0 {
+			bytes = 50_000
+		}
+		r.s.scheduled(at)
+		r.s.sent(partitionKey{"src", 0}, at, 0, bytes).held.Store(1)
+		r.s.acked(at.Add(5*ms), at, bytes)
+		r.j.Acked("dst", 0, int64(i), at, Source{Topic: "src", Offset: int64(i), Bytes: int64(bytes)})
+		r.j.Read("dst", 0, int64(i), at.Add(6*ms))
 	}
 }
