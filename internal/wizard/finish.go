@@ -314,6 +314,9 @@ func (w *wizard) findPeak(ctx context.Context, l lookback, now time.Time) error 
 	if err != nil {
 		return err
 	}
+	// Before hides, which can read the window's last record again with the one behind it: where that record
+	// is the window's only one, heads then has both.
+	window, read := windowMean(rs, w.c.heads)
 	if len(unchecked) == 0 { // else the user would wait for a second read that fails like the first
 		p.hides, err = w.hides(ctx, after, p.to)
 		switch {
@@ -338,7 +341,6 @@ func (w *wizard) findPeak(ctx context.Context, l lookback, now time.Time) error 
 	}
 	if searched && len(w.unread) == 0 {
 		logs, known := logsHold(configs, starts, ends, sizes)
-		window, read := windowMean(rs, w.c.heads)
 		if known && read {
 			if note := sizeWarning(logs, window); note != "" {
 				warnings = append(warnings, note)
@@ -546,14 +548,14 @@ func logsHold(configs map[string]map[string]string, starts, ends kadm.ListedOffs
 }
 
 // windowMean is the mean size of the window's records as stored, from the batches that firstRecords has
-// read of each partition: each counts by its number of records in the window. A partition with fewer than
-// two there is left out, as it is from the check for records stamped ahead. false: one wasn't read, or none is left.
+// read of each partition: each counts by its number of records in the window, one that has a single record
+// too. false: a partition with records there wasn't read, or none has any.
 func windowMean(rs replay.Ranges, heads map[readAt]stored) (bytes float64, ok bool) {
 	var records int64
 	for topic, ps := range rs {
 		for p, r := range ps {
 			n := r.End - r.Start
-			if n < 2 {
+			if n < 1 {
 				continue
 			}
 			head, read := heads[readAt{part{topic, p}, r.Start}]

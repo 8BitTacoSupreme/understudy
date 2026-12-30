@@ -750,13 +750,14 @@ func TestTheSizesAreAskedOnlyWhereTheyCount(t *testing.T) {
 }
 
 // Each partition's first records count by its number of records in the window: 100 of 100 bytes and 300 of
-// 200 bytes are 175 on average. A partition with fewer than two there isn't among them.
+// 200 bytes are 175 on average, and one document more makes them 400. Of a partition without a record there
+// nothing is read, and nothing is missing.
 func TestTheWindowsMeanSize(t *testing.T) {
 	head := func(p int32, offset int64) readAt { return readAt{ordersParts[p], offset} }
 	two := map[int32]replay.Range{0: {Start: 7, End: 107}, 1: {Start: 40, End: 340}}
 	heads := map[readAt]stored{head(0, 7): {10_000, 100}, head(1, 40): {20_000, 100},
 		head(0, 107): {90_000, 100}, head(1, 340): {90_000, 100}, // what comes after the window
-		{part{"audit", 0}, 3}: {90_000, 1}, {part{"audit", 1}, 5}: {90_000, 100}}
+		{part{"audit", 0}, 3}: {90_400, 1}}
 	for _, tc := range []struct {
 		name  string
 		rs    replay.Ranges
@@ -765,7 +766,7 @@ func TestTheWindowsMeanSize(t *testing.T) {
 		ok    bool
 	}{
 		{"two partitions", replay.Ranges{"orders": two}, heads, 175, true},
-		{"a topic with one record there, and a partition without any", replay.Ranges{"orders": two, "audit": {0: {Start: 3, End: 4}, 1: {Start: 5, End: 5}}}, heads, 175, true},
+		{"a topic with one record there, and a partition without any", replay.Ranges{"orders": two, "audit": {0: {Start: 3, End: 4}, 1: {Start: 5, End: 5}}}, heads, 400, true},
 		{"nothing read of one partition", replay.Ranges{"orders": two}, map[readAt]stored{head(0, 7): {10_000, 100}}, 0, false},
 		{"nothing kept", replay.Ranges{"orders": two}, nil, 0, false},
 		{"no record", replay.Ranges{"orders": {0: {Start: 7, End: 7}, 1: {Start: 40, End: 40}}}, heads, 0, false},
@@ -945,6 +946,51 @@ func TestTheLogsHoldLargerRecords(t *testing.T) {
 				t.Errorf("read the first records of\n%v\nwant\n%v", reads, tc.reads)
 			}
 		})
+	}
+}
+
+// Late records after the window make init read each partition's last record of the window again, with the one
+// behind it. The window has one record of payments, of 2,000 bytes, and the one behind it is a document: the
+// window's 201 records are of 119 bytes on average, without the document.
+func TestWhatFollowsTheWindowIsNotInItsMean(t *testing.T) {
+	night := sampleStart.Add(windowLength)
+	logs := map[string]fakeLog{"orders": {lateLog(night), lateLog(night)}, // records of 110 bytes
+		"payments": one(noon.Add(-48*time.Hour), night.Add(-time.Minute), night.Add(time.Hour), night.Add(2*time.Hour))}
+	payments := []int64{110, 2_000, 1_000_000, 110}
+	c := clusterOf(logs)
+	// hold is what a range's first records take, each in a batch of its own.
+	hold := func(p part, r replay.Range) (s stored) {
+		for o := r.Start; o < min(r.End, r.Start+fewRecords); o++ {
+			size := int64(110)
+			if p.topic == "payments" {
+				size = payments[o]
+			}
+			s = stored{s.bytes + size, s.records + 1}
+		}
+		return s
+	}
+	c.sizes = func(context.Context, ...string) map[part]int64 {
+		orders := 110 * int64(len(logs["orders"][0]))
+		return map[part]int64{{"orders", 0}: orders, {"orders", 1}: orders, {"payments", 0}: 1_002_220}
+	}
+	c.heads = map[readAt]stored{}
+	read := c.firstRecords
+	c.firstRecords = func(ctx context.Context, rs replay.Ranges) (map[part][]time.Time, error) {
+		for name, ps := range rs {
+			for p, r := range ps {
+				if r.End > r.Start {
+					c.heads[readAt{part{name, p}, r.Start}] = hold(part{name, p}, r)
+				}
+			}
+		}
+		return read(ctx, rs)
+	}
+	w, out, errs := connected(t, false, c, "orders,payments", "bench.orders", "bench.payments", "")
+	if err := through(w, 17); err != nil || errs.Len() != 0 || w.page.From != "2026-11-30T21:00:00Z" {
+		t.Fatalf("%v, stderr %q, window from %s; want neither, and 2026-11-30T21:00:00Z", err, errs, w.page.From)
+	}
+	if got, want := afterReadable(t, w, out), []string{sizesDiffer("278", "119")}; !slices.Equal(got, want) {
+		t.Errorf("notes\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 

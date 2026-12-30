@@ -606,6 +606,7 @@ func TestReadFirstMeasuresWhatIsStored(t *testing.T) {
 	documents := func(attributes ...int16) []byte { return batchOf(50, make([]byte, 10<<10), attributes...) }
 	small, marker := batchOf(50, []byte("plain")), at(51, batchOf(1, []byte("commit"), control))
 	large, packed := documents(), at(50, documents(gzipped))
+	document := batchOf(1, make([]byte, 100<<10))
 	if len(packed) > len(large)/10 {
 		t.Fatalf("the compressed batch takes %d bytes, and the other %d", len(packed), len(large))
 	}
@@ -621,6 +622,9 @@ func TestReadFirstMeasuresWhatIsStored(t *testing.T) {
 		// 51 offsets and 51 records, so that what the client reads again, if it does, isn't counted twice.
 		{"an empty batch and a marker", slices.Concat(small, at(50, batchOf(0, nil)), marker),
 			replay.Range{Start: 1, End: 52}, 49, stored{int64(len(small) + len(marker)), 51}},
+		// One time checks nothing, so it isn't given, but the window's mean needs the record's size.
+		{"a range of one record", slices.Concat(document, at(1, documents())),
+			replay.Range{Start: 0, End: 1}, 0, stored{int64(len(document)), 1}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			self := kmsg.MetadataResponseBroker{NodeID: 1}

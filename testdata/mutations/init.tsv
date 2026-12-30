@@ -701,7 +701,11 @@ internal/wizard/cluster.go	rs[p.topic][p.p].Start}] = s	rs[p.topic][p.p].End}] =
 internal/wizard/cluster.go	heads: map[readAt]stored{}, close: kc.Close}	close: kc.Close}	./internal/wizard/	unit	-run ^TestReadFirstMeasuresWhatIsStored$
 internal/wizard/finish.go	bytes += float64(n) * float64(head.bytes) / float64(head.records)\n\t\t\trecords += n	bytes += float64(head.bytes) / float64(head.records)\n\t\t\trecords++	./internal/wizard/	unit	-run ^TestTheWindowsMeanSize$
 internal/wizard/finish.go	heads[readAt{part{topic, p}, r.Start}]	heads[readAt{part{topic, p}, r.End}]	./internal/wizard/	unit	-run ^TestTheWindowsMeanSize$
-internal/wizard/finish.go	if n < 2 {	if n < 1 {	./internal/wizard/	unit	-run ^TestTheWindowsMeanSize$
+internal/wizard/finish.go	if n < 1 {	if n < 2 {	./internal/wizard/	unit	-run ^TestTheWindowsMeanSize$
+internal/wizard/finish.go	if n < 1 {	if n < 0 {	./internal/wizard/	unit	-run ^TestTheWindowsMeanSize$
+internal/wizard/finish.go	if n < 1 {	if n < 2 {	./internal/wizard/	unit	-run ^TestWhatFollowsTheWindowIsNotInItsMean$
+internal/wizard/finish.go	logs, known := logsHold(configs, starts, ends, sizes)	logs, known := logsHold(configs, starts, ends, sizes)\n\t\twindow, read = windowMean(rs, w.c.heads)	./internal/wizard/	unit	-run ^TestWhatFollowsTheWindowIsNotInItsMean$
+internal/wizard/cluster.go	if r.Start >= r.End {	if r.Start+1 >= r.End {	./internal/wizard/	unit	-run ^TestReadFirstMeasuresWhatIsStored$
 internal/wizard/finish.go	if !read {\n\t\t\t\treturn 0, false	if !read {\n\t\t\t\tcontinue	./internal/wizard/	unit	-run ^TestTheWindowsMeanSize$
 internal/wizard/finish.go	if records == 0 {	if records == 0 && false {	./internal/wizard/	unit	-run ^TestTheWindowsMeanSize$
 internal/wizard/finish.go	if 10*mean < 14*window {	if 10*mean < 13.9*window {	./internal/wizard/	unit	-run ^TestSizeWarning$
@@ -721,7 +725,7 @@ internal/wizard/finish.go	ends[topic][p].Offset - start.Offset	ends[topic][p].Of
 internal/wizard/finish.go	return out, ends, nil	return out, after, nil	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$
 internal/wizard/finish.go	heads[readAt{part{topic, p}, r.Start}]	heads[readAt{part{topic, p}, r.End}]	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$
 internal/wizard/finish.go	warnings = append(warnings, note)	warnings = slices.Insert(warnings, 0, note)	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$
-internal/wizard/finish.go	window, read := windowMean(rs, w.c.heads)	w.c.firstRecords(ctx, rs)\n\t\twindow, read := windowMean(rs, w.c.heads)	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$
+internal/wizard/finish.go	window, read := windowMean(rs, w.c.heads)	w.c.firstRecords(ctx, rs)\n\twindow, read := windowMean(rs, w.c.heads)	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$
 internal/wizard/finish.go	sized = w.sources // sizeWarning	sized = w.sources[:1] // sizeWarning	./internal/wizard/	unit	-run ^TestTheSizesAreAskedOnlyWhereTheyCount$
 internal/wizard/finish.go	if searched {\n\t\tsized = w.sources	if searched && len(bySize) > 0 {\n\t\tsized = w.sources	./internal/wizard/	unit	-run ^TestTheSizesAreAskedOnlyWhereTheyCount$
 internal/wizard/finish.go	if searched {\n\t\tsized = w.sources	if true {\n\t\tsized = w.sources	./internal/wizard/	unit	-run ^TestTheSizesAreAskedOnlyWhereTheyCount$

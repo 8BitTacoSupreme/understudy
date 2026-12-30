@@ -266,7 +266,7 @@ func (b *batches) OnFetchBatchRead(_ kgo.BrokerMetadata, topic string, p int32, 
 
 // readFirst is the times of the first fewRecords records of each range that has two or more. It
 // reads with a client of its own, over the options that reach the cluster. In heads, unless that is
-// nil, it puts what the whole batches with those records hold.
+// nil, it puts what the whole batches with those records hold, for a range of one record too.
 func readFirst(ctx context.Context, opts []kgo.Opt, rs replay.Ranges, heads map[readAt]stored) (map[part][]time.Time, error) {
 	const doing = "reading the first records"
 	from, f := map[string]map[int32]kgo.Offset{}, few{map[part]replay.Range{}, map[part][]time.Time{}}
