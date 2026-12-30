@@ -49,8 +49,14 @@ func through(w *wizard, last int) error {
 	return nil
 }
 
-// afterReadable is what the window's notes say after the line on how long it stays readable. It
-// fails when one of them isn't on the screen, or not a comment in the file.
+// bytesPointerWords is what init says last about a window that it searched for, word for word.
+const bytesPointerWords = "If your records differ in size, the busiest 20 min by bytes can be another window: " +
+	"look at your brokers' bytes-in graph, and change from and to in the file to test that one."
+
+// afterReadable is what the window's notes say after the line on how long it stays readable, without
+// the pointer to the bytes-in graph. It fails when a note isn't on the screen, or not a comment in the
+// file; when a search's last note isn't the pointer; and when a start that the user typed gets a word
+// on what was searched.
 func afterReadable(t *testing.T, w *wizard, out *bytes.Buffer) []string {
 	t.Helper()
 	file, err := render(w.page)
@@ -65,11 +71,23 @@ func afterReadable(t *testing.T, w *wizard, out *bytes.Buffer) []string {
 			t.Errorf("not in the file: %s", note)
 		}
 	}
-	i := slices.IndexFunc(w.page.WindowNotes, func(note string) bool { return strings.HasPrefix(note, "Readable until about ") })
-	if i < 0 {
-		t.Fatalf("notes %q, want a window that is readable until some time", w.page.WindowNotes)
+	notes := w.page.WindowNotes
+	if strings.HasPrefix(notes[0], "The window you asked for ") {
+		for _, note := range notes {
+			if strings.Contains(note, "by number of records") || strings.Contains(note, "bytes-in") {
+				t.Errorf("nothing was searched, but a note says: %s", note)
+			}
+		}
+	} else if last := len(notes) - 1; notes[last] != bytesPointerWords {
+		t.Errorf("the last note is %q, want the pointer to the bytes-in graph", notes[last])
+	} else {
+		notes = notes[:last]
 	}
-	return w.page.WindowNotes[i+1:]
+	i := slices.IndexFunc(notes, func(note string) bool { return strings.HasPrefix(note, "Readable until about ") })
+	if i < 0 {
+		t.Fatalf("notes %q, want a window that is readable until some time", notes)
+	}
+	return notes[i+1:]
 }
 
 func one(stamps ...time.Time) fakeLog { return fakeLog{stamps} }
@@ -426,10 +444,10 @@ func TestThePeakIsFound(t *testing.T) {
 		want += fmt.Sprintf("searched %d of 577 boundaries\n", done)
 	}
 	want += `The window is 2026-11-30T21:00:00Z to 2026-11-30T21:20:00Z: 200 records, 0.2/s on average.
-It is the busiest 20 min from 2026-11-29T12:00:00Z to 2026-12-01T12:00:00Z.
+It is the busiest 20 min by number of records from 2026-11-29T12:00:00Z to 2026-12-01T12:00:00Z.
 Its busiest 5 min average 0.2/s. The median 20 min of that range average under 0.1/s.
 Readable until about 2026-12-07T21:00:00Z, when retention reaches its start.
-`
+` + bytesPointerWords + "\n"
 	if said != want {
 		t.Errorf("says\n%s\nwant\n%s", said, want)
 	}
@@ -826,7 +844,7 @@ func TestASecondTopicCountsToo(t *testing.T) {
 		}
 		notes := strings.Join(w.page.WindowNotes, "\n")
 		for _, want := range []string{
-			"It is the busiest 20 min from 2026-11-30T12:00:00Z to 2026-12-01T12:00:00Z.",
+			"It is the busiest 20 min by number of records from 2026-11-30T12:00:00Z to 2026-12-01T12:00:00Z.",
 			"Readable until about 2026-12-01T21:00:00Z",
 			`"payments" holds a record stamped later than now: the search can't see the 1 record from it on.`,
 		} {

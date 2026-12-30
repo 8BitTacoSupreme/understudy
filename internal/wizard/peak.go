@@ -25,6 +25,10 @@ const (
 	fewRecords   = 100              // records of each partition read to check a window
 )
 
+// bytesPointer is the last of what init says about a window that it searched for.
+const bytesPointer = "If your records differ in size, the busiest 20 min by bytes can be another window: " +
+	"look at your brokers' bytes-in graph, and change from and to in the file to test that one."
+
 // lookback is question 17's answer. One field is set.
 type lookback struct {
 	days       int
@@ -479,7 +483,7 @@ func (p *peak) lines(rs replay.Ranges) []string {
 
 	if !asked {
 		searched := stamp(p.searched[0]) + " to " + stamp(p.searched[1])
-		why, flat := fmt.Sprintf("It is the busiest %s from %s", span, searched), fmt.Sprintf("The rate from %s is flat, so any busy %s would do. ", searched, span)
+		why, flat := fmt.Sprintf("It is the busiest %s by number of records from %s", span, searched), fmt.Sprintf("The number of records a second from %s is flat, so any busy %s would do. ", searched, span)
 		lasting := " that stays readable for 24 hours"
 		if p.tier == 1 {
 			lasting = " that stays readable for 6 hours"

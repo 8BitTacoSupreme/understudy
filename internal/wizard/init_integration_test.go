@@ -147,9 +147,11 @@ func (r initRun) todos() []string {
 	return all
 }
 
-// found checks the window that init took, and all that it says about it, on the screen and in the file.
+// found checks the window that init searched for, and all that it says about it, on the screen and in
+// the file: notes, and after them the pointer to the bytes-in graph.
 func (r initRun) found(t *testing.T, from, to string, notes ...string) {
 	t.Helper()
+	notes = append(slices.Clone(notes), bytesPointerWords)
 	if r.config == nil {
 		t.Fatalf("no file\n%s%s", r.out, r.errs)
 	}
@@ -209,7 +211,7 @@ func TestLiveInitFindsThePlantedPeak(t *testing.T) {
 	// One record a second goes to partition 0, so the others of three end with the peak.
 	notesOfA := []string{
 		"The window is " + at(0) + " to " + at(20) + ": 6,000 records, 5.0/s on average.",
-		"It is the busiest 20 min from " + at(-30) + " to " + at(120) + ".",
+		"It is the busiest 20 min by number of records from " + at(-30) + " to " + at(120) + ".",
 		"Its busiest 5 min average 5.0/s. The median 20 min of that range average 1.0/s.",
 		readable,
 		fmt.Sprintf("%q: 2 partitions have records in this window and none after it. If a transaction marker ends one, a run can't finish it.", a),
@@ -224,14 +226,14 @@ func TestLiveInitFindsThePlantedPeak(t *testing.T) {
 		{"a peak, then quiet", plaintext, a, 6000, notesOfA},
 		{"a log that ends with its peak", plaintext, b, 6000, []string{
 			"The window is " + at(0) + " to " + at(20) + ": 6,000 records, 5.0/s on average.",
-			"It is the busiest 20 min from " + at(-30) + " to " + at(120) + ".",
+			"It is the busiest 20 min by number of records from " + at(-30) + " to " + at(120) + ".",
 			"Its busiest 5 min average 5.0/s. The median 20 min of that range average under 0.1/s.",
 			readable,
 			fmt.Sprintf("%q: 3 partitions have records in this window and none after it. If a transaction marker ends one, a run can't finish it.", b),
 		}},
 		{"a record stamped ahead", plaintext, c, 2400, append([]string{
 			"The window is " + at(0) + " to " + at(20) + ": 2,400 records, 2.0/s on average.",
-			"It is the busiest 20 min from " + at(-30) + " to " + at(120) + ", apart from what is passed over below.",
+			"It is the busiest 20 min by number of records from " + at(-30) + " to " + at(120) + ", apart from what is passed over below.",
 			"Its busiest 5 min average 2.0/s. The median 20 min of that range average 1.0/s.",
 			readable,
 		}, passedOver(peak, c)...)},

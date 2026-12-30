@@ -670,3 +670,18 @@ internal/wizard/cluster.go	adm.DescribeTopicConfigs(ctx, topic)\n\t\tif err != n
 internal/wizard/cluster.go	"%s: %s: %w", doing, part	"%s: %s: %v", doing, part	./internal/wizard/	integration	-timeout 30m -run ^TestACLInit$
 internal/wizard/cluster.go	range c.topics[name].partitions {\n\t\t\t\tlogs.Add	range min(1, c.topics[name].partitions) {\n\t\t\t\tlogs.Add	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsACluster$
 internal/wizard/cluster.go	sizes := map[part]int64{}	sizes := map[part]int64{}\n\t\tfor name := range logs {\n\t\t\tsizes[part{name, 0}] = 0\n\t\t}	./internal/wizard/	integration	-timeout 30m -run ^TestACLInit$
+
+# Record sizes, task 11: the peak is by number of records, and the pointer to the bytes-in graph.
+internal/wizard/peak.go	It is the busiest %s by number of records from %s	It is the busiest %s from %s	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	The number of records a second from %s is flat	The rate from %s is flat	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	It is the busiest %s by number of records from %s	It is the busiest %s from %s	./internal/wizard/	unit	-run ^TestPickTakesTheBusiestRealWindowAfterTwenty$
+internal/wizard/peak.go	It is the busiest %s by number of records from %s	It is the busiest %s from %s	./internal/wizard/	unit	-run ^TestASecondTopicCountsToo$
+internal/wizard/peak.go	It is the busiest %s by number of records from %s	It is the busiest %s from %s	./internal/wizard/	unit	-run ^TestThePeakIsFound$
+internal/wizard/peak.go	your brokers' bytes-in graph	your brokers' graphs	./internal/wizard/	unit	-run ^TestThePeakIsFound$
+internal/wizard/finish.go	if searched {\n\t\tw.page.WindowNotes = append	if true {\n\t\tw.page.WindowNotes = append	./internal/wizard/	unit	-run ^TestAGivenStart$
+internal/wizard/finish.go	if searched {\n\t\tw.page.WindowNotes = append	if searched && !searched {\n\t\tw.page.WindowNotes = append	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	w.page.WindowNotes = append(w.page.WindowNotes, bytesPointer)	w.page.WindowNotes = slices.Concat(p.lines(rs), unchecked, []string{bytesPointer}, notes, warnings)	./internal/wizard/	unit	-run ^TestSearchWarnings$
+# Live: the same words, as the lab's init says them.
+internal/wizard/peak.go	It is the busiest %s by number of records from %s	It is the busiest %s from %s	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitFindsThePlantedPeak$
+internal/wizard/finish.go	if searched {\n\t\tw.page.WindowNotes = append	if searched && !searched {\n\t\tw.page.WindowNotes = append	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitFindsThePlantedPeak$
+internal/wizard/peak.go	The number of records a second from %s is flat	The rate from %s is flat	./internal/wizard/	integration	-timeout 30m -run ^TestACLInit$

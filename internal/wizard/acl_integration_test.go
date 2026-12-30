@@ -165,7 +165,7 @@ func TestACLInit(t *testing.T) {
 	notesOfSrc := func(readable string) []string {
 		return append([]string{
 			"The window is " + at(0) + " to " + at(20) + ": 2,400 records, 2.0/s on average.",
-			"It is the busiest 20 min from " + at(-30) + " to " + at(120) + ", apart from what is passed over below.",
+			"It is the busiest 20 min by number of records from " + at(-30) + " to " + at(120) + ", apart from what is passed over below.",
 			"Its busiest 5 min average 2.0/s. The median 20 min of that range average 1.0/s.",
 			readable,
 		}, passedOver(peak, src)...)
@@ -173,7 +173,7 @@ func TestACLInit(t *testing.T) {
 	notesOfBoth := slices.Concat([]string{
 		"The window is " + at(0) + " to " + at(20) + ": 3,600 records, 3.0/s on average.",
 		fmt.Sprintf("%q: 1,200 records; %q: 2,400 records.", noread, src),
-		"It is the busiest 20 min from " + at(-30) + " to " + at(120) + ", apart from what is passed over below.",
+		"It is the busiest 20 min by number of records from " + at(-30) + " to " + at(120) + ", apart from what is passed over below.",
 		"Its busiest 5 min average 3.0/s. The median 20 min of that range average 2.0/s.",
 		unknown,
 	}, passedOver(peak, src), []string{unchecked})
@@ -199,7 +199,7 @@ func TestACLInit(t *testing.T) {
 		{"a hidden target", Options{}, []string{src, hidden}, 0, 20, notesOfSrc(unknown), []string{create, groups, metrics}, refused(src)},
 		{"no READ", Options{}, []string{noread, dst}, 80, 100, []string{
 			"The window is " + at(80) + " to " + at(100) + ": 1,200 records, 1.0/s on average.",
-			"The rate from " + at(-30) + " to " + at(120) + " is flat, so any busy 20 min would do. This is the newest one.",
+			"The number of records a second from " + at(-30) + " to " + at(120) + " is flat, so any busy 20 min would do. This is the newest one.",
 			"Its busiest 5 min average 1.0/s. The median 20 min of that range average 1.0/s.",
 			unknown,
 			unchecked,

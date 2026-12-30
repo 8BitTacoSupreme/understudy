@@ -334,6 +334,9 @@ func (w *wizard) findPeak(ctx context.Context, l lookback, now time.Time) error 
 	}
 	w.page.From, w.page.To = stamp(p.from), stamp(p.to)
 	w.page.WindowNotes = slices.Concat(p.lines(rs), unchecked, notes, warnings)
+	if searched {
+		w.page.WindowNotes = append(w.page.WindowNotes, bytesPointer)
+	}
 	for _, note := range w.page.WindowNotes {
 		fmt.Fprintln(w.o.Out, note)
 	}
