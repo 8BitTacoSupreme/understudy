@@ -175,15 +175,26 @@ internal/replay/producer.go	b.volume.withinP99Sizes.Pack()	// stays live	./inter
 internal/replay/producer.go	hdr.Hist{}, hdr.Hist{}, volumeSecond{}, nil	hdr.Hist{}, hdr.Hist{}, b.volume, nil	./internal/replay/	unit	-run ^TestStatsPacksFinishedSeconds$
 # How far behind its schedule waiting for the producer's buffer has put a sender: the sum of its waits, never more than its
 # record's own delay, and as it stood at the second that is asked for.
-internal/replay/volume.go	if l.behind+held > LateAfter {	if false {	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
-internal/replay/volume.go	end.Sub(l.sent)), delay-at.Sub(end))	end.Sub(l.sent)), time.Hour)	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
-internal/replay/volume.go	min(held, end.Sub(l.sent))	held	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
-internal/replay/volume.go	max(0, min(l.behind+held, delay))	max(0, l.behind+held)	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
-internal/replay/volume.go	max(0, min(l.behind+held, delay))	max(0, min(max(l.behind, held), delay))	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
-internal/replay/volume.go	max(0, min(l.behind+held, delay))	max(0, delay)	./internal/replay/	unit	-run ^TestBehindLeavesTheCallsOfALateSourceOut$
+internal/replay/volume.go	if l.behind+time.Duration(l.held.Load()) > LateAfter {	if false {	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
+internal/replay/volume.go	min(l.stood(end), delay-at.Sub(end))	min(l.stood(end), time.Hour)	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
+internal/replay/volume.go	min(l.stood(end), delay	min(l.behind+time.Duration(l.held.Load()), delay	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
+internal/replay/volume.go	max(0, min(l.stood(at), delay))	max(0, l.stood(at))	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
+internal/replay/volume.go	max(0, min(l.stood(at), delay))	max(0, min(max(l.behind, time.Duration(l.held.Load())), delay))	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
+internal/replay/volume.go	max(0, min(l.stood(at), delay))	max(0, delay)	./internal/replay/	unit	-run ^TestBehindLeavesTheCallsOfALateSourceOut$
+internal/replay/volume.go	max(0, min(l.stood(at), delay))	min(l.stood(at), delay)	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
+internal/replay/volume.go	l = &lane{sent: at}	l = &lane{}	./internal/replay/	unit	-run ^TestBehindLeavesTheCallsOfALateSourceOut$
 internal/replay/volume.go	if held == 0 || held > since {	if held > since {	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
 internal/replay/volume.go	if held == 0 || held > since {	if held == 0 {	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
-internal/replay/volume.go	since-held < LateAfter && by	by	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
+# A wait that the sender has made up for doesn't count, also when its source is late: the time in which it had nothing to take
+# is taken off, when it takes its next record, at each whole second, and at the end.
+internal/replay/volume.go	l.behind + held - (since - held)	l.behind + held	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
+internal/replay/volume.go	min(l.stood(at), delay)	min(l.behind+time.Duration(l.held.Load()), delay)	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
+internal/replay/volume.go	min(l.stood(end), delay	min(l.behind+min(time.Duration(l.held.Load()), end.Sub(l.sent)), delay	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
+internal/replay/volume.go	by := l.stood(at); by	by := l.behind + at.Sub(l.sent); by	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
+# After 1 s of it the sender had nothing due.
+internal/replay/volume.go	if since-held >= LateAfter {	if false {	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
+internal/replay/volume.go	if since-held >= LateAfter {	if since-held > LateAfter {	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
+internal/replay/volume.go	if since-held >= LateAfter {	if since-held >= LateAfter/50 {	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
 internal/replay/volume.go	by > max(LateAfter, b.By) {	by >= max(LateAfter, b.By) {	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
 internal/replay/volume.go	by > max(LateAfter, b.By) {	by > LateAfter {	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$
 internal/replay/volume.go	by > max(LateAfter, s.behind[sec].By) {	by >= max(LateAfter, s.behind[sec].By) {	./internal/replay/	unit	-run ^TestBehindIsWhatWaitingForTheBufferCost$

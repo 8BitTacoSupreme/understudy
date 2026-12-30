@@ -546,7 +546,8 @@ func (p *paced) letGo() { p.lane.held.Store(int64(p.held)) }
 
 // A sender whose source is on time is late only because it waited: it is behind by the end less the time
 // at which the record that Produce holds then was due. Once the next one is taken, by the end less the
-// time at which that one was due.
+// time at which that one was due. Whether its source is on time or late, a wait that it has made up for
+// doesn't count.
 func TestBehindIsWhatWaitingForTheBufferCost(t *testing.T) {
 	const ms, sec = time.Millisecond, time.Second
 	from := time.Unix(1_800_000_000, 0)
@@ -561,6 +562,12 @@ func TestBehindIsWhatWaitingForTheBufferCost(t *testing.T) {
 			return 0
 		}
 	}
+	short := func(at time.Duration) time.Duration {
+		if at%(5*sec) == 0 {
+			return 100 * ms
+		}
+		return 0
+	}
 	for _, c := range []struct {
 		name             string
 		end, every, late time.Duration
@@ -574,9 +581,14 @@ func TestBehindIsWhatWaitingForTheBufferCost(t *testing.T) {
 		{"a wait over the end", 120 * sec, 100 * ms, 0, once(117*sec, 5*sec), 3 * sec, 2_900 * ms},
 		{"the same, with a source 30 s late", 120 * sec, 100 * ms, 30 * sec, once(117*sec, 5*sec), 3 * sec, 3 * sec},
 		{"a wait that was made up for", 120 * sec, 100 * ms, 0, once(60*sec, 5*sec), 0, 0},
+		{"one that was made up for, with a source 30 s late", 120 * sec, 100 * ms, 30 * sec, once(60*sec, 5*sec), 0, 0},
+		{"240 waits of 0.1 s, each made up for, with a source 20 s late", 1200 * sec, 100 * ms, 20 * sec, short, 0, 0},
 		{"exactly 1 s", 120 * sec, 100 * ms, 0, once(119*sec, 5*sec), 0, 0},
 		{"1.1 s, and then exactly 1 s", 120 * sec, 100 * ms, 0, once(118_900*ms, 5*sec), 1_100 * ms, 0},
-		{"a wait with nothing due behind it", 120 * sec, 100 * sec, 0, once(100*sec, 5*sec), 0, 0},
+		// A sender that took nothing for 1 s after its wait had nothing due. Less can be a pause of Understudy.
+		{"a wait until 1 s before the end, with nothing due behind it", 120 * sec, 100 * sec, 0, once(100*sec, 19*sec), 0, 0},
+		{"a wait until 0.9 s before the end", 120 * sec, 100 * sec, 0, once(100*sec, 19_100*ms), 18_200 * ms, 0},
+		{"a wait until 2 s before the next, with a source 30 s late", 120 * sec, 10 * sec, 30 * sec, once(110*sec, 8*sec), 0, 0},
 	} {
 		p := &paced{s: NewStats(), topic: "docs", from: from, every: c.every, late: c.late, hold: c.hold}
 		check := func(when string, by time.Duration) {
@@ -585,9 +597,7 @@ func TestBehindIsWhatWaitingForTheBufferCost(t *testing.T) {
 			if by == 0 {
 				want = Behind{}
 			}
-			got := p.s.Behind(from.Add(c.end).Unix())
-			got.By = got.By.Round(ms) // with a late source, 1 ns for each record that didn't wait stays in it
-			if got != want {
+			if got := p.s.Behind(from.Add(c.end).Unix()); got != want {
 				t.Errorf("%s, asked %s: %+v, want %+v", c.name, when, got, want)
 			}
 		}

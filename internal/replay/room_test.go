@@ -42,13 +42,14 @@ func TestBehindLeavesTheCallsOfALateSourceOut(t *testing.T) {
 	p := unsent(t)
 	began := time.Now()
 	var l *lane
+	var held int64
 	for range records {
 		l = give(context.Background(), p, 0, 30*time.Second, kgo.Record{Value: make([]byte, 100)})
+		held += l.held.Load()
 	}
-	// Each counts as 1 ns, the last one not yet.
-	if l.behind < records-1 || l.behind > time.Millisecond {
-		t.Errorf("%d calls in %v count as a wait of %v; want at most 1 ms, as the buffer had room all along",
-			records, time.Since(began), l.behind)
+	if held != records || l.behind > time.Millisecond {
+		t.Errorf("%d calls in %v count as a wait of %d ns, and put the sender %v behind; want 1 ns each and at most 1 ms, as the buffer had room all along",
+			records, time.Since(began), held, l.behind)
 	}
 }
 
@@ -67,11 +68,13 @@ func TestSendSeesAFullBuffer(t *testing.T) {
 	} {
 		p := unsent(t)
 		var l *lane
+		var held int64
 		for range c.fit {
 			l = give(context.Background(), p, 0, 30*time.Second, c.r)
+			held += l.held.Load()
 		}
-		if held := l.held.Load(); l.behind < time.Duration(c.fit-1) || l.behind > time.Millisecond || held != 1 {
-			t.Errorf("%s: %d fit, and %v + %d ns count as a wait; want 1 ns each", c.name, c.fit, l.behind, held)
+		if held != int64(c.fit) {
+			t.Errorf("%s: %d fit, and %d ns count as a wait; want 1 ns each", c.name, c.fit, held)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 		give(ctx, p, 0, 30*time.Second, c.r)

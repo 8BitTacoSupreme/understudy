@@ -156,6 +156,20 @@ type lane struct {
 	held atomic.Int64
 }
 
+// stood is how far behind the sender was at at, before it took another record. One that is behind takes
+// its next record at once. So since Produce let go it had nothing to take: that time makes up for its
+// waits, and after LateAfter of it the sender had none due. Below 0 is as good as 0.
+func (l *lane) stood(at time.Time) time.Duration {
+	since, held := at.Sub(l.sent), time.Duration(l.held.Load())
+	if held == 0 || held > since {
+		return l.behind + since // Produce still had the record
+	}
+	if since-held >= LateAfter {
+		return 0
+	}
+	return l.behind + held - (since - held)
+}
+
 // Behind is the sender that waiting for acknowledgements had put furthest behind its schedule.
 type Behind struct {
 	Topic   string // the source topic
@@ -167,17 +181,16 @@ type Behind struct {
 func (s *Stats) took(from partitionKey, at time.Time, delay time.Duration) *lane {
 	l := s.lanes[from]
 	if l == nil {
-		l = &lane{}
+		l = &lane{sent: at}
 		s.lanes[from] = l
 	}
-	held := time.Duration(l.held.Load())
-	if l.behind+held > LateAfter {
+	if l.behind+time.Duration(l.held.Load()) > LateAfter {
 		// A step is judged some seconds after its window's end: keep where the sender stood at each whole
 		// second since its last record. This one was next in line then, so the sender was behind by no more
 		// than this one was late by that second.
 		for sec := l.sent.Unix() + 1; sec <= at.Unix(); sec++ {
 			end := time.Unix(sec, 0)
-			by := min(l.behind+min(held, end.Sub(l.sent)), delay-at.Sub(end))
+			by := min(l.stood(end), delay-at.Sub(end))
 			if by > max(LateAfter, s.behind[sec].By) {
 				s.behind[sec] = Behind{Topic: from.topic, By: by}
 			}
@@ -185,7 +198,7 @@ func (s *Stats) took(from partitionKey, at time.Time, delay time.Duration) *lane
 	}
 	// What makes it late beyond the waits is its source, or Understudy. Once it is on time, the waits are
 	// made up for.
-	l.sent, l.behind = at, max(0, min(l.behind+held, delay))
+	l.sent, l.behind = at, max(0, min(l.stood(at), delay))
 	l.held.Store(0)
 	return l
 }
@@ -195,18 +208,12 @@ func (s *Stats) took(from partitionKey, at time.Time, delay time.Duration) *lane
 func (s *Stats) Behind(end int64) Behind {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	b := s.behind[end]
+	b, at := s.behind[end], time.Unix(end, 0)
 	for from, l := range s.lanes {
-		since := time.Unix(end, 0).Sub(l.sent)
-		if since < 0 {
-			continue // it has taken a record after end, and took kept where it stood
+		if l.sent.After(at) {
+			continue // took kept where it stood at end
 		}
-		held := time.Duration(l.held.Load())
-		if held == 0 || held > since {
-			held = since // Produce still had the record at end
-		}
-		// A sender that is behind takes its next record at once. One that took none for longer had none due.
-		if by := l.behind + held; since-held < LateAfter && by > max(LateAfter, b.By) {
+		if by := l.stood(at); by > max(LateAfter, b.By) {
 			b = Behind{Topic: from.topic, By: by}
 		}
 	}
