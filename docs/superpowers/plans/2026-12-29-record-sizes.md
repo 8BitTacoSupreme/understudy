@@ -381,7 +381,7 @@ func sizesRun(t *testing.T, s sizesSetup) Step
 | the same, second case | 1.5% of 40,000 B, refused always | fail: today's rule on acknowledged records, and rule 1 |
 | `TestLab3LargeRecordsLate` | 0.5%, refused for 15 s | fail, rule 1 alone |
 | `TestLab3LargeRecordsFillTheBuffer` | 0.5%, a warmup of 50 s, refused for 75 s | **fail, rule 3 alone,** with the large records' source topic. The 32 MiB are full after about 40 s |
-| `TestLab3LargeRecordsLateAtTheSource` | 0.5%, a quota of 200,000 on the reader | inconclusive, rule 2 alone |
+| `TestLab3LargeRecordsLateAtTheSource` | 0.5%, a quota of 400,000 on the reader (200,000 would hold the small records back too) | inconclusive, rule 2 alone |
 | `TestLab3LargeRecordsLand` | 0.5% | pass, no reason |
 | `TestLab3OneSize` | 1,000 B, all the same | pass, no reason |
 

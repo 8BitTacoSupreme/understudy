@@ -47,9 +47,9 @@ type sizesSetup struct {
 }
 
 // sizesRun seeds a window with s's records, replays it once at 1x and returns the step. The small and the large
-// records have a topic each, of one partition: broker 11 leads the small ones' and broker 12 the large ones',
-// so a quota, which each broker applies by itself, holds only the large ones back. A run that should refuse
-// batches, and refused none, fails.
+// records have a topic each, of one partition: broker 11 leads the small ones' and broker 12 the large ones'.
+// Each broker applies a quota by itself, so one that is high enough for the small ones holds only the large
+// ones back. A run that should refuse batches, and refused none, fails.
 func sizesRun(t *testing.T, s sizesSetup) Step {
 	t.Helper()
 	clusterID := lab3(t)
@@ -255,10 +255,13 @@ func TestLab3LargeRecordsFillTheBuffer(t *testing.T) {
 	wantWithoutBytes(t, st, "pass")
 }
 
-// The reader may read 200,000 B/s from each broker. That is enough for the small records, and a quarter of
-// what the large ones need: they reach the producer late, and that isn't the cluster's fault.
+// The reader may read 400,000 B/s from each broker. The large records need 840,000: they reach the producer
+// late, and that isn't the cluster's fault. The small ones need 155,000, but 200,000 would hold them back too.
+// A broker takes the rate over 10 s and answers a fetch that goes over the quota with nothing, and the reader
+// fetches 1 MiB at a time. So at 200,000 it gets two fetches, with at most 13.6 s of small records, and the
+// third about 15 s later. At 400,000 the first 10 s have room for the small records' whole pass, 3.1 MB.
 func TestLab3LargeRecordsLateAtTheSource(t *testing.T) {
-	st := sizesRun(t, sizesSetup{share: 0.005, large: 120_000, quota: 200_000})
+	st := sizesRun(t, sizesSetup{share: 0.005, large: 120_000, quota: 400_000})
 	wantVerdict(t, "the step", st.Verdict, "inconclusive", `fell behind schedule with the large records: `+
 		`[\d,]+ of [\d,]+ records, with \d+\.\d% of the bytes, were sent more than 1 s late: the cluster showed no sign of saturation, `+
 		`so a burst too large for the network or for Understudy's buffer, or Understudy itself, may be the limit \(.+\)`)
