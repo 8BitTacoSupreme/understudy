@@ -274,7 +274,7 @@ A sender that is behind takes its next record at once, so one that took none for
   - `SendSummary.BehindMs float64`, `BehindTopic string`, `OneSize bool`, JSON `behind_ms`, `behind_topic`, `one_size`, each `omitempty`.
   - `Limits` gets `MaxLateBytes float64` (0.01) and `MaxLateMs float64` (1000).
   - `func behindLimit(window time.Duration) time.Duration`: 1 s plus 1% of the window.
-  - `func bytesNote(p99Ms float64) string`: D7's second note, with 1 s or what `p99Ms` is above it.
+  - `func bytesNote(p99Ms float64, judgedAfter time.Duration) string`: D7's second note, with 1 s or what `p99Ms` is above it, and with what the rules leave out where `p99Ms` is longer than a step waits to be judged.
 
 - [ ] **Step 1: `TestJudgeByBytes`.** From `healthy(1)` with 100,000 records, 900 of 50,000 B and the others of 100 B, in all 82.0%:
 
@@ -394,7 +394,7 @@ func sizesRun(t *testing.T, s sizesSetup) Step
 - `make test-s390x`, `make test-darwin-amd64` and `make it-aio`.
 - One `mirror` run with all four tests on ordinary lab traffic, on slice A's build and on this one: the same verdicts. Both folders through `understudy report` of this build: slice A's `report.md` stays `same`.
 
-**Before slice B is merged:** the maintainer sees the spec's section "What it costs a healthy cluster" (its table, the four named cases, the two that fail where they were inconclusive, and the way out), and what the seven runs gave. **Without an explicit yes it isn't merged.** The pull request's text has both.
+**Before slice B is merged:** the maintainer sees the spec's section "What it costs a healthy cluster" (its table, the four named cases, the two that fail where they were inconclusive, and what a higher `p99Ms` helps and what it doesn't), and what the seven runs gave. **Without an explicit yes it isn't merged.** The pull request's text has both.
 
 ---
 
@@ -403,7 +403,7 @@ func sizesRun(t *testing.T, s sizesSetup) Step
 ### Task 10: The panel and the limit
 
 **Files:**
-- Modify: `internal/report/chart.go` (`runChart`, `:69`), `page.go` (`limits`, `:693`), `chart_test.go` (`timedSample` gets `send_bytes`), `STATUS.md`
+- Modify: `internal/report/chart.go` (`runChart`, `:69`), `page.go` (`limits`, `:693`; `gridOf`, `:522`), `page.css`, `chart_test.go` (`timedSample` gets `send_bytes`), `STATUS.md`
 - Golden file: `testdata/page/mirror-every-test-with-a-time-series.html`
 - Test: `chart_test.go`, `page_test.go`
 
@@ -413,9 +413,11 @@ func sizesRun(t *testing.T, s sizesSetup) Step
 
 - [ ] **Step 1: the panel.** `TestChartBytes`: the second panel of the run over time is `Bytes sent per second` in mirror and shadow mode, and `Bytes read per second, compressed` in observe mode, with one blue line. It leaves out the same seconds as the panel above it, and has its zeros in the same places: compare the two lines' times on `timedSample()`. In `TestChartEmptyPanel`: a run without `send_bytes` says `Bytes sent per second: Nothing was measured here.`, and `observe odd values` names its three panels. A folder of schema 12 with a time series gets the panel, and its `report.md` stays `same`. The chart's folded numbers have the column.
 - [ ] **Step 2: the row.** `TestPageLimits`, after "Records acknowledged, of those due": `Bytes later than 1 s or never|0.42%|at most 1%` with a bar of 42.00%. With 1.10% of the bytes and 1.23% of the records: `at most 1%, or the records' share (1.23%)` and no bar. `p99Ms` 2,000: `Bytes later than 2 s or never`. A step without `volume`: no row. The number is the one in the table of sizes: the test compares the two.
-- [ ] **Step 3:** run them, each fails on its assertion. Implement. The panel's line goes through the same functions as the rates (`edgesOf`, `wholeSeconds`, `withZeros`). Write the golden page and read its diff. STATUS gets D9's sentence.
-- [ ] **Step 4: mutation rows,** each KILLED: `acked` in place of `send_bytes`; the line without its zeros; observe's title in mirror mode; the bar kept above 1%; the share of the bytes with nothing left out.
-- [ ] **Step 5:** `make check` exits 0. `HTML_SMOKE_PICTURES=<absolute folder> make html-smoke` exits 0: look at every picture, light and dark, wide and on a phone. Commit: `report: bytes per second, and how many came late`
+- [ ] **Step 3: the table of sizes at 1280 px** (from slice B's review). At that width the column that is judged, "Later than 1 s or never", breaks inside its cells, and "Behind at the end" is out of sight until the table is scrolled. Look at slice B's page first, so that the fault is seen. Then `page.css` changes, or the table's head and cells do. **Check at 1280 px, in `make html-smoke`:** with D4's two rows no cell of the judged column takes two lines, and the last column's right edge is inside the table's box. The check fails on slice B's page. On a phone the table may still scroll in its box, and the page doesn't go sideways. If the head changes, it changes in `sizesTable`, so in `report.md` too, and D4 with it.
+- [ ] **Step 4: the MB/s column stays at the right** (the same review). One cell with `under 0.001` isn't a number for `isNumber`, so `gridOf` puts the whole column at the left. `TestSizesTableOnThePage`: a run with a step of 400 bytes a second and one of 1,300,000 has both cells and the head at the right. A column of words stays at the left, and no other table of the golden page changes. **Check at 1280 px** too, in the pictures: the digits of the column stand under each other.
+- [ ] **Step 5:** run them, each fails on its assertion. Implement. The panel's line goes through the same functions as the rates (`edgesOf`, `wholeSeconds`, `withZeros`). Write the golden page and read its diff. STATUS gets D9's sentence.
+- [ ] **Step 6: mutation rows,** each KILLED: `acked` in place of `send_bytes`; the line without its zeros; observe's title in mirror mode; the bar kept above 1%; the share of the bytes with nothing left out; `under 0.001` taken for a word again; the change of step 3 taken back (in Chrome).
+- [ ] **Step 7:** `make check` exits 0. `HTML_SMOKE_PICTURES=<absolute folder> make html-smoke` exits 0: look at every picture, light and dark, wide and on a phone. Commit: `report: bytes per second, and how many came late`
 
 **Before the pull request, by the controller:** `make test-s390x` and `make test-darwin-amd64` (the golden page on two more architectures).
 

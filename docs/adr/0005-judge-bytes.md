@@ -27,7 +27,7 @@ still get through and keep the counts healthy.
    rules on records decide. So with one record size nothing changes.
 4. **1 s, not `p99Ms`.** That threshold is the user's limit for 99% of the records. A burst of
    documents needs longer on a healthy cluster, because a partition has at most 5 requests
-   open. The share over `p99Ms` is reported and not judged.
+   open (one without idempotence). The share over `p99Ms` is reported and not judged.
 5. **At the window's end, no partition may be behind by more than 1 s plus 1% of the window**
    because it waited for acknowledgements. That is as strict as the rule for the middle of a
    window. Waiting counts only while the producer's buffer is full, so that a late source isn't
@@ -43,10 +43,15 @@ of large misses a case); showing the bytes without judging them.
 
 - A step near the limit can fail where it passed before, when sizes differ. A run made before
   schema 14 keeps its stored verdict; a rerun of it warns.
-- Some healthy clusters lose a pass. In a model of steps of 20 minutes with one stall it was
-  0.01% of the steps at 1 s, 0.09% at 2 s and 0.46% at 5 s. Bursts that need more than 1 s on
-  the link lose it at every step. Raising `thresholds.p99Ms` above 1000 is the way out.
-- What was due in the last 1 s plus 1% of a window can still be missing without failing it.
+- Some healthy clusters lose a pass. In a model that was run on the built code, for steps of
+  20 minutes with one stall, it was 0.01% of the steps at 1 s, 0.09% at 2 s and 0.48% at 5 s,
+  and 10.7% in the worst combination of sizes and rate.
+- Bursts that need more than 1 s lose it at every step. Where a distant cluster makes them
+  arrive late, a `thresholds.p99Ms` above 1000 can help. For bursts that the link or the
+  producer's buffer can't take in 1 s, no setting does, and the step stays inconclusive.
+- What was due in the last 1 s plus 1% of a window can still be missing without failing it,
+  and more with a `thresholds.p99Ms` above 4200. A cluster that stalls just before the end can
+  also go unseen when Understudy itself catches up at less than about twice the load.
 - The producer's buffer can also be full because a source delivers a backlog all at once, or
   because Understudy itself can't empty it. If a window ends then, the step fails, and its
   reason names the cluster.
