@@ -85,9 +85,12 @@ func TestSendSeesAFullBuffer(t *testing.T) {
 		if held, call := time.Duration(l.held.Load()), time.Since(began); held < c.wait || held > call {
 			t.Errorf("%s: one more waited %v for room in a call of %v, and %v count", c.name, c.wait, call, held)
 		}
-		// Each leaves the buffer with its promise, as it does with an acknowledgement.
+		// Each leaves the buffer with its promise, as it does with an acknowledgement, and with all of its size.
 		if err := p.cl.AbortBufferedRecords(context.Background()); err != nil {
 			t.Fatal(err)
+		}
+		if records, bytes := p.room.records.Load(), p.room.bytes.Load(); records != 0 || bytes != 0 {
+			t.Errorf("%s: the buffer is empty again, and %d records with %d bytes count as in it; want none", c.name, records, bytes)
 		}
 		give(context.Background(), p, 0, 30*time.Second, c.r)
 		if held := l.held.Load(); held != 1 {

@@ -270,12 +270,17 @@ func TestLab3LargeRecordsLateAtTheSource(t *testing.T) {
 
 // The same mix, and nothing holds it back. The bytes that were acknowledged and read are those that were sent:
 // no unit test sees what the real Producer.Send hands on for them, or that a run counts what is read at all.
+// It counts them by thresholds.p99Ms. That is over 1 s here, so it is the limit for both of the last two counts.
 func TestLab3LargeRecordsLand(t *testing.T) {
 	st := sizesRun(t, sizesSetup{share: 0.005, large: 120_000})
 	wantVerdict(t, "the step", st.Verdict, "pass")
-	if v := st.Volume; v.Sizes.Largest != 120_000 || v.Acked != v.Sent || v.Read != v.Sent {
+	v := st.Volume
+	if v.Sizes.Largest != 120_000 || v.Acked != v.Sent || v.Read != v.Sent {
 		t.Errorf("sent %+v with a largest of %d B, acknowledged %+v, read %+v; want all three the same, and a largest of 120000",
 			v.Sent, v.Sizes.Largest, v.Acked, v.Read)
+	}
+	if v.InTime.Records == 0 || v.WithinP99 != v.InTime {
+		t.Errorf("%+v within p99Ms and %+v in time; want both the same", v.WithinP99, v.InTime)
 	}
 }
 

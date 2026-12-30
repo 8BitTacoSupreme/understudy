@@ -1,6 +1,7 @@
 package seedtest
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -53,14 +54,18 @@ func TestMixed(t *testing.T) {
 	for _, c := range []struct {
 		share float64
 		large int
+		first int // the first large one's place, half of the way to the next: they are 200 and 66.7 apart
 		bytes int64
 	}{
-		{0.005, 140, 19_586_000},
-		{0.015, 420, 53_158_000},
-		{0, 0, 2_800_000},
+		{0.005, 140, 100, 19_586_000},
+		{0.015, 420, 34, 53_158_000},
+		{0, 0, -1, 2_800_000},
 	} {
 		records := Mixed("payments", "payments-docs", from, span, n, 100, 120_000, c.share)
 		checkRecords(t, "mixed", records)
+		if first := slices.IndexFunc(records, func(r *kgo.Record) bool { return r.Topic == "payments-docs" }); first != c.first {
+			t.Errorf("share %v: the first large record is number %d, want %d", c.share, first, c.first)
+		}
 		large, stretch := 0, 0 // stretch is the records since the last large one, or since the start
 		for i, r := range records {
 			topic, size := "payments", 100

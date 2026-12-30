@@ -212,6 +212,7 @@ internal/replay/producer.go	if p.room.full.Load() > full {	if p.room.full.Load()
 internal/replay/producer.go	held = max(held, time.Since(sentAt))	held = max(held, time.Since(due))	./internal/replay/	unit	-run ^TestSendSeesAFullBuffer$
 internal/replay/producer.go	held = max(held, time.Since(sentAt))	held = 50 * time.Millisecond	./internal/replay/	unit	-run ^TestSendSeesAFullBuffer$
 internal/replay/producer.go	\t\tp.room.leave(size)\n	\t\t_ = size\n	./internal/replay/	unit	-run ^TestSendSeesAFullBuffer$
+internal/replay/producer.go	p.room.leave(size)	p.room.leave(size / 2)	./internal/replay/	unit	-run ^TestSendSeesAFullBuffer$
 internal/replay/volume.go	if records > maxBufferedRecords || bytes	if records > 2*maxBufferedRecords || bytes	./internal/replay/	unit	-run ^TestSendSeesAFullBuffer$
 internal/replay/volume.go	|| bytes > maxBufferedBytes {	|| bytes > 2*maxBufferedBytes {	./internal/replay/	unit	-run ^TestSendSeesAFullBuffer$
 internal/replay/volume.go	n := len(rec.Key) + len(rec.Value)	n := len(rec.Value)	./internal/replay/	unit	-run ^TestSendSeesAFullBuffer$
@@ -374,17 +375,22 @@ internal/seedtest/seedtest.go	(span / time.Duration(n))	time.Millisecond	./inter
 internal/seedtest/seedtest.go	(span / time.Duration(n))	time.Millisecond	./internal/seedtest/	unit	-run ^TestMixed$
 internal/seedtest/seedtest.go	Topic: topic, Value: value	Topic: topic, Key: value, Value: value	./internal/seedtest/	unit	-run ^TestMixed$
 internal/seedtest/seedtest.go	(i*larges+n/2)%n < larges	i < larges	./internal/seedtest/	unit	-run ^TestMixed$
+internal/seedtest/seedtest.go	(i*larges+n/2)%n < larges	(i*larges)%n < larges	./internal/seedtest/	unit	-run ^TestMixed$
+internal/seedtest/seedtest.go	(i*larges+n/2)%n < larges	(i*larges+n-1)%n < larges	./internal/seedtest/	unit	-run ^TestMixed$
 internal/seedtest/seedtest.go	math.Round(share * float64(n))	math.Round(share*float64(n)) + 1	./internal/seedtest/	unit	-run ^TestMixed$
 internal/seedtest/seedtest.go	topic, size = large, largeSize	topic, size = small, largeSize	./internal/seedtest/	unit	-run ^TestMixed$
 internal/seedtest/seedtest.go	len(r.Key) + len(r.Value)	len(r.Value)	./internal/seedtest/	unit	-run ^TestBytes$
 # Task 8: a rerun of an original that was judged by counts of records only says so.
 internal/run/rerun.go	if rr.RecordsOnly {	if !rr.RecordsOnly {	./internal/run/	unit	-run ^TestRerunNotesSayWhenTheOriginalWasJudgedByRecordsOnly$
+internal/run/rerun.go	\tfor _, rt := range routes {\n	\tif rr.RecordsOnly {\n\t\tout = append(out, "the original was judged by counts of records only; this build judges their bytes too, so with record sizes that differ this rerun can fail where the original passed")\n\t\trr = &Rerun{Replay: rr.Replay}\n\t}\n\tfor _, rt := range routes {\n	./internal/run/	unit	-run ^TestRerunNotesSayWhenTheOriginalWasJudgedByRecordsOnly$
 internal/rerun/rerun.go	r.SchemaVersion < 14 ||	r.SchemaVersion < 0 ||	./internal/rerun/	unit	-run ^TestOptionsSayWhenTheOriginalWasJudgedByRecordsOnly$
 internal/rerun/rerun.go	return s.Volume == nil	return s.Volume == nil && false	./internal/rerun/	unit	-run ^TestOptionsSayWhenTheOriginalWasJudgedByRecordsOnly$
 internal/rerun/rerun.go	return s.Volume == nil	return s.Volume != nil	./internal/rerun/	unit	-run ^TestOptionsSayWhenTheOriginalWasJudgedByRecordsOnly$
 internal/rerun/rerun.go	RecordsOnly: recordsOnly(r)	RecordsOnly: false	./internal/rerun/	unit	-run ^TestOptionsSayWhenTheOriginalWasJudgedByRecordsOnly$
-# Task 9, live. What no unit test sees: that a run counts what is read, what Producer.Send hands on of a record's bytes, and
-# that an acknowledged record leaves the count of the producer's buffer.
+# Task 9, live. What no unit test sees: that a run counts what is read, and by thresholds.p99Ms, what Producer.Send hands on of a
+# record's bytes, and that an acknowledged record leaves the count of the producer's buffer.
+internal/run/session.go	s.stats.Reads(s.j, time.Duration(*e.cfg.Thresholds.P99Ms*float64(time.Millisecond)))	s.stats.Reads(s.j, 0)	./internal/run/	integration	-run ^TestLab3LargeRecordsLand$
+internal/run/session.go	*e.cfg.Thresholds.P99Ms*float64(time.Millisecond)	*e.cfg.Thresholds.P99Ms*float64(time.Microsecond)	./internal/run/	integration	-run ^TestLab3LargeRecordsLand$
 internal/run/session.go	s.stats.Reads(s.j, time.Duration(*e.cfg.Thresholds.P99Ms*float64(time.Millisecond)))	// nobody counts what is read	./internal/run/	integration	-run ^TestLab3LargeRecordsLand$
 internal/replay/producer.go	p.stats.acked(time.Now(), sentAt, bytes)	p.stats.acked(time.Now(), sentAt, 0)	./internal/run/	integration	-run ^TestLab3LargeRecordsLand$
 internal/replay/producer.go	Offset: src.Offset, Bytes: int64(bytes)}	Offset: src.Offset}	./internal/run/	integration	-run ^TestLab3LargeRecordsLand$
