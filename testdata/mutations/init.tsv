@@ -408,7 +408,7 @@ internal/wizard/finish.go	["message.timestamp.type"] == "LogAppendTime"	["messag
 internal/wizard/finish.go	n := unseen[name]; n > 0 {	n := unseen[name]; n > 1 {	./internal/wizard/	unit	-run ^TestSearchWarnings$
 internal/wizard/finish.go	later := w.o.Now().Add(slack)	later := w.o.Now().Add(0)	./internal/wizard/	unit	-run ^TestSearchWarnings$
 internal/wizard/finish.go	+= max(0, end.Offset-ahead[end.Topic][end.Partition].Offset)	+= end.Offset-ahead[end.Topic][end.Partition].Offset	./internal/wizard/	unit	-run ^TestSearchWarnings$
-internal/wizard/finish.go	ends, err := w.offsets(ctx, w.sources, "log end offsets", w.c.ends)\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tlater := w.o.Now().Add(slack)\n\t\tahead, err := w.offsets(ctx, w.sources, "offsets at "+stamp(later), w.after(later.UnixMilli()))	later := w.o.Now().Add(slack)\n\t\tahead, err := w.offsets(ctx, w.sources, "offsets at "+stamp(later), w.after(later.UnixMilli()))\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tends, err := w.offsets(ctx, w.sources, "log end offsets", w.c.ends)	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	ends, err = w.offsets(ctx, w.sources, "log end offsets", w.c.ends)\n\t\tif err != nil {\n\t\t\treturn nil, nil, err\n\t\t}\n\t\tlater := w.o.Now().Add(slack)\n\t\tahead, err := w.offsets(ctx, w.sources, "offsets at "+stamp(later), w.after(later.UnixMilli()))	later := w.o.Now().Add(slack)\n\t\tahead, err := w.offsets(ctx, w.sources, "offsets at "+stamp(later), w.after(later.UnixMilli()))\n\t\tif err != nil {\n\t\t\treturn nil, nil, err\n\t\t}\n\t\tends, err = w.offsets(ctx, w.sources, "log end offsets", w.c.ends)	./internal/wizard/	unit	-run ^TestSearchWarnings$
 internal/wizard/finish.go	r.End > r.Start && after	r.End >= r.Start && after	./internal/wizard/	unit	-run ^TestSearchWarnings$
 internal/wizard/finish.go	&& after[name][p].Timestamp == -1 {	&& after[name][p].Timestamp != 0 {	./internal/wizard/	unit	-run ^TestSearchWarnings$
 internal/wizard/finish.go	case last == 1:	case last == 1 && false:	./internal/wizard/	unit	-run ^TestSearchWarnings$
@@ -532,8 +532,8 @@ internal/wizard/peak.go	max(0, now.Sub(at)) < keep	max(0, now.Sub(at)) <= keep	.
 internal/wizard/peak.go	max(0, now.Sub(at)) < keep	now.Sub(at) < keep	./internal/wizard/	unit	-run ^TestRetentionOfALogsSize$
 internal/wizard/peak.go	if err != nil || !strings.Contains(config["cleanup.policy"], "delete") {	if err != nil {	./internal/wizard/	unit	-run ^TestTheSizesAreAskedOnlyWhereTheyCount$
 internal/wizard/finish.go	if sizeLimit(c) >= 0 {	if true {	./internal/wizard/	unit	-run ^TestTheSizesAreAskedOnlyWhereTheyCount$
-internal/wizard/finish.go	if len(bySize) > 0 {	if true {	./internal/wizard/	unit	-run ^TestTheSizesAreAskedOnlyWhereTheyCount$
-internal/wizard/finish.go	w.c.sizes(cctx, bySize...)	w.c.sizes(cctx, bySize[:1]...)	./internal/wizard/	unit	-run ^TestTheSizesAreAskedOnlyWhereTheyCount$
+internal/wizard/finish.go	if len(sized) > 0 {	if true {	./internal/wizard/	unit	-run ^TestTheSizesAreAskedOnlyWhereTheyCount$
+internal/wizard/finish.go	w.c.sizes(cctx, sized...)	w.c.sizes(cctx, sized[:1]...)	./internal/wizard/	unit	-run ^TestTheSizesAreAskedOnlyWhereTheyCount$
 internal/wizard/finish.go	context.WithTimeout(ctx, callTimeout)\n\t\tsizes	context.WithCancel(ctx)\n\t\tsizes	./internal/wizard/	unit	-run ^TestTheSizesAreAskedOnlyWhereTheyCount$
 internal/wizard/finish.go	retentionOf(configs, starts, w.oldest, sizes, now)	retentionOf(configs, starts, w.oldest, func() map[part]int64 { _ = sizes; return nil }(), now)	./internal/wizard/	unit	-run ^TestAWeeklyBatchIsNotCutBySize$
 internal/wizard/cluster.go	sizes[p] = max(sizes[p], log.Size)	sizes[p] = log.Size	./internal/wizard/	unit	-run ^TestLogSizes$
@@ -670,3 +670,76 @@ internal/wizard/cluster.go	adm.DescribeTopicConfigs(ctx, topic)\n\t\tif err != n
 internal/wizard/cluster.go	"%s: %s: %w", doing, part	"%s: %s: %v", doing, part	./internal/wizard/	integration	-timeout 30m -run ^TestACLInit$
 internal/wizard/cluster.go	range c.topics[name].partitions {\n\t\t\t\tlogs.Add	range min(1, c.topics[name].partitions) {\n\t\t\t\tlogs.Add	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsACluster$
 internal/wizard/cluster.go	sizes := map[part]int64{}	sizes := map[part]int64{}\n\t\tfor name := range logs {\n\t\t\tsizes[part{name, 0}] = 0\n\t\t}	./internal/wizard/	integration	-timeout 30m -run ^TestACLInit$
+
+# Record sizes, task 11: the peak is by number of records, and the pointer to the bytes-in graph.
+internal/wizard/peak.go	It is the busiest %s by number of records from %s	It is the busiest %s from %s	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	The number of records a second from %s is flat	The rate from %s is flat	./internal/wizard/	unit	-run ^TestPeakLines$
+internal/wizard/peak.go	It is the busiest %s by number of records from %s	It is the busiest %s from %s	./internal/wizard/	unit	-run ^TestPickTakesTheBusiestRealWindowAfterTwenty$
+internal/wizard/peak.go	It is the busiest %s by number of records from %s	It is the busiest %s from %s	./internal/wizard/	unit	-run ^TestASecondTopicCountsToo$
+internal/wizard/peak.go	It is the busiest %s by number of records from %s	It is the busiest %s from %s	./internal/wizard/	unit	-run ^TestThePeakIsFound$
+internal/wizard/peak.go	your brokers' bytes-in graph	your brokers' graphs	./internal/wizard/	unit	-run ^TestThePeakIsFound$
+internal/wizard/finish.go	if p.searched[1].Sub(p.searched[0]) > p.to.Sub(p.from) {	if true {	./internal/wizard/	unit	-run ^TestAGivenStart$
+internal/wizard/finish.go	if p.searched[1].Sub(p.searched[0]) > p.to.Sub(p.from) {	if false {	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	if p.searched[1].Sub(p.searched[0]) > p.to.Sub(p.from) {	if searched {	./internal/wizard/	unit	-run ^TestTheOnlyWindowHasNoPointer$
+internal/wizard/finish.go	if p.searched[1].Sub(p.searched[0]) > p.to.Sub(p.from) {	if p.searched[1].Sub(p.searched[0]) >= p.to.Sub(p.from) {	./internal/wizard/	unit	-run ^TestTheOnlyWindowHasNoPointer$
+internal/wizard/finish.go	if p.searched[1].Sub(p.searched[0]) > p.to.Sub(p.from) {	if p.searched[1].Sub(p.searched[0]) > windowLength+bucket {	./internal/wizard/	unit	-run ^TestTheOnlyWindowHasNoPointer$
+internal/wizard/finish.go	w.page.WindowNotes = append(w.page.WindowNotes, bytesPointer)	w.page.WindowNotes = slices.Concat(p.lines(rs), unchecked, []string{bytesPointer}, notes, warnings)	./internal/wizard/	unit	-run ^TestSearchWarnings$
+# Live: the same words, as the lab's init says them.
+internal/wizard/peak.go	It is the busiest %s by number of records from %s	It is the busiest %s from %s	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitFindsThePlantedPeak$
+internal/wizard/finish.go	if p.searched[1].Sub(p.searched[0]) > p.to.Sub(p.from) {	if false {	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitFindsThePlantedPeak$
+internal/wizard/peak.go	The number of records a second from %s is flat	The rate from %s is flat	./internal/wizard/	integration	-timeout 30m -run ^TestACLInit$
+
+# Record sizes, task 12: the warning from the logs' mean record size.
+internal/wizard/cluster.go	int64(m.CompressedBytes) + batchHeader	int64(m.CompressedBytes) + 0*batchHeader	./internal/wizard/	unit	-run ^TestReadFirstMeasuresWhatIsStored$
+internal/wizard/cluster.go	int64(m.CompressedBytes) + batchHeader	int64(m.UncompressedBytes) + batchHeader	./internal/wizard/	unit	-run ^TestReadFirstMeasuresWhatIsStored$
+internal/wizard/cluster.go	was.records + int64(m.NumRecords)	int64(m.NumRecords)	./internal/wizard/	unit	-run ^TestReadFirstMeasuresWhatIsStored$
+internal/wizard/cluster.go	if m.NumRecords == 0 {	if m.NumRecords == 0 && false {	./internal/wizard/	unit	-run ^TestReadFirstMeasuresWhatIsStored$
+internal/wizard/cluster.go	if m.NumRecords == 0 {	if m.NumRecords <= 1 {	./internal/wizard/	unit	-run ^TestReadFirstMeasuresWhatIsStored$
+internal/wizard/cluster.go	if was.records >= min(fewRecords, r.End-r.Start) {	if was.records >= min(fewRecords, r.End-r.Start) && false {	./internal/wizard/	unit	-run ^TestReadFirstMeasuresWhatIsStored$
+internal/wizard/cluster.go	if was.records >= min(fewRecords, r.End-r.Start) {	if was.records > min(fewRecords, r.End-r.Start) {	./internal/wizard/	unit	-run ^TestReadFirstMeasuresWhatIsStored$
+internal/wizard/cluster.go	if was.records >= min(fewRecords, r.End-r.Start) {	if was.records >= r.End-r.Start {	./internal/wizard/	unit	-run ^TestReadFirstMeasuresWhatIsStored$
+internal/wizard/cluster.go	if was.records >= min(fewRecords, r.End-r.Start) {	if was.records >= max(fewRecords, 0*r.End) {	./internal/wizard/	unit	-run ^TestReadFirstMeasuresWhatIsStored$
+internal/wizard/cluster.go	if heads == nil {	if heads == nil && false {	./internal/wizard/	unit	-run ^TestReadFirstMeasuresWhatIsStored$
+internal/wizard/cluster.go	heads[readAt{p, rs[p.topic][p.p]}] = s	heads[readAt{p, replay.Range{Start: rs[p.topic][p.p].Start}}] = s	./internal/wizard/	unit	-run ^TestReadFirstMeasuresWhatIsStored$
+internal/wizard/cluster.go	heads: map[readAt]stored{}, close: kc.Close}	close: kc.Close}	./internal/wizard/	unit	-run ^TestReadFirstMeasuresWhatIsStored$
+internal/wizard/finish.go	bytes += float64(n) * float64(head.bytes) / float64(head.records)\n\t\t\trecords += n	bytes += float64(head.bytes) / float64(head.records)\n\t\t\trecords++	./internal/wizard/	unit	-run ^TestTheWindowsMeanSize$
+internal/wizard/finish.go	heads[readAt{part{topic, p}, r}]	heads[readAt{part{topic, p}, replay.Range{Start: r.End, End: 900}}]	./internal/wizard/	unit	-run ^TestTheWindowsMeanSize$
+# A range that starts where the window does, and holds more, is another one's: of the two, this takes the larger.
+internal/wizard/finish.go	head, read := heads[readAt{part{topic, p}, r}]	var head stored\n\t\t\tread := false\n\t\t\tfor at, s := range heads {\n\t\t\t\tif at.part == (part{topic, p}) && at.Start == r.Start && s.records > head.records {\n\t\t\t\t\thead, read = s, true\n\t\t\t\t}\n\t\t\t}	./internal/wizard/	unit	-run ^TestTheWindowsMeanSize$
+internal/wizard/finish.go	head, read := heads[readAt{part{topic, p}, r}]	var head stored\n\t\t\tread := false\n\t\t\tfor at, s := range heads {\n\t\t\t\tif at.part == (part{topic, p}) && at.Start == r.Start && s.records > head.records {\n\t\t\t\t\thead, read = s, true\n\t\t\t\t}\n\t\t\t}	./internal/wizard/	unit	-run ^TestOnlyTheWindowIsInItsMean$/^a_later_window_that_is_passed_over$
+internal/wizard/finish.go	if n < 1 {	if n < 2 {	./internal/wizard/	unit	-run ^TestTheWindowsMeanSize$
+internal/wizard/finish.go	if n < 1 {	if n < 0 {	./internal/wizard/	unit	-run ^TestTheWindowsMeanSize$
+internal/wizard/finish.go	if n < 1 {	if n < 2 {	./internal/wizard/	unit	-run ^TestOnlyTheWindowIsInItsMean$/^late_records_after_the_window$
+internal/wizard/cluster.go	if r.Start >= r.End {	if r.Start+1 >= r.End {	./internal/wizard/	unit	-run ^TestReadFirstMeasuresWhatIsStored$
+internal/wizard/finish.go	if !read {\n\t\t\t\treturn 0, false	if !read {\n\t\t\t\tcontinue	./internal/wizard/	unit	-run ^TestTheWindowsMeanSize$
+internal/wizard/finish.go	if records == 0 {	if records == 0 && false {	./internal/wizard/	unit	-run ^TestTheWindowsMeanSize$
+internal/wizard/finish.go	if 10*mean < 14*window {	if 10*mean < 13.9*window {	./internal/wizard/	unit	-run ^TestSizeWarning$
+internal/wizard/finish.go	if 10*mean < 14*window {	if 10*mean < 14.1*window {	./internal/wizard/	unit	-run ^TestSizeWarning$
+internal/wizard/finish.go	if 10*mean < 14*window {	if 10*math.Round(mean) < 14*window {	./internal/wizard/	unit	-run ^TestSizeWarning$
+internal/wizard/finish.go	math.Round(bytes)	math.Trunc(bytes)	./internal/wizard/	unit	-run ^TestSizeWarning$
+internal/wizard/finish.go	run.Thousands(int64(math.Round(bytes)))	strconv.FormatInt(int64(math.Round(bytes)), 10)	./internal/wizard/	unit	-run ^TestSizeWarning$
+internal/wizard/finish.go	the first records of this window %s	this window's records %s	./internal/wizard/	unit	-run ^TestSizeWarning$
+internal/wizard/finish.go	if searched && len(w.unread) == 0 {	if searched {	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$
+internal/wizard/finish.go	if searched && len(w.unread) == 0 {	if len(w.unread) == 0 {	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$
+internal/wizard/finish.go	if searched && len(w.unread) == 0 {	if searched && !p.flat && len(w.unread) == 0 {	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$/^they_do,_at_a_flat_rate$
+internal/wizard/finish.go	if searched && len(w.unread) == 0 {	if searched && l.days > 0 && len(w.unread) == 0 {	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$/^they_do,_and_one_day_was_searched$
+internal/wizard/finish.go	if known && read {	if known && (read || true) {	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$/^the_window_has_moved_since_it_was_read$
+internal/wizard/finish.go	if c == nil || isTiered(c) {	if isTiered(c) {	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$
+internal/wizard/finish.go	if c == nil || isTiered(c) {	if c == nil {	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$
+internal/wizard/peak.go	c["remote.storage.enable"] == "true" ||	false ||	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$
+internal/wizard/peak.go	|| c["confluent.tier.enable"] == "true"	|| false	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$
+internal/wizard/finish.go	if !sized {\n\t\t\t\treturn stored{}, false	if !sized {\n\t\t\t\tcontinue	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$
+internal/wizard/finish.go	ends[topic][p].Offset - start.Offset	ends[topic][p].Offset - 0*start.Offset	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$
+internal/wizard/finish.go	return out, ends, nil	return out, after, nil	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$
+internal/wizard/finish.go	heads[readAt{part{topic, p}, r}]	heads[readAt{part{topic, p}, replay.Range{Start: r.End}}]	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$
+internal/wizard/finish.go	warnings = append(warnings, note)	warnings = slices.Insert(warnings, 0, note)	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$
+internal/wizard/finish.go	window, read := windowMean(rs, w.c.heads)	w.c.firstRecords(ctx, rs)\n\twindow, read := windowMean(rs, w.c.heads)	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$
+internal/wizard/finish.go	sized = w.sources // sizeWarning	sized = w.sources[:1] // sizeWarning	./internal/wizard/	unit	-run ^TestTheSizesAreAskedOnlyWhereTheyCount$
+internal/wizard/finish.go	if searched {\n\t\tsized = w.sources	if searched && len(bySize) > 0 {\n\t\tsized = w.sources	./internal/wizard/	unit	-run ^TestTheSizesAreAskedOnlyWhereTheyCount$
+internal/wizard/finish.go	if searched {\n\t\tsized = w.sources	if true {\n\t\tsized = w.sources	./internal/wizard/	unit	-run ^TestTheSizesAreAskedOnlyWhereTheyCount$
+# This one dies by a crash, the runtime's "concurrent map writes", and not by an assertion: 50 times in 50 runs.
+internal/wizard/cluster.go	b.mu.Lock()\n\tdefer b.mu.Unlock()\n\tr, was	r, was	./internal/wizard/	unit	-run ^TestBrokersMeasureAtOnce$
+# Live: records of one size bring no warning, however they fall into batches.
+internal/wizard/finish.go	if 10*mean < 14*window {	if 10*mean < 1*window {	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitFindsThePlantedPeak$
+# Live: what firstRecords read of a whole log is the size that the broker says it has.
+internal/wizard/cluster.go	int64(m.CompressedBytes) + batchHeader	int64(m.CompressedBytes) + 0*batchHeader	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsACluster$

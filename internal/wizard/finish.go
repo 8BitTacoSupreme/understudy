@@ -269,15 +269,19 @@ func (w *wizard) findPeak(ctx context.Context, l lookback, now time.Time) error 
 	if err != nil {
 		return err
 	}
+	searched := l.start.IsZero()
+	sized := bySize // the topics whose logs' sizes count
+	if searched {
+		sized = w.sources // sizeWarning needs them all
+	}
 	var sizes map[part]int64
-	if len(bySize) > 0 {
+	if len(sized) > 0 {
 		cctx, cancel := context.WithTimeout(ctx, callTimeout)
-		sizes = w.c.sizes(cctx, bySize...)
+		sizes = w.c.sizes(cctx, sized...)
 		cancel()
 	}
 	keep := retentionOf(configs, starts, w.oldest, sizes, now)
 
-	searched := l.start.IsZero()
 	p := &peak{from: l.start, to: l.start.Add(windowLength)}
 	if searched {
 		if p, err = w.searchPeak(ctx, l, now, keep); err != nil {
@@ -306,10 +310,11 @@ func (w *wizard) findPeak(ctx context.Context, l lookback, now time.Time) error 
 	if err != nil {
 		return err
 	}
-	warnings, err := w.warnings(ctx, configs, rs, after, searched)
+	warnings, ends, err := w.warnings(ctx, configs, rs, after, searched)
 	if err != nil {
 		return err
 	}
+	window, read := windowMean(rs, w.c.heads)
 	if len(unchecked) == 0 { // else the user would wait for a second read that fails like the first
 		p.hides, err = w.hides(ctx, after, p.to)
 		switch {
@@ -332,8 +337,20 @@ func (w *wizard) findPeak(ctx context.Context, l lookback, now time.Time) error 
 		}
 		unchecked = append(unchecked, fmt.Sprintf("without READ on %s, init can't check %s for records stamped ahead", strings.Join(names, " and "), which))
 	}
+	if searched && len(w.unread) == 0 {
+		logs, known := logsHold(configs, starts, ends, sizes)
+		if known && read {
+			if note := sizeWarning(logs, window); note != "" {
+				warnings = append(warnings, note)
+			}
+		}
+	}
 	w.page.From, w.page.To = stamp(p.from), stamp(p.to)
 	w.page.WindowNotes = slices.Concat(p.lines(rs), unchecked, notes, warnings)
+	// Only where the range that was searched, zero for a given start, has another window.
+	if p.searched[1].Sub(p.searched[0]) > p.to.Sub(p.from) {
+		w.page.WindowNotes = append(w.page.WindowNotes, bytesPointer)
+	}
 	for _, note := range w.page.WindowNotes {
 		fmt.Fprintln(w.o.Out, note)
 	}
@@ -460,27 +477,26 @@ func (w *wizard) hides(ctx context.Context, after kadm.ListedOffsets, to time.Ti
 }
 
 // warnings is what else to know about the window rs. after is the offsets at its end. None of them makes
-// the search fail, but a call without an answer does.
-func (w *wizard) warnings(ctx context.Context, configs map[string]map[string]string, rs replay.Ranges, after kadm.ListedOffsets, searched bool) ([]string, error) {
+// the search fail, but a call without an answer does. ends is where the logs end, which only a search asks for.
+func (w *wizard) warnings(ctx context.Context, configs map[string]map[string]string, rs replay.Ranges, after kadm.ListedOffsets, searched bool) (out []string, ends kadm.ListedOffsets, err error) {
 	unseen := map[string]int64{} // records that a record stamped later than now hides from the search
 	if searched {
 		// The ends first: a record that comes in between the two calls isn't counted. The clock is read
 		// again, because a live topic's newest records are later than the now of the answer.
-		ends, err := w.offsets(ctx, w.sources, "log end offsets", w.c.ends)
+		ends, err = w.offsets(ctx, w.sources, "log end offsets", w.c.ends)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		later := w.o.Now().Add(slack)
 		ahead, err := w.offsets(ctx, w.sources, "offsets at "+stamp(later), w.after(later.UnixMilli()))
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		ends.Each(func(end kadm.ListedOffset) {
 			unseen[end.Topic] += max(0, end.Offset-ahead[end.Topic][end.Partition].Offset)
 		})
 	}
 
-	var out []string
 	add := func(format string, args ...any) { out = append(out, fmt.Sprintf(format, args...)) }
 	for _, name := range w.sources {
 		last := 0 // partitions whose log ends with the window
@@ -508,7 +524,63 @@ func (w *wizard) warnings(ctx context.Context, configs map[string]map[string]str
 			add("%q: %s have records in this window and none after it. If a transaction marker ends one, a run can't finish it.", name, count(last, "partition"))
 		}
 	}
-	return out, nil
+	return out, ends, nil
+}
+
+// logsHold is what the topics' whole logs hold, their records by the start and end offsets. false: a log's
+// size isn't known, or a topic's configs aren't, which say whether that size is the whole log's.
+func logsHold(configs map[string]map[string]string, starts, ends kadm.ListedOffsets, sizes map[part]int64) (logs stored, ok bool) {
+	for topic, c := range configs {
+		if c == nil || isTiered(c) {
+			return stored{}, false
+		}
+		for p, start := range starts[topic] {
+			size, sized := sizes[part{topic, p}]
+			if !sized {
+				return stored{}, false
+			}
+			logs.bytes += size
+			logs.records += ends[topic][p].Offset - start.Offset
+		}
+	}
+	return logs, true
+}
+
+// windowMean is the mean size of the window's records as stored, from the batches that firstRecords has
+// read of each partition: each counts by its number of records in the window, one that has a single record
+// too. false: a partition with records there wasn't read, or none has any.
+func windowMean(rs replay.Ranges, heads map[readAt]stored) (bytes float64, ok bool) {
+	var records int64
+	for topic, ps := range rs {
+		for p, r := range ps {
+			n := r.End - r.Start
+			if n < 1 {
+				continue
+			}
+			head, read := heads[readAt{part{topic, p}, r}]
+			if !read {
+				return 0, false
+			}
+			bytes += float64(n) * float64(head.bytes) / float64(head.records)
+			records += n
+		}
+	}
+	if records == 0 {
+		return 0, false
+	}
+	return bytes / float64(records), true
+}
+
+// sizeWarning compares the logs' mean record size with the window's: "" when it is under 1.4 times that.
+// logs has records in it, at least the window's.
+func sizeWarning(logs stored, window float64) string {
+	mean := float64(logs.bytes) / float64(logs.records)
+	if 10*mean < 14*window {
+		return ""
+	}
+	whole := func(bytes float64) string { return run.Thousands(int64(math.Round(bytes))) }
+	return fmt.Sprintf("The topics' logs hold %s bytes a record on average, and the first records of this window %s, as stored: "+
+		"at other times records are larger, or batches smaller.", whole(mean), whole(window))
 }
 
 type listing = func(ctx context.Context, topics ...string) (kadm.ListedOffsets, error)

@@ -24,7 +24,8 @@ const (
 
 // A record that can't be sent makes a step inconclusive, never a failure, and its reason names the
 // value to set, or says that there is none. A failure keeps its own reason, first. When all that was
-// due was too large, that alone is why nothing was measured.
+// due was too large, that alone is why nothing was measured. A tail that fell behind still says so:
+// nobody knows the sizes of what it didn't fetch.
 func TestJudgeTooLarge(t *testing.T) {
 	nothingSent := func(s *Step) {
 		s.Send = SendSummary{ThrottledMs: val(0)}
@@ -38,6 +39,19 @@ func TestJudgeTooLarge(t *testing.T) {
 			s.Tail = &replay.TailWindow{LagStart: lagStart, LagEnd: lagEnd}
 		}
 	}
+	// The tail's lag grew by 50,000 while the source's brokers throttled it, and edit changes the rest.
+	behind := func(edit func(*SendSummary)) func(*Step) {
+		return func(s *Step) {
+			tail(100_000, 0, 50_000)(s)
+			s.Tail.SourceThrottledMs = 40_000
+			edit(&s.Send)
+		}
+	}
+	const (
+		twoTooLarge   = "2 records were too large for target.producer.batchBytes and never sent, so this isn't your whole traffic: set it to 866904 or more. If the cluster then refuses records, raise max.message.bytes on the replay topic"
+		tailThrottled = "Understudy's tail was throttled 40.0 s by the source's brokers"
+	)
+	notTheCluster := ": the cluster showed no sign of saturation, so Understudy itself may be the limit (" + hostEvidence(healthy(1).Host) + ")"
 	for _, c := range []struct {
 		name           string
 		records, needs int64 // 0 records: none was too large
@@ -67,10 +81,30 @@ func TestJudgeTooLarge(t *testing.T) {
 		{"and others weren't measured", 1, 866_904, func(s *Step) { s.E2E = consume.Summary{} }, "inconclusive",
 			[]string{oneTooLarge, "no E2E was measured"}},
 		{"and none of the others was sent", 1, 866_904, func(s *Step) { nothingSent(s); s.Send.Scheduled = 100 }, "inconclusive",
-			[]string{oneTooLarge, "no E2E was measured", "fell behind schedule: sent 0 of 100 scheduled records, p99 send delay 0 ms: the cluster showed no sign of saturation, so Understudy itself may be the limit (" + hostEvidence(healthy(1).Host) + ")"}},
+			[]string{oneTooLarge, "no E2E was measured", "fell behind schedule: sent 0 of 100 scheduled records, p99 send delay 0 ms" + notTheCluster}},
 		{"all that was due", 34, 866_904, nothingSent, "inconclusive", []string{manyTooLarge}},
-		{"all, and the tail's lag grew", 34, 866_904, tail(4, 1, 3), "inconclusive", []string{manyTooLarge}},
 		{"all, and the tail's lag shrank", 34, 866_904, tail(-4, 3, 1), "inconclusive", []string{manyTooLarge}},
+		// 2 copies of 200, and then 2 of 199: up to 1% of what was due isn't falling behind.
+		{"all, and the tail's lag grew by 1%", 198, 866_904, tail(2, 1, 2), "inconclusive",
+			[]string{strings.Replace(manyTooLarge, "34 ", "198 ", 1)}},
+		{"all, and the tail's lag grew by just over 1%", 197, 866_904, tail(2, 1, 2), "inconclusive",
+			[]string{strings.Replace(manyTooLarge, "34 ", "197 ", 1), "fell behind schedule: sent 0 of 2 scheduled records, p99 send delay 0 ms" + notTheCluster}},
+		{"all, and the tail fell behind", 2, 866_904, behind(func(*SendSummary) {}), "inconclusive",
+			[]string{twoTooLarge, "fell behind schedule: sent 0 of 100000 scheduled records, p99 send delay 0 ms" + notTheCluster, tailThrottled}},
+		{"all, the tail fell behind, and a produce error", 2, 866_904, behind(func(snd *SendSummary) { snd.Failed, snd.LastError = 1, "NOT_ENOUGH_REPLICAS" }), "fail",
+			[]string{"1 produce errors (last: NOT_ENOUGH_REPLICAS)", "fell behind schedule: sent 0 of 100000 scheduled records, p99 send delay 0 ms", twoTooLarge, tailThrottled}},
+		// Acknowledgements and throttle time count by the second they arrive, for records due before the window
+		// too: they are signs against the cluster here as in any step that fell behind.
+		{"all, the tail fell behind, and the target throttled", 2, 866_904, behind(func(snd *SendSummary) { snd.ThrottledMs = val(3_000) }), "fail",
+			[]string{"fell behind schedule: sent 0 of 100000 scheduled records, p99 send delay 0 ms; a broker returned 3.0 s of throttle time in the window: a client quota or a cluster limit", twoTooLarge, tailThrottled}},
+		{"all, the tail fell behind, and the target throttled under 5% of the window", 2, 866_904, behind(func(snd *SendSummary) { snd.ThrottledMs = val(2_999) }), "inconclusive",
+			[]string{twoTooLarge, "fell behind schedule: sent 0 of 100000 scheduled records, p99 send delay 0 ms" + notTheCluster,
+				"a broker returned 3.0 s of throttle time in the window: a client quota or a cluster limit", tailThrottled}},
+		{"all, the tail fell behind, and acks were slow", 2, 866_904, behind(func(snd *SendSummary) { snd.Sent, snd.Acked, snd.Ack.P99 = 5, 5, 500 }), "fail",
+			[]string{"fell behind schedule: sent 5 of 100000 scheduled records, p99 send delay 0 ms", twoTooLarge, tailThrottled}},
+		// What was due before the window and sent in it doesn't make up for what the tail didn't fetch.
+		{"all, the tail fell behind by 2, and 3 were sent", 34, 866_904, func(s *Step) { tail(2, 1, 2)(s); s.Send.Sent, s.Send.Acked = 3, 3 }, "inconclusive",
+			[]string{manyTooLarge, "fell behind schedule: sent 3 of 2 scheduled records, p99 send delay 0 ms" + notTheCluster}},
 		// Four copies that fit were due, and the lag's fall hides them in scheduled.
 		{"not all, and the tail's lag shrank", 34, 866_904, tail(0, 3, 1), "inconclusive",
 			[]string{manyTooLarge, "no E2E was measured", "nothing was scheduled in the window"}},
@@ -84,7 +118,7 @@ func TestJudgeTooLarge(t *testing.T) {
 			if c.records > 0 {
 				s.Send.TooLarge = &replay.TooLarge{Records: c.records, Needs: c.needs}
 			}
-			v := judge(s, 100, lagRule{})
+			v := tailReason(judge(s, 100, lagRule{}), s.Tail)
 			if v.Status != c.status || !slices.Equal(v.Reasons, c.reasons) {
 				t.Errorf("%s, for\n%s\nwant %s, for\n%s", v.Status, strings.Join(v.Reasons, "\n"), c.status, strings.Join(c.reasons, "\n"))
 			}

@@ -25,6 +25,10 @@ const (
 	fewRecords   = 100              // records of each partition read to check a window
 )
 
+// bytesPointer is the last of what init says about a window that it chose among others.
+const bytesPointer = "If your records differ in size, the busiest 20 min by bytes can be another window: " +
+	"look at your brokers' bytes-in graph, and change from and to in the file to test that one."
+
 // lookback is question 17's answer. One field is set.
 type lookback struct {
 	days       int
@@ -130,6 +134,11 @@ func sizeLimit(config map[string]string) int64 {
 	return limit
 }
 
+// isTiered reports a topic whose logs' sizes, as the brokers say them, are of the local part only.
+func isTiered(c map[string]string) bool {
+	return c["remote.storage.enable"] == "true" || c["confluent.tier.enable"] == "true"
+}
+
 // retentionOf reads the topics' configs, nil where they can't be read. starts is where each
 // partition's log starts, oldest its oldest record, sizes its log's bytes where the brokers say them.
 func retentionOf(configs map[string]map[string]string, starts, oldest kadm.ListedOffsets, sizes map[part]int64, now time.Time) retention {
@@ -154,10 +163,10 @@ func retentionOf(configs map[string]map[string]string, starts, oldest kadm.Liste
 			continue
 		}
 		r.bySize = true
-		tiered := c["remote.storage.enable"] == "true" || c["confluent.tier.enable"] == "true"
+		tiered := isTiered(c)
 		for p, start := range starts[topic] {
 			size, sized := sizes[part{topic, p}]
-			sized = sized && !tiered // of a tiered log, only the local part
+			sized = sized && !tiered
 			if sized && size < limit {
 				continue // a broker cuts a log down to the limit and no further: this one lost its records to time
 			}
@@ -479,7 +488,7 @@ func (p *peak) lines(rs replay.Ranges) []string {
 
 	if !asked {
 		searched := stamp(p.searched[0]) + " to " + stamp(p.searched[1])
-		why, flat := fmt.Sprintf("It is the busiest %s from %s", span, searched), fmt.Sprintf("The rate from %s is flat, so any busy %s would do. ", searched, span)
+		why, flat := fmt.Sprintf("It is the busiest %s by number of records from %s", span, searched), fmt.Sprintf("The number of records a second from %s is flat, so any busy %s would do. ", searched, span)
 		lasting := " that stays readable for 24 hours"
 		if p.tier == 1 {
 			lasting = " that stays readable for 6 hours"

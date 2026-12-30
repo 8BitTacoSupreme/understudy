@@ -497,9 +497,9 @@ func TestPickTakesTheBusiestRealWindowAfterTwenty(t *testing.T) {
 		why     string
 	}{
 		{"flat, and the newest are odd", flat, noLimit, 30, 10, 402, 0,
-			"It is the busiest 20 min from 2026-12-01T07:00:00Z to 2026-12-01T12:00:00Z, apart from what is passed over below."},
+			"It is the busiest 20 min by number of records from 2026-12-01T07:00:00Z to 2026-12-01T12:00:00Z, apart from what is passed over below."},
 		{"it goes soon, and the later ones are odd, a busier one too", planted(29, map[int]int64{28: 100, 3: 200}), keepFor(30 * time.Hour), 23, 12, 400, 2,
-			"It is the busiest 20 min from 2026-11-30T07:00:00Z to 2026-12-01T12:00:00Z, apart from what is passed over below."},
+			"It is the busiest 20 min by number of records from 2026-11-30T07:00:00Z to 2026-12-01T12:00:00Z, apart from what is passed over below."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := toNoon(tc.counts...)
@@ -896,13 +896,13 @@ func TestPeakLines(t *testing.T) {
 	}{
 		{"readable for 24 hours", picked(toNoon(threePeaks...), keepFor(30*time.Hour), nil), orders(120), `
 The window is 2026-12-01T08:00:00Z to 2026-12-01T08:20:00Z: 120 records, 0.1/s on average.
-It is the busiest 20 min from 2026-11-30T07:00:00Z to 2026-12-01T12:00:00Z that stays readable for 24 hours.
+It is the busiest 20 min by number of records from 2026-11-30T07:00:00Z to 2026-12-01T12:00:00Z that stays readable for 24 hours.
 Its busiest 5 min average 0.1/s. The median 20 min of that range average under 0.1/s.
 Readable until about 2026-12-02T14:00:00Z, when retention reaches its start.
 Passed over, because it goes sooner (about 2026-12-01T14:00:00Z): the 20 min from 2026-11-30T08:00:00Z, 400 records, 0.3/s on average.`},
 		{"readable for 6 hours", picked(toNoon(planted(19, map[int]int64{18: 100, 10: 50})...), keepFor(20*time.Hour), nil), orders(200), `
 The window is 2026-12-01T02:00:00Z to 2026-12-01T02:20:00Z: 200 records, 0.2/s on average.
-It is the busiest 20 min from 2026-11-30T17:00:00Z to 2026-12-01T12:00:00Z that stays readable for 6 hours.
+It is the busiest 20 min by number of records from 2026-11-30T17:00:00Z to 2026-12-01T12:00:00Z that stays readable for 6 hours.
 Its busiest 5 min average 0.2/s. The median 20 min of that range average under 0.1/s.
 Readable until about 2026-12-01T22:00:00Z, when retention reaches its start.
 Passed over, because it goes sooner (about 2026-12-01T14:00:00Z): the 20 min from 2026-11-30T18:00:00Z, 400 records, 0.3/s on average.`},
@@ -915,41 +915,41 @@ Passed over, because it goes sooner (about 2026-12-01T13:00:00Z): the 20 min fro
 		// The run's count is 999.96 a second, and not the search's: the topic is live.
 		{"the busiest, and unknown", picked(toNoon(threePeaks...), retention{}, nil), orders(1_199_952), `
 The window is 2026-11-30T08:00:00Z to 2026-11-30T08:20:00Z: 1,199,952 records, 1,000/s on average.
-It is the busiest 20 min from 2026-11-30T07:00:00Z to 2026-12-01T12:00:00Z.
+It is the busiest 20 min by number of records from 2026-11-30T07:00:00Z to 2026-12-01T12:00:00Z.
 Its busiest 5 min average 0.3/s. The median 20 min of that range average under 0.1/s.
 How long it stays readable is unknown: the topics' configs can't be read.`},
 		{"the busiest, with a limit", picked(toNoon(threePeaks...), keepFor(168*time.Hour), nil), orders(400), `
 The window is 2026-11-30T08:00:00Z to 2026-11-30T08:20:00Z: 400 records, 0.3/s on average.
-It is the busiest 20 min from 2026-11-30T07:00:00Z to 2026-12-01T12:00:00Z.
+It is the busiest 20 min by number of records from 2026-11-30T07:00:00Z to 2026-12-01T12:00:00Z.
 Its busiest 5 min average 0.3/s. The median 20 min of that range average under 0.1/s.
 Readable until about 2026-12-07T08:00:00Z, when retention reaches its start.`},
 		{"flat, two topics", picked(toNoon(100, 101, 99, 100, 100, 100), noLimit, nil),
 			replay.Ranges{"payments": {0: {Start: 5, End: 25}}, "orders": {0: {Start: 0, End: 60}, 1: {Start: 10, End: 50}}}, `
 The window is 2026-12-01T11:40:00Z to 2026-12-01T12:00:00Z: 120 records, 0.1/s on average.
 "orders": 100 records; "payments": 20 records.
-The rate from 2026-12-01T11:30:00Z to 2026-12-01T12:00:00Z is flat, so any busy 20 min would do. This is the newest one.
+The number of records a second from 2026-12-01T11:30:00Z to 2026-12-01T12:00:00Z is flat, so any busy 20 min would do. This is the newest one.
 Its busiest 5 min average 0.3/s. The median 20 min of that range average 0.3/s.
 Retention sets no limit on these topics.`},
 		{"flat, with a limit", picked(toNoon(100, 101, 99, 100, 100, 100), keepFor(168*time.Hour), nil), orders(399), `
 The window is 2026-12-01T11:40:00Z to 2026-12-01T12:00:00Z: 399 records, 0.3/s on average.
-The rate from 2026-12-01T11:30:00Z to 2026-12-01T12:00:00Z is flat, so any busy 20 min would do. This is the newest one that stays readable for 24 hours.
+The number of records a second from 2026-12-01T11:30:00Z to 2026-12-01T12:00:00Z is flat, so any busy 20 min would do. This is the newest one that stays readable for 24 hours.
 Its busiest 5 min average 0.3/s. The median 20 min of that range average 0.3/s.
 Readable until about 2026-12-08T11:40:00Z, when retention reaches its start.`},
 		{"flat, and readable for 6 hours", picked(toNoon(slices.Repeat([]int64{100}, 12)...), keepFor(20*time.Hour), nil), orders(400), `
 The window is 2026-12-01T11:40:00Z to 2026-12-01T12:00:00Z: 400 records, 0.3/s on average.
-The rate from 2026-12-01T11:00:00Z to 2026-12-01T12:00:00Z is flat, so any busy 20 min would do. This is the newest one that stays readable for 6 hours.
+The number of records a second from 2026-12-01T11:00:00Z to 2026-12-01T12:00:00Z is flat, so any busy 20 min would do. This is the newest one that stays readable for 6 hours.
 Its busiest 5 min average 0.3/s. The median 20 min of that range average 0.3/s.
 Readable until about 2026-12-02T07:40:00Z, when retention reaches its start.`},
 		{"flat, and all go soon", picked(toNoon(slices.Repeat([]int64{100}, 12)...), keepFor(5*time.Hour), nil), orders(400), `
 The window is 2026-12-01T11:40:00Z to 2026-12-01T12:00:00Z: 400 records, 0.3/s on average.
-The rate from 2026-12-01T11:00:00Z to 2026-12-01T12:00:00Z is flat, so any busy 20 min would do. This one lasts longest.
+The number of records a second from 2026-12-01T11:00:00Z to 2026-12-01T12:00:00Z is flat, so any busy 20 min would do. This one lasts longest.
 Its busiest 5 min average 0.3/s. The median 20 min of that range average 0.3/s.
 Readable until about 2026-12-01T16:40:00Z, when retention reaches its start. A default run can take 5.7 hours: start it soon.`},
 		// The windows after 06:00 are as busy and newer, and they go sooner.
 		{"flat, and a partition was cut six hours ago", picked(toNoon(slices.Repeat([]int64{100}, 120)...),
 			retention{known: true, bySize: true, cut: []cut{{part{"orders", 3}, noon.Add(-6 * time.Hour)}}}, nil), orders(400), `
 The window is 2026-12-01T05:40:00Z to 2026-12-01T06:00:00Z: 400 records, 0.3/s on average.
-The rate from 2026-12-01T02:00:00Z to 2026-12-01T12:00:00Z is flat, so any busy 20 min would do. This is the newest one that stays readable for 24 hours.
+The number of records a second from 2026-12-01T02:00:00Z to 2026-12-01T12:00:00Z is flat, so any busy 20 min would do. This is the newest one that stays readable for 24 hours.
 Its busiest 5 min average 0.3/s. The median 20 min of that range average 0.3/s.
 Retention sets no limit on this window yet: retention.bytes hasn't cut a partition that holds its records.
 The window lacks what 1 partition received, because retention has cut it: orders[3] goes back only to 2026-12-01T06:00:00Z.`},
@@ -976,7 +976,7 @@ The window you asked for is 2026-12-01T10:10:00Z to 2026-12-01T10:30:00Z: 1 reco
 Retention sets no limit on these topics.`},
 		{"no limit, records stamped ahead", picked(aheadGrid(t), noLimit, aheadLog().stamps), orders(480), `
 The window is 2026-12-01T10:10:00Z to 2026-12-01T10:30:00Z: 480 records, 0.4/s on average.
-It is the busiest 20 min from 2026-12-01T10:00:00Z to 2026-12-01T12:00:00Z, apart from what is passed over below.
+It is the busiest 20 min by number of records from 2026-12-01T10:00:00Z to 2026-12-01T12:00:00Z, apart from what is passed over below.
 Its busiest 5 min average 0.4/s. The median 20 min of that range average 0.2/s.
 Retention sets no limit on these topics.
 Passed over: the 20 min from 2026-12-01T11:20:00Z, because orders[0] starts it with a record stamped 2026-12-01T11:20:00Z, and the next older one is stamped 2026-12-01T10:50:05Z: the search can't see that partition's traffic between the two.
@@ -985,7 +985,7 @@ Passed over: the 20 min from 2026-12-01T11:10:00Z, because orders[0] starts it w
 		{"no limit yet, and a partition is cut", picked(toNoon(planted(29, map[int]int64{20: 50, 4: 100})...),
 			retention{known: true, cut: []cut{{part{"orders", 3}, noon.Add(-11 * time.Hour)}}}, nil), orders(200), `
 The window is 2026-11-30T16:00:00Z to 2026-11-30T16:20:00Z: 200 records, 0.2/s on average.
-It is the busiest 20 min from 2026-11-30T07:00:00Z to 2026-12-01T12:00:00Z that stays readable for 24 hours.
+It is the busiest 20 min by number of records from 2026-11-30T07:00:00Z to 2026-12-01T12:00:00Z that stays readable for 24 hours.
 Its busiest 5 min average 0.2/s. The median 20 min of that range average under 0.1/s.
 Retention sets no limit on this window yet: retention.bytes hasn't cut a partition that holds its records.
 The window lacks what 1 partition received, because retention has cut it: orders[3] goes back only to 2026-12-01T01:00:00Z.
