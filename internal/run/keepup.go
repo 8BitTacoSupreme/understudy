@@ -132,6 +132,9 @@ const (
 	maxLateBytes          = 0.01 // share of the bytes that may be sent late, or arrive late or never
 )
 
+// maybeUnderstudy ends the reason for records that the cluster acknowledged and Understudy never read.
+const maybeUnderstudy = ", so Understudy itself may be the limit"
+
 // judge decides one step. A failure is the cluster not keeping up; inconclusive means the
 // step can't say, because a measurement is missing or something other than the cluster
 // (the host, the observer, Understudy itself) may be the limit. Every reason is kept.
@@ -256,20 +259,21 @@ func judge(s Step, p99Ms float64, lag lagRule) StepVerdict {
 			}
 			f("%s", missing)
 		} else {
-			u("%s; the cluster acknowledged %s of them that Understudy never read, so Understudy itself may be the limit", missing, Thousands(neverRead.Records))
+			u("%s; the cluster acknowledged %s of them that Understudy never read%s", missing, Thousands(neverRead.Records), maybeUnderstudy)
 		}
 	}
 	// Then what couldn't be sent, and is in no count. It isn't judged with one record size, nor where
-	// something failed the step before the bytes did.
+	// something failed the step before the bytes did. The topic is where Understudy was furthest behind: all
+	// senders share the buffer, so the records that filled it can be another topic's.
 	if limitMs := float64(behindLimit(s.WindowEnd.Sub(s.WindowStart)).Milliseconds()); okSoFar && !snd.OneSize && snd.BehindMs > limitMs {
-		f("the cluster took the records of %s too slowly: at the window's end Understudy was %.1f s behind there (at most %g s), and what it couldn't send is in no count",
-			snd.BehindTopic, snd.BehindMs/1000, limitMs/1000)
+		f("the cluster acknowledged records too slowly: at the window's end Understudy was %.1f s behind on %s (at most %g s) because its buffer was full, and what it couldn't send is in no count",
+			snd.BehindMs/1000, snd.BehindTopic, limitMs/1000)
 	}
-	// Where one of these two failed the step, the reason above for what went out late doesn't excuse the
-	// cluster either.
+	// Where something failed the step, the reasons above for what went out late and for what was never read
+	// don't excuse the cluster either.
 	if len(fails) > 0 {
 		for i, reason := range unknown {
-			unknown[i] = strings.TrimSuffix(reason, excuse)
+			unknown[i] = strings.TrimSuffix(strings.TrimSuffix(reason, excuse), maybeUnderstudy)
 		}
 	}
 	// Last what was sent late, so that a cluster found too slow isn't excused here. tailReason looks for
@@ -356,10 +360,16 @@ func arriveWithin(p99Ms float64) float64 { return max(replay.LateAfter.Seconds()
 // at the end holds back what was due in the last L, and all of it but the last second's is that late.
 func behindLimit(window time.Duration) time.Duration { return replay.LateAfter + window/100 }
 
-// bytesNote is the run's note on how a step's bytes are judged.
-func bytesNote(p99Ms float64) string {
-	within := arriveWithin(p99Ms)
-	return fmt.Sprintf("Bytes are judged too, because a few large records can hold most of them. A step doesn't pass when over 1%% of its bytes were sent more than 1 s late, or didn't arrive within %g s of their send, and that is a larger share than of its records; the limits on records judge the rest. The largest of those records is left out of the bytes, so a single record never fails these two checks. A step also fails when, at the window's end, a partition is behind by more than 1 s plus 1%% of the window because the cluster hadn't acknowledged what was sent before; that isn't judged when all records have one size. A burst of large records can need more than %g s on a healthy cluster that is far away or behind a slow link: a thresholds.p99Ms above 1000 raises that limit, for every record.", within, within)
+// bytesNote is the run's note on how a step's bytes are judged, judgedAfter its window's end. A second whose
+// records can still arrive in time then isn't in Volume's counts.
+func bytesNote(p99Ms float64, judgedAfter time.Duration) string {
+	within, leftOut := arriveWithin(p99Ms), ""
+	if last := math.Ceil(within - judgedAfter.Seconds()); last > 0 {
+		leftOut = fmt.Sprintf(" With a thresholds.p99Ms of %g they leave out what was sent in about the last %g s of a window: it can still arrive in time when the step is judged, %g s after the window.",
+			p99Ms, last, judgedAfter.Seconds())
+	}
+	return fmt.Sprintf("Bytes are judged too, because a few large records can hold most of them. A step doesn't pass when over 1%% of its bytes were sent more than 1 s late, or didn't arrive within %g s of their send, and that is a larger share than of its records; the limits on records judge the rest. The largest of those records is left out of the bytes, so a single record never fails these two checks.%s A step also fails when, at the window's end, a partition is behind by more than 1 s plus 1%% of the window because the cluster hadn't acknowledged what was sent before; that isn't judged when all records have one size. A burst of large records can need more than %g s to arrive on a healthy cluster that is far away or behind a slow link: a thresholds.p99Ms above %g raises the limit on arriving, for every record. The one on sending stays at 1 s.",
+		within, leftOut, within, max(float64(replay.LateAfter.Milliseconds()), p99Ms))
 }
 
 // tooLargeWords is what a step's reason and the run's note both say: how many records, and in over

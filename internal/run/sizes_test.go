@@ -339,9 +339,10 @@ func TestJudgeByBytes(t *testing.T) {
 		allLate    = "fell behind schedule: sent 100000 of 100000 scheduled records, p99 send delay 1500 ms" // today's reason
 		tail       = "Understudy's tail was throttled 40.0 s by the source's brokers"
 	)
-	notRead := func(n string) string {
-		return notInTime + "; the cluster acknowledged " + n + " of them that Understudy never read, so Understudy itself may be the limit"
+	unreadBy := func(n string) string {
+		return notInTime + "; the cluster acknowledged " + n + " of them that Understudy never read"
 	}
+	notRead := func(n string) string { return unreadBy(n) + ", so Understudy itself may be the limit" }
 	late := func(s *Step) { s.Send.Delay.P99 = 1500 }
 	small := lot{99_100, 100, false, inTime}
 	// The 900, and what is changed beside them.
@@ -407,8 +408,24 @@ func TestJudgeByBytes(t *testing.T) {
 			s.Tail = &replay.TailWindow{SourceThrottledMs: 40_000}
 		}), 100, "fail", []string{large + notInTime, allLate, tail}},
 		{"never read, and all sizes were sent late", with(false, unread, late), 100, "inconclusive", []string{allLate + notTheCluster, large + notRead("900")}},
+		// Also where that isn't the first of the reasons that would leave the step undecided.
+		{"read too late, all sizes were sent late, and one too large", with(false, tooLate, func(s *Step) {
+			late(s)
+			s.Send.TooLarge = &replay.TooLarge{Records: 1, Needs: 866_904}
+		}), 100, "fail", []string{large + notInTime, oneTooLarge, allLate}},
+		// Nor is the cluster excused for what was never read, once something failed the step.
+		{"never read, and a produce error", with(false, unread, func(s *Step) { s.Send.Failed, s.Send.LastError = 1, "NOT_ENOUGH_REPLICAS" }), 100, "fail",
+			[]string{"1 produce errors (last: NOT_ENOUGH_REPLICAS)", large + unreadBy("900")}},
+		// That a small one was never acknowledged is no sign against the cluster.
+		{"never read, and a small one never acknowledged", counted(lot{99_099, 100, false, inTime}, lot{900, 50_000, false, unread}, lot{1, 100, false, unacked}), 100,
+			"inconclusive", []string{"901 of 100,000 records, with 82.0% of the bytes" + notRead("900")}},
+		// 2 of 100 records, and 100 of 5,000 B with one of them left out: 2% of both.
+		{"the same share of the bytes as of the records", counted(lot{94, 50, false, inTime}, lot{4, 25, false, inTime}, lot{2, 100, true, tooLate}), 100, "pass", nil},
 
 		{"sent late", with(true, inTime, nil), 100, "inconclusive", []string{sentLate + burst}},
+		{"sent late, and nothing measured", with(true, inTime, func(s *Step) { s.E2E = consume.Summary{} }), 100, "inconclusive",
+			[]string{"no E2E was measured", sentLate + burst}},
+		{"sent late, and all sizes were too", with(true, inTime, late), 100, "inconclusive", []string{allLate + notTheCluster, sentLate + burst}},
 		{"sent late, throttled for 5% of the window", with(true, inTime, func(s *Step) { s.Send.ThrottledMs = val(3000) }), 100, "fail", []string{sentLate + throttling}},
 		{"sent late, and acks were slow", with(true, inTime, func(s *Step) { s.Send.Ack.P99 = 101 }), 100, "fail", []string{sentLate}},
 		{"sent late, and a produce error", with(true, inTime, func(s *Step) { s.Send.Failed, s.Send.LastError = 1, "NOT_ENOUGH_REPLICAS" }), 100, "fail",
@@ -454,8 +471,15 @@ func TestJudgeASenderBehindAtTheEnd(t *testing.T) {
 		s.Send.BehindMs, s.Send.BehindTopic = behindMs, "payments-docs"
 		return s
 	}
+	// It blames no topic: the senders share the buffer, so the one furthest behind can wait for another's records.
 	tooSlow := func(behind, limit string) string {
-		return "the cluster took the records of payments-docs too slowly: at the window's end Understudy was " + behind + " s behind there (at most " + limit + " s), and what it couldn't send is in no count"
+		return "the cluster acknowledged records too slowly: at the window's end Understudy was " + behind + " s behind on payments-docs (at most " + limit + " s) because its buffer was full, and what it couldn't send is in no count"
+	}
+	// 5 s behind at the end of 2 minutes, and what is changed beside that.
+	behind := func(s Step, edit func(*Step)) Step {
+		s = step(s, 2*time.Minute, 5_000)
+		edit(&s)
+		return s
 	}
 	oneSize := step(healthy(1), 20*time.Minute, 291_500)
 	oneSize.Send.OneSize = true
@@ -495,6 +519,18 @@ func TestJudgeASenderBehindAtTheEnd(t *testing.T) {
 		{"and large ones were sent late", step(counted(small, large), 20*time.Minute, 291_500), "fail", []string{tooSlow("291.5", "13"), sentLate}},
 		{"and they came too late", step(counted(small, missing), 20*time.Minute, 291_500), "fail",
 			[]string{"900 of 100,000 records, with 82.0% of the bytes, didn't arrive within 1 s of their send (at most 1% of the bytes may)", tooSlow("291.5", "13"), sentLate}},
+		// Neither of the two reasons that would excuse it does.
+		{"and large ones were never read, and all sizes were sent late", behind(counted(small, lot{900, 50_000, false, unread}), func(s *Step) { s.Send.Delay.P99 = 1500 }), "fail",
+			[]string{tooSlow("5.0", "2.2"), "fell behind schedule: sent 100000 of 100000 scheduled records, p99 send delay 1500 ms",
+				"900 of 100,000 records, with 82.0% of the bytes, didn't arrive within 1 s of their send (at most 1% of the bytes may); the cluster acknowledged 900 of them that Understudy never read"}},
+		{"and nothing was taken in the window", behind(healthy(1), func(s *Step) {
+			s.Send.Scheduled, s.Send.Sent, s.Send.Acked, s.E2E = 0, 0, 0, consume.Summary{}
+		}), "fail", []string{tooSlow("5.0", "2.2"), "no E2E was measured", "nothing was scheduled in the window"}},
+		{"and nothing was measured", behind(healthy(1), func(s *Step) { s.E2E = consume.Summary{} }), "fail", []string{tooSlow("5.0", "2.2"), "no E2E was measured"}},
+		{"and a broker throttled Understudy", behind(healthy(1), func(s *Step) { s.Send.ThrottledMs = val(6_000) }), "fail",
+			[]string{tooSlow("5.0", "2.2"), "a broker returned 6.0 s of throttle time in the window: a client quota or a cluster limit"}},
+		{"and one record was too large", behind(healthy(1), func(s *Step) { s.Send.TooLarge = &replay.TooLarge{Records: 1, Needs: 866_904} }), "fail",
+			[]string{tooSlow("5.0", "2.2"), oneTooLarge}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if v := judge(c.s, 100, lagRule{}); v.Status != c.status || !slices.Equal(v.Reasons, c.reasons) {
@@ -667,10 +703,21 @@ func TestAnalyzeStepHasVolume(t *testing.T) {
 
 // The run's notes say how bytes are judged, right after how a step passes. Without a ladder there is no step.
 func TestBytesNote(t *testing.T) {
-	const at100 = "Bytes are judged too, because a few large records can hold most of them. A step doesn't pass when over 1% of its bytes were sent more than 1 s late, or didn't arrive within 1 s of their send, and that is a larger share than of its records; the limits on records judge the rest. The largest of those records is left out of the bytes, so a single record never fails these two checks. A step also fails when, at the window's end, a partition is behind by more than 1 s plus 1% of the window because the cluster hadn't acknowledged what was sent before; that isn't judged when all records have one size. A burst of large records can need more than 1 s on a healthy cluster that is far away or behind a slow link: a thresholds.p99Ms above 1000 raises that limit, for every record."
-	at2000 := strings.NewReplacer("within 1 s of their send", "within 2 s of their send", "can need more than 1 s on", "can need more than 2 s on").Replace(at100)
-	for p99Ms, want := range map[float64]string{100: at100, 1000: at100, 2000: at2000} {
-		if got := bytesNote(p99Ms); got != want {
+	const at100 = "Bytes are judged too, because a few large records can hold most of them. A step doesn't pass when over 1% of its bytes were sent more than 1 s late, or didn't arrive within 1 s of their send, and that is a larger share than of its records; the limits on records judge the rest. The largest of those records is left out of the bytes, so a single record never fails these two checks. A step also fails when, at the window's end, a partition is behind by more than 1 s plus 1% of the window because the cluster hadn't acknowledged what was sent before; that isn't judged when all records have one size. A burst of large records can need more than 1 s to arrive on a healthy cluster that is far away or behind a slow link: a thresholds.p99Ms above 1000 raises the limit on arriving, for every record. The one on sending stays at 1 s."
+	above := func(p99Ms, seconds string) string {
+		return strings.NewReplacer("within 1 s of their send", "within "+seconds+" s of their send", "can need more than 1 s to", "can need more than "+seconds+" s to",
+			"p99Ms above 1000", "p99Ms above "+p99Ms).Replace(at100)
+	}
+	// From here on a record of the window's end can still arrive in time when the step is judged.
+	leavesOut := func(p99Ms, seconds, last string) string {
+		const both = " never fails these two checks."
+		return strings.Replace(above(p99Ms, seconds), both, both+" With a thresholds.p99Ms of "+p99Ms+" they leave out what was sent in about the last "+last+
+			" s of a window: it can still arrive in time when the step is judged, 4.2 s after the window.", 1)
+	}
+	at2000, at30000 := above("2000", "2"), leavesOut("30000", "30", "26")
+	for p99Ms, want := range map[float64]string{100: at100, 1000: at100, 1500: above("1500", "1.5"), 2000: at2000, 4200: above("4200", "4.2"),
+		4300: leavesOut("4300", "4.3", "1"), 30_000: at30000} {
+		if got := bytesNote(p99Ms, 4200*time.Millisecond); got != want {
 			t.Errorf("p99Ms %g:\n%s\nwant\n%s", p99Ms, got, want)
 		}
 	}
@@ -687,7 +734,8 @@ func TestBytesNote(t *testing.T) {
 		name, test string
 		p99Ms      float64
 		want       string // "": none
-	}{{"a ladder", "keep-up", 100, at100}, {"a ladder, with a p99Ms over 1 s", "keep-up", 2000, at2000}, {"no ladder", "broker-loss", 100, ""}} {
+	}{{"a ladder", "keep-up", 100, at100}, {"a ladder, with a p99Ms over 1 s", "keep-up", 2000, at2000},
+		{"a ladder, with a p99Ms of 30 s", "keep-up", 30_000, at30000}, {"no ladder", "broker-loss", 100, ""}} {
 		t.Run(c.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				e := aloneEngine(io.Discard, Options{})

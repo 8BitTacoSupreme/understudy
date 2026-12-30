@@ -250,8 +250,8 @@ func TestLab3LargeRecordsLate(t *testing.T) {
 // the seeded window would have to be read for a fourth time, and that waits until its second pass is sent.
 func TestLab3LargeRecordsFillTheBuffer(t *testing.T) {
 	st := sizesRun(t, sizesSetup{share: 0.005, large: 120_000, warmup: 50 * time.Second, refuse: 75 * time.Second})
-	wantVerdict(t, "the step", st.Verdict, "fail", `the cluster took the records of understudy-it-sizes-large-src-\w+ too slowly: `+
-		`at the window's end Understudy was \d+\.\d s behind there \(at most 1\.2 s\), and what it couldn't send is in no count`)
+	wantVerdict(t, "the step", st.Verdict, "fail", `the cluster acknowledged records too slowly: `+
+		`at the window's end Understudy was \d+\.\d s behind on understudy-it-sizes-large-src-\w+ \(at most 1\.2 s\) because its buffer was full, and what it couldn't send is in no count`)
 	wantWithoutBytes(t, st, "pass")
 }
 
