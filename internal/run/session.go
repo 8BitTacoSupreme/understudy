@@ -108,6 +108,7 @@ func (e *engine) openSession(ctx context.Context) (*session, error) {
 	s.owg.Add(1)
 	go func() { defer s.owg.Done(); s.oerr = consume.RunFrom(octx, e.conn, start, s.obs) }()
 	s.stats = replay.NewStats()
+	s.stats.Reads(s.j, time.Duration(*e.cfg.Thresholds.P99Ms*float64(time.Millisecond)))
 	s.prod, err = newProducer(ctx, e.conn, p.approved, e.cfg.Target, s.j, s.stats)
 	if err != nil {
 		return fail(err)

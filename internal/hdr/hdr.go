@@ -22,7 +22,7 @@ const maxMicros = int64(time.Hour / time.Microsecond)
 const PackAfter = 10
 
 // Hist is a histogram of µs values, 1 µs to an hour at 3 significant figures (0.1%
-// resolution). The zero value is empty.
+// resolution), or of record sizes in bytes, up to 3.6 GB. The zero value is empty.
 type Hist struct {
 	live   *hdrhistogram.Histogram
 	packed []byte // never modified once set, so copies may share it
@@ -117,7 +117,10 @@ func LatencyOf(h *hdrhistogram.Histogram) Latency {
 }
 
 // MergedLatency is the distribution of every value in hs: one histogram of all of them.
-func MergedLatency(hs []*Hist) Latency {
+func MergedLatency(hs []*Hist) Latency { return LatencyOf(merged(hs)) }
+
+// merged is one histogram of every value in hs, nil without a value.
+func merged(hs []*Hist) *hdrhistogram.Histogram {
 	var m *hdrhistogram.Histogram
 	for _, h := range hs {
 		if r := h.Read(); r != nil {
@@ -127,7 +130,42 @@ func MergedLatency(hs []*Hist) Latency {
 			m.Merge(r)
 		}
 	}
-	return LatencyOf(m)
+	return m
+}
+
+// Median is the p50 of every value in hs, 0 without a value: the top of its bucket, as Latency's are.
+func Median(hs []*Hist) int64 {
+	m := merged(hs)
+	if m == nil {
+		return 0
+	}
+	return m.ValueAtQuantile(50)
+}
+
+// LargestMissing is the largest value that all has more often than some, whose values are all in
+// all: the top of its bucket, so at most 0.1% too high and never too low. 0 when none is missing.
+func LargestMissing(all, some *Hist) int64 {
+	a, s := all.Read(), some.Read()
+	if a == nil {
+		return 0
+	}
+	// Bars are a histogram's buckets from 0 up to its last value, empty ones too, so the same index is
+	// the same bucket in both.
+	bars := a.Distribution()
+	var had []hdrhistogram.Bar
+	if s != nil {
+		had = s.Distribution()
+	}
+	for i := len(bars) - 1; i >= 0; i-- {
+		n := bars[i].Count
+		if i < len(had) {
+			n -= had[i].Count
+		}
+		if n > 0 {
+			return bars[i].To
+		}
+	}
+	return 0
 }
 
 func (h *Hist) unpack() *hdrhistogram.Histogram {

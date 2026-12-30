@@ -119,3 +119,62 @@ internal/rerun/rerun.go	Schemas: []int{13, 14}	Schemas: []int{13, 14, 15}	./inte
 internal/rerun/rerun.go	Schemas: []int{13, 14}	Schemas: []int{12, 13, 14}	./cmd/understudy/	unit	-run ^TestRerunRefusesBeforeExecuting$
 internal/wizard/file.go	and makes a step inconclusive: raise	and makes a step fail: raise	./internal/wizard/	unit	-run ^TestTheOtherCommentedBlocksLoad$
 schema/understudy.schema.json	and makes a keep-up step inconclusive.	and makes a keep-up step fail.	./internal/config/	unit	-run ^TestSchemaSaysWhatBatchBytesLimits$
+# The counts of the records sent in a window: each at its limit, and all in the second of the send.
+internal/replay/volume.go	if e2e <= s.limit {	if e2e < s.limit {	./internal/replay/	unit	-run ^TestVolumeFollowsTheSameRecords$
+internal/replay/volume.go	if e2e <= s.p99 {	if e2e < s.p99 {	./internal/replay/	unit	-run ^TestVolumeFollowsTheSameRecords$
+internal/replay/volume.go	p99, max(p99, LateAfter)	p99, p99	./internal/replay/	unit	-run ^TestVolumeFollowsTheSameRecords$
+internal/replay/volume.go	p99, max(p99, LateAfter)	p99, LateAfter	./internal/replay/	unit	-run ^TestVolumeFollowsTheSameRecords$
+internal/replay/producer.go	if delay > LateAfter {	if delay >= LateAfter {	./internal/replay/	unit	-run ^TestVolumeFollowsTheSameRecords$
+internal/replay/volume.go	s.bucket(sentAt.Unix()).volume	s.bucket(sentAt.Add(e2e).Unix()).volume	./internal/replay/	unit	-run ^TestVolumeFollowsTheSameRecords$
+internal/replay/producer.go	s.bucket(at.Add(-took).Unix()).volume.acked	s.bucket(at.Unix()).volume.acked	./internal/replay/	unit	-run ^TestVolumeFollowsTheSameRecords$
+internal/replay/volume.go	if b.Unix < from || b.Unix >= to {	if b.Unix < from-1 || b.Unix >= to {	./internal/replay/	unit	-run ^TestVolumeFollowsTheSameRecords$
+internal/replay/volume.go	if b.Unix < from || b.Unix >= to {	if b.Unix < from || b.Unix > to {	./internal/replay/	unit	-run ^TestVolumeFollowsTheSameRecords$
+# Their bytes reach Stats through the joiner, read first or acknowledged first.
+internal/replay/joiner.go	if j.matched != nil {	if false {	./internal/replay/	unit	-run ^TestVolumeFollowsTheSameRecords$
+internal/replay/joiner.go	j.match(readAt, ackedRecord{sentAt, src.Bytes})	j.match(readAt, ackedRecord{sentAt, 0})	./internal/replay/	unit	-run ^TestVolumeFollowsTheSameRecords$
+internal/replay/joiner.go	j.sent[k] = ackedRecord{sentAt, src.Bytes}	j.sent[k] = ackedRecord{sentAt, 0}	./internal/replay/	unit	-run ^TestVolumeFollowsTheSameRecords$
+# The busiest second, the largest and the median.
+internal/replay/volume.go	max(v.BusiestSecond, b.Bytes)	v.BusiestSecond + b.Bytes	./internal/replay/	unit	-run ^TestVolumeFollowsTheSameRecords$
+internal/replay/producer.go	b.volume.largest = max(b.volume.largest, int64(bytes))	b.volume.largest = int64(bytes)	./internal/replay/	unit	-run ^TestVolumeFollowsTheSameRecords$
+internal/replay/volume.go	min(hdr.Median(sizes), v.Sizes.Largest)	hdr.Median(sizes)	./internal/replay/	unit	-run ^TestVolumeFollowsTheSameRecords$
+internal/hdr/hdr.go	return m.ValueAtQuantile(50)	return m.ValueAtQuantile(75)	./internal/hdr/	unit	-run ^TestMedian$
+internal/hdr/hdr.go	return 0\n\t}\n\treturn m.ValueAtQuantile(50)	return 1\n\t}\n\treturn m.ValueAtQuantile(50)	./internal/hdr/	unit	-run ^TestMedian$
+# A second that isn't settled is in none of the counts, but in the sizes and in the busiest second.
+internal/replay/volume.go	now.Add(-s.limit).Unix()	now.Unix()	./internal/replay/	unit	-run ^TestVolumeLeavesUnsettledSecondsOut$
+internal/replay/volume.go	if b.Unix >= settled {	if b.Unix > settled {	./internal/replay/	unit	-run ^TestVolumeLeavesUnsettledSecondsOut$
+internal/replay/volume.go	if b.Unix < from || b.Unix >= to {	if b.Unix < from || b.Unix >= min(to, settled) {	./internal/replay/	unit	-run ^TestVolumeLeavesUnsettledSecondsOut$
+# The shares that are missing, and run.json's names.
+internal/replay/volume.go	made.Bytes-made.LeftOut)	made.Bytes)	./internal/replay/	unit	-run ^TestVolumeMissing$
+internal/replay/volume.go	bytes = max(0, float64	bytes = max(-1, float64	./internal/replay/	unit	-run ^TestVolumeMissing$
+internal/replay/volume.go	if v.Sent.Bytes > 0 {	if v.Sent.Records > 0 {	./internal/replay/	unit	-run ^TestVolumeMissing$
+internal/replay/volume.go	if v.Sent.Records > 0 {	if true {	./internal/replay/	unit	-run ^TestVolumeMissing$
+internal/replay/volume.go	`json:"left_out,omitempty"`	`json:"left_out"`	./internal/replay/	unit	-run ^TestVolumeMissing$
+internal/replay/volume.go	`json:"within_p99"`	`json:"within_p99_ms"`	./internal/replay/	unit	-run ^TestVolumeMissing$
+internal/replay/volume.go	`json:"busiest_second_bytes"`	`json:"busiest_second"`	./internal/replay/	unit	-run ^TestVolumeMissing$
+# The record that is left out is the largest of the missing ones, never too small, and never over its second's largest.
+internal/replay/volume.go	min(hdr.LargestMissing(&b.volume.sizes, sizes), b.volume.largest)	b.volume.largest	./internal/replay/	unit	-run ^TestVolumeLeavesOutTheLargestMissingRecord$
+internal/replay/volume.go	min(hdr.LargestMissing(&b.volume.sizes, sizes), b.volume.largest)	hdr.LargestMissing(&b.volume.sizes, sizes)	./internal/replay/	unit	-run ^TestVolumeLeavesUnsettledSecondsOut$
+internal/replay/volume.go	b.volume.inTime, &b.volume.inTimeSizes)	b.volume.inTime, &b.volume.withinP99Sizes)	./internal/replay/	unit	-run ^TestVolumeLeavesOutTheLargestMissingRecord$
+internal/replay/volume.go	b.volume.withinP99, &b.volume.withinP99Sizes)	b.volume.withinP99, &b.volume.inTimeSizes)	./internal/replay/	unit	-run ^TestVolumeLeavesOutTheLargestMissingRecord$
+internal/replay/volume.go	_ = v.inTimeSizes.Record(bytes)	// not recorded	./internal/replay/	unit	-run ^TestVolumeLeavesOutTheLargestMissingRecord$
+internal/replay/volume.go	_ = v.withinP99Sizes.Record(bytes)	// not recorded	./internal/replay/	unit	-run ^TestVolumeLeavesOutTheLargestMissingRecord$
+internal/replay/producer.go	b.volume.late.LeftOut = max(b.volume.late.LeftOut, int64(bytes))	// not set	./internal/replay/	unit	-run ^TestVolumeLeavesOutTheLargestMissingRecord$
+internal/hdr/hdr.go	return bars[i].To	return bars[i].From	./internal/replay/	unit	-run ^TestVolumeLeavesOutTheLargestMissingRecord$
+internal/hdr/hdr.go	return bars[i].To	return bars[i].From	./internal/hdr/	unit	-run ^TestLargestMissing$
+internal/hdr/hdr.go	n -= had[i].Count	n -= 0 * had[i].Count	./internal/hdr/	unit	-run ^TestLargestMissing$
+internal/hdr/hdr.go	if a == nil {\n\t\treturn 0	if a == nil {\n\t\treturn 1	./internal/hdr/	unit	-run ^TestLargestMissing$
+# The three histograms of sizes are packed with the two others, and no copy that Seconds returns holds them.
+internal/replay/producer.go	b.volume.sizes.Pack()	// stays live	./internal/replay/	unit	-run ^TestVolumeLeavesOutTheLargestMissingRecord$
+internal/replay/producer.go	b.volume.inTimeSizes.Pack()	// stays live	./internal/replay/	unit	-run ^TestVolumeLeavesOutTheLargestMissingRecord$
+internal/replay/producer.go	b.volume.withinP99Sizes.Pack()	// stays live	./internal/replay/	unit	-run ^TestVolumeLeavesOutTheLargestMissingRecord$
+internal/replay/producer.go	hdr.Hist{}, hdr.Hist{}, volumeSecond{}, nil	hdr.Hist{}, hdr.Hist{}, b.volume, nil	./internal/replay/	unit	-run ^TestStatsPacksFinishedSeconds$
+# The records with known sizes that tests replay.
+internal/seedtest/seedtest.go	n, size, size, 0)	n, size+1, size, 0)	./internal/seedtest/	unit	-run ^TestSame$
+internal/seedtest/seedtest.go	_, _ = rand.Read(value)	_ = rand.Read	./internal/seedtest/	unit	-run ^TestSame$
+internal/seedtest/seedtest.go	(span / time.Duration(n))	time.Millisecond	./internal/seedtest/	unit	-run ^TestSame$
+internal/seedtest/seedtest.go	(span / time.Duration(n))	time.Millisecond	./internal/seedtest/	unit	-run ^TestMixed$
+internal/seedtest/seedtest.go	Topic: topic, Value: value	Topic: topic, Key: value, Value: value	./internal/seedtest/	unit	-run ^TestMixed$
+internal/seedtest/seedtest.go	(i*larges+n/2)%n < larges	i < larges	./internal/seedtest/	unit	-run ^TestMixed$
+internal/seedtest/seedtest.go	math.Round(share * float64(n))	math.Round(share*float64(n)) + 1	./internal/seedtest/	unit	-run ^TestMixed$
+internal/seedtest/seedtest.go	topic, size = large, largeSize	topic, size = small, largeSize	./internal/seedtest/	unit	-run ^TestMixed$
+internal/seedtest/seedtest.go	len(r.Key) + len(r.Value)	len(r.Value)	./internal/seedtest/	unit	-run ^TestBytes$

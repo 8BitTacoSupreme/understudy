@@ -104,7 +104,7 @@ func TestStatsPacksFinishedSeconds(t *testing.T) {
 		for i := int64(0); i < 200; i++ {
 			d, a := time.Duration(i*50+sec)*time.Microsecond, time.Duration(2000+i*13)*time.Microsecond
 			s.sent(at, d, 10)
-			s.acked(at, a)
+			s.acked(at, a, 10)
 			add(delays, sec, max(d.Microseconds(), 1))
 			add(acks, sec, a.Microseconds())
 		}
@@ -135,6 +135,9 @@ func TestStatsPacksFinishedSeconds(t *testing.T) {
 		if c.Delay != hdr.LatencyOf(d) || c.Ack != hdr.LatencyOf(a) {
 			t.Errorf("second %d: delay %+v, ack %+v; want %+v, %+v", sec, c.Delay, c.Ack, hdr.LatencyOf(d), hdr.LatencyOf(a))
 		}
+		if size := c.volume.sizes.Size(); size != 0 {
+			t.Errorf("second %d: the copy that Seconds returns still holds %d bytes of sizes", sec, size)
+		}
 	}
 }
 
@@ -153,7 +156,7 @@ func TestStatsWindowPercentilesAreOfEverySend(t *testing.T) {
 		at := base.Add(time.Duration(sec) * time.Second)
 		s.scheduled(at)
 		s.sent(at, time.Duration(ms)*time.Millisecond, 10)
-		s.acked(at, time.Duration(2*ms)*time.Millisecond)
+		s.acked(at, time.Duration(2*ms)*time.Millisecond, 10)
 	}
 	s.failed(base.Add(3*time.Second), errors.New("boom"))
 	s.sent(base, time.Hour/2, 10) // second 0, outside the window
