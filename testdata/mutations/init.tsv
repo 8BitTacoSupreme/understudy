@@ -721,6 +721,9 @@ internal/wizard/finish.go	run.Thousands(int64(math.Round(bytes)))	strconv.Format
 internal/wizard/finish.go	the first records of this window %s	this window's records %s	./internal/wizard/	unit	-run ^TestSizeWarning$
 internal/wizard/finish.go	if searched && len(w.unread) == 0 {	if searched {	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$
 internal/wizard/finish.go	if searched && len(w.unread) == 0 {	if len(w.unread) == 0 {	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$
+internal/wizard/finish.go	if searched && len(w.unread) == 0 {	if searched && !p.flat && len(w.unread) == 0 {	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$/^they_do,_at_a_flat_rate$
+internal/wizard/finish.go	if searched && len(w.unread) == 0 {	if searched && l.days > 0 && len(w.unread) == 0 {	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$/^they_do,_and_one_day_was_searched$
+internal/wizard/finish.go	if known && read {	if known && (read || true) {	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$/^the_window_has_moved_since_it_was_read$
 internal/wizard/finish.go	if c == nil || isTiered(c) {	if isTiered(c) {	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$
 internal/wizard/finish.go	if c == nil || isTiered(c) {	if c == nil {	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$
 internal/wizard/peak.go	c["remote.storage.enable"] == "true" ||	false ||	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$
@@ -734,5 +737,9 @@ internal/wizard/finish.go	window, read := windowMean(rs, w.c.heads)	w.c.firstRec
 internal/wizard/finish.go	sized = w.sources // sizeWarning	sized = w.sources[:1] // sizeWarning	./internal/wizard/	unit	-run ^TestTheSizesAreAskedOnlyWhereTheyCount$
 internal/wizard/finish.go	if searched {\n\t\tsized = w.sources	if searched && len(bySize) > 0 {\n\t\tsized = w.sources	./internal/wizard/	unit	-run ^TestTheSizesAreAskedOnlyWhereTheyCount$
 internal/wizard/finish.go	if searched {\n\t\tsized = w.sources	if true {\n\t\tsized = w.sources	./internal/wizard/	unit	-run ^TestTheSizesAreAskedOnlyWhereTheyCount$
+# This one dies by a crash, the runtime's "concurrent map writes", and not by an assertion: 50 times in 50 runs.
+internal/wizard/cluster.go	b.mu.Lock()\n\tdefer b.mu.Unlock()\n\tr, was	r, was	./internal/wizard/	unit	-run ^TestBrokersMeasureAtOnce$
+# Live: records of one size bring no warning, however they fall into batches.
+internal/wizard/finish.go	if 10*mean < 14*window {	if 10*mean < 1*window {	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitFindsThePlantedPeak$
 # Live: what firstRecords read of a whole log is the size that the broker says it has.
 internal/wizard/cluster.go	int64(m.CompressedBytes) + batchHeader	int64(m.CompressedBytes) + 0*batchHeader	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitReadsACluster$

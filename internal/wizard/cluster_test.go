@@ -14,6 +14,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -680,6 +681,39 @@ func TestReadFirstMeasuresWhatIsStored(t *testing.T) {
 				return readFirst(ctx, []kgo.Opt{kgo.SeedBrokers(address(host, port)), kgo.ClientID("understudy-init")}, rs, nil)
 			})
 		})
+	}
+}
+
+// The client reads from every broker at once, and each calls the hook. Without its lock the runtime ends the
+// test, by "concurrent map writes" or the like: no assertion does. The map has its full size from the start,
+// because one that grows under such writes can leave a lookup that never ends.
+func TestBrokersMeasureAtOnce(t *testing.T) {
+	const brokers, each, batchesOfOne = 8, 500, 4
+	all := map[int32]replay.Range{}
+	for p := range int32(brokers * each) {
+		all[p] = replay.Range{Start: 0, End: 100}
+	}
+	sum := &batches{of: replay.Ranges{"orders": all}, read: make(map[part]stored, len(all))}
+	start, wg := make(chan struct{}), sync.WaitGroup{}
+	for b := range int32(brokers) {
+		wg.Go(func() {
+			<-start
+			for range batchesOfOne {
+				for p := b * each; p < (b+1)*each; p++ {
+					sum.OnFetchBatchRead(kgo.BrokerMetadata{NodeID: b}, "orders", p, kgo.FetchBatchMetrics{NumRecords: 10, CompressedBytes: int(p)})
+				}
+			}
+		})
+	}
+	close(start)
+	wg.Wait()
+	if len(sum.read) != brokers*each {
+		t.Errorf("%d partitions measured, want %d", len(sum.read), brokers*each)
+	}
+	for p := range all {
+		if got, want := sum.read[part{"orders", p}], (stored{batchesOfOne * (int64(p) + 61), batchesOfOne * 10}); got != want {
+			t.Errorf("orders[%d] holds %+v, want %+v", p, got, want)
+		}
 	}
 }
 

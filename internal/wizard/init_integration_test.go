@@ -7,6 +7,7 @@ package wizard
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -42,6 +43,10 @@ var (
 
 // plant writes all to topic. Record k of a second goes to partition k mod partitions. ahead stamps the
 // first record of minute 40 minute 70, which hides the half hour between the two from the search.
+//
+// Each record has 400 bytes that don't compress. So wherever its batch ends, it takes about 412 to 470 bytes on
+// the broker, with its share of the batch's header: the logs' mean stays under 1.2 times the window's, and init
+// doesn't warn of larger records at other times.
 func plant(t *testing.T, ctx context.Context, cl *kgo.Client, topic string, partitions int, peak time.Time, ahead bool, all []traffic) {
 	t.Helper()
 	for _, tr := range all {
@@ -51,7 +56,9 @@ func plant(t *testing.T, ctx context.Context, cl *kgo.Client, topic string, part
 				if ahead && s == 40*60 && k == 0 {
 					at = at.Add(30 * time.Minute)
 				}
-				cl.Produce(ctx, &kgo.Record{Topic: topic, Partition: int32(k % partitions), Value: []byte("u"), Timestamp: at}, func(_ *kgo.Record, err error) {
+				value := make([]byte, 400)
+				rand.Read(value)
+				cl.Produce(ctx, &kgo.Record{Topic: topic, Partition: int32(k % partitions), Value: value, Timestamp: at}, func(_ *kgo.Record, err error) {
 					if err != nil {
 						t.Errorf("seed: %v", err)
 					}

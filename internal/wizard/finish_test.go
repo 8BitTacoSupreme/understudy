@@ -73,6 +73,9 @@ func afterReadable(t *testing.T, w *wizard, out *bytes.Buffer) []string {
 		}
 	}
 	notes := w.page.WindowNotes
+	if len(notes) == 0 {
+		t.Fatal("no notes on the window")
+	}
 	if strings.HasPrefix(notes[0], "The window you asked for ") {
 		for _, note := range notes {
 			if strings.Contains(note, "by number of records") || strings.Contains(note, "bytes-in") {
@@ -872,6 +875,10 @@ func TestTheLogsHoldLargerRecords(t *testing.T) {
 	unread := slices.Concat(found, []string{readable, noREAD, quiet, bytesPointerWords})
 	inside, past := map[int32]replay.Range{0: {Start: 1980, End: 2080}, 1: {Start: 1980, End: 2080}}, map[int32]replay.Range{0: {Start: 2080, End: 2960}, 1: {Start: 2080, End: 2960}}
 	both := []replay.Ranges{{"orders": inside, "payments": {0: {Start: 2, End: 2}}}, {"orders": past, "payments": {0: {Start: 2, End: 3}}}}
+	day, moved, last := slices.Clone(found), slices.Clone(found), replay.Range{Start: 2860, End: 2880}
+	day[2] = "It is the busiest 20 min by number of records from 2026-11-30T00:00:00Z to 2026-12-01T00:00:00Z."
+	moved[0], moved[1] = strings.Replace(found[0], " 200 ", " 199 ", 1), strings.Replace(found[1], " 200 ", " 199 ", 1)
+	var logs map[string]fakeLog // of the case that runs
 	for _, tc := range []struct {
 		name    string
 		change  func(*cluster)
@@ -881,6 +888,31 @@ func TestTheLogsHoldLargerRecords(t *testing.T) {
 		reads   []replay.Ranges // every read of first records that gives some
 	}{
 		{"they do", nil, "", slices.Concat(found, []string{readable, quiet, sizesDiffer("197", "115"), bytesPointerWords}), "", both},
+		{"they do, and one day was searched", nil, "2026-11-30", slices.Concat(day, []string{readable, quiet, sizesDiffer("197", "115"), bytesPointerWords}), "", both},
+		{"they do, at a flat rate", func(*cluster) { // 1,920 records a partition, from offset 960 on
+			steady := evenly(noon.Add(-48*time.Hour), noon, 5)
+			logs["orders"] = fakeLog{steady, steady}
+		}, "", []string{"The window is 2026-12-01T11:40:00Z to 2026-12-01T12:00:00Z: 40 records, under 0.1/s on average.",
+			`"orders": 40 records; "payments": 0 records.`,
+			"The number of records a second from 2026-11-29T12:00:00Z to 2026-12-01T12:00:00Z is flat, so any busy 20 min would do. This is the newest one that stays readable for 24 hours.",
+			"Its busiest 5 min average under 0.1/s. The median 20 min of that range average under 0.1/s.",
+			"Readable until about 2026-12-08T11:40:00Z, when retention reaches its start.",
+			`"orders": 2 partitions have records in this window and none after it. If a transaction marker ends one, a run can't finish it.`,
+			quiet, sizesDiffer("205", "115"), bytesPointerWords}, "", []replay.Ranges{
+			{"orders": {0: {Start: 2820, End: 2840}, 1: {Start: 2820, End: 2840}}, "payments": {0: {Start: 2, End: 3}}}, // from 11:00, the busiest by payments' last record
+			{"orders": {0: last, 1: last}, "payments": {0: {Start: 3, End: 3}}},
+			{"orders": {0: {Start: 2880, End: 2880}, 1: {Start: 2880, End: 2880}}, "payments": {0: {Start: 3, End: 3}}}}},
+		// The window's first record went between the search and the last look at the window: what was read isn't what it has.
+		{"the window has moved since it was read", func(c *cluster) {
+			window := c.window
+			c.window = func(ctx context.Context, topics []string, from, to time.Time) (replay.Ranges, []string, error) {
+				rs, notes, err := window(ctx, topics, from, to)
+				if r, ok := rs["orders"][0]; ok {
+					rs["orders"][0] = replay.Range{Start: r.Start + 1, End: r.End}
+				}
+				return rs, notes, err
+			}
+		}, "", slices.Concat(moved, []string{readable, quiet, bytesPointerWords}), "", both},
 		{"without READ on one topic", func(c *cluster) {
 			c.rights = func(_ context.Context, name string) ([]kadm.ACLOperation, error) {
 				if name == "payments" {
@@ -932,7 +964,8 @@ func TestTheLogsHoldLargerRecords(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			payments := one(noon.Add(-48*time.Hour), noon.Add(-24*time.Hour), noon.Add(-time.Hour))
-			c := clusterOf(map[string]fakeLog{"orders": busyNight(), "payments": payments, "bench.orders": {nil, nil}, "bench.payments": {nil}})
+			logs = map[string]fakeLog{"orders": busyNight(), "payments": payments, "bench.orders": {nil, nil}, "bench.payments": {nil}}
+			c := clusterOf(logs)
 			c.starts = func(context.Context, ...string) (kadm.ListedOffsets, error) {
 				return kadm.ListedOffsets{"orders": {0: {Offset: 960}, 1: {Offset: 960}}, "payments": {0: {}}}, nil
 			}
@@ -945,7 +978,7 @@ func TestTheLogsHoldLargerRecords(t *testing.T) {
 				for name, ps := range rs {
 					for p, r := range ps {
 						head := stored{40_000, 100} // past the window's end
-						if r.Start == 1980 {
+						if r.Start == 1980 || r == last {
 							head.bytes = 11_540
 						}
 						if r.End > r.Start {
