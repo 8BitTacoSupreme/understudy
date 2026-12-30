@@ -672,9 +672,9 @@ func TestReadFirstMeasuresWhatIsStored(t *testing.T) {
 				}
 			}
 			read("the cluster", c.firstRecords)
-			want := map[readAt]stored{{ordersParts[0], tc.r.Start}: tc.want, {ordersParts[1], 0}: {int64(len(large) + len(packed)), 100}}
+			want := map[readAt]stored{{ordersParts[0], tc.r}: tc.want, {ordersParts[1], ranges["orders"][1]}: {int64(len(large) + len(packed)), 100}}
 			if !maps.Equal(c.heads, want) {
-				t.Errorf("stored: %v, want %v", c.heads, want)
+				t.Errorf("stored: %#v, want %#v", c.heads, want) // %v would leave the ranges out
 			}
 			read("with nowhere to keep it", func(ctx context.Context, rs replay.Ranges) (map[part][]time.Time, error) {
 				return readFirst(ctx, []kgo.Opt{kgo.SeedBrokers(address(host, port)), kgo.ClientID("understudy-init")}, rs, nil)

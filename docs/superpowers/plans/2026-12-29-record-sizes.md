@@ -46,7 +46,7 @@
 4. **`thresholds.p99Ms` longer than the step:** no second is settled when the step is judged. The rules are silent, and the table reads `n/a` and not `0.00%` (Task 4, `TestVolumeLeavesUnsettledSecondsOut`; Task 7, `TestSizesTable`).
 5. **A step in which a huge record arrived and hundreds of smaller ones didn't:** it fails, and the table shows their share (Task 4, `TestVolumeLeavesOutTheLargestMissingRecord`; Task 6, `TestJudgeByBytes`).
 6. **A source that is late all along, at a high rate:** `Produce` never waits, so rule 3 is silent, however many calls add up (Task 5, `TestBehindLeavesTheCallsOfALateSourceOut`).
-7. **`init`, with a partition that has one record in the window, or a topic that has none:** `init` doesn't read those today. The warning still works from the others (Task 12, `TestTheWindowsMeanSize`).
+7. **`init`, with a partition that has one record in the window, or a topic that has none:** `init` reads that one record today, and it counts in the window's mean. Of a topic without one nothing is read, and nothing is missing (Task 12, `TestTheWindowsMeanSize`).
 
 ## Where this plan differs from the spec
 
@@ -64,7 +64,7 @@ Each is the smallest change found. The builder follows this list.
 | P8 | Live: "a source slowed" | A `consumer_byte_rate` quota on the reader's client ID, with the small and the large topic led by different brokers |
 | P9 | Live: six runs | Seven: "never acknowledged" runs at 0.5% and at 1.5% large records |
 | P10 | D6: one DescribeLogDirs request to each broker | After a search `init` asks for the sizes of all chosen topics at once, instead of only those with `retention.bytes`. A broker that doesn't answer now costs any search up to 30 s. A typed start asks as today |
-| P11 | D6: the window's mean comes from the first records of each partition | From the whole batches that held them. A partition with fewer than two records in the window isn't read today and is left out of the mean |
+| P11 | D6: the window's mean comes from the first records of each partition | From the whole batches that held them. A partition with one record in the window is read today too, and it counts |
 
 ---
 
@@ -446,10 +446,11 @@ func sizesRun(t *testing.T, s sizesSetup) Step
 - Produces, in package `wizard`:
 
 ```go
-// readAt is where one of the ranges starts that readFirst was asked for.
+// readAt is one of the ranges that readFirst was asked for: two that start at the same offset can hold
+// different records.
 type readAt struct {
 	part
-	offset int64
+	replay.Range
 }
 // stored is records and their bytes as a broker holds them, the batches' headers included.
 type stored struct{ bytes, records int64 }
@@ -461,10 +462,10 @@ func windowMean(rs replay.Ranges, heads map[readAt]stored) (bytes float64, ok bo
 func sizeWarning(logs stored, window float64) string // D7's text, or ""
 ```
 
-**How it is built:** a `kgo.HookFetchBatchRead` on `readFirst`'s own client adds, for each batch with records, `CompressedBytes` + 61 and `NumRecords`. Fetches from several brokers call it at once, so it has a lock, and `heads` is filled after the client is closed. The key has the range's first offset: `findPeak` looks up the window that it picked, and what was read of other windows, or after the end, can't be taken for it. Without an entry there is no warning.
+**How it is built:** a `kgo.HookFetchBatchRead` on `readFirst`'s own client adds, for each batch with records, `CompressedBytes` + 61 and `NumRecords`. Fetches from several brokers call it at once, so it has a lock, and `heads` is filled after the client is closed. The key has the whole range: `findPeak` looks up the window that it picked, and what was read of other windows, or after the end, can't be taken for it. Without an entry there is no warning.
 
 - [ ] **Step 1: `TestReadFirstMeasuresWhatIsStored`,** with `fakeBroker` and `batchOf`: two batches of 50 records, plain and with large values, on two partitions: `bytes` is the length of the batches as the broker sent them, `records` 50 and 100. A control batch in the range changes neither the times nor the test's other numbers. With `heads` nil nothing is kept and nothing fails.
-- [ ] **Step 2: `TestTheWindowsMeanSize`:** 100 records of 100 B in one partition and 300 of 200 B in another: 175, not 150. A partition with one record in the window, and a topic with none: left out (Review Focus 7). A partition with two or more and without an entry: not ok. No record at all: not ok.
+- [ ] **Step 2: `TestTheWindowsMeanSize`:** 100 records of 100 B in one partition and 300 of 200 B in another: 175, not 150. A partition with one record in the window counts by that one, and a partition with none is left out (Review Focus 7). A partition with records there and without an entry: not ok. No record at all: not ok.
 - [ ] **Step 3: `TestSizeWarning`,** a table with the shapes of D6. The window's mean is that of its first 100 records:
 
 | Shape | Logs, bytes a record | Window | Warns |

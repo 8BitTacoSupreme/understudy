@@ -697,14 +697,16 @@ internal/wizard/cluster.go	if was.records >= min(fewRecords, r.End-r.Start) {	if
 internal/wizard/cluster.go	if was.records >= min(fewRecords, r.End-r.Start) {	if was.records >= r.End-r.Start {	./internal/wizard/	unit	-run ^TestReadFirstMeasuresWhatIsStored$
 internal/wizard/cluster.go	if was.records >= min(fewRecords, r.End-r.Start) {	if was.records >= max(fewRecords, 0*r.End) {	./internal/wizard/	unit	-run ^TestReadFirstMeasuresWhatIsStored$
 internal/wizard/cluster.go	if heads == nil {	if heads == nil && false {	./internal/wizard/	unit	-run ^TestReadFirstMeasuresWhatIsStored$
-internal/wizard/cluster.go	rs[p.topic][p.p].Start}] = s	rs[p.topic][p.p].End}] = s	./internal/wizard/	unit	-run ^TestReadFirstMeasuresWhatIsStored$
+internal/wizard/cluster.go	heads[readAt{p, rs[p.topic][p.p]}] = s	heads[readAt{p, replay.Range{Start: rs[p.topic][p.p].Start}}] = s	./internal/wizard/	unit	-run ^TestReadFirstMeasuresWhatIsStored$
 internal/wizard/cluster.go	heads: map[readAt]stored{}, close: kc.Close}	close: kc.Close}	./internal/wizard/	unit	-run ^TestReadFirstMeasuresWhatIsStored$
 internal/wizard/finish.go	bytes += float64(n) * float64(head.bytes) / float64(head.records)\n\t\t\trecords += n	bytes += float64(head.bytes) / float64(head.records)\n\t\t\trecords++	./internal/wizard/	unit	-run ^TestTheWindowsMeanSize$
-internal/wizard/finish.go	heads[readAt{part{topic, p}, r.Start}]	heads[readAt{part{topic, p}, r.End}]	./internal/wizard/	unit	-run ^TestTheWindowsMeanSize$
+internal/wizard/finish.go	heads[readAt{part{topic, p}, r}]	heads[readAt{part{topic, p}, replay.Range{Start: r.End, End: 900}}]	./internal/wizard/	unit	-run ^TestTheWindowsMeanSize$
+# A range that starts where the window does, and holds more, is another one's: of the two, this takes the larger.
+internal/wizard/finish.go	head, read := heads[readAt{part{topic, p}, r}]	var head stored\n\t\t\tread := false\n\t\t\tfor at, s := range heads {\n\t\t\t\tif at.part == (part{topic, p}) && at.Start == r.Start && s.records > head.records {\n\t\t\t\t\thead, read = s, true\n\t\t\t\t}\n\t\t\t}	./internal/wizard/	unit	-run ^TestTheWindowsMeanSize$
+internal/wizard/finish.go	head, read := heads[readAt{part{topic, p}, r}]	var head stored\n\t\t\tread := false\n\t\t\tfor at, s := range heads {\n\t\t\t\tif at.part == (part{topic, p}) && at.Start == r.Start && s.records > head.records {\n\t\t\t\t\thead, read = s, true\n\t\t\t\t}\n\t\t\t}	./internal/wizard/	unit	-run ^TestOnlyTheWindowIsInItsMean$/^a_later_window_that_is_passed_over$
 internal/wizard/finish.go	if n < 1 {	if n < 2 {	./internal/wizard/	unit	-run ^TestTheWindowsMeanSize$
 internal/wizard/finish.go	if n < 1 {	if n < 0 {	./internal/wizard/	unit	-run ^TestTheWindowsMeanSize$
-internal/wizard/finish.go	if n < 1 {	if n < 2 {	./internal/wizard/	unit	-run ^TestWhatFollowsTheWindowIsNotInItsMean$
-internal/wizard/finish.go	logs, known := logsHold(configs, starts, ends, sizes)	logs, known := logsHold(configs, starts, ends, sizes)\n\t\twindow, read = windowMean(rs, w.c.heads)	./internal/wizard/	unit	-run ^TestWhatFollowsTheWindowIsNotInItsMean$
+internal/wizard/finish.go	if n < 1 {	if n < 2 {	./internal/wizard/	unit	-run ^TestOnlyTheWindowIsInItsMean$/^late_records_after_the_window$
 internal/wizard/cluster.go	if r.Start >= r.End {	if r.Start+1 >= r.End {	./internal/wizard/	unit	-run ^TestReadFirstMeasuresWhatIsStored$
 internal/wizard/finish.go	if !read {\n\t\t\t\treturn 0, false	if !read {\n\t\t\t\tcontinue	./internal/wizard/	unit	-run ^TestTheWindowsMeanSize$
 internal/wizard/finish.go	if records == 0 {	if records == 0 && false {	./internal/wizard/	unit	-run ^TestTheWindowsMeanSize$
@@ -723,7 +725,7 @@ internal/wizard/peak.go	|| c["confluent.tier.enable"] == "true"	|| false	./inter
 internal/wizard/finish.go	if !sized {\n\t\t\t\treturn stored{}, false	if !sized {\n\t\t\t\tcontinue	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$
 internal/wizard/finish.go	ends[topic][p].Offset - start.Offset	ends[topic][p].Offset - 0*start.Offset	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$
 internal/wizard/finish.go	return out, ends, nil	return out, after, nil	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$
-internal/wizard/finish.go	heads[readAt{part{topic, p}, r.Start}]	heads[readAt{part{topic, p}, r.End}]	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$
+internal/wizard/finish.go	heads[readAt{part{topic, p}, r}]	heads[readAt{part{topic, p}, replay.Range{Start: r.End}}]	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$
 internal/wizard/finish.go	warnings = append(warnings, note)	warnings = slices.Insert(warnings, 0, note)	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$
 internal/wizard/finish.go	window, read := windowMean(rs, w.c.heads)	w.c.firstRecords(ctx, rs)\n\twindow, read := windowMean(rs, w.c.heads)	./internal/wizard/	unit	-run ^TestTheLogsHoldLargerRecords$
 internal/wizard/finish.go	sized = w.sources // sizeWarning	sized = w.sources[:1] // sizeWarning	./internal/wizard/	unit	-run ^TestTheSizesAreAskedOnlyWhereTheyCount$

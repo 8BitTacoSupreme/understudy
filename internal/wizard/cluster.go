@@ -30,10 +30,11 @@ type topic struct {
 	internal       bool // the broker says so
 }
 
-// readAt is where one of the ranges starts that readFirst was asked for.
+// readAt is one of the ranges that readFirst was asked for: two that start at the same offset can hold
+// different records.
 type readAt struct {
 	part
-	offset int64
+	replay.Range
 }
 
 // stored is records and their bytes as a broker holds them, the batches' headers included.
@@ -299,7 +300,7 @@ func readFirst(ctx context.Context, opts []kgo.Opt, rs replay.Ranges, heads map[
 			return
 		}
 		for p, s := range sum.read {
-			heads[readAt{p, rs[p.topic][p.p].Start}] = s
+			heads[readAt{p, rs[p.topic][p.p]}] = s
 		}
 	}()
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)

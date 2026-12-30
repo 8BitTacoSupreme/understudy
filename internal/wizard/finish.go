@@ -314,8 +314,6 @@ func (w *wizard) findPeak(ctx context.Context, l lookback, now time.Time) error 
 	if err != nil {
 		return err
 	}
-	// Before hides, which can read the window's last record again with the one behind it: where that record
-	// is the window's only one, heads then has both.
 	window, read := windowMean(rs, w.c.heads)
 	if len(unchecked) == 0 { // else the user would wait for a second read that fails like the first
 		p.hides, err = w.hides(ctx, after, p.to)
@@ -558,7 +556,7 @@ func windowMean(rs replay.Ranges, heads map[readAt]stored) (bytes float64, ok bo
 			if n < 1 {
 				continue
 			}
-			head, read := heads[readAt{part{topic, p}, r.Start}]
+			head, read := heads[readAt{part{topic, p}, r}]
 			if !read {
 				return 0, false
 			}

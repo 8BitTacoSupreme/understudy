@@ -138,7 +138,7 @@ func TestLiveInitReadsACluster(t *testing.T) {
 	}
 	// Partition 0 alone, so that nothing is read twice: its three batches are its whole log, to the byte.
 	_, err = c.firstRecords(ctx, replay.Ranges{name: {0: whole[0]}})
-	if got, want := c.heads[readAt{part{name, 0}, 0}], (stored{sizes[part{name, 0}], 3}); err != nil || got != want {
+	if got, want := c.heads[readAt{part{name, 0}, whole[0]}], (stored{sizes[part{name, 0}], 3}); err != nil || got != want {
 		t.Errorf("partition 0 as stored: %+v, %v; want %+v", got, err, want)
 	}
 
