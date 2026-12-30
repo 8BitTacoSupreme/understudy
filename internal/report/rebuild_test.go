@@ -811,8 +811,8 @@ func TestRebuildRefuses(t *testing.T) {
 		{name: "no version", setup: file(`{"status": "complete"}`),
 			exact: "<p>: has no schema_version: it isn't a run.json Understudy wrote"},
 		{name: "version as a string", setup: file(`{"schema_version": "12"}`), prefix: "<p>: schema_version isn't a number: "},
-		{name: "newer, with a new field", setup: file(`{"schema_version": 14, "observer_v2": {}}`),
-			exact: "<p>: schema_version 14 was written by a newer Understudy: this build rebuilds schemas 12 and 13 only"},
+		{name: "newer, with a new field", setup: file(`{"schema_version": 15, "observer_v2": {}}`),
+			exact: "<p>: schema_version 15 was written by a newer Understudy: this build rebuilds schemas 12, 13 and 14 only"},
 		{name: "older", setup: file(`{"schema_version": 11}`),
 			exact: "<p>: schema_version 11 predates schema 12, which first holds every fact the outputs state; this build doesn't rebuild it, and its own outputs are still in the folder"},
 		{name: "unknown top-level field", setup: written("observe complete", withField(func(m map[string]any) { m["observer_v2"] = map[string]any{} })),
@@ -880,10 +880,10 @@ func TestSchemaList(t *testing.T) {
 	}
 }
 
-// A Reader's refusals name its own command, verb and accepted schemas: rerun reads 13 only,
-// report 12 and 13.
+// A Reader's refusals name its own command, verb and accepted schemas: rerun reads 13 and 14,
+// report 12 too.
 func TestReaderNamesItsCommandAndSchemas(t *testing.T) {
-	rr := Reader{Cmd: "rerun", Verb: "rerun", Schemas: []int{13}, Older: "which first records the source topic IDs a rerun checks"}
+	rr := Reader{Cmd: "rerun", Verb: "rerun", Schemas: []int{13, 14}, Older: "which first records the source topic IDs a rerun checks"}
 	loads := func(name string, rd Reader, dir string, version int) {
 		t.Helper()
 		if r, err := rd.Load(dir); err != nil || r == nil || r.SchemaVersion != version {
@@ -907,16 +907,21 @@ func TestReaderNamesItsCommandAndSchemas(t *testing.T) {
 	}
 
 	dir := writeFixture(t, fixture(t, "observe complete"))
-	loads("rerun at 13", rr, dir, 13)
-	loads("report at 13", reportReader, dir, 13)
+	loads("rerun at 14", rr, dir, 14)
+	loads("report at 14", reportReader, dir, 14)
+
+	last := writeFixture(t, fixture(t, "observe complete"))
+	editRunJSON(t, last, func(r *run.Result) { r.SchemaVersion = 13 })
+	loads("rerun at 13", rr, last, 13)
+	loads("report at 13", reportReader, last, 13)
 
 	old := writeFixture(t, fixture(t, "observe complete"))
 	editRunJSON(t, old, func(r *run.Result) { r.SchemaVersion = 12 })
 	loads("report at 12", reportReader, old, 12)
 	refuses("older", old, runJSON(old)+": schema_version 12 predates schema 13, which first records the source topic IDs a rerun checks")
 
-	newer := holding(`{"schema_version": 14}`)
-	refuses("newer", newer, runJSON(newer)+": schema_version 14 was written by a newer Understudy: this build reruns schema 13 only")
+	newer := holding(`{"schema_version": 15}`)
+	refuses("newer", newer, runJSON(newer)+": schema_version 15 was written by a newer Understudy: this build reruns schemas 13 and 14 only")
 	refuses("a file for the folder", runJSON(dir), runJSON(dir)+": is a file, not a results folder: give rerun the folder that holds run.json")
 	empty := t.TempDir()
 	refuses("no run.json", empty, runJSON(empty)+": not found: rerun reruns a results folder from the run.json in it")

@@ -71,7 +71,7 @@ func TestReportRebuildsAFolder(t *testing.T) {
 	}
 	var out, errOut bytes.Buffer
 	code := run([]string{"report", dir}, &out, &errOut)
-	want := "rebuilt " + dir + " from run.json (schema 13, complete)\n" +
+	want := "rebuilt " + dir + " from run.json (schema 14, complete)\n" +
 		"  summary.csv     same\n" +
 		"  steps.csv       written\n" +
 		"  timeseries.csv  same\n" +
@@ -85,7 +85,7 @@ func TestReportRebuildsAFolder(t *testing.T) {
 
 	out.Reset()
 	code = run([]string{"report", dir + "/"}, &out, &errOut)
-	if head, _, _ := strings.Cut(out.String(), "\n"); code != 0 || head != "rebuilt "+dir+" from run.json (schema 13, complete)" {
+	if head, _, _ := strings.Cut(out.String(), "\n"); code != 0 || head != "rebuilt "+dir+" from run.json (schema 14, complete)" {
 		t.Errorf("report <dir>/: exit %d, header %q, want the folder's clean path", code, head)
 	}
 }
@@ -102,7 +102,7 @@ func TestReportThroughLatest(t *testing.T) {
 	}
 	var out, errOut bytes.Buffer
 	code := run([]string{"report", latest}, &out, &errOut)
-	if head, _, _ := strings.Cut(out.String(), "\n"); code != 0 || head != "rebuilt "+latest+" from run.json (schema 13, complete)" {
+	if head, _, _ := strings.Cut(out.String(), "\n"); code != 0 || head != "rebuilt "+latest+" from run.json (schema 14, complete)" {
 		t.Errorf("report latest: exit %d, header %q, stderr %q; want 0 and the path as typed", code, head, errOut.String())
 	}
 	if b, err := os.ReadFile(filepath.Join(dir, "report.html")); err != nil || !strings.HasPrefix(string(b), "<!DOCTYPE html>") {
@@ -129,8 +129,8 @@ func TestReportRefusesAndWritesNothing(t *testing.T) {
 			return dir + "/run.json: not found: report rebuilds a results folder from the run.json in it"
 		}},
 		{"older", `{"schema_version": 11}`, func(dir string) string { return dir + "/run.json: " + predates }},
-		{"newer", `{"schema_version": 14}`, func(dir string) string {
-			return dir + "/run.json: schema_version 14 was written by a newer Understudy: this build rebuilds schemas 12 and 13 only"
+		{"newer", `{"schema_version": 15}`, func(dir string) string {
+			return dir + "/run.json: schema_version 15 was written by a newer Understudy: this build rebuilds schemas 12, 13 and 14 only"
 		}},
 		{"unknown field", `{"schema_version": 12, "zzz": 1}`, func(dir string) string {
 			return dir + `/run.json: json: unknown field "zzz": this build can't decode it faithfully, so it doesn't rebuild it`
@@ -425,7 +425,7 @@ func TestRerunRefusesBeforeExecuting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const now = `"schema_version": 13,`
+	const now = `"schema_version": 14,`
 	if n := strings.Count(string(b), now); n != 1 {
 		t.Fatalf("run.json holds %q %d times, want once", now, n)
 	}

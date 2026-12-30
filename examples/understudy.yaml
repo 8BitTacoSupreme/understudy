@@ -51,7 +51,7 @@ target:
     idempotent: true
     compression: zstd
     lingerMs: 5
-    batchBytes: 131072
+    batchBytes: 131072          # also the largest record Understudy sends, before compression
   consumers:                    # Understudy's own group reads the replay so lag can be judged (mirror mode)
     members: 1                  # each member is its own client; 0 turns the group off and lag isn't judged
                                 # the group's own end-to-end latency is reported per keep-up step, beside the observer's (never judged)

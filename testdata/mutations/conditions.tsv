@@ -191,7 +191,7 @@ internal/run/replaymode.go	serr := keepUpStep(ctx, s.rp, p.shape, &st, m, tm)	se
 # Options.Seed without jitter is no seed: a call with no events is then the zero Conditions, the plain call (S6). It is zeroed before the draw, so the draw's own guard (`seed == 0 && cd.JitterMs > 0`: no draw without jitter) stays observable.
 internal/run/conditions.go	if cd.JitterMs <= 0 {\n\t\tseed = 0	if false {\n\t\tseed = 0	./internal/run/	unit	-run ^TestPreflightConditions$
 # run.json schema 10 (R15, U15). The live row (keepUp storing the run's seed) is Task 8's.
-internal/run/result.go	const ResultSchemaVersion = 13	const ResultSchemaVersion = 9	./internal/run/	unit	-run ^TestResultSchemaVersionIs13$
+internal/run/result.go	const ResultSchemaVersion = 14	const ResultSchemaVersion = 9	./internal/run/	unit	-run ^TestResultSchemaVersionIs14$
 internal/run/keepup.go	`json:"events,omitempty"`	`json:"event,omitempty"`	./internal/run/	unit	-run ^TestConditionsJSON$
 internal/run/keepup.go	`json:"events,omitempty"`	`json:"events"`	./internal/run/	unit	-run ^TestConditionsJSON$
 internal/run/replaymode.go	`json:"seed,omitempty"`	`json:"seed"`	./internal/run/	unit	-run ^TestConditionsJSON$
@@ -302,7 +302,7 @@ internal/replay/step.go	newShaper(s, c, rt.Source, p, pass)	newShaper(s, c, rt.S
 # A count's size can't die on an assertion: a sender's held sized either way panics, and a tally sized larger is unused. So the tally's row starts it where a tally carried over from an earlier call would.
 # The `due.Before(end)` half of the held count: no event's records fall past the call's end in L1-L4, so dropping it is equivalent on their inputs. Its row is Task 8's, below.
 internal/replay/step.go	held := make([]int64, len(c.Events))	held := counts.n	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
-internal/replay/step.go	if ev >= 0 && due.Before(end) {	if ev > 0 && due.Before(end) {	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
+internal/replay/step.go	if ev >= 0 && due.Before(end) &&	if ev > 0 && due.Before(end) &&	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
 internal/replay/step.go	held[ev]++	// not counted	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
 internal/replay/step.go	if counts != nil {	if counts == nil {	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
 internal/replay/step.go	counts.add(held)	// not added	./internal/replay/	integration	-run ^TestLivePauseHoldsThenFlushes$
@@ -331,7 +331,7 @@ internal/run/replaymode.go	s.got = append(s.got, tick{At: at,	s.got = append(s.g
 internal/run/session.go	e.startScraper(ctx, gridStart(time.Now()), lag)	e.startScraper(ctx, time.Now(), lag)	./internal/run/	integration	-run ^TestLiveLoopFalseStepIsOnePass$
 internal/run/engine.go	start := gridStart(time.Now())	start := time.Now()	./internal/run/	integration	-run ^TestLiveObserveSamplesObservedGroups$
 # The held count's due.Before(end) half (Task 7's carry): a pause still holding at the call's end counts nothing. Config refuses such a pause, so the test calls StepWith directly.
-internal/replay/step.go	if ev >= 0 && due.Before(end) {	if ev >= 0 {	./internal/replay/	integration	-run ^TestLivePausePastTheCallsEndCountsNothing$
+internal/replay/step.go	if ev >= 0 && due.Before(end) &&	if ev >= 0 &&	./internal/replay/	integration	-run ^TestLivePausePastTheCallsEndCountsNothing$
 # After /falsify M5, F1 (FM5-1): CheckFit refuses a jitterMs longer than the warmup, in every mode, at Load (the file's warmupMinutes) and at preflight (the run's Timing.Warmup), and says how long a warmup it needs.
 internal/config/config.go	f.Warmup.Milliseconds(); j > most {	f.Warmup.Milliseconds(); j > most+1 {	./internal/config/	unit	-run ^TestConditionsFitJitter$
 internal/config/config.go	f.Warmup.Milliseconds(); j > most {	f.Warmup.Milliseconds(); j >= most {	./internal/config/	unit	-run ^TestConditionsFitJitter$

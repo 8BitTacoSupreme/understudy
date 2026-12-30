@@ -391,8 +391,8 @@ func TestLiveShadowKeepsTheLiveRate(t *testing.T) {
 	if r.Status != "complete" {
 		t.Fatalf("status %q (%s), want complete", r.Status, r.Reason)
 	}
-	if r.SchemaVersion != 13 || r.Replay == nil || r.Replay.Mode != "shadow" || r.KeepUp == nil {
-		t.Fatalf("schema %d, replay %+v, keep-up %v; want schema 13, a shadow replay and keep-up's steps", r.SchemaVersion, r.Replay, r.KeepUp != nil)
+	if r.SchemaVersion != 14 || r.Replay == nil || r.Replay.Mode != "shadow" || r.KeepUp == nil {
+		t.Fatalf("schema %d, replay %+v, keep-up %v; want schema 14, a shadow replay and keep-up's steps", r.SchemaVersion, r.Replay, r.KeepUp != nil)
 	}
 	rate := r.Replay.ArrivalPerSec
 	if rate == nil || !(*rate > 0) || r.Replay.WindowRecords != 0 || r.Replay.WindowOffsets != nil {

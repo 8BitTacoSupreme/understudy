@@ -3,11 +3,11 @@
 # Rows tagged integration need the all-in-one lab and UNDERSTUDY_IT_BOOTSTRAP=localhost:9092; run them 3 times.
 
 # Task 1: schema 13, and the Reader that loads 12 and 13.
-internal/run/result.go	const ResultSchemaVersion = 13	const ResultSchemaVersion = 12	./internal/run/	unit	-run ^TestResultSchemaVersionIs13$
+internal/run/result.go	const ResultSchemaVersion = 14	const ResultSchemaVersion = 12	./internal/run/	unit	-run ^TestResultSchemaVersionIs14$
 internal/run/result.go	`json:"rerun_of,omitempty"`	`json:"rerun_of"`	./internal/run/	unit	-run ^TestRunJSONNamesTheSchema13Fields$
 internal/run/result.go	`json:"run_json_sha256"`	`json:"sha256"`	./internal/run/	unit	-run ^TestRunJSONNamesTheSchema13Fields$
 internal/run/replaymode.go	`json:"source_topic_ids,omitempty"`	`json:"source_topic_ids"`	./internal/run/	unit	-run ^TestRunJSONNamesTheSchema13Fields$
-internal/report/rebuild.go	Schemas: []int{12, 13}	Schemas: []int{13}	./internal/report/	unit	-run ^TestReaderNamesItsCommandAndSchemas$
+internal/report/rebuild.go	Schemas: []int{12, 13, 14}	Schemas: []int{13, 14}	./internal/report/	unit	-run ^TestReaderNamesItsCommandAndSchemas$
 internal/report/rebuild.go	dir, rd.Cmd)	dir, "report")	./internal/report/	unit	-run ^TestReaderNamesItsCommandAndSchemas$
 internal/report/rebuild.go	p, rd.Cmd, rd.Verb)	p, "report", "rebuild")	./internal/report/	unit	-run ^TestReaderNamesItsCommandAndSchemas$
 internal/report/rebuild.go	p, err, rd.Verb)	p, err, "rebuild")	./internal/report/	unit	-run ^TestReaderNamesItsCommandAndSchemas$
@@ -82,7 +82,7 @@ internal/rerun/rerun.go	ov.Target.Cluster = tgt	// ov.Target.Cluster = tgt	./int
 internal/rerun/rerun.go	ov.Flink = &f	ov.Flink, *rec.Flink = &f, f	./internal/rerun/	unit	-run ^TestOverlayTakesEachFieldFromOneSide$
 internal/rerun/rerun.go	ov.Source.Generator = &g	ov.Source.Generator, *cg = &g, g	./internal/rerun/	unit	-run ^TestOverlayTakesEachFieldFromOneSide$
 # Prepare's checks of the file, each by the TestPrepareRefuses case it must refuse.
-internal/rerun/rerun.go	Schemas: []int{13}	Schemas: []int{12, 13}	./internal/rerun/	unit	-run ^TestPrepareRefuses$/^schema_12$
+internal/rerun/rerun.go	Schemas: []int{13, 14}	Schemas: []int{12, 13, 14}	./internal/rerun/	unit	-run ^TestPrepareRefuses$/^schema_12$
 internal/rerun/rerun.go	if r.Config == nil {	if false {	./internal/rerun/	unit	-run ^TestPrepareRefuses$/^no_config$
 internal/rerun/rerun.go	case m == "observe":	case m == "observed":	./internal/rerun/	unit	-run ^TestPrepareRefuses$/^observe$
 internal/rerun/rerun.go	case m == "shadow":	case m == "shadows":	./internal/rerun/	unit	-run ^TestPrepareRefuses$/^shadow$

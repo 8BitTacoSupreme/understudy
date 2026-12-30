@@ -650,7 +650,7 @@ internal/wizard/peak.go	if p.keep.bySize && p.until.Equal(p.from.Add(p.keep.keep
 internal/wizard/peak.go	if p.keep.bySize && p.until.Equal(p.from.Add(p.keep.keep)) {	if p.until.Equal(p.from.Add(p.keep.keep)) {	./internal/wizard/	unit	-run ^TestPeakLines$
 internal/wizard/peak.go	r.guessed = r.guessed || !sized	r.guessed = !sized	./internal/wizard/	unit	-run ^TestRetentionOf$
 internal/wizard/peak.go	return bad, nil	return cmp.Or(quiet, bad), nil	./internal/wizard/	unit	-run ^TestStampedAheadJudgesQuietPartitionsTogether$
-internal/wizard/file.go	holds larger ones, but not above any replay topic's max.message.bytes	holds larger ones	./internal/wizard/	unit	-run ^TestTheOtherCommentedBlocksLoad$
+internal/wizard/file.go	a larger record is never sent, and makes a step inconclusive: raise	raise	./internal/wizard/	unit	-run ^TestTheOtherCommentedBlocksLoad$
 internal/wizard/finish.go	more += " --command-config	more = " --command-config	./internal/wizard/	unit	-run ^TestTwoTargetsWithALogin$
 internal/wizard/finish.go	w.page.Topics[i].Holds = fmt.Sprintf(	w.page.Topics[0].Holds = fmt.Sprintf(	./internal/wizard/	unit	-run ^TestTwoTargetsWithALogin$
 internal/wizard/finish.go	w.largest(ctx, source)	w.largest(ctx, w.sources[0])	./internal/wizard/	unit	-run ^TestTwoTargetsWithALogin$

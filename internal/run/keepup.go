@@ -83,8 +83,8 @@ type lagRule struct {
 
 // SendSummary is what Understudy's producer did in a step's window.
 type SendSummary struct {
-	// Scheduled counts records due in the window; Sent, Acked and Failed count by when
-	// they happened.
+	// Scheduled counts records due in the window, without those too large to send; Sent, Acked and
+	// Failed count by when they happened.
 	Scheduled   int64   `json:"scheduled"`
 	Sent        int64   `json:"sent"`
 	Acked       int64   `json:"acked"`
@@ -95,6 +95,9 @@ type SendSummary struct {
 	Delay     hdr.Latency `json:"delay"`
 	Ack       hdr.Latency `json:"ack"`
 	LastError string      `json:"last_error,omitempty"`
+	// TooLarge is the records due in the window that target.producer.batchBytes can't hold (schema
+	// 14). They were never sent and are in no other count. Nil when there were none.
+	TooLarge *replay.TooLarge `json:"too_large,omitempty"`
 	// ThrottledMs is the most throttle time any one broker returned to Understudy's producer
 	// in the window: a client quota or a cluster limit. Not a sum over brokers, which
 	// throttle at the same time. Unknown under acks=0, where no produce response exists to
@@ -127,11 +130,24 @@ func judge(s Step, p99Ms float64, lag lagRule) StepVerdict {
 	f := func(format string, a ...any) { fails = append(fails, fmt.Sprintf(format, a...)) }
 	u := func(format string, a ...any) { unknown = append(unknown, fmt.Sprintf(format, a...)) }
 	snd := s.Send
+	// Before the other reasons that make a step inconclusive: it is the one that the user can fix.
+	if t := snd.TooLarge; t != nil {
+		u("%s", tooLargeReason(*t))
+	}
+	// All that was due was too large. That is why nothing was scheduled or measured, so neither is
+	// a reason of its own. In shadow the tail's lag is in Scheduled too, and says nothing about that.
+	fit := snd.Scheduled
+	if s.Tail != nil {
+		fit -= s.Tail.Scheduled(s.Multiple)
+	}
+	noneFit := snd.TooLarge != nil && fit == 0
 	if snd.Failed > 0 {
 		f("%d produce errors (last: %s)", snd.Failed, snd.LastError)
 	}
 	if e := s.E2E.E2E; !e.OK {
-		u("no E2E was measured")
+		if !noneFit {
+			u("no E2E was measured")
+		}
 	} else {
 		if e.P99 > p99Ms {
 			f("E2E p99 %.1f ms is over the %g ms threshold", e.P99, p99Ms)
@@ -187,6 +203,7 @@ func judge(s Step, p99Ms float64, lag lagRule) StepVerdict {
 	}
 	heldBack := note != "" && snd.ThrottledMs.V >= minThrottledShare*float64(s.WindowEnd.Sub(s.WindowStart).Milliseconds())
 	switch {
+	case noneFit:
 	case snd.Scheduled == 0:
 		u("nothing was scheduled in the window")
 	case !landed && (sentOK || ackSlow):
@@ -247,6 +264,39 @@ func judge(s Step, p99Ms float64, lag lagRule) StepVerdict {
 		v.Reasons = append(v.Reasons, cnote)
 	}
 	return v
+}
+
+// tooLargeWords is what a step's reason and the run's note both say: how many records, and in over
+// that the largest needs more than Understudy sends. Then no batchBytes lets it through.
+func tooLargeWords(t replay.TooLarge) (records, over string) {
+	records = Thousands(t.Records) + " " + agree(t.Records, "record was", "records were")
+	if t.Needs > replay.MaxBufferedBytes {
+		over = fmt.Sprintf("%s a batch of %d bytes, and Understudy sends at most %d",
+			agree(t.Records, "it needs", "the largest needs"), t.Needs, replay.MaxBufferedBytes)
+	}
+	return records, over
+}
+
+// tooLargeReason names a step's records that were never sent, and the batchBytes that lets them
+// through, if one does.
+func tooLargeReason(t replay.TooLarge) string {
+	records, over := tooLargeWords(t)
+	if over != "" {
+		return records + " too large to send, so this isn't your whole traffic: " + over
+	}
+	return fmt.Sprintf("%s too large for target.producer.batchBytes and never sent, so this isn't your whole traffic: set it to %d or more. If the cluster then refuses records, raise max.message.bytes on the replay topic",
+		records, t.Needs)
+}
+
+// tooLargeNote is the run's note on them, whenever they were due.
+func tooLargeNote(t replay.TooLarge) string {
+	if records, over := tooLargeWords(t); over != "" {
+		return fmt.Sprintf("%s too large to send (%s): no test counts %s.", records, over, agree(t.Records, "it", "them"))
+	}
+	if t.Records == 1 {
+		return fmt.Sprintf("1 record was too large for target.producer.batchBytes (it needs %d) and was never sent: no test counts it.", t.Needs)
+	}
+	return fmt.Sprintf("%s records were too large for target.producer.batchBytes (the largest needs %d) and were never sent: no test counts them.", Thousands(t.Records), t.Needs)
 }
 
 // throttleAmount reads one broker's throttle total in ms under a second, in seconds above.

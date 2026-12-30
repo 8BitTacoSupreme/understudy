@@ -550,8 +550,12 @@ func replayProse(r *run.Result) []string {
 		add("Tailed %s (cluster %s) into %s, in steps of %.0f s warmup + %.0f s window; the source topics received %.0f records/s when preflight sampled them.",
 			strings.Join(src, ", "), rp.SourceCluster, strings.Join(dst, ", "), ku.WarmupSeconds, ku.StepSeconds, *rp.ArrivalPerSec)
 	} else {
-		add("Replayed %d records from %s (cluster %s) into %s, in steps of %.0f s warmup + %s.",
-			rp.WindowRecords, strings.Join(src, ", "), rp.SourceCluster, strings.Join(dst, ", "), ku.WarmupSeconds, window)
+		windowOf, without := "", ""
+		if rp.TooLarge != nil {
+			windowOf, without = "a window of ", ", without those too large to send"
+		}
+		add("Replayed %s%d records from %s (cluster %s) into %s%s, in steps of %.0f s warmup + %s.",
+			windowOf, rp.WindowRecords, strings.Join(src, ", "), rp.SourceCluster, strings.Join(dst, ", "), without, ku.WarmupSeconds, window)
 	}
 	if run.ConditionsSet(cd) {
 		differ := ""

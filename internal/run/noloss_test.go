@@ -62,7 +62,7 @@ func TestJudgeNoLoss(t *testing.T) {
 			"⚠️ No-loss: 2 of 6 acked records were not read back within 30s of the end; retention deleted 3 of 6 acked records before the observer read them." + tail + " (6 acked)."},
 		{"nothing acked", ok(replay.Ledger{}), "inconclusive", "⚠️ No-loss: nothing was acked, so nothing was checked."},
 	} {
-		n := newNoLoss(c.in.l, c.in.failed, 9, 30*time.Second, c.in.drained, c.in.flushed, noLossCover{})
+		n := newNoLoss(c.in.l, c.in.failed, 9, 0, 30*time.Second, c.in.drained, c.in.flushed, noLossCover{})
 		if n.Status != c.status || n.Verdict != c.want {
 			t.Errorf("%s: %s %q; want %s %q", c.name, n.Status, n.Verdict, c.status, c.want)
 		}
@@ -124,9 +124,57 @@ func TestNoLossWithoutALadder(t *testing.T) {
 		{"a ladder, broker-loss off", ladder, nil, clean, 0, "pass", pass + "(1200 checked)."},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			n := newNoLoss(c.l, c.failed, 0, 30*time.Second, true, true, noLossCovers(&Result{KeepUp: c.keepUp, BrokerLoss: c.bl}))
+			n := newNoLoss(c.l, c.failed, 0, 0, 30*time.Second, true, true, noLossCovers(&Result{KeepUp: c.keepUp, BrokerLoss: c.bl}))
 			if n.Status != c.status || n.Verdict != c.want {
 				t.Errorf("%s: %s\nwant %s: %s", n.Status, n.Verdict, c.status, c.want)
+			}
+		})
+	}
+}
+
+// Records too large to send were never acked, so no-loss can't have checked them: its bracket says so
+// last, after what it says of 1x traffic and failed sends, and the status is what it was without them.
+func TestNoLossNamesWhatWasTooLarge(t *testing.T) {
+	const (
+		pass  = "✅ No records lost, duplicated or out of order within a partition "
+		after = " at 1× traffic only, 240 of them after broker 12 left"
+		one   = "; 1 record was too large to send and isn't counted"
+		many  = "; 34 records were too large to send and aren't counted"
+	)
+	ladder := &Result{KeepUp: &KeepUp{}}
+	alone := &Result{BrokerLoss: &BrokerLoss{Status: "pass", LeftBroker: ptr(12), Sends: BrokerLossSends{Acked: 240}}}
+	clean := replay.Ledger{Matched: 18000}
+	for _, c := range []struct {
+		name             string
+		r                *Result
+		l                replay.Ledger
+		failed, tooLarge int64
+		status, want     string
+	}{
+		{"one", ladder, clean, 0, 1, "pass", pass + "(18000 checked" + one + ")."},
+		{"many", ladder, clean, 0, 34, "pass", pass + "(18000 checked" + many + ")."},
+		// No separators, like the count beside it.
+		{"thousands", ladder, clean, 0, 3400, "pass", pass + "(18000 checked; 3400 records were too large to send and aren't counted)."},
+		// A ladder's line doesn't name failed sends, and still doesn't.
+		{"a ladder, sends failed", ladder, clean, 4, 1, "pass", pass + "(18000 checked" + one + ")."},
+		{"no ladder", alone, clean, 0, 34, "pass", pass + "(18000 checked" + after + many + ")."},
+		{"no ladder, sends failed", alone, clean, 4, 1, "pass", pass + "(18000 checked" + after + "; 4 failed sends aren't counted" + one + ")."},
+		{"records lost", ladder, replay.Ledger{Matched: 17999, Lost: 1}, 0, 1, "fail",
+			"❌ No-loss failed: 1 lost, 0 duplicate or foreign, 0 out of order (18000 checked" + one + ")."},
+		{"records unread", ladder, replay.Ledger{Matched: 17998, Unread: 2}, 0, 34, "inconclusive",
+			"⚠️ No-loss: 2 of 18000 acked records were not read back within 30s of the end. No record was found lost or out of order (18000 acked" + many + ")."},
+		{"nothing acked", ladder, replay.Ledger{}, 0, 34, "inconclusive", "⚠️ No-loss: nothing was acked, so nothing was checked."},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			count := func(tooLarge int64) *NoLoss {
+				return newNoLoss(c.l, c.failed, 0, tooLarge, 30*time.Second, true, true, noLossCovers(c.r))
+			}
+			n, without := count(c.tooLarge), count(0)
+			if n.Status != c.status || n.Verdict != c.want {
+				t.Errorf("%s: %s\nwant %s: %s", n.Status, n.Verdict, c.status, c.want)
+			}
+			if without.Status != c.status || strings.Contains(without.Verdict, "too large") {
+				t.Errorf("with none too large: %s: %s\nwant %s, and no word about it", without.Status, without.Verdict, c.status)
 			}
 		})
 	}

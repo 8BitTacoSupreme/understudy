@@ -143,17 +143,17 @@ func (e *engine) noLoss(ctx context.Context, s *session, c noLossCover) *NoLoss 
 	}
 	s.j.Expire(logStart)
 	s.j.Sweep(time.Now(), 0)
-	n := newNoLoss(s.j.Ledger(), s.stats.Failed(), s.prod.PastStepEnd(), noLossDrain, drained, ferr == nil, c)
+	n := newNoLoss(s.j.Ledger(), s.stats.Failed(), s.prod.PastStepEnd(), s.stats.TooLarge().Records, noLossDrain, drained, ferr == nil, c)
 	n.HighWatermarks, n.Drained, n.DrainSeconds = hwm, drained, took.Seconds()
 	e.logf("no-loss: %s", n.Verdict)
 	return n
 }
 
-// newNoLoss counts the ledger and judges it. failed is the run's failed sends, bound how
-// long the drain waited, drained whether the observer reached every partition's end within
-// it, flushed whether every buffered record's ack came back before the count, and c what the
-// ledger covers.
-func newNoLoss(l replay.Ledger, failed, pastEnd int64, bound time.Duration, drained, flushed bool, c noLossCover) *NoLoss {
+// newNoLoss counts the ledger and judges it. failed is the run's failed sends, tooLarge its
+// records that were too large to send, bound how long the drain waited, drained whether the
+// observer reached every partition's end within it, flushed whether every buffered record's
+// ack came back before the count, and c what the ledger covers.
+func newNoLoss(l replay.Ledger, failed, pastEnd, tooLarge int64, bound time.Duration, drained, flushed bool, c noLossCover) *NoLoss {
 	n := &NoLoss{Acked: l.Matched + l.Lost + l.Unread + l.Expired, Read: l.Matched, Lost: l.Lost, Unread: l.Unread,
 		Expired: l.Expired, Foreign: l.Foreign, OutOfOrder: l.OutOfOrder, FailedSends: failed, PastStepEnd: pastEnd}
 	// A read with no ack is a duplicate or another writer's record only when every send's
@@ -172,6 +172,10 @@ func newNoLoss(l replay.Ledger, failed, pastEnd int64, bound time.Duration, drai
 			counted = "1 failed send isn't"
 		}
 		c.clause += "; " + counted + " counted"
+	}
+	// Last: added before the check above, this clause would bring in the failed sends after a ladder.
+	if tooLarge > 0 {
+		c.clause += fmt.Sprintf("; %d %s counted", tooLarge, agree(tooLarge, "record was too large to send and isn't", "records were too large to send and aren't"))
 	}
 	var why []string
 	if c.reason != "" {

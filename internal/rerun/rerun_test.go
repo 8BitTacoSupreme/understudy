@@ -428,8 +428,8 @@ func TestPrepareRefuses(t *testing.T) {
 			"{p}: schema_version 12 predates schema 13, which first records the source topic IDs a rerun checks", false},
 		{"schema 11", from(func(r *run.Result) { r.SchemaVersion = 11 }),
 			"{p}: schema_version 11 predates schema 13, which first records the source topic IDs a rerun checks", false},
-		{"newer", from(func(r *run.Result) { r.SchemaVersion = 14 }),
-			"{p}: schema_version 14 was written by a newer Understudy: this build reruns schema 13 only", false},
+		{"newer", from(func(r *run.Result) { r.SchemaVersion = 15 }),
+			"{p}: schema_version 15 was written by a newer Understudy: this build reruns schemas 13 and 14 only", false},
 
 		// The record.
 		{"no config", from(func(r *run.Result) { r.Config = nil }), "{p}: has no config: it was likely edited by hand", false},
@@ -506,6 +506,17 @@ func TestPrepareRefuses(t *testing.T) {
 				t.Errorf("Prepare =\n  %q\nwant\n  %q", got, want)
 			}
 		})
+	}
+}
+
+// A folder of schema 13 holds all that a rerun repeats and checks, as one of this build's does.
+func TestPrepareAcceptsSchemas13And14(t *testing.T) {
+	for _, version := range []int{13, 14} {
+		r := recorded(t)
+		r.SchemaVersion = version
+		if p, err := prepare(t, folder(t, r), current(t, recordedYAML), ""); err != nil || p == nil {
+			t.Errorf("schema %d: Prepare = %v, %v; want a plan", version, p, err)
+		}
 	}
 }
 

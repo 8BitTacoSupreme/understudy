@@ -464,10 +464,16 @@ func rely(r *run.Result) []string {
 	cd := r.Config.KeepUpConditions()
 	sendsMoved := cd != nil && (cd.JitterMs > 0 || len(cd.Events) > 0)
 	clock := r.E2E.Clock
+	var tooLarge int64
+	if r.Replay != nil && r.Replay.TooLarge != nil {
+		tooLarge = r.Replay.TooLarge.Records
+	}
 
 	add(r.Preflight.Isolation.Tag == "contended", "Understudy ran on the same machine as a broker. Don't compare these numbers with another platform's.")
 	add(dirtyBuild(r), "Understudy was built from uncommitted code: no commit reproduces this result.")
 	add(r.Replay != nil && r.Replay.SameCluster && !unmeasured(r), "The source topics are on the tested cluster, so reading them added load to it.")
+	add(tooLarge == 1, "1 record was too large to send, so no test counts it.")
+	add(tooLarge > 1, run.Thousands(tooLarge)+" records were too large to send, so no test counts them.")
 	add(clock.Status != "" && !clock.Gateable, "End-to-end latency is reported only, not judged: "+clock.Detail)
 	add(stepRan && sendsMoved, "The steps had planned pauses, bursts or late sends.")
 	add(warnings > 0, "Preflight gave "+count(warnings, "warning", "warnings")+".")

@@ -25,7 +25,7 @@ var tailT0 = time.Unix(1_800_000_000, 0)
 
 // newTailCall is a call at multiple m from tailT0, a minute long, with no conditions.
 func newTailCall(m float64) *tailCall {
-	return &tailCall{start: tailT0, end: tailT0.Add(time.Minute), m: m, stats: NewStats()}
+	return &tailCall{start: tailT0, end: tailT0.Add(time.Minute), m: m, stats: NewStats(), batchBytes: 1 << 20}
 }
 
 // tailOffsets is offsets 0 through n-1.
@@ -492,6 +492,25 @@ func TestTailTickSchedulesTheLagsGrowth(t *testing.T) {
 	tl.tick(c, parts, s, s1.Add(2*time.Second), offsetsOf(160))
 	if secs := c.stats.Seconds(); len(secs) != 2 {
 		t.Errorf("tick at s3, the lag still 0: Stats holds %d seconds, want 2: an adjustment of 0 adds no second", len(secs))
+	}
+}
+
+// A window's TailWindow.Scheduled is what its ticks added, as they rounded it: at 1.5x the lags 1, 4
+// and 2 are 2, 6 and 3 records, so the lag's growth of 3 is 4 records and not 4.5.
+func TestTailWindowScheduledIsWhatItsTicksAdded(t *testing.T) {
+	tl, c := offlineTail(t, 20), newTailCall(1.5)
+	pt := newTailPart("t", 0, 1<<20, 0, 0)
+	tl.last = &tailSamples{start: tailT0, startEnds: offsetsOf(0)}
+	for i, lag := range []int64{1, 4, 2} {
+		pt.next = 100 - lag
+		tl.tick(c, []*tailPart{pt}, tl.last, tailT0.Add(time.Duration(i+1)*time.Second), offsetsOf(100))
+	}
+	t0 := tailT0.Unix()
+	for _, w := range []struct{ from, to, want int64 }{{t0, t0 + 3, 3}, {t0 + 1, t0 + 2, 4}, {t0 + 2, t0 + 3, -3}} {
+		added := c.stats.Window(w.from, w.to).Scheduled
+		if got := tl.Window(w.from, w.to).Scheduled(1.5); got != w.want || added != w.want {
+			t.Errorf("seconds %d to %d: Scheduled(1.5) = %d, and the ticks added %d; want %d", w.from-t0, w.to-t0, got, added, w.want)
+		}
 	}
 }
 

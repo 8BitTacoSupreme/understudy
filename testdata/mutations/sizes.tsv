@@ -1,0 +1,105 @@
+# Mutations for record sizes that differ. Columns (TAB-separated): file, old, new, package, tags, go test args.
+# Run: bash scripts/mutate.sh testdata/mutations/sizes.tsv
+# Rows tagged integration whose -run names TestLab3 need the 3-broker lab (lab/compose.yaml) and, without this env, their
+# test skips and they survive: UNDERSTUDY_IT_LAB3=1 UNDERSTUDY_IT_BOOTSTRAP=localhost:9092,localhost:9093,localhost:9094
+# The others need the all-in-one lab (bash lab/aio/up.sh) and UNDERSTUDY_IT_BOOTSTRAP=localhost:9092.
+internal/replay/volume.go	\tb.Scheduled--\n	\t// not taken back\n	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
+internal/replay/volume.go	b := s.bucket(due.Unix())\n\tb.Scheduled--	b := s.bucket(time.Now().Unix())\n\tb.Scheduled--	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
+internal/replay/volume.go	t.Needs = max(t.Needs, o.Needs)	t.Needs = o.Needs	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
+internal/replay/volume.go	t.Records += o.Records	t.Records = o.Records	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
+internal/replay/volume.go	\t\tt.plus(b.tooLarge)	\t\t_ = b.tooLarge	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
+internal/replay/volume.go	min(int64(*p.BatchBytes), maxBufferedBytes)	int64(*p.BatchBytes)	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
+internal/replay/volume.go	const batchHeader = 61 + 4	const batchHeader = 61 + 0	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
+internal/replay/volume.go	const batchHeader = 61 + 4	const batchHeader = 61 + 5	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
+internal/replay/volume.go	n := 3 + field(len(rec.Key)) +	n := 3 + 1 +	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
+internal/replay/volume.go	kbin.VarintLen(int32(len(rec.Headers)))	1	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
+internal/replay/volume.go	for _, h := range rec.Headers {	for _, h := range rec.Headers[:0] {	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
+internal/replay/volume.go	n += field(len(h.Key)) + field(len(h.Value))	n += 1 + field(len(h.Value))	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
+internal/replay/volume.go	n += field(len(h.Key)) + field(len(h.Value))	n += 2 + len(h.Key) + len(h.Value)	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
+internal/replay/producer.go	if n := batchSize(src); n > p.batchBytes {	if n := batchSize(src); n > 2*p.batchBytes {	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
+internal/replay/producer.go	\t\tw.TooLarge.plus(b.tooLarge)\n	\t\t// not in the window\n	./internal/replay/	unit	-run ^TestSendLeavesOutARecordThatIsTooLarge$
+internal/replay/shadow.go	for i := range int64(n) {	for i := range int64(n - 1) {	./internal/replay/	unit	-run ^TestSendCopiesAtSendsEveryCopyWhenDue$
+internal/replay/volume.go	const batchHeader = 61 + 4	const batchHeader = 61 + 0	./internal/replay/	integration	-run ^TestLab3BatchSizeIsFranzGosLimit$
+internal/replay/volume.go	const batchHeader = 61 + 4	const batchHeader = 61 + 5	./internal/replay/	integration	-run ^TestLab3BatchSizeIsFranzGosLimit$
+# Where a record that is too large is counted, by mirror's sender and by shadow's: in the second it was due, and in no event.
+internal/replay/step.go	 && batchSize(rec) <= p.batchBytes {	 {	./internal/replay/	unit	-run ^TestAPauseHoldsWhatIsSent$
+internal/replay/step.go	p.Send(ctx, rec, rt, due, copy)	p.Send(ctx, rec, rt, time.Now(), copy)	./internal/replay/	unit	-run ^TestAPauseHoldsWhatIsSent$
+internal/replay/tail.go	 && batchSize(rec) <= c.batchBytes {	 {	./internal/replay/	unit	-run ^TestAPauseHoldsWhatIsSent$
+internal/replay/tail.go	h.rec, rt, h.due, base, h.n)	h.rec, rt, time.Now(), base, h.n)	./internal/replay/	unit	-run ^TestAPauseHoldsWhatIsSent$
+internal/replay/tail.go	, batchBytes: t.Producer.batchBytes}	}	./internal/replay/	integration	-run ^TestLiveTailPauseHoldsThenFlushes$
+# NewProducer sets batchBytes: without it every record is too large, and none is sent.
+internal/replay/producer.go	, batchBytes: batchLimit(t.Producer)}	}	./internal/replay/	integration	-run ^TestLiveReplayRoundTrip$
+# The verdict: a step with a record too large.
+internal/run/keepup.go	u("%s", tooLargeReason(*t))	f("%s", tooLargeReason(*t))	./internal/run/	unit	-run ^TestJudgeTooLarge$
+internal/run/keepup.go	v.Reasons = append(fails, unknown...)	slices.Reverse(unknown)\n\tv.Reasons = append(fails, unknown...)	./internal/run/	unit	-run ^TestJudgeTooLarge$/^on_a_contended_host$
+internal/run/keepup.go	v.Reasons = append(fails, unknown...)	v.Reasons = append(unknown, fails...)	./internal/run/	unit	-run ^TestJudgeTooLarge$/^with_a_produce_error$
+internal/run/keepup.go	\t\tif !noneFit {	\t\tif true {	./internal/run/	unit	-run ^TestJudgeTooLarge$/^all_that_was_due$
+internal/run/keepup.go	\tcase noneFit:\n	\tcase false:\n	./internal/run/	unit	-run ^TestJudgeTooLarge$/^all_that_was_due$
+internal/run/keepup.go	noneFit := snd.TooLarge != nil && fit == 0	noneFit := fit == 0	./internal/run/	unit	-run ^TestJudgeTooLarge$/^nothing_was_due$
+internal/run/keepup.go	noneFit := snd.TooLarge != nil && fit == 0	noneFit := snd.TooLarge != nil	./internal/run/	unit	-run ^TestJudgeTooLarge$/^and_others_weren't_measured$
+internal/run/keepup.go	noneFit := snd.TooLarge != nil && fit == 0	noneFit := snd.TooLarge != nil	./internal/run/	unit	-run ^TestJudgeTooLarge$/^and_others_weren't_acknowledged$
+internal/run/keepup.go	noneFit := snd.TooLarge != nil && fit == 0	noneFit := snd.TooLarge != nil && snd.Sent == 0	./internal/run/	unit	-run ^TestJudgeTooLarge$/^and_none_of_the_others_was_sent$
+# Shadow: the tail's part of scheduled says nothing about what fits.
+internal/run/keepup.go	fit -= s.Tail.Scheduled(s.Multiple)	// not taken out	./internal/run/	unit	-run ^TestJudgeTooLarge$/^all,_and_the_tail's_lag_grew$
+internal/run/keepup.go	fit -= s.Tail.Scheduled(s.Multiple)	// not taken out	./internal/run/	unit	-run ^TestJudgeTooLarge$/^all,_and_the_tail's_lag_shrank$
+internal/run/keepup.go	fit -= s.Tail.Scheduled(s.Multiple)	// not taken out	./internal/run/	unit	-run ^TestJudgeTooLarge$/^not_all,_and_the_tail's_lag_shrank$
+internal/run/keepup.go	fit -= s.Tail.Scheduled(s.Multiple)	fit -= s.Tail.Scheduled(1)	./internal/run/	unit	-run ^TestJudgeTooLarge$/^all,_and_the_tail's_lag_grew$
+internal/replay/tail.go	return adjustment(m, w.LagStart, w.LagEnd)	return adjustment(m, 0, w.LagEnd-w.LagStart)	./internal/replay/	unit	-run ^TestTailWindowScheduledIsWhatItsTicksAdded$
+# The reason's words, and the note's over 33,554,432.
+internal/run/keepup.go	if t.Needs > replay.MaxBufferedBytes {	if t.Needs >= replay.MaxBufferedBytes {	./internal/run/	unit	-run ^TestJudgeTooLarge$/^the_whole_buffer$
+internal/run/keepup.go	if t.Needs > replay.MaxBufferedBytes {	if t.Needs > replay.MaxBufferedBytes+1 {	./internal/run/	unit	-run ^TestJudgeTooLarge$/^one_byte_more_than_the_buffer$
+internal/run/keepup.go	agree(t.Records, "record was", "records were")	agree(t.Records, "records were", "record was")	./internal/run/	unit	-run ^TestJudgeTooLarge$
+internal/run/keepup.go	agree(t.Records, "it needs", "the largest needs")	agree(t.Records, "the largest needs", "it needs")	./internal/run/	unit	-run ^TestJudgeTooLarge$
+internal/run/keepup.go	records = Thousands(t.Records) + " "	records = fmt.Sprint(t.Records) + " "	./internal/run/	unit	-run ^TestJudgeTooLarge$/^thousands$
+internal/run/keepup.go	if t.Needs > replay.MaxBufferedBytes {	if t.Needs >= replay.MaxBufferedBytes {	./internal/run/	unit	-run ^TestTooLargeNoteOverTheBuffer$
+internal/run/keepup.go	if records, over := tooLargeWords(t); over != "" {	if records, over := tooLargeWords(t); false {	./internal/run/	unit	-run ^TestTooLargeNoteOverTheBuffer$
+internal/run/keepup.go	agree(t.Records, "it", "them")	agree(t.Records, "them", "it")	./internal/run/	unit	-run ^TestTooLargeNoteOverTheBuffer$
+internal/run/replaymode.go	if w.TooLarge.Records > 0 {	if true {	./internal/run/	unit	-run ^TestTooLargeOfTheRun$/^one_before_the_window$
+internal/run/replaymode.go	if w.TooLarge.Records > 0 {	if false {	./internal/run/	unit	-run ^TestTooLargeOfTheRun$/^two_of_34_in_it$
+internal/run/replaymode.go	if w.TooLarge.Records > 0 {	if false {	./internal/run/	unit	-run ^TestBaselineWithARecordTooLarge$/^in_the_baseline$
+internal/run/replaymode.go	st.Send = sendSummary(stats.Window(a, z), z-a,	st.Send = sendSummary(stats.Window(0, z), z-a,	./internal/run/	unit	-run ^TestBaselineWithARecordTooLarge$/^in_the_warmup$
+# The run's count and its note, also of a run that a signal stopped.
+internal/run/session.go	if t := s.stats.TooLarge(); t.Records > 0 {	if t := s.stats.TooLarge(); true {	./internal/run/	unit	-run ^TestTooLargeOfTheRun$/^none$
+internal/run/session.go	\t\tr.Replay.TooLarge = &t\n	\t\t// not in run.json\n	./internal/run/	unit	-run ^TestTooLargeOfTheRun$
+internal/run/session.go	r.Notes = append(r.Notes, tooLargeNote(t))	// no note	./internal/run/	unit	-run ^TestTooLargeOfTheRun$
+internal/run/keepup.go	if t.Records == 1 {\n\t\treturn fmt.Sprintf("1 record was too large for	if t.Records != 1 {\n\t\treturn fmt.Sprintf("1 record was too large for	./internal/run/	unit	-run ^TestTooLargeOfTheRun$
+internal/run/keepup.go	no test counts them.", Thousands(t.Records), t.Needs)	no test counts them.", fmt.Sprint(t.Records), t.Needs)	./internal/run/	unit	-run ^TestTooLargeOfTheRun$/^3,000_before_it$
+internal/run/replaymode.go	\ts.close(r)\n	\ts.close(r)\n\tif m.abortReason() != "" {\n\t\tr.Notes = nil\n\t}\n	./internal/run/	unit	-run ^TestTooLargeOfAStoppedRun$
+internal/run/replaymode.go	\ts.close(r)\n	\ts.close(r)\n\tif m.abortReason() != "" {\n\t\tr.Replay.TooLarge = nil\n\t}\n	./internal/run/	unit	-run ^TestTooLargeOfAStoppedRun$
+internal/run/replaymode.go	 A record too large for target.producer.batchBytes is never sent, and makes a step inconclusive.",	",	./internal/run/	unit	-run ^TestTooLargeOfAStoppedRun$
+# No-loss names them last.
+internal/run/noloss.go	if tooLarge > 0 {	if tooLarge > 1 {	./internal/run/	unit	-run ^TestNoLossNamesWhatWasTooLarge$
+internal/run/noloss.go	if tooLarge > 0 {	if tooLarge >= 0 {	./internal/run/	unit	-run ^TestNoLossNamesWhatWasTooLarge$
+internal/run/noloss.go	agree(tooLarge, "record was too large to send and isn't", "records were too large to send and aren't")	agree(tooLarge, "records were too large to send and aren't", "record was too large to send and isn't")	./internal/run/	unit	-run ^TestNoLossNamesWhatWasTooLarge$
+internal/run/noloss.go	if c.clause != "" && failed > 0 {	if tooLarge > 0 {\n\t\tc.clause += fmt.Sprintf("; %d %s counted", tooLarge, agree(tooLarge, "record was too large to send and isn't", "records were too large to send and aren't"))\n\t\ttooLarge = 0\n\t}\n\tif c.clause != "" && failed > 0 {	./internal/run/	unit	-run ^TestNoLossNamesWhatWasTooLarge$/^no_ladder,_sends_failed$
+internal/run/noloss.go	if c.clause != "" && failed > 0 {	if (c.clause != "" || tooLarge > 0) && failed > 0 {	./internal/run/	unit	-run ^TestNoLossNamesWhatWasTooLarge$/^a_ladder,_sends_failed$
+# The page's line.
+internal/report/page.go	add(tooLarge == 1, "1 record	add(tooLarge > 1, "1 record	./internal/report/	unit	-run ^TestPageStates$/^before_you_rely_on_it$
+internal/report/page.go	add(tooLarge > 1, run.Thousands(	add(tooLarge > 0, run.Thousands(	./internal/report/	unit	-run ^TestPageStates$/^before_you_rely_on_it$
+internal/report/page.go	add(tooLarge > 1, run.Thousands(	add(tooLarge != 1, run.Thousands(	./internal/report/	unit	-run ^TestPageStates$/^before_you_rely_on_it$
+internal/report/page.go	run.Thousands(tooLarge)+" records	fmt.Sprint(tooLarge)+" records	./internal/report/	unit	-run ^TestPageStates$/^before_you_rely_on_it$
+internal/report/page.go	add(tooLarge == 1, "1 record	add(tooLarge == 1 && r.KeepUp != nil, "1 record	./internal/report/	unit	-run ^TestPageStates$/^before_you_rely_on_it$
+internal/report/page.go	add(tooLarge > 1, run.Thousands(	add(tooLarge > 1 && r.KeepUp != nil, run.Thousands(	./internal/report/	unit	-run ^TestPageStates$/^before_you_rely_on_it$
+# What was replayed, and what shadow's scheduled count is, are without them.
+internal/report/markdown.go	if rp.TooLarge != nil {	if false {	./internal/report/	unit	-run ^TestReplayedLineWithRecordsTooLarge$
+internal/report/markdown.go	if rp.TooLarge != nil {	if true {	./internal/report/	unit	-run ^TestKeepUpOutputs$
+internal/run/shadow.go	the copies it fetched, without those too large to send, plus	the copies it fetched plus	./internal/run/	unit	-run ^TestModeNote$
+# Schema 14, and what reads it.
+internal/run/keepup.go	`json:"too_large,omitempty"`	`json:"too_large"`	./internal/run/	unit	-run ^TestRunJSONNamesTheSchema14Fields$
+internal/run/keepup.go	`json:"too_large,omitempty"`	`json:"tooLarge,omitempty"`	./internal/run/	unit	-run ^TestRunJSONNamesTheSchema14Fields$
+internal/run/replaymode.go	`json:"too_large,omitempty"`	`json:"too_large"`	./internal/run/	unit	-run ^TestRunJSONNamesTheSchema14Fields$
+internal/run/replaymode.go	`json:"too_large,omitempty"`	`json:"tooLarge,omitempty"`	./internal/run/	unit	-run ^TestRunJSONNamesTheSchema14Fields$
+internal/replay/volume.go	`json:"needs_batch_bytes"`	`json:"needs"`	./internal/run/	unit	-run ^TestRunJSONNamesTheSchema14Fields$
+internal/run/result.go	const ResultSchemaVersion = 14	const ResultSchemaVersion = 13	./internal/run/	unit	-run ^TestResultSchemaVersionIs14$
+internal/run/result.go	const ResultSchemaVersion = 14	const ResultSchemaVersion = 13	./cmd/understudy/	unit	-run ^TestReportRebuildsAFolder$
+internal/run/result.go	const ResultSchemaVersion = 14	const ResultSchemaVersion = 13	./cmd/understudy/	unit	-run ^TestReportThroughLatest$
+internal/report/rebuild.go	Schemas: []int{12, 13, 14}	Schemas: []int{12, 13}	./internal/report/	unit	-run ^TestReaderNamesItsCommandAndSchemas$
+internal/report/rebuild.go	Schemas: []int{12, 13, 14}	Schemas: []int{12, 14}	./internal/report/	unit	-run ^TestReaderNamesItsCommandAndSchemas$
+internal/report/rebuild.go	Schemas: []int{12, 13, 14}	Schemas: []int{12, 13, 14, 15}	./internal/report/	unit	-run ^TestRebuildRefuses$/^newer,_with_a_new_field$
+internal/report/rebuild.go	Schemas: []int{12, 13, 14}	Schemas: []int{12, 13}	./cmd/understudy/	unit	-run ^TestReportRefusesAndWritesNothing$/^newer$
+internal/rerun/rerun.go	Schemas: []int{13, 14}	Schemas: []int{13}	./internal/rerun/	unit	-run ^TestPrepareAcceptsSchemas13And14$
+internal/rerun/rerun.go	Schemas: []int{13, 14}	Schemas: []int{14}	./internal/rerun/	unit	-run ^TestPrepareAcceptsSchemas13And14$
+internal/rerun/rerun.go	Schemas: []int{13, 14}	Schemas: []int{13, 14, 15}	./internal/rerun/	unit	-run ^TestPrepareRefuses$/^newer$
+internal/rerun/rerun.go	Schemas: []int{13, 14}	Schemas: []int{12, 13, 14}	./cmd/understudy/	unit	-run ^TestRerunRefusesBeforeExecuting$
+internal/wizard/file.go	and makes a step inconclusive: raise	and makes a step fail: raise	./internal/wizard/	unit	-run ^TestTheOtherCommentedBlocksLoad$
+schema/understudy.schema.json	and makes a keep-up step inconclusive.	and makes a keep-up step fail.	./internal/config/	unit	-run ^TestSchemaSaysWhatBatchBytesLimits$

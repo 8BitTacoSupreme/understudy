@@ -21,8 +21,8 @@ import (
 	"github.com/8BitTacoSupreme/understudy/internal/run"
 )
 
-// reader is how rerun reads a results folder: schema 13 only (D2).
-var reader = report.Reader{Cmd: "rerun", Verb: "rerun", Schemas: []int{13},
+// reader is how rerun reads a results folder: schema 13, the first with the topic IDs, or 14 (D2).
+var reader = report.Reader{Cmd: "rerun", Verb: "rerun", Schemas: []int{13, 14},
 	Older: "which first records the source topic IDs a rerun checks"}
 
 // Plan is a rerun ready for run.Execute: the original's run.json and the config that repeats it.

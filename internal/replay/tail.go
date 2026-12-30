@@ -24,6 +24,7 @@ type tailCall struct {
 	events     []Event // At from start (keep-up's shape.looped adds the warmup)
 	jitter     Jitter
 	stats      *Stats // the producer's: copies are scheduled at fetch (S1)
+	batchBytes int64  // the producer's
 }
 
 // held is a fetched record waiting for its sender: its due time and copies.
@@ -62,7 +63,7 @@ type tailPart struct {
 	fetched              map[int64]int64 // records fetched by unix second, copies or not
 	maxTake              int64           // the most records one fetch brought: the cap's overshoot (S2)
 	clock                PartitionClock
-	counts               []int64 // each event's copies scheduled before the call's end
+	counts               []int64 // each event's copies due before the call's end, without those too large to send
 }
 
 func newTailPart(topic string, p int32, share, next int64, events int) *tailPart {
@@ -74,10 +75,11 @@ func newTailPart(topic string, p int32, share, next int64, events int) *tailPart
 // clock.Next(liveAt(c.events, now - c.start + its jitter draw)). One now serves the whole
 // fetch: its records arrived together. It skips a record with no copies but still counts it
 // fetched. It schedules a record's copies in due's second when due is before c.end, and adds
-// them to the event's count. It pauses the partition once its queue holds its share, or, while
-// it has backlog, once its fetches over the trailing 10 s reach its allowance: a caught-up
-// tail never meets the cap (goal 6, S2). Franz-go calls are made under the lock, as mirror's
-// partition.take makes them, so pauses and resumes keep their order.
+// them to the event's count unless they are too large to send. It pauses the partition once
+// its queue holds its share, or, while it has backlog, once its fetches over the trailing 10 s
+// reach its allowance: a caught-up tail never meets the cap (goal 6, S2). Franz-go calls are
+// made under the lock, as mirror's partition.take makes them, so pauses and resumes keep their
+// order.
 func (pt *tailPart) take(cl *kgo.Client, c *tailCall, recs []*kgo.Record, now time.Time) {
 	pt.mu.Lock()
 	defer pt.mu.Unlock()
@@ -92,7 +94,7 @@ func (pt *tailPart) take(cl *kgo.Client, c *tailCall, recs []*kgo.Record, now ti
 		due := c.start.Add(pt.clock.Next(at))
 		if due.Before(c.end) {
 			c.stats.addScheduled(due.Unix(), int64(n))
-			if ev >= 0 {
+			if ev >= 0 && batchSize(rec) <= c.batchBytes {
 				pt.counts[ev] += int64(n)
 			}
 		}
@@ -255,6 +257,10 @@ type TailWindow struct {
 	MissingTo   int64 `json:"-"`
 }
 
+// Scheduled is the part of the window's Scheduled that isn't copies fetched: what its ticks added
+// for the lag's growth at multiple m, below 0 when the lag shrank.
+func (w TailWindow) Scheduled(m float64) int64 { return adjustment(m, w.LagStart, w.LagEnd) }
+
 // tailTick is one grid tick's sample.
 type tailTick struct {
 	at             int64                      // the tick's whole second
@@ -354,7 +360,8 @@ func (t *Tail) stepUntil(ctx, until context.Context, m float64, step time.Durati
 	defer cl.Close()
 	t.cl = cl
 
-	call := &tailCall{start: start, end: end, m: m, events: c.Events, jitter: c.Jitter, stats: t.Producer.stats}
+	call := &tailCall{start: start, end: end, m: m, events: c.Events, jitter: c.Jitter,
+		stats: t.Producer.stats, batchBytes: t.Producer.batchBytes}
 	s := &tailSamples{start: start, startEnds: startEnds}
 	byTP := map[string]map[int32]*tailPart{}
 	var wg sync.WaitGroup
@@ -367,14 +374,7 @@ func (t *Tail) stepUntil(ctx, until context.Context, m float64, step time.Durati
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				for {
-					h, ok := pt.pop(sctx)
-					if !ok {
-						return
-					}
-					t.Producer.sendCopiesAt(ctx, sctx, end, h.rec, rt, h.due, base, h.n)
-					pt.sent(cl, h)
-				}
+				t.Producer.sendQueued(ctx, sctx, cl, end, pt, rt, base)
 			}()
 		}
 	}
@@ -412,6 +412,18 @@ func (t *Tail) stepUntil(ctx, until context.Context, m float64, step time.Durati
 		return ran, perr
 	}
 	return ran, serr
+}
+
+// sendQueued is one partition's sender: each record's copies when they are due, until sctx ends.
+func (p *Producer) sendQueued(ctx, sctx context.Context, cl *kgo.Client, end time.Time, pt *tailPart, rt Route, base int64) {
+	for {
+		h, ok := pt.pop(sctx)
+		if !ok {
+			return
+		}
+		p.sendCopiesAt(ctx, sctx, end, h.rec, rt, h.due, base, h.n)
+		pt.sent(cl, h)
+	}
 }
 
 // poll is the call's fetch loop, until ctx ends or a fetch fails. Each wait for a fetch is

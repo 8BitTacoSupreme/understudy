@@ -11,6 +11,7 @@ import (
 	"github.com/8BitTacoSupreme/understudy/internal/clock"
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
 	"github.com/8BitTacoSupreme/understudy/internal/kadmin"
+	"github.com/8BitTacoSupreme/understudy/internal/replay"
 	"github.com/8BitTacoSupreme/understudy/internal/run"
 	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
@@ -80,6 +81,16 @@ func TestMarkdownKeepsItsBytes(t *testing.T) {
 		if !slices.Contains(names, e.Name()) {
 			t.Errorf("%s holds %s, which no fixture is named after", dir, e.Name())
 		}
+	}
+}
+
+// The recorded window's records weren't all replayed when some were too large to send.
+func TestReplayedLineWithRecordsTooLarge(t *testing.T) {
+	r := keepUpSample()
+	r.Replay.TooLarge = &replay.TooLarge{Records: 1, Needs: 866_904}
+	const want = "\nReplayed a window of 2000 records from users (cluster g) into users.replay, without those too large to send, in steps of 5 s warmup + 20 s window.\n"
+	if md := Markdown(r); !strings.Contains(md, want) || strings.Contains(md, "Replayed 2000") {
+		t.Errorf("report.md lacks %q, or still says that it replayed all 2000", want)
 	}
 }
 

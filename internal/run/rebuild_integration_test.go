@@ -28,8 +28,8 @@ func init() { run.RebuildCheck = checkRebuild }
 func checkRebuild(t *testing.T, r *run.Result) {
 	t.Helper()
 	// The stored facts: what the outputs state, as the binary that ran held them.
-	if r.SchemaVersion != 13 {
-		t.Errorf("schema_version %d, want 13", r.SchemaVersion)
+	if r.SchemaVersion != 14 {
+		t.Errorf("schema_version %d, want 14", r.SchemaVersion)
 	}
 	if id := r.Observer["client.id"]; id != consume.ClientID {
 		t.Errorf("observer client.id %q, want %q", id, consume.ClientID)

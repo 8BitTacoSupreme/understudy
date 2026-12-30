@@ -324,7 +324,7 @@ func tailProgress(tw *replay.TailWindow) string {
 // modeNote is the run's first note: mirror's, or shadow's.
 func modeNote(mode string) string {
 	if mode == "shadow" {
-		return "Shadow mode: each step tails the source topics from their end, read-only, and sends every record that arrives a multiple of times: copies, all counted by no-loss, with a fractional multiple adding one more copy to a fixed share of records. A step's scheduled count is the copies it fetched plus the multiple times the growth of the tail's lag behind the source, so a tail that fell behind can't pass. E2E is send to read, matched by partition and offset on Understudy's own clock (ADR-0004), so it includes the producer's linger and batching. The tail reads the partitions preflight described: a partition added during the run isn't read."
+		return "Shadow mode: each step tails the source topics from their end, read-only, and sends every record that arrives a multiple of times: copies, all counted by no-loss, with a fractional multiple adding one more copy to a fixed share of records. A step's scheduled count is the copies it fetched, without those too large to send, plus the multiple times the growth of the tail's lag behind the source, so a tail that fell behind can't pass. E2E is send to read, matched by partition and offset on Understudy's own clock (ADR-0004), so it includes the producer's linger and batching. The tail reads the partitions preflight described: a partition added during the run isn't read."
 	}
 	return "Mirror mode: each step replays the window at a multiple of its recorded rate. E2E is send to read, matched by partition and offset on Understudy's own clock (ADR-0004), so it includes the producer's linger and batching."
 }

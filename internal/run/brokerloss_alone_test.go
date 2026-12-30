@@ -698,6 +698,50 @@ func TestBrokerLossAloneJudgesLagWhenTheGroupIsOn(t *testing.T) {
 	}
 }
 
+// A record due in the baseline minute that was too large to send: that minute wasn't all of the
+// traffic, so the operator isn't asked for a restart. One that was due in the warmup is only noted.
+func TestBaselineWithARecordTooLarge(t *testing.T) {
+	const asked = "✅ Broker loss: broker 12 recovered in 20 s; p99 stayed under 100 ms (peak 5 ms)."
+	for _, c := range []struct {
+		name    string
+		due     time.Duration // the baseline is [3 min, 4 min)
+		verdict string
+	}{
+		{"in the baseline", 200 * time.Second, "⚠️ Broker loss: not run: the check at 1× couldn't judge the cluster: " + oneTooLarge + "."},
+		{"in the warmup", time.Minute, asked},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			clusterShows(t, func(d time.Duration) brokerPoll {
+				if d >= time.Second && d < 21*time.Second {
+					return poll(0, no12, short12...)
+				}
+				return poll(0, all3, fullISR...)
+			})
+			var stop chan struct{}
+			opens(t, func(e *engine, ctx context.Context) (*session, error) {
+				s := reader(ctx, e, 0, stop) // a record read in each second
+				for i := range 4 * 60 {
+					sentAt(s.stats, time.Now().Add(time.Duration(i)*time.Second))
+				}
+				s.stats.AddTooLarge(time.Now().Add(c.due), 866_904)
+				return s, nil
+			})
+			synctest.Test(t, func(t *testing.T) {
+				stop = make(chan struct{})
+				defer close(stop)
+				e := aloneEngine(io.Discard, Options{ConfirmBrokerLoss: true})
+				e.mirror(t.Context())
+				if bl := e.r.BrokerLoss; bl.Verdict != c.verdict {
+					t.Errorf("broker-loss %s: %s\nwant %s", bl.Status, bl.Verdict, c.verdict)
+				}
+				if n := e.r.Replay.TooLarge; n == nil || n.Records != 1 {
+					t.Errorf("the run's too large: %+v, want 1", n)
+				}
+			})
+		})
+	}
+}
+
 // The minute before the prompt is the run's measured window, so report.md and the CSVs describe
 // something real, and the notes say how the load was made, with nothing about steps.
 func TestBrokerLossAloneMeasuresItsBaselineMinute(t *testing.T) {
@@ -922,7 +966,7 @@ func TestBaselineSweepKeepsNoLossCount(t *testing.T) {
 	})
 	counts(t, func(_ *engine, s *session, c noLossCover) *NoLoss {
 		s.j.Sweep(time.Now(), 0) // as engine.noLoss does
-		return newNoLoss(s.j.Ledger(), 0, 0, noLossDrain, true, true, c)
+		return newNoLoss(s.j.Ledger(), 0, 0, 0, noLossDrain, true, true, c)
 	})
 	synctest.Test(t, func(t *testing.T) {
 		e := pairEngine(io.Discard, Options{ConfirmBrokerLoss: true})
