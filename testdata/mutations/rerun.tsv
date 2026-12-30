@@ -135,7 +135,7 @@ internal/rerun/rerun.go	sha256.Sum256(b)	sha256.Sum256(append(b, ' '))	./interna
 internal/rerun/rerun.go	RunJSONSHA256: p.SHA256	RunJSONSHA256: ""	./internal/rerun/	unit	-run ^TestOptionsCarryTheRecordedSeedTimingAndWindow$
 internal/rerun/rerun.go	Cluster: r.Cluster,	Cluster: "",	./internal/rerun/	unit	-run ^TestOptionsCarryTheRecordedSeedTimingAndWindow$
 internal/rerun/rerun.go	ClusterHash: r.ClusterHash,	ClusterHash: "",	./internal/rerun/	unit	-run ^TestOptionsCarryTheRecordedSeedTimingAndWindow$
-internal/rerun/rerun.go	Replay: r.Replay}	Replay: nil}	./internal/rerun/	unit	-run ^TestOptionsCarryTheRecordedSeedTimingAndWindow$
+internal/rerun/rerun.go	Replay: r.Replay, RecordsOnly	Replay: nil, RecordsOnly	./internal/rerun/	unit	-run ^TestOptionsCarryTheRecordedSeedTimingAndWindow$
 internal/rerun/rerun.go	math.Round(s * 1e9)	math.Trunc(s * 1e9)	./internal/rerun/	unit	-run ^TestOptionsCarryTheRecordedSeedTimingAndWindow$
 internal/rerun/rerun.go	RunID: r.RunID	RunID: r.RerunOf.RunID	./internal/rerun/	unit	-run ^TestOptionsNameTheFolderGiven$
 # Nothing recorded confirms anything, and the caller's confirmation passes through (TestOptionsCarryNoConfirmation).

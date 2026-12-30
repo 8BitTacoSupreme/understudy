@@ -154,6 +154,24 @@ func TestRerunNotes(t *testing.T) {
 
 // A source without topic IDs can't show that a topic was created again: the rerun says so,
 // once however many topics it reads, before its other notes.
+// The warning comes last, and only when the original was judged by counts of records only.
+func TestRerunNotesSayWhenTheOriginalWasJudgedByRecordsOnly(t *testing.T) {
+	const (
+		hash    = "the target's connection settings differ from the original's: cluster lab hashes to bbbbbbbbbbbb, the original's cluster lab to aaaaaaaaaaaa"
+		records = "the original was judged by counts of records only; this build judges their bytes too, so with record sizes that differ this rerun can fail where the original passed"
+	)
+	rr := &Rerun{Cluster: "lab", ClusterHash: "aaaaaaaaaaaaZZ", Replay: &ReplayInfo{SourceCluster: "lab"}, RecordsOnly: true}
+	cfg := &config.Config{}
+	cfg.Source.Cluster, cfg.Target.Cluster = "lab", "lab"
+	if got, want := rerunNotes(rr, cfg, "bbbbbbbbbbbbZZ", "c1", "c1", nil), []string{hash, records}; !slices.Equal(got, want) {
+		t.Errorf("rerunNotes =\n  %q\nwant\n  %q", got, want)
+	}
+	rr.RecordsOnly = false
+	if got, want := rerunNotes(rr, cfg, "bbbbbbbbbbbbZZ", "c1", "c1", nil), []string{hash}; !slices.Equal(got, want) {
+		t.Errorf("of an original judged by bytes too, rerunNotes =\n  %q\nwant\n  %q", got, want)
+	}
+}
+
 func TestRerunNotesSayWhenTheSourceHasNoTopicIDs(t *testing.T) {
 	const zero = "AAAAAAAAAAAAAAAAAAAAAA=="
 	rr := &Rerun{Cluster: "lab", ClusterHash: "aaaaaaaaaaaaZZ", Replay: &ReplayInfo{SourceCluster: "lab",

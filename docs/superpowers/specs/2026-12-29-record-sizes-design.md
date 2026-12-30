@@ -190,7 +190,7 @@ No release has written schema 12 or 13, so **one number, 14, covers all slices**
 - **No warning, and no word about it,** without READ on a topic, without DESCRIBE on the cluster (then a broker doesn't give its logs' sizes), when no broker that answers within 30 s has a replica of one of the logs, on tiered storage (the brokers know only the local part), or when a topic's configs can't be read. None of these takes the pointer to the graph away.
 - **Where it can be wrong:** a log cut by DeleteRecords (Kafka Streams' repartition topics) can bring a wrong warning, because its start offset can lie inside a segment whose whole size counts. A compacted log has fewer records than offsets: its mean comes out too low, and that of all chosen topics with it, so the warning can be missing. In principle it can be wrong too, as the batches read for the window can go on past its end.
 
-Worked out from eight planted topic sets whose every batch is known, a day each. `init` itself hasn't run it yet:
+Worked out from eight planted topic sets whose every batch is known, a day each. `init` itself has since run on the lab against a planted day with a nightly job of 1,800 records of 20,000 bytes among 180,000 of 200: the logs held 408 bytes a record and the window 212, and it warned; without the job it didn't. The table:
 
 | Planted | Bytes in the window that `init` picks, of the heaviest | Logs' mean ÷ window's | Warns |
 |---|---|---|---|
@@ -323,7 +323,7 @@ For STATUS.md, with what a user sees:
 | | C | `The page charts bytes per second.` |
 | STATUS, `report` and `rerun` (`:42`, `:43`) | A | `schema 12 and 13` becomes `schema 12 to 14`; `other than 12 or 13` becomes `other than 12, 13 or 14`; `(schema 13; older folders, …` becomes `(schema 13 or 14; older folders, …` |
 | | B | In "Reported, not refused": `an original that was judged by counts of records only;` |
-| STATUS, `init` (`:33`) | D | `Counts are records, not bytes, so the busiest window by bytes can be another: init says so and points to the brokers' bytes-in graph. It warns when the logs' records are at least 1.4 times as large on average as the window's first ones. That misses short bursts, a few large records, a job that ran once in a long log, and with a compacted topic among them possibly any difference, because its log has fewer records than offsets. The warning needs READ on the topics and DESCRIBE on the cluster, and isn't given on tiered storage. A log cut by DeleteRecords, as Kafka Streams cuts its repartition topics, can bring a wrong one: its start can lie inside a segment whose whole size counts. …` The sentence on transactional topics stays |
+| STATUS, `init` (`:33`) | D | `Counts are records, not bytes, so the busiest window by bytes can be another: init says so and points to the brokers' bytes-in graph. It warns when the logs' records are at least 1.4 times as large on average as the window's first ones. That misses short bursts, a few large records, a job that ran once in a long log, and with a compacted topic among the chosen ones possibly any difference, because its log has fewer records than offsets. The warning needs READ and DESCRIBE_CONFIGS on the topics and DESCRIBE on the cluster, and isn't given on tiered storage. A log cut by DeleteRecords, as Kafka Streams cuts its repartition topics, can bring a wrong one: its start can lie inside a segment whose whole size counts. …` The sentence on transactional topics stays |
 | `docs/comparison.md`, "pass/fail verdict per step" (`:12`) | B | After the first sentence of Understudy's cell: `It judges bytes as well as records, so a few large records that come late or not at all fail a step too.` |
 | `docs/adr/0005-judge-bytes.md` | B | New, below |
 
@@ -441,7 +441,7 @@ A comes before B, because a window with documents can't be replayed as long as o
 - Nothing here ran against a cluster that failed large records by itself.
 - Rule 3's exception for one size, and the text of rule 2, are newer than the model. The exception was tested on the real counters and the real `judge`. It can only take verdicts of rule 3 back, for one size.
 - That `Producer` sees a full buffer was tested with the real client against a closed port and a socket that acknowledges everything, not against a broker.
-- `init`'s warning was worked out from planted batches, not run through `init`.
+- `init` has run its warning on one planted shape, a nightly job (D6). The table of shapes there was worked out from planted batches.
 - Not run live with the rules: shadow, catch-up, broker-loss, several brokers, rates above 1x.
 
 ## Follow-ups (not in these slices)

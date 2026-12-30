@@ -348,3 +348,9 @@ internal/seedtest/seedtest.go	(i*larges+n/2)%n < larges	i < larges	./internal/se
 internal/seedtest/seedtest.go	math.Round(share * float64(n))	math.Round(share*float64(n)) + 1	./internal/seedtest/	unit	-run ^TestMixed$
 internal/seedtest/seedtest.go	topic, size = large, largeSize	topic, size = small, largeSize	./internal/seedtest/	unit	-run ^TestMixed$
 internal/seedtest/seedtest.go	len(r.Key) + len(r.Value)	len(r.Value)	./internal/seedtest/	unit	-run ^TestBytes$
+# Task 8: a rerun of an original that was judged by counts of records only says so.
+internal/run/rerun.go	if rr.RecordsOnly {	if !rr.RecordsOnly {	./internal/run/	unit	-run ^TestRerunNotesSayWhenTheOriginalWasJudgedByRecordsOnly$
+internal/rerun/rerun.go	r.SchemaVersion < 14 ||	r.SchemaVersion < 0 ||	./internal/rerun/	unit	-run ^TestOptionsSayWhenTheOriginalWasJudgedByRecordsOnly$
+internal/rerun/rerun.go	return s.Volume == nil	return s.Volume == nil && false	./internal/rerun/	unit	-run ^TestOptionsSayWhenTheOriginalWasJudgedByRecordsOnly$
+internal/rerun/rerun.go	return s.Volume == nil	return s.Volume != nil	./internal/rerun/	unit	-run ^TestOptionsSayWhenTheOriginalWasJudgedByRecordsOnly$
+internal/rerun/rerun.go	RecordsOnly: recordsOnly(r)	RecordsOnly: false	./internal/rerun/	unit	-run ^TestOptionsSayWhenTheOriginalWasJudgedByRecordsOnly$

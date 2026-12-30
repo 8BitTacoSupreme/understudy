@@ -75,6 +75,7 @@ type Rerun struct {
 	Cluster     string      // the original's cluster key
 	ClusterHash string      // the original's cluster_hash
 	Replay      *ReplayInfo // the original's replay: source key and ID, topic IDs, window, routes
+	RecordsOnly bool        // the original was judged by counts of records only
 }
 
 // maxScrapeBytes caps one exporter response. The curated rules give ~80 KB per broker.

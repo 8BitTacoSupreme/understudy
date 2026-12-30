@@ -46,8 +46,9 @@ func recordedSource(rp *ReplayInfo, srcKey string, src *kadmin.Cluster) error {
 }
 
 // rerunNotes is what a rerun reports and doesn't refuse (D4, R6, R7), in this order: a source
-// without topic IDs, the read load, the target's connection settings, then each route's
-// target partitions. recordedSource passed, so the recorded topic IDs are the live ones.
+// without topic IDs, the read load, the target's connection settings, each route's target
+// partitions, then an original judged by counts of records only. recordedSource passed, so
+// the recorded topic IDs are the live ones.
 func rerunNotes(rr *Rerun, cfg *config.Config, clusterHash, srcID, dstID string, routes []replay.Route) []string {
 	src, tgt := cfg.SourceCluster(), cfg.Target.Cluster
 	var out []string
@@ -74,6 +75,9 @@ func rerunNotes(rr *Rerun, cfg *config.Config, clusterHash, srcID, dstID string,
 				out = append(out, fmt.Sprintf("replayAs topic %s has %d partitions; the original's had %d: the same records go in the same order within each source partition, but can land on other target partitions than in the original, keyed ones included", rt.Target, rt.TargetPartitions, old.TargetPartitions))
 			}
 		}
+	}
+	if rr.RecordsOnly {
+		out = append(out, "the original was judged by counts of records only; this build judges their bytes too, so with record sizes that differ this rerun can fail where the original passed")
 	}
 	return out
 }
