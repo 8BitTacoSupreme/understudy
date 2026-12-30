@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kadm"
@@ -29,6 +30,15 @@ type topic struct {
 	internal       bool // the broker says so
 }
 
+// readAt is where one of the ranges starts that readFirst was asked for.
+type readAt struct {
+	part
+	offset int64
+}
+
+// stored is records and their bytes as a broker holds them, the batches' headers included.
+type stored struct{ bytes, records int64 }
+
 // cluster is what init asks a cluster. It only reads.
 type cluster struct {
 	id                   string
@@ -41,6 +51,7 @@ type cluster struct {
 	groups               func(ctx context.Context) (bool, error)                              // false: "not authorized" for a group of Understudy's
 	sizes                func(ctx context.Context, topics ...string) map[part]int64           // each log's bytes, as far as the brokers say
 	firstRecords         stamps
+	heads                map[readAt]stored // what firstRecords has read
 	window               func(ctx context.Context, topics []string, from, to time.Time) (replay.Ranges, []string, error)
 	close                func()
 }
@@ -84,7 +95,7 @@ func dial(ctx context.Context, cl *config.Cluster, getenv func(string) string) (
 		kc.Close()
 		return nil, fmt.Errorf("%s: the cluster's ID, %q, holds a character that can't be printed", cl.Bootstrap, md.Cluster)
 	}
-	c := &cluster{id: md.Cluster, topics: map[string]topic{}, close: kc.Close}
+	c := &cluster{id: md.Cluster, topics: map[string]topic{}, heads: map[readAt]stored{}, close: kc.Close}
 	for _, b := range md.Brokers {
 		if !printable(b.Host) {
 			kc.Close()
@@ -189,7 +200,7 @@ func dial(ctx context.Context, cl *config.Cluster, getenv func(string) string) (
 		return sizes
 	}
 	c.firstRecords = func(ctx context.Context, rs replay.Ranges) (map[part][]time.Time, error) {
-		first, err := readFirst(ctx, opts, rs)
+		first, err := readFirst(ctx, opts, rs, c.heads)
 		return first, unquoted(err)
 	}
 	c.window = func(ctx context.Context, topics []string, from, to time.Time) (replay.Ranges, []string, error) {
@@ -229,9 +240,34 @@ func withoutMessage(err error) error {
 	return fmt.Errorf("%s%w", before, code)
 }
 
+// batches is a hook that adds up the whole batches with a range's first fewRecords records: an answer has
+// others behind them, which can be from hours after a window. It is for a mean, not for a sum: when one
+// partition is done, the client can drop what it has of others, and what it reads again can count twice.
+type batches struct {
+	of   replay.Ranges
+	mu   sync.Mutex // fetches from several brokers call the hook at once
+	read map[part]stored
+}
+
+const batchHeader = 61 // bytes, which CompressedBytes leaves out
+
+func (b *batches) OnFetchBatchRead(_ kgo.BrokerMetadata, topic string, p int32, m kgo.FetchBatchMetrics) {
+	if m.NumRecords == 0 {
+		return // compaction can empty a batch and leave its header
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	r, was := b.of[topic][p], b.read[part{topic, p}]
+	if was.records >= min(fewRecords, r.End-r.Start) {
+		return
+	}
+	b.read[part{topic, p}] = stored{was.bytes + int64(m.CompressedBytes) + batchHeader, was.records + int64(m.NumRecords)}
+}
+
 // readFirst is the times of the first fewRecords records of each range that has two or more. It
-// reads with a client of its own, over the options that reach the cluster.
-func readFirst(ctx context.Context, opts []kgo.Opt, rs replay.Ranges) (map[part][]time.Time, error) {
+// reads with a client of its own, over the options that reach the cluster. In heads, unless that is
+// nil, it puts what the whole batches with those records hold.
+func readFirst(ctx context.Context, opts []kgo.Opt, rs replay.Ranges, heads map[readAt]stored) (map[part][]time.Time, error) {
 	const doing = "reading the first records"
 	from, f := map[string]map[int32]kgo.Offset{}, few{map[part]replay.Range{}, map[part][]time.Time{}}
 	for name, ps := range rs {
@@ -245,7 +281,9 @@ func readFirst(ctx context.Context, opts []kgo.Opt, rs replay.Ranges) (map[part]
 			from[name][p], f.left[part{name, p}] = kgo.NewOffset().At(r.Start), r
 		}
 	}
+	sum := &batches{of: rs, read: map[part]stored{}}
 	cl, err := kgo.NewClient(slices.Concat(opts, []kgo.Opt{
+		kgo.WithHooks(sum),
 		kgo.ConsumePartitions(from),
 		kgo.KeepControlRecords(), // or a range that ends in a transaction marker never finishes
 		// An answer holds a batch larger than this for only one partition, so each such batch costs a round trip.
@@ -255,7 +293,15 @@ func readFirst(ctx context.Context, opts []kgo.Opt, rs replay.Ranges) (map[part]
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", doing, err)
 	}
-	defer cl.Close()
+	defer func() {
+		cl.Close() // after it nothing calls the hook
+		if heads == nil {
+			return
+		}
+		for p, s := range sum.read {
+			heads[readAt{p, rs[p.topic][p.p].Start}] = s
+		}
+	}()
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
 	for len(f.left) > 0 {

@@ -1,6 +1,8 @@
 package wizard
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -541,7 +543,7 @@ func TestWithoutMessage(t *testing.T) {
 func TestReadFirstRunsOutOfTime(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	first, err := readFirst(ctx, []kgo.Opt{kgo.SeedBrokers("127.0.0.1:1")}, replay.Ranges{"orders": {0: {Start: 0, End: 5}}})
+	first, err := readFirst(ctx, []kgo.Opt{kgo.SeedBrokers("127.0.0.1:1")}, replay.Ranges{"orders": {0: {Start: 0, End: 5}}}, nil)
 	if want := "reading the first records: no answer in 20 s"; first != nil || message(err) != want {
 		t.Errorf("%v, %v; want %q", first, err, want)
 	}
@@ -582,12 +584,98 @@ func TestReadFirstTakesLargeBatches(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	first, err := readFirst(ctx, []kgo.Opt{kgo.SeedBrokers(address(host, port)), kgo.ClientID("understudy-init")},
-		replay.Ranges{"orders": {0: {Start: 0, End: 2}, 1: {Start: 0, End: 2}}})
+		replay.Ranges{"orders": {0: {Start: 0, End: 2}, 1: {Start: 0, End: 2}}}, nil)
 	if err != nil || len(first[ordersParts[0]]) != 2 || len(first[ordersParts[1]]) != 2 {
 		t.Fatalf("%v, %v; want two records of each partition", first, err)
 	}
 	if n := answers.Load(); n != 1 {
 		t.Errorf("both partitions' records took %d answers, want 1", n)
+	}
+}
+
+// What a range's first records take on the broker: the whole batches that hold them, compressed as they are,
+// each with its header. One answer holds more: the batches behind the range, or behind the first hundred
+// records. A transaction's marker counts as the record that it is for the log's offsets and size, and has
+// no time. A batch that compaction has emptied holds none.
+func TestReadFirstMeasuresWhatIsStored(t *testing.T) {
+	const gzipped, control = 1, 1 << 5 // a batch's attributes
+	at := func(offset uint64, batch []byte) []byte {
+		binary.BigEndian.PutUint64(batch, offset)
+		return batch
+	}
+	documents := func(attributes ...int16) []byte { return batchOf(50, make([]byte, 10<<10), attributes...) }
+	small, marker := batchOf(50, []byte("plain")), at(51, batchOf(1, []byte("commit"), control))
+	large, packed := documents(), at(50, documents(gzipped))
+	if len(packed) > len(large)/10 {
+		t.Fatalf("the compressed batch takes %d bytes, and the other %d", len(packed), len(large))
+	}
+	for _, tc := range []struct {
+		name  string
+		log   []byte // orders[0]'s
+		r     replay.Range
+		times int
+		want  stored
+	}{
+		{"from the middle of a batch, and larger records behind the range", slices.Concat(small, at(50, documents())),
+			replay.Range{Start: 10, End: 50}, 40, stored{int64(len(small)), 50}},
+		// 51 offsets and 51 records, so that what the client reads again, if it does, isn't counted twice.
+		{"an empty batch and a marker", slices.Concat(small, at(50, batchOf(0, nil)), marker),
+			replay.Range{Start: 1, End: 52}, 49, stored{int64(len(small) + len(marker)), 51}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			self := kmsg.MetadataResponseBroker{NodeID: 1}
+			host, port := fakeBroker(t, func(req kmsg.Request) kmsg.Response {
+				fetch, ok := req.(*kmsg.FetchRequest)
+				if !ok {
+					return metadata(self)(req)
+				}
+				resp := req.ResponseKind().(*kmsg.FetchResponse)
+				for _, topic := range fetch.Topics {
+					answer := kmsg.FetchResponseTopic{Topic: topic.Topic}
+					for _, asked := range topic.Partitions {
+						p := kmsg.NewFetchResponseTopicPartition()
+						p.Partition, p.HighWatermark = asked.Partition, 150
+						switch {
+						case asked.Partition == 0 && asked.FetchOffset == tc.r.Start:
+							p.RecordBatches = tc.log
+						case asked.Partition == 1 && asked.FetchOffset == 0:
+							p.RecordBatches = slices.Concat(large, packed, at(100, documents()))
+						}
+						answer.Partitions = append(answer.Partitions, p)
+					}
+					resp.Topics = append(resp.Topics, answer)
+				}
+				return resp
+			})
+			self.Host, self.Port = host, port
+			c, err := dialTo(host, port, config.Security{Protocol: "PLAINTEXT"}, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.close()
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			ranges := replay.Ranges{"orders": {0: tc.r, 1: {Start: 0, End: 150}}}
+			read := func(what string, firstRecords stamps) {
+				defer func() {
+					if p := recover(); p != nil {
+						t.Errorf("%s: %v", what, p)
+					}
+				}()
+				first, err := firstRecords(ctx, ranges)
+				if err != nil || len(first[ordersParts[0]]) != tc.times || len(first[ordersParts[1]]) != 100 {
+					t.Errorf("%s: the times of %d and %d records, %v; want %d and 100", what, len(first[ordersParts[0]]), len(first[ordersParts[1]]), err, tc.times)
+				}
+			}
+			read("the cluster", c.firstRecords)
+			want := map[readAt]stored{{ordersParts[0], tc.r.Start}: tc.want, {ordersParts[1], 0}: {int64(len(large) + len(packed)), 100}}
+			if !maps.Equal(c.heads, want) {
+				t.Errorf("stored: %v, want %v", c.heads, want)
+			}
+			read("with nowhere to keep it", func(ctx context.Context, rs replay.Ranges) (map[part][]time.Time, error) {
+				return readFirst(ctx, []kgo.Opt{kgo.SeedBrokers(address(host, port)), kgo.ClientID("understudy-init")}, rs, nil)
+			})
+		})
 	}
 }
 
@@ -633,13 +721,20 @@ func TestAnOlderBrokersNewestTime(t *testing.T) {
 	}
 }
 
-// batchOf is a batch of n records with this value.
-func batchOf(n int, value []byte) []byte {
-	batch := kmsg.RecordBatch{Magic: 2, ProducerID: -1, NumRecords: int32(n), LastOffsetDelta: int32(n - 1)}
+// batchOf is a batch of n records with this value. With attributes that say so, they are gzipped.
+func batchOf(n int, value []byte, attributes ...int16) []byte {
+	batch := kmsg.RecordBatch{Magic: 2, ProducerID: -1, NumRecords: int32(n), LastOffsetDelta: int32(max(n-1, 0)), Attributes: append(attributes, 0)[0]}
 	for i := range n {
 		r := kmsg.Record{OffsetDelta: int32(i), Value: value}
 		r.Length = int32(len(r.AppendTo(nil)) - 1) // without itself, a byte while it is 0
 		batch.Records = r.AppendTo(batch.Records)
+	}
+	if batch.Attributes&7 == 1 {
+		var packed bytes.Buffer
+		w := gzip.NewWriter(&packed)
+		w.Write(batch.Records) // a Buffer takes everything
+		w.Close()
+		batch.Records = packed.Bytes()
 	}
 	batch.Length = int32(len(batch.AppendTo(nil)) - 12)
 	batch.CRC = int32(crc32.Checksum(batch.AppendTo(nil)[21:], crc32.MakeTable(crc32.Castagnoli)))

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -705,7 +706,8 @@ func TestAWeeklyBatchIsNotCutBySize(t *testing.T) {
 	}
 }
 
-// Only where retention.bytes can cut a log is its size worth a question.
+// A given start needs a log's size only where retention.bytes can cut it. A search compares the sizes of
+// all the topics' logs with the window's records, and asks once.
 func TestTheSizesAreAskedOnlyWhereTheyCount(t *testing.T) {
 	limits := func(policy, bytes string) map[string]string {
 		return map[string]string{"cleanup.policy": policy, "retention.ms": "604800000", "retention.bytes": bytes}
@@ -713,7 +715,7 @@ func TestTheSizesAreAskedOnlyWhereTheyCount(t *testing.T) {
 	for _, tc := range []struct {
 		name             string
 		orders, payments map[string]string
-		asked            []string // the topics of each question
+		asked            []string // the topics of each question, after a given start
 	}{
 		{"no limit", limits("delete", "-1"), limits("delete", "-1"), nil},
 		{"compacted", limits("compact", "1000"), limits("delete", "-1"), nil},
@@ -737,10 +739,212 @@ func TestTheSizesAreAskedOnlyWhereTheyCount(t *testing.T) {
 			asked = append(asked, strings.Join(topics, " "))
 			return nil
 		}
-		w, _, _ := connected(t, false, c, "orders,payments", "bench.orders", "bench.payments", "1")
-		if err := through(w, 17); err != nil || !slices.Equal(asked, tc.asked) {
-			t.Errorf("%s: %v, asked for the sizes of %q, want %q", tc.name, err, asked, tc.asked)
+		for answer, want := range map[string][]string{"2026-11-30T21:00:00Z": tc.asked, "1": {"orders payments"}} {
+			asked = nil
+			w, _, _ := connected(t, false, c, "orders,payments", "bench.orders", "bench.payments", answer)
+			if err := through(w, 17); err != nil || !slices.Equal(asked, want) {
+				t.Errorf("%s, answer %s: %v, asked for the sizes of %q, want %q", tc.name, answer, err, asked, want)
+			}
 		}
+	}
+}
+
+// Each partition's first records count by its number of records in the window: 100 of 100 bytes and 300 of
+// 200 bytes are 175 on average. A partition with fewer than two there isn't among them.
+func TestTheWindowsMeanSize(t *testing.T) {
+	head := func(p int32, offset int64) readAt { return readAt{ordersParts[p], offset} }
+	two := map[int32]replay.Range{0: {Start: 7, End: 107}, 1: {Start: 40, End: 340}}
+	heads := map[readAt]stored{head(0, 7): {10_000, 100}, head(1, 40): {20_000, 100},
+		head(0, 107): {90_000, 100}, head(1, 340): {90_000, 100}, // what comes after the window
+		{part{"audit", 0}, 3}: {90_000, 1}, {part{"audit", 1}, 5}: {90_000, 100}}
+	for _, tc := range []struct {
+		name  string
+		rs    replay.Ranges
+		heads map[readAt]stored
+		want  float64
+		ok    bool
+	}{
+		{"two partitions", replay.Ranges{"orders": two}, heads, 175, true},
+		{"a topic with one record there, and a partition without any", replay.Ranges{"orders": two, "audit": {0: {Start: 3, End: 4}, 1: {Start: 5, End: 5}}}, heads, 175, true},
+		{"nothing read of one partition", replay.Ranges{"orders": two}, map[readAt]stored{head(0, 7): {10_000, 100}}, 0, false},
+		{"nothing kept", replay.Ranges{"orders": two}, nil, 0, false},
+		{"no record", replay.Ranges{"orders": {0: {Start: 7, End: 7}, 1: {Start: 40, End: 40}}}, heads, 0, false},
+	} {
+		if got, ok := windowMean(tc.rs, tc.heads); got != tc.want && tc.ok || ok != tc.ok {
+			t.Errorf("%s: %v, %t; want %v, %t", tc.name, got, ok, tc.want, tc.ok)
+		}
+	}
+}
+
+// sizesDiffer is the warning that the logs' records are larger than the window's, word for word.
+func sizesDiffer(logs, window string) string {
+	return "The topics' logs hold " + logs + " bytes a record on average, and the first records of this window " + window +
+		", as stored: at other times records are larger, or batches smaller."
+}
+
+// The logs' mean against that of the window's first 100 records, for planted topics whose every batch is known.
+func TestSizeWarning(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		logs   stored
+		window float64
+		want   string
+	}{
+		{"one size", stored{1154, 10}, 115.4, ""},
+		{"a nightly job of large records", stored{1972, 10}, 115.4, sizesDiffer("197", "115")},
+		{"records that compress worse at night", stored{479, 10}, 29.1, sizesDiffer("48", "29")},
+		{"small records and a topic of documents", stored{2211, 10}, 150.3, sizesDiffer("221", "150")},
+		{"bursts once an hour", stored{1867, 10}, 115.4, sizesDiffer("187", "115")},
+		{"the same bursts on the hour", stored{1863, 10}, 2494.3, ""},
+		{"36 large records in one night", stored{1359, 10}, 115.4, ""},
+		{"a heavy tail", stored{2834, 10}, 214.7, ""},
+		{"1.4 times", stored{14_000, 100}, 100, sizesDiffer("140", "100")},
+		{"1.39 times", stored{13_900, 100}, 100, ""},
+		{"1.396 times, which reads as 1.4", stored{13_960, 100}, 100, ""},
+		{"documents", stored{12_345_600, 100}, 1500, sizesDiffer("123,456", "1,500")},
+	} {
+		if got := sizeWarning(tc.logs, tc.window); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// The logs hold 197 bytes a record, and the window's first ones 115. init says so once it has searched,
+// after what else there is to know about the window, and reads no more records for it than it did before.
+// Where a part of either number isn't known, it says nothing.
+func TestTheLogsHoldLargerRecords(t *testing.T) {
+	set := func(name, key, value string) func(*cluster) {
+		return func(c *cluster) {
+			read := c.configs
+			c.configs = func(ctx context.Context, topic string) (map[string]string, error) {
+				values, err := read(ctx, topic)
+				if topic == name {
+					values[key] = value
+				}
+				return values, err
+			}
+		}
+	}
+	// orders' logs hold 2,000 records each, from offset 960 on, and payments' 3.
+	sizes := map[part]int64{{"orders", 0}: 394_000, {"orders", 1}: 393_400, {"payments", 0}: 2_000}
+	const (
+		readable = "Readable until about 2026-12-07T21:00:00Z, when retention reaches its start."
+		quiet    = `"payments" has no record in this window.`
+		noREAD   = `without READ on "payments", init can't check that topic for records stamped ahead`
+	)
+	found := []string{"The window is 2026-11-30T21:00:00Z to 2026-11-30T21:20:00Z: 200 records, 0.2/s on average.",
+		`"orders": 200 records; "payments": 0 records.`,
+		"It is the busiest 20 min by number of records from 2026-11-29T12:00:00Z to 2026-12-01T12:00:00Z.",
+		"Its busiest 5 min average 0.2/s. The median 20 min of that range average under 0.1/s."}
+	given := []string{"The window you asked for is 2026-11-30T21:00:00Z to 2026-11-30T21:20:00Z: 200 records, 0.2/s on average.", found[1]}
+	silent := slices.Concat(found, []string{readable, quiet, bytesPointerWords})
+	unread := slices.Concat(found, []string{readable, noREAD, quiet, bytesPointerWords})
+	inside, past := map[int32]replay.Range{0: {Start: 1980, End: 2080}, 1: {Start: 1980, End: 2080}}, map[int32]replay.Range{0: {Start: 2080, End: 2960}, 1: {Start: 2080, End: 2960}}
+	both := []replay.Ranges{{"orders": inside, "payments": {0: {Start: 2, End: 2}}}, {"orders": past, "payments": {0: {Start: 2, End: 3}}}}
+	for _, tc := range []struct {
+		name    string
+		change  func(*cluster)
+		answer  string
+		notes   []string // all of them
+		errored string
+		reads   []replay.Ranges // every read of first records that gives some
+	}{
+		{"they do", nil, "", slices.Concat(found, []string{readable, quiet, sizesDiffer("197", "115"), bytesPointerWords}), "", both},
+		{"without READ on one topic", func(c *cluster) {
+			c.rights = func(_ context.Context, name string) ([]kadm.ACLOperation, error) {
+				if name == "payments" {
+					return []kadm.ACLOperation{kadm.OpDescribe}, nil
+				}
+				return nil, nil
+			}
+		}, "", unread, "", []replay.Ranges{{"orders": inside}, {"orders": past}}},
+		// No record of payments is in the window, so the read past its end is the first to be refused.
+		{"READ on one topic is refused after the window", func(c *cluster) {
+			c.rights = func(context.Context, string) ([]kadm.ACLOperation, error) { return nil, nil }
+			read := c.firstRecords
+			c.firstRecords = func(ctx context.Context, rs replay.Ranges) (map[part][]time.Time, error) {
+				if r := rs["payments"][0]; r.End > r.Start {
+					return nil, kerr.TopicAuthorizationFailed
+				}
+				return read(ctx, rs)
+			}
+		}, "", unread, "", []replay.Ranges{both[0], {"orders": past}, {"orders": past}}},
+		{"without the size of one partition", func(c *cluster) {
+			c.sizes = func(context.Context, ...string) map[part]int64 {
+				some := maps.Clone(sizes)
+				delete(some, part{"payments", 0})
+				return some
+			}
+		}, "", silent, "", both},
+		{"without DESCRIBE on the cluster, or an answer in 30 s", func(c *cluster) {
+			c.sizes = func(context.Context, ...string) map[part]int64 { return map[part]int64{} }
+		}, "", silent, "", both},
+		{"tiered storage", set("payments", "remote.storage.enable", "true"), "", silent, "", both},
+		{"Confluent's tiered storage", set("payments", "confluent.tier.enable", "true"), "", silent, "", both},
+		{"configs that can't be read", func(c *cluster) {
+			read := c.configs
+			c.configs = func(ctx context.Context, name string) (map[string]string, error) {
+				if name == "payments" {
+					return nil, errors.New("boom")
+				}
+				return read(ctx, name)
+			}
+		}, "", slices.Concat(found, []string{"How long it stays readable is unknown: the topics' configs can't be read.", quiet, bytesPointerWords}),
+			`The configs of topic "payments" can't be read: boom` + "\n", both},
+		{"a given start", func(c *cluster) { // the sizes are known, and nobody asks where the logs end
+			c.starts = func(context.Context, ...string) (kadm.ListedOffsets, error) {
+				return kadm.ListedOffsets{"orders": {0: {}, 1: {}}, "payments": {0: {}}}, nil
+			}
+			set("orders", "retention.bytes", "1000000000")(c)
+			set("payments", "retention.bytes", "1000000000")(c)
+		}, "2026-11-30T21:00:00Z", slices.Concat(given, []string{readable, "The window can go sooner, if a log reaches retention.bytes first.", quiet}), "", both},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			payments := one(noon.Add(-48*time.Hour), noon.Add(-24*time.Hour), noon.Add(-time.Hour))
+			c := clusterOf(map[string]fakeLog{"orders": busyNight(), "payments": payments, "bench.orders": {nil, nil}, "bench.payments": {nil}})
+			c.starts = func(context.Context, ...string) (kadm.ListedOffsets, error) {
+				return kadm.ListedOffsets{"orders": {0: {Offset: 960}, 1: {Offset: 960}}, "payments": {0: {}}}, nil
+			}
+			c.sizes = func(context.Context, ...string) map[part]int64 { return sizes }
+			c.heads = map[readAt]stored{}
+			var reads []replay.Ranges
+			read := c.firstRecords
+			c.firstRecords = func(ctx context.Context, rs replay.Ranges) (map[part][]time.Time, error) {
+				reads = append(reads, rs)
+				for name, ps := range rs {
+					for p, r := range ps {
+						head := stored{40_000, 100} // past the window's end
+						if r.Start == 1980 {
+							head.bytes = 11_540
+						}
+						if r.End > r.Start {
+							c.heads[readAt{part{name, p}, r.Start}] = head
+						}
+					}
+				}
+				return read(ctx, rs)
+			}
+			if tc.change != nil {
+				tc.change(c)
+			}
+			w, out, errs := connected(t, false, c, "orders,payments", "bench.orders", "bench.payments", tc.answer)
+			if err := through(w, 17); err != nil || errs.String() != tc.errored {
+				t.Fatalf("%v, stderr %q; want no error, and %q", err, errs, tc.errored)
+			}
+			if !slices.Equal(w.page.WindowNotes, tc.notes) {
+				t.Errorf("notes\n%s\nwant\n%s", strings.Join(w.page.WindowNotes, "\n"), strings.Join(tc.notes, "\n"))
+			}
+			if want := strings.Join(tc.notes, "\n") + "\n"; !strings.HasSuffix(out.String(), "\n"+want) {
+				t.Errorf("stdout\n%s\nwant at its end\n%s", out, want)
+			}
+			file, err := render(w.page)
+			if want := "  window:\n    # " + strings.Join(tc.notes, "\n    # ") + "\n    from: "; err != nil || !strings.Contains(string(file), want) {
+				t.Errorf("the file, %v,\n%s\nwant in it\n%s", err, file, want)
+			}
+			if !reflect.DeepEqual(reads, tc.reads) {
+				t.Errorf("read the first records of\n%v\nwant\n%v", reads, tc.reads)
+			}
+		})
 	}
 }
 
