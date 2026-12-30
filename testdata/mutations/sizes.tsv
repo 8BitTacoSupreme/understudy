@@ -209,6 +209,8 @@ internal/replay/producer.go	\tl.held.Store(int64(held))	\t_, _ = l, held	./inter
 internal/replay/producer.go	partitionKey{src.Topic, src.Partition}, sentAt	partitionKey{src.Topic, 0}, sentAt	./internal/replay/	unit	-run ^TestSendSeesAFullBufferWithManySenders$
 internal/replay/producer.go	if p.room.full.Load() > full {	if p.room.full.Load() >= full {	./internal/replay/	unit	-run ^TestBehindLeavesTheCallsOfALateSourceOut$
 internal/replay/producer.go	if p.room.full.Load() > full {	if p.room.full.Load() < full {	./internal/replay/	unit	-run ^TestSendSeesAFullBuffer$
+internal/replay/producer.go	held = max(held, time.Since(sentAt))	held = max(held, time.Since(due))	./internal/replay/	unit	-run ^TestSendSeesAFullBuffer$
+internal/replay/producer.go	held = max(held, time.Since(sentAt))	held = 50 * time.Millisecond	./internal/replay/	unit	-run ^TestSendSeesAFullBuffer$
 internal/replay/producer.go	\t\tp.room.leave(size)\n	\t\t_ = size\n	./internal/replay/	unit	-run ^TestSendSeesAFullBuffer$
 internal/replay/volume.go	if records > maxBufferedRecords || bytes	if records > 2*maxBufferedRecords || bytes	./internal/replay/	unit	-run ^TestSendSeesAFullBuffer$
 internal/replay/volume.go	|| bytes > maxBufferedBytes {	|| bytes > 2*maxBufferedBytes {	./internal/replay/	unit	-run ^TestSendSeesAFullBuffer$
@@ -234,40 +236,51 @@ internal/run/limits.go	replay.LateAfter.Milliseconds())	replay.LateAfter.Seconds
 # What arrived in time: judged by the byte limit and not by p99Ms, only with a measured latency, and also beside a failure.
 internal/run/keepup.go	tooManyBytes(v, v.InTime) {	tooManyBytes(v, v.WithinP99) {	./internal/run/	unit	-run ^TestJudgeByBytes$/^all_in_time$
 internal/run/keepup.go	s.E2E.E2E.OK && tooManyBytes(	tooManyBytes(	./internal/run/	unit	-run ^TestJudgeByBytes$/^never_acknowledged,_and_nothing_measured$
-internal/run/keepup.go	s.E2E.E2E.OK && tooManyBytes(	s.E2E.E2E.OK && recordsOK && tooManyBytes(	./internal/run/	unit	-run ^TestMixedSizesInTheRules$/^1.5%$
-internal/run/keepup.go	f("%s, didn't arrive within	u("%s, didn't arrive within	./internal/run/	unit	-run ^TestMixedSizesInTheRules$/^0.5%$
+internal/run/keepup.go	s.E2E.E2E.OK && tooManyBytes(	s.E2E.E2E.OK && okSoFar && tooManyBytes(	./internal/run/	unit	-run ^TestMixedSizesInTheRules$/^1.5%$
+internal/run/keepup.go	f("%s", missing)	u("%s", missing)	./internal/run/	unit	-run ^TestMixedSizesInTheRules$/^0.5%$
 internal/run/keepup.go	max(replay.LateAfter.Seconds(), p99Ms/1000)	replay.LateAfter.Seconds()	./internal/run/	unit	-run ^TestJudgeByBytes$/^read_too_late,_with_a_p99Ms_over_1_s$
 internal/run/keepup.go	max(replay.LateAfter.Seconds(), p99Ms/1000)	p99Ms / 1000	./internal/run/	unit	-run ^TestJudgeByBytes$/^read_too_late$
 # What was acknowledged and never read may be Understudy's reading.
 internal/run/keepup.go	made.Bytes += neverRead.Bytes	made.Bytes += 0	./internal/run/	unit	-run ^TestJudgeByBytes$/^never_read$
 internal/run/keepup.go	made.Records += neverRead.Records	made.Records += 0	./internal/run/	unit	-run ^TestJudgeByBytes$/^888_and_110_small_ones_never_read,_and_12_too_late$
-internal/run/keepup.go	u("Understudy didn't read back	f("Understudy didn't read back	./internal/run/	unit	-run ^TestJudgeByBytes$/^never_read$
-# What the reasons count: what was never read there, what the cluster hadn't confirmed, and the bytes with none left out.
-internal/run/keepup.go	shareOf(v, neverRead))	shareOf(v, lacks(v.Sent, v.InTime)))	./internal/run/	unit	-run ^TestJudgeByBytes$/^never_read,_and_10_small_ones_too_late$
+internal/run/keepup.go	u("%s; the cluster acknowledged	f("%s; the cluster acknowledged	./internal/run/	unit	-run ^TestJudgeByBytes$/^never_read$
+# What the reasons count: all that didn't arrive in time, how many of them were never read, how many the cluster hadn't
+# confirmed, and the bytes with none left out.
+internal/run/keepup.go	shareOf(v, lacks(v.Sent, v.InTime))	shareOf(v, neverRead)	./internal/run/	unit	-run ^TestJudgeByBytes$/^one_never_read,_and_11_too_late$
+internal/run/keepup.go	Thousands(neverRead.Records)	Thousands(v.Sent.Records - v.InTime.Records)	./internal/run/	unit	-run ^TestJudgeByBytes$/^never_read,_and_10_small_ones_too_late$
 internal/run/keepup.go	v.Sent.Records - v.Acked.Records; n > 0	v.Sent.Records - v.InTime.Records; n > 0	./internal/run/	unit	-run ^TestJudgeByBytes$/^two_topics,_one_never_acknowledged_and_one_30_s_late$
 internal/run/keepup.go	v.Acked.Records; n > 0	v.Acked.Records; n >= 0	./internal/run/	unit	-run ^TestJudgeByBytes$/^read_too_late$
 internal/run/keepup.go	100*float64(n.Bytes)/	100*float64(n.Bytes-v.InTime.LeftOut)/	./internal/run/	unit	-run ^TestJudgeByBytes$/^never_acknowledged$
-# Behind at the window's end: 1 s and 1% of the window, not with one record size, and not where a count of records failed the
-# step. What the rule before it found doesn't count as that.
+# Behind at the window's end: 1 s and 1% of the window, not with one record size, and not where anything failed the step before
+# the bytes did. Records that were only sent late didn't, and what the rule before it found doesn't count as that.
+internal/run/keepup.go	okSoFar := len(fails) == 0	okSoFar := len(fails) == 0 && sentOK	./internal/run/	unit	-run ^TestJudgeASenderBehindAtTheEnd$/^and_all_sizes_were_sent_late$
+internal/run/keepup.go	okSoFar := len(fails) == 0	okSoFar := sentOK && landed && s.E2E.E2E.P99 <= p99Ms	./internal/run/	unit	-run ^TestJudgeASenderBehindAtTheEnd$/^a_broker_failed_the_step$
 internal/run/keepup.go	return replay.LateAfter + window/100	return window / 100	./internal/run/	unit	-run ^TestJudgeASenderBehindAtTheEnd$
 internal/run/keepup.go	replay.LateAfter + window/100	replay.LateAfter + window/50	./internal/run/	unit	-run ^TestJudgeASenderBehindAtTheEnd$
 internal/run/keepup.go	replay.LateAfter + window/100	replay.LateAfter + window/50	./internal/run/	unit	-run ^TestFixedLimits$
 internal/run/keepup.go	snd.BehindMs > limitMs	snd.BehindMs >= limitMs	./internal/run/	unit	-run ^TestJudgeASenderBehindAtTheEnd$
-internal/run/keepup.go	recordsOK && !snd.OneSize && snd.BehindMs	recordsOK && snd.BehindMs	./internal/run/	unit	-run ^TestJudgeASenderBehindAtTheEnd$/^all_records_have_one_size$
-internal/run/keepup.go	recordsOK && !snd.OneSize && snd.BehindMs	recordsOK && snd.BehindMs	./internal/run/	unit	-run ^TestAllThreeRulesChangeNothingForOneSize$
-internal/run/keepup.go	recordsOK && !snd.OneSize && snd.BehindMs	(recordsOK || true) && !snd.OneSize && snd.BehindMs	./internal/run/	unit	-run ^TestJudgeASenderBehindAtTheEnd$/^a_count_of_records_failed_the_step$
-internal/run/keepup.go	recordsOK && !snd.OneSize && snd.BehindMs	recordsOK && len(fails) == 0 && !snd.OneSize && snd.BehindMs	./internal/run/	unit	-run ^TestJudgeASenderBehindAtTheEnd$/^and_they_came_too_late$
+internal/run/keepup.go	okSoFar && !snd.OneSize && snd.BehindMs	okSoFar && snd.BehindMs	./internal/run/	unit	-run ^TestJudgeASenderBehindAtTheEnd$/^all_records_have_one_size$
+internal/run/keepup.go	okSoFar && !snd.OneSize && snd.BehindMs	okSoFar && snd.BehindMs	./internal/run/	unit	-run ^TestAllThreeRulesChangeNothingForOneSize$
+internal/run/keepup.go	okSoFar && !snd.OneSize && snd.BehindMs	(okSoFar || true) && !snd.OneSize && snd.BehindMs	./internal/run/	unit	-run ^TestJudgeASenderBehindAtTheEnd$/^a_count_of_records_failed_the_step$
+internal/run/keepup.go	okSoFar && !snd.OneSize && snd.BehindMs	okSoFar && len(fails) == 0 && !snd.OneSize && snd.BehindMs	./internal/run/	unit	-run ^TestJudgeASenderBehindAtTheEnd$/^and_they_came_too_late$
+# Where either of the two failed the step, today's reason for records that were sent late loses its excuse for the cluster, and
+# nothing else: shadow's tail still finds it. Where the first is inconclusive, it keeps it.
+internal/run/keepup.go	if len(fails) > 0 {\n\t\tfor i	if len(fails) > 0 && snd.BehindMs > 0 {\n\t\tfor i	./internal/run/	unit	-run ^TestJudgeByBytes$/^read_too_late,_and_all_sizes_were_sent_late$
+internal/run/keepup.go	if len(fails) > 0 {\n\t\tfor i	if len(fails) > 0 && snd.BehindMs == 0 {\n\t\tfor i	./internal/run/	unit	-run ^TestJudgeASenderBehindAtTheEnd$/^and_all_sizes_were_sent_late$
+internal/run/keepup.go	if len(fails) > 0 {\n\t\tfor i	if len(fails)+len(unknown) > 0 {\n\t\tfor i	./internal/run/	unit	-run ^TestJudgeByBytes$/^never_read,_and_all_sizes_were_sent_late$
+internal/run/keepup.go	strings.TrimSuffix(reason, excuse)	strings.TrimPrefix(strings.TrimSuffix(reason, excuse), "fell behind schedule: ")	./internal/run/	unit	-run ^TestJudgeByBytes$/^read_too_late,_and_all_sizes_were_sent_late_by_a_tail_that_was_throttled$
 # What was sent late comes after it, and has its own words for what else can be the limit. Shadow's tail looks for how it starts.
-internal/run/keepup.go	\tif limitMs := float64(behindLimit(s.WindowEnd.Sub(s.WindowStart)).Milliseconds()); recordsOK && !snd.OneSize && snd.BehindMs > limitMs {\n\t\tf("the cluster took the records of %s too slowly: at the window's end Understudy was %.1f s behind there (at most %g s), and what it couldn't send is in no count",\n\t\t\tsnd.BehindTopic, snd.BehindMs/1000, limitMs/1000)\n\t}\n\t// Last what was sent late, so that a cluster found too slow isn't excused here. tailReason looks for\n\t// how the reason starts.\n\tif v := s.Volume; v != nil {\n\t\tonTime := lacks(v.Sent, v.Late)\n\t\tonTime.LeftOut = v.Late.LeftOut\n\t\tif tooManyBytes(v, onTime) {\n\t\t\tfellBehind("fell behind schedule with the large records: "+shareOf(v, v.Late)+", were sent more than 1 s late",\n\t\t\t\t"a burst too large for the network or for Understudy's buffer, or Understudy itself,")\n\t\t}\n\t}\n	\tif v := s.Volume; v != nil {\n\t\tonTime := lacks(v.Sent, v.Late)\n\t\tonTime.LeftOut = v.Late.LeftOut\n\t\tif tooManyBytes(v, onTime) {\n\t\t\tfellBehind("fell behind schedule with the large records: "+shareOf(v, v.Late)+", were sent more than 1 s late",\n\t\t\t\t"a burst too large for the network or for Understudy's buffer, or Understudy itself,")\n\t\t}\n\t}\n\tif limitMs := float64(behindLimit(s.WindowEnd.Sub(s.WindowStart)).Milliseconds()); recordsOK && !snd.OneSize && snd.BehindMs > limitMs {\n\t\tf("the cluster took the records of %s too slowly: at the window's end Understudy was %.1f s behind there (at most %g s), and what it couldn't send is in no count",\n\t\t\tsnd.BehindTopic, snd.BehindMs/1000, limitMs/1000)\n\t}\n	./internal/run/	unit	-run ^TestJudgeASenderBehindAtTheEnd$/^and_large_ones_were_sent_late$
+internal/run/keepup.go	\tif limitMs := float64(behindLimit(s.WindowEnd.Sub(s.WindowStart)).Milliseconds()); okSoFar && !snd.OneSize && snd.BehindMs > limitMs {\n\t\tf("the cluster took the records of %s too slowly: at the window's end Understudy was %.1f s behind there (at most %g s), and what it couldn't send is in no count",\n\t\t\tsnd.BehindTopic, snd.BehindMs/1000, limitMs/1000)\n\t}\n\t// Where one of these two failed the step, the reason above for what went out late doesn't excuse the\n\t// cluster either.\n\tif len(fails) > 0 {\n\t\tfor i, reason := range unknown {\n\t\t\tunknown[i] = strings.TrimSuffix(reason, excuse)\n\t\t}\n\t}\n\t// Last what was sent late, so that a cluster found too slow isn't excused here. tailReason looks for\n\t// how the reason starts.\n\tif v := s.Volume; v != nil {\n\t\tonTime := lacks(v.Sent, v.Late)\n\t\tonTime.LeftOut = v.Late.LeftOut\n\t\tif tooManyBytes(v, onTime) {\n\t\t\tfellBehind("fell behind schedule with the large records: "+shareOf(v, v.Late)+", were sent more than 1 s late",\n\t\t\t\t"a burst too large for the network or for Understudy's buffer, or Understudy itself,")\n\t\t}\n\t}\n	\tif v := s.Volume; v != nil {\n\t\tonTime := lacks(v.Sent, v.Late)\n\t\tonTime.LeftOut = v.Late.LeftOut\n\t\tif tooManyBytes(v, onTime) {\n\t\t\tfellBehind("fell behind schedule with the large records: "+shareOf(v, v.Late)+", were sent more than 1 s late",\n\t\t\t\t"a burst too large for the network or for Understudy's buffer, or Understudy itself,")\n\t\t}\n\t}\n\tif len(fails) > 0 {\n\t\tfor i, reason := range unknown {\n\t\t\tunknown[i] = strings.TrimSuffix(reason, excuse)\n\t\t}\n\t}\n\tif limitMs := float64(behindLimit(s.WindowEnd.Sub(s.WindowStart)).Milliseconds()); okSoFar && !snd.OneSize && snd.BehindMs > limitMs {\n\t\tf("the cluster took the records of %s too slowly: at the window's end Understudy was %.1f s behind there (at most %g s), and what it couldn't send is in no count",\n\t\t\tsnd.BehindTopic, snd.BehindMs/1000, limitMs/1000)\n\t}\n	./internal/run/	unit	-run ^TestJudgeASenderBehindAtTheEnd$/^and_large_ones_were_sent_late$
 internal/run/keepup.go	"a burst too large for the network or for Understudy's buffer, or Understudy itself,")	"Understudy itself")	./internal/run/	unit	-run ^TestJudgeByBytes$/^sent_late$
 internal/run/keepup.go	"fell behind schedule with the large records: "+	"The large records fell behind schedule: "+	./internal/run/	unit	-run ^TestJudgeByBytes$/^sent_late,_by_a_tail_that_was_throttled$
 internal/run/keepup.go	if heldBack {	if false && heldBack {	./internal/run/	unit	-run ^TestJudgeByBytes$/^sent_late,_throttled_for_5%_of_the_window$
 # The consumer's lag is judged after the bytes: beside a failure by bytes it is a failure too.
-internal/run/keepup.go	} else if len(fails) > 0 {	} else if !recordsOK {	./internal/run/	unit	-run ^TestJudgeByBytes$/^read_too_late,_and_the_consumer's_lag_grew$
+internal/run/keepup.go	} else if len(fails) > 0 {	} else if !okSoFar {	./internal/run/	unit	-run ^TestJudgeByBytes$/^read_too_late,_and_the_consumer's_lag_grew$
 # A finished step's counts, of its window's seconds, and where the furthest sender stood at the window's end.
 internal/run/replaymode.go	st.Volume = stats.Volume(	_ = stats.Volume(	./internal/run/	unit	-run ^TestAnalyzeStepHasVolume$
 internal/run/replaymode.go	stats.Volume(a, z,	stats.Volume(a-1, z,	./internal/run/	unit	-run ^TestAnalyzeStepHasVolume$
 internal/run/replaymode.go	stats.Volume(a, z,	stats.Volume(a, z+1,	./internal/run/	unit	-run ^TestAnalyzeStepHasVolume$
+internal/run/replaymode.go	stats.Volume(a, z, time.Now())	stats.Volume(a, z, st.WindowEnd)	./internal/run/	unit	-run ^TestAnalyzeStepHasVolume$
 internal/run/replaymode.go	stats.Behind(z)	stats.Behind(z - 1)	./internal/run/	unit	-run ^TestAnalyzeStepHasVolume$
 internal/run/replaymode.go	float64(behind.By.Milliseconds())	behind.By.Seconds()	./internal/run/	unit	-run ^TestAnalyzeStepHasVolume$
 internal/run/replaymode.go	behind.Topic, behind.OneSize	"", behind.OneSize	./internal/run/	unit	-run ^TestAnalyzeStepHasVolume$

@@ -216,14 +216,16 @@ func judge(s Step, p99Ms float64, lag lagRule) StepVerdict {
 	}
 	heldBack := note != "" && snd.ThrottledMs.V >= minThrottledShare*float64(s.WindowEnd.Sub(s.WindowStart).Milliseconds())
 	// fellBehind judges records that went out late. suspects is what else can be the limit when nothing
-	// speaks against the cluster.
+	// speaks against the cluster. Then excuse is how the reason ends.
+	excuse := ""
 	fellBehind := func(msg, suspects string) {
 		if heldBack {
 			f("%s%s", msg, joinNote(note))
 		} else if len(fails) > 0 || ackSlow {
 			f("%s", msg)
 		} else {
-			u("%s: the cluster showed no sign of saturation, so %s may be the limit (%s)", msg, suspects, hostEvidence(s.Host))
+			excuse = fmt.Sprintf(": the cluster showed no sign of saturation, so %s may be the limit (%s)", suspects, hostEvidence(s.Host))
+			u("%s%s", msg, excuse)
 		}
 	}
 	switch {
@@ -239,7 +241,7 @@ func judge(s Step, p99Ms float64, lag lagRule) StepVerdict {
 	}
 	// The checks above count records, so they can't see a few large ones (ADR-0005). First what didn't
 	// arrive in time, which needs a measured latency.
-	recordsOK := len(fails) == 0
+	okSoFar := len(fails) == 0
 	if v := s.Volume; v != nil && s.E2E.E2E.OK && tooManyBytes(v, v.InTime) {
 		// What was acknowledged and never read may be Understudy's reading. The step fails for what is
 		// missing without it.
@@ -247,21 +249,28 @@ func judge(s Step, p99Ms float64, lag lagRule) StepVerdict {
 		made := v.InTime
 		made.Records += neverRead.Records
 		made.Bytes += neverRead.Bytes
+		missing := fmt.Sprintf("%s, didn't arrive within %g s of their send (at most %g%% of the bytes may)", shareOf(v, lacks(v.Sent, v.InTime)), arriveWithin(p99Ms), maxLateBytes*100)
 		if tooManyBytes(v, made) {
-			unconfirmed := ""
 			if n := v.Sent.Records - v.Acked.Records; n > 0 {
-				unconfirmed = fmt.Sprintf("; the cluster hadn't confirmed %s of them", Thousands(n))
+				missing += fmt.Sprintf("; the cluster hadn't confirmed %s of them", Thousands(n))
 			}
-			f("%s, didn't arrive within %g s of their send (at most %g%% of the bytes may)%s", shareOf(v, lacks(v.Sent, v.InTime)), arriveWithin(p99Ms), maxLateBytes*100, unconfirmed)
+			f("%s", missing)
 		} else {
-			u("Understudy didn't read back %s, though the cluster acknowledged them: Understudy itself may be the limit", shareOf(v, neverRead))
+			u("%s; the cluster acknowledged %s of them that Understudy never read, so Understudy itself may be the limit", missing, Thousands(neverRead.Records))
 		}
 	}
-	// Then what couldn't be sent, and is in no count. With one record size, or where a count of records
-	// failed the step, those counts decide.
-	if limitMs := float64(behindLimit(s.WindowEnd.Sub(s.WindowStart)).Milliseconds()); recordsOK && !snd.OneSize && snd.BehindMs > limitMs {
+	// Then what couldn't be sent, and is in no count. It isn't judged with one record size, nor where
+	// something failed the step before the bytes did.
+	if limitMs := float64(behindLimit(s.WindowEnd.Sub(s.WindowStart)).Milliseconds()); okSoFar && !snd.OneSize && snd.BehindMs > limitMs {
 		f("the cluster took the records of %s too slowly: at the window's end Understudy was %.1f s behind there (at most %g s), and what it couldn't send is in no count",
 			snd.BehindTopic, snd.BehindMs/1000, limitMs/1000)
+	}
+	// Where one of these two failed the step, the reason above for what went out late doesn't excuse the
+	// cluster either.
+	if len(fails) > 0 {
+		for i, reason := range unknown {
+			unknown[i] = strings.TrimSuffix(reason, excuse)
+		}
 	}
 	// Last what was sent late, so that a cluster found too slow isn't excused here. tailReason looks for
 	// how the reason starts.

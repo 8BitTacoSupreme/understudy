@@ -60,11 +60,12 @@ func TestSendSeesAFullBuffer(t *testing.T) {
 		name string
 		fit  int
 		r    kgo.Record
+		wait time.Duration // how long one more waits for room
 	}{
-		{"values of 1 MiB", 32, kgo.Record{Value: make([]byte, 4*quarter)}},
+		{"values of 1 MiB", 32, kgo.Record{Value: make([]byte, 4*quarter)}, 200 * time.Millisecond},
 		{"1 MiB, half of it in a header", 32, kgo.Record{Key: make([]byte, quarter), Value: make([]byte, quarter),
-			Headers: []kgo.RecordHeader{{Key: strings.Repeat("h", quarter), Value: make([]byte, quarter)}}}},
-		{"empty records", 50_000, kgo.Record{}},
+			Headers: []kgo.RecordHeader{{Key: strings.Repeat("h", quarter), Value: make([]byte, quarter)}}}, 50 * time.Millisecond},
+		{"empty records", 50_000, kgo.Record{}, 50 * time.Millisecond},
 	} {
 		p := unsent(t)
 		var l *lane
@@ -76,11 +77,13 @@ func TestSendSeesAFullBuffer(t *testing.T) {
 		if held != int64(c.fit) {
 			t.Errorf("%s: %d fit, and %d ns count as a wait; want 1 ns each", c.name, c.fit, held)
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		began := time.Now()
+		ctx, cancel := context.WithTimeout(context.Background(), c.wait)
 		give(ctx, p, 0, 30*time.Second, c.r)
 		cancel()
-		if held := time.Duration(l.held.Load()); held < 50*time.Millisecond {
-			t.Errorf("%s: one more waited 50 ms for room, and %v count", c.name, held)
+		// The wait, and not the 30 s that the record was late.
+		if held, call := time.Duration(l.held.Load()), time.Since(began); held < c.wait || held > call {
+			t.Errorf("%s: one more waited %v for room in a call of %v, and %v count", c.name, c.wait, call, held)
 		}
 		// Each leaves the buffer with its promise, as it does with an acknowledgement.
 		if err := p.cl.AbortBufferedRecords(context.Background()); err != nil {

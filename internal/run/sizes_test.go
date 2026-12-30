@@ -57,7 +57,6 @@ func TestJudgeTooLarge(t *testing.T) {
 		twoTooLarge   = "2 records were too large for target.producer.batchBytes and never sent, so this isn't your whole traffic: set it to 866904 or more. If the cluster then refuses records, raise max.message.bytes on the replay topic"
 		tailThrottled = "Understudy's tail was throttled 40.0 s by the source's brokers"
 	)
-	notTheCluster := ": the cluster showed no sign of saturation, so Understudy itself may be the limit (" + hostEvidence(healthy(1).Host) + ")"
 	for _, c := range []struct {
 		name           string
 		records, needs int64 // 0 records: none was too large
@@ -321,8 +320,12 @@ func counted(lots ...lot) Step {
 	return s
 }
 
-// burst is how the reason for large records that were sent late ends when nothing speaks against the cluster.
-var burst = ": the cluster showed no sign of saturation, so a burst too large for the network or for Understudy's buffer, or Understudy itself, may be the limit (" + hostEvidence(healthy(1).Host) + ")"
+// How a reason for records that were sent late ends when nothing speaks against the cluster: today's, and the
+// one for large records.
+var (
+	notTheCluster = ": the cluster showed no sign of saturation, so Understudy itself may be the limit (" + hostEvidence(healthy(1).Host) + ")"
+	burst         = ": the cluster showed no sign of saturation, so a burst too large for the network or for Understudy's buffer, or Understudy itself, may be the limit (" + hostEvidence(healthy(1).Host) + ")"
+)
 
 // 900 records of 50,000 B among 100,000 hold 82% of the bytes, and no count of records sees them. So the
 // bytes are judged too, by what arrived in time and by what was sent on schedule. The largest of the
@@ -331,10 +334,15 @@ func TestJudgeByBytes(t *testing.T) {
 	const (
 		large      = "900 of 100,000 records, with 82.0% of the bytes"
 		notInTime  = ", didn't arrive within 1 s of their send (at most 1% of the bytes may)"
-		notRead    = ", though the cluster acknowledged them: Understudy itself may be the limit"
 		sentLate   = "fell behind schedule with the large records: " + large + ", were sent more than 1 s late"
 		throttling = "; a broker returned 3.0 s of throttle time in the window: a client quota or a cluster limit"
+		allLate    = "fell behind schedule: sent 100000 of 100000 scheduled records, p99 send delay 1500 ms" // today's reason
+		tail       = "Understudy's tail was throttled 40.0 s by the source's brokers"
 	)
+	notRead := func(n string) string {
+		return notInTime + "; the cluster acknowledged " + n + " of them that Understudy never read, so Understudy itself may be the limit"
+	}
+	late := func(s *Step) { s.Send.Delay.P99 = 1500 }
 	small := lot{99_100, 100, false, inTime}
 	// The 900, and what is changed beside them.
 	with := func(late bool, got int, edit func(*Step)) Step {
@@ -372,14 +380,16 @@ func TestJudgeByBytes(t *testing.T) {
 		{"read too late", with(false, tooLate, nil), 100, "fail", []string{large + notInTime}},
 		{"read too late, with a p99Ms over 1 s", with(false, tooLate, nil), 2000, "fail",
 			[]string{large + ", didn't arrive within 2 s of their send (at most 1% of the bytes may)"}},
-		{"never read", with(false, unread, nil), 100, "inconclusive", []string{"Understudy didn't read back " + large + notRead}},
-		// The reason has only what was never read: 900 records, and not 910.
+		{"never read", with(false, unread, nil), 100, "inconclusive", []string{large + notRead("900")}},
+		// The reason has all that is missing, and how many of them were never read.
 		{"never read, and 10 small ones too late", counted(lot{99_090, 100, false, inTime}, lot{10, 100, false, tooLate}, lot{900, 50_000, false, unread}), 100,
-			"inconclusive", []string{"Understudy didn't read back " + large + notRead}},
+			"inconclusive", []string{"910 of 100,000 records, with 82.0% of the bytes" + notRead("900")}},
+		{"one never read, and 11 too late", counted(small, lot{888, 50_000, false, inTime}, lot{1, 50_000, false, unread}, lot{11, 50_000, false, tooLate}), 100,
+			"inconclusive", []string{"12 of 100,000 records, with 1.1% of the bytes" + notRead("1")}},
 		// With those that were never read taken as in time, 11 or 12 are missing, and one of them is left out:
 		// 10 have 0.9% of the bytes, and 11 have 1.002%.
 		{"889 never read, and 11 too late", counted(small, lot{889, 50_000, false, unread}, lot{11, 50_000, false, tooLate}), 100, "inconclusive",
-			[]string{"Understudy didn't read back 889 of 100,000 records, with 81.0% of the bytes" + notRead}},
+			[]string{large + notRead("889")}},
 		{"888 never read, and 12 too late", counted(small, lot{888, 50_000, false, unread}, lot{12, 50_000, false, tooLate}), 100, "fail",
 			[]string{large + notInTime}},
 		// The records that were never read don't count as missing either: 1,010 of 100,000 are over 1.002%.
@@ -389,6 +399,14 @@ func TestJudgeByBytes(t *testing.T) {
 		{"11 too late", counted(small, lot{889, 50_000, false, inTime}, lot{11, 50_000, false, tooLate}), 100, "pass", nil},
 		{"12 too late", counted(small, lot{888, 50_000, false, inTime}, lot{12, 50_000, false, tooLate}), 100, "fail",
 			[]string{"12 of 100,000 records, with 1.1% of the bytes" + notInTime}},
+		// Today's rule excuses the cluster for records of any size that went out late, unless the bytes failed the
+		// step. Shadow still finds its reason, by how it starts.
+		{"read too late, and all sizes were sent late", with(false, tooLate, late), 100, "fail", []string{large + notInTime, allLate}},
+		{"read too late, and all sizes were sent late by a tail that was throttled", with(false, tooLate, func(s *Step) {
+			late(s)
+			s.Tail = &replay.TailWindow{SourceThrottledMs: 40_000}
+		}), 100, "fail", []string{large + notInTime, allLate, tail}},
+		{"never read, and all sizes were sent late", with(false, unread, late), 100, "inconclusive", []string{allLate + notTheCluster, large + notRead("900")}},
 
 		{"sent late", with(true, inTime, nil), 100, "inconclusive", []string{sentLate + burst}},
 		{"sent late, throttled for 5% of the window", with(true, inTime, func(s *Step) { s.Send.ThrottledMs = val(3000) }), 100, "fail", []string{sentLate + throttling}},
@@ -397,7 +415,7 @@ func TestJudgeByBytes(t *testing.T) {
 			[]string{"1 produce errors (last: NOT_ENOUGH_REPLICAS)", sentLate}},
 		// Shadow names the tail's own pauses beside a reason that starts so.
 		{"sent late, by a tail that was throttled", with(true, inTime, func(s *Step) { s.Tail = &replay.TailWindow{SourceThrottledMs: 40_000} }), 100, "inconclusive",
-			[]string{sentLate + burst, "Understudy's tail was throttled 40.0 s by the source's brokers"}},
+			[]string{sentLate + burst, tail}},
 
 		{"one of 10 MB, never acknowledged", counted(lot{9_999, 100, false, inTime}, lot{1, 10_000_000, false, unacked}), 100, "pass", nil},
 		{"one of 10 MB, sent late", counted(lot{9_999, 100, false, inTime}, lot{1, 10_000_000, true, inTime}), 100, "pass", nil},
@@ -428,7 +446,8 @@ func TestJudgeByBytes(t *testing.T) {
 }
 
 // At a window's end a sender may be 1 s and 1% of the window behind its schedule because it waited for
-// the cluster. More fails the step, unless all records have one size, or a count of records failed it.
+// the cluster. More fails the step, unless all records have one size, or something else failed it before.
+// Records that were only sent late, whatever their size, didn't.
 func TestJudgeASenderBehindAtTheEnd(t *testing.T) {
 	step := func(s Step, long time.Duration, behindMs float64) Step {
 		s.WindowEnd = s.WindowStart.Add(long)
@@ -444,6 +463,10 @@ func TestJudgeASenderBehindAtTheEnd(t *testing.T) {
 	failed.E2E.E2E.P99 = 150
 	contended := step(healthy(1), 20*time.Minute, 291_500)
 	contended.Nodes[0].Window.CPUSteal = val(0.12)
+	replicating := step(healthy(1), 2*time.Minute, 5_000)
+	replicating.Brokers[0].Window.UnderReplicatedMax = val(1)
+	allLate := step(healthy(1), 2*time.Minute, 5_000)
+	allLate.Send.Delay.P99 = 1500
 	small, large := lot{99_100, 100, false, inTime}, lot{900, 50_000, true, inTime}
 	const sentLate = "fell behind schedule with the large records: 900 of 100,000 records, with 82.0% of the bytes, were sent more than 1 s late"
 	missing := large
@@ -463,9 +486,12 @@ func TestJudgeASenderBehindAtTheEnd(t *testing.T) {
 		{"1 min, 1.601 s", step(healthy(1), time.Minute, 1_601), "fail", []string{tooSlow("1.6", "1.6")}},
 		{"all records have one size", oneSize, "pass", nil},
 		{"a count of records failed the step", failed, "fail", []string{"E2E p99 150.0 ms is over the 100 ms threshold"}},
+		{"a broker failed the step", replicating, "fail", []string{"1 under-replicated partitions on broker 1"}},
 		{"the host was contended", contended, "fail",
 			[]string{tooSlow("291.5", "13"), "host steal 12.0% on n: the host was contended, so this step says nothing about the platform"}},
-		// What the cluster took too slowly doesn't excuse it for what went out late.
+		// A cluster that took records too slowly isn't excused for what went out late.
+		{"and all sizes were sent late", allLate, "fail",
+			[]string{tooSlow("5.0", "2.2"), "fell behind schedule: sent 10000 of 10000 scheduled records, p99 send delay 1500 ms"}},
 		{"and large ones were sent late", step(counted(small, large), 20*time.Minute, 291_500), "fail", []string{tooSlow("291.5", "13"), sentLate}},
 		{"and they came too late", step(counted(small, missing), 20*time.Minute, 291_500), "fail",
 			[]string{"900 of 100,000 records, with 82.0% of the bytes, didn't arrive within 1 s of their send (at most 1% of the bytes may)", tooSlow("291.5", "13"), sentLate}},
@@ -608,6 +634,9 @@ func TestAnalyzeStepHasVolume(t *testing.T) {
 	has("nothing counted", js, `"volume":{"sent":{"records":0,"bytes":0}`)
 
 	st := replay.NewStats()
+	// As a run's: a second counts once its records can't be read back in time any more. The window's last one
+	// does by now.
+	st.Reads(replay.NewJoiner(func(time.Time, time.Duration) {}), 100*time.Millisecond)
 	for i, n := range map[int64]int64{-1: 1000, 0: 1, 19: 20, 20: 3000} {
 		(*private[map[int64]*replay.SendSecond](st, "secs"))[from+i] = &replay.SendSecond{Unix: from + i, Sent: n, Bytes: 100 * n}
 	}
