@@ -295,6 +295,49 @@ internal/run/keepup.go	for every record.", within, within)	for every record.", 1
 internal/run/replaymode.go	bytesNote(*e.cfg.Thresholds.P99Ms),	bytesNote(100),	./internal/run/	unit	-run ^TestBytesNote$/^a_ladder,_with_a_p99Ms_over_1_s$
 internal/run/replaymode.go	\t\tbytesNote(*e.cfg.Thresholds.P99Ms),\n\t\tlagNote,\n	\t\tlagNote,\n\t\tbytesNote(*e.cfg.Thresholds.P99Ms),\n	./internal/run/	unit	-run ^TestBytesNote$/^a_ladder$
 internal/run/replaymode.go	r.Notes = append(r.Notes, noLadderNote)	r.Notes = append(r.Notes, noLadderNote, bytesNote(100))	./internal/run/	unit	-run ^TestBytesNote$/^no_ladder$
+# The table of record sizes: what is left out of the bytes, which columns there are, and what wasn't measured.
+internal/report/markdown.go	records, bytes := v.Missing(made)	made.LeftOut = 0\n\t\t\trecords, bytes := v.Missing(made)	./internal/report/	unit	-run ^TestSizesTable$
+internal/report/markdown.go	row = append(row, missing(v.WithinP99))\n\t\t}\n\t\tt.add(append(row, missing(v.InTime), behind)...)	row = append(row, missing(v.InTime))\n\t\t}\n\t\tt.add(append(row, missing(v.WithinP99), behind)...)	./internal/report/	unit	-run ^TestSizesTable$
+internal/report/markdown.go	both := p99 != nil && *p99 < limit	both := p99 != nil && *p99 <= limit	./internal/report/	unit	-run ^TestSizesTable$
+internal/report/markdown.go	limit = max(limit, *p99)	limit = *p99	./internal/report/	unit	-run ^TestSizesTable$
+internal/report/markdown.go	limit = max(limit, *p99)	_ = limit	./internal/report/	unit	-run ^TestSizesTable$
+internal/report/markdown.go	if ms >= 1000 {	if ms > 1000 {	./internal/report/	unit	-run ^TestSizesTable$
+internal/report/markdown.go	if v.Sent.Records == 0 { // or	if v.Sent.Records < 0 { // or	./internal/report/	unit	-run ^TestSizesTable$
+internal/report/markdown.go	if s.Send.Sent > 0 {\n\t\t\tsize	if s.Send.Sent >= 0 {\n\t\t\tsize	./internal/report/	unit	-run ^TestSizesTable$
+internal/report/markdown.go	if s.Send.Sent > 0 {\n\t\t\tsize	if v.Sent.Records > 0 {\n\t\t\tsize	./internal/report/	unit	-run ^TestSizesTable$
+internal/report/markdown.go	if v == nil {\n\t\t\tcontinue	if v == nil {\n\t\t\tv = &replay.Volume{}	./internal/report/	unit	-run ^TestSizesTable$
+internal/report/markdown.go	fileSize(int(v.Sizes.P50)) + " / "	fileSize(int(v.Sizes.Largest)) + " / "	./internal/report/	unit	-run ^TestSizesTable$
+internal/report/markdown.go	megabytes(s.Send.BytesPerSec) + " / "	megabytes(float64(v.BusiestSecond)) + " / "	./internal/report/	unit	-run ^TestSizesTable$
+internal/report/markdown.go	append(stepCells(s), size, rate)	append([]string{stepCells(s)[0], stepRows(r)[0].Multiple}, size, rate)	./internal/report/	unit	-run ^TestSizesTable$
+internal/report/markdown.go	s.Send.BehindMs/1000, s.Send.BehindTopic)	s.Send.BehindMs, s.Send.BehindTopic)	./internal/report/	unit	-run ^TestSizesTable$
+internal/report/markdown.go	mb := perSecond / 1e6	mb := perSecond / (1 << 20)	./internal/report/	unit	-run ^TestSizesTable$
+internal/report/markdown.go	case mb == 0:	case mb < 0:	./internal/report/	unit	-run ^TestSizesTable$
+internal/report/markdown.go	case mb < 0.001:	case mb <= 0.001:	./internal/report/	unit	-run ^TestSizesTable$
+internal/report/markdown.go	case mb < 9.95:	case mb < 10:	./internal/report/	unit	-run ^TestSizesTable$
+internal/report/markdown.go	"%#.2g"	"%.2g"	./internal/report/	unit	-run ^TestSizesTable$
+# Its prose, with the sentence on one size only where a step has it, and neither without a row, in both files.
+internal/report/markdown.go	if slices.ContainsFunc(r.KeepUp.Steps, func(s run.Step) bool { return s.Send.OneSize }) {	if len(text) > 0 {	./internal/report/	unit	-run ^TestSizesTable$
+internal/report/markdown.go	if slices.ContainsFunc(r.KeepUp.Steps, func(s run.Step) bool { return s.Send.OneSize }) {	if r.KeepUp.Steps[0].Send.OneSize {	./internal/report/	unit	-run ^TestSizesTable$
+internal/report/markdown.go	if len(sizesTable(r).Rows) == 0 {	if r.KeepUp == nil {	./internal/report/	unit	-run ^TestSizesTable$
+internal/report/markdown.go	if t := sizesTable(r); len(t.Rows) > 0 {	if t := sizesTable(r); len(t.Rows) >= 0 {	./internal/report/	unit	-run ^TestSizesTable$
+# In report.md: its place, its marks and its escape, which is only there.
+internal/report/markdown.go	\tparagraph(p, groupE2EProse(r))\n\tif t := sizesTable(r); len(t.Rows) > 0 {\n\t\tp("**Record sizes**")\n\t\tp("")\n\t\tmdTable(p, t, lastCell)\n\t\tp("")\n\t\tparagraph(p, sizesProse(r))\n\t}\n	\tif t := sizesTable(r); len(t.Rows) > 0 {\n\t\tp("**Record sizes**")\n\t\tp("")\n\t\tmdTable(p, t, lastCell)\n\t\tp("")\n\t\tparagraph(p, sizesProse(r))\n\t}\n\tparagraph(p, groupE2EProse(r))\n	./internal/report/	unit	-run ^TestMarkdownKeepsItsBytes$
+internal/report/markdown.go	if s.Send.BehindMs > 0 {	if s.Send.BehindMs > 0 && !s.Send.OneSize {	./internal/report/	unit	-run ^TestMarkdownKeepsItsBytes$
+internal/report/markdown.go	mdTable(p, t, lastCell)\n\t\tp("")\n\t\tparagraph(p, sizesProse(r))	mdTable(p, t, nil)\n\t\tp("")\n\t\tparagraph(p, sizesProse(r))	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
+internal/report/markdown.go	"n/a", "n/a", "under 1 s"	"n/a", "n/a", "**under 1 s**"	./internal/report/	unit	-run ^TestSharedCellsArePlain$
+internal/report/markdown.go	"Sizes are of key and value.	"Sizes are of `key` and value.	./internal/report/	unit	-run ^TestSharedCellsArePlain$
+internal/report/markdown.go	s.Send.BehindMs/1000, s.Send.BehindTopic)	s.Send.BehindMs/1000, esc(s.Send.BehindTopic))	./internal/report/	unit	-run ^TestPageHostileText$
+internal/report/markdown.go	s.Send.BehindMs/1000, s.Send.BehindTopic)	s.Send.BehindMs/1000, "a topic")	./internal/report/	unit	-run ^TestPageHostileText$
+# On the page: open, by rate, after the reasons and before the conditions; and the sentence under the limits, for its own step.
+internal/report/page.go	Sizes: gridOf("Record sizes", openTable(sizesTable(r)))	Sizes: nil	./internal/report/	unit	-run ^TestPageNoDrift$
+internal/report/page.go	SizesProse: sizesProse(r)	SizesProse: ""	./internal/report/	unit	-run ^TestPageNoDrift$
+internal/report/page.go	openTable(sizesTable(r))	sizesTable(r)	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.tmpl	{{template "table" .Sizes}}	{{template "fold" .Sizes}}	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.tmpl	{{if .Sizes}}<h3>Record sizes</h3>\n{{template "table" .Sizes}}\n<p class="note">{{.SizesProse}}</p>\n{{end}}{{if .Conditions}}<h3>Conditions</h3>\n{{template "table" .Conditions}}{{end}}	{{if .Conditions}}<h3>Conditions</h3>\n{{template "table" .Conditions}}{{end}}{{if .Sizes}}<h3>Record sizes</h3>\n{{template "table" .Sizes}}\n<p class="note">{{.SizesProse}}</p>\n{{end}}	./internal/report/	unit	-run ^TestPagePairs$
+internal/report/page.tmpl	{{template "table" .Sizes}}\n<p	{{template "table" .Sizes}}\n\n<p	./internal/report/	unit	-run ^TestGoldenPage$
+internal/report/page.go	Bytes: s.Volume != nil	Bytes: true	./internal/report/	unit	-run ^TestPageLimits$
+internal/report/page.go	Bytes: s.Volume != nil	Bytes: steps[0].Volume != nil	./internal/report/	unit	-run ^TestPageLimits$
+internal/report/page.tmpl	{{if .Bytes}}\n<p	{{if .More}}\n<p	./internal/report/	unit	-run ^TestPageLimits$
 # The records with known sizes that tests replay.
 internal/seedtest/seedtest.go	n, size, size, 0)	n, size+1, size, 0)	./internal/seedtest/	unit	-run ^TestSame$
 internal/seedtest/seedtest.go	_, _ = rand.Read(value)	_ = rand.Read	./internal/seedtest/	unit	-run ^TestSame$

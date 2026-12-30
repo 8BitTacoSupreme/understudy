@@ -10,6 +10,7 @@ import (
 
 	"github.com/8BitTacoSupreme/understudy/internal/config"
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
+	"github.com/8BitTacoSupreme/understudy/internal/replay"
 	"github.com/8BitTacoSupreme/understudy/internal/run"
 	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
@@ -511,6 +512,13 @@ func keepUpMarkdown(p func(string, ...any), r *run.Result) {
 	mdTable(p, t, lastCell)
 	p("")
 	paragraph(p, groupE2EProse(r))
+	if t := sizesTable(r); len(t.Rows) > 0 {
+		p("**Record sizes**")
+		p("")
+		mdTable(p, t, lastCell)
+		p("")
+		paragraph(p, sizesProse(r))
+	}
 	if t := conditionsTable(r); len(t.Rows) > 0 {
 		p("**Conditions per step**")
 		p("")
@@ -628,6 +636,85 @@ func groupE2EProse(r *run.Result) string {
 		return ""
 	}
 	return "Group E2E is Understudy's own consumer group's end-to-end latency, timed as the observer's is: each member takes a record's read time when its fetch is buffered, against the same send times, on the same clock, over the same window. With one member the group fetches as the observer does, so the two should agree; with more, each member has its own fetch per broker. Missed counts records acked during the step that the group had not fetched by the step's end." + capSentence(r.Consumer, r.KeepUp.Steps) + " Reported, never judged."
+}
+
+// sizesTable is how large each step's records were, how many came late, and how far behind a sender was.
+// The bytes are shown as they are judged, without the largest of the records that a column counts. A step
+// whose bytes run.json doesn't count has no row.
+func sizesTable(r *run.Result) table {
+	limit, p99 := run.FixedLimits().MaxLateMs, r.Config.Thresholds.P99Ms
+	both := p99 != nil && *p99 < limit // else p99Ms is the limit
+	if p99 != nil {
+		limit = max(limit, *p99)
+	}
+	later := func(ms float64) string {
+		within := fmt.Sprintf("%g ms", ms)
+		if ms >= 1000 {
+			within = fmt.Sprintf("%g s", ms/1000)
+		}
+		return "Later than " + within + " or never, records / bytes"
+	}
+	t := table{Head: []string{"Step", "Multiple", "Size, typical / largest", "MB/s, mean / busiest second"}}
+	if both {
+		t.Head = append(t.Head, later(*p99))
+	}
+	t.Head = append(t.Head, later(limit), "Behind at the end")
+	if r.KeepUp == nil {
+		return t
+	}
+	for _, s := range r.KeepUp.Steps {
+		v := s.Volume
+		if v == nil {
+			continue
+		}
+		size, rate, behind := "n/a", "n/a", "under 1 s"
+		if s.Send.Sent > 0 {
+			size = fileSize(int(v.Sizes.P50)) + " / " + fileSize(int(v.Sizes.Largest))
+			rate = megabytes(s.Send.BytesPerSec) + " / " + megabytes(float64(v.BusiestSecond))
+		}
+		missing := func(made replay.Count) string {
+			if v.Sent.Records == 0 { // or no second was settled when the step was judged
+				return "n/a"
+			}
+			records, bytes := v.Missing(made)
+			return fmt.Sprintf("%.2f%% / %.2f%%", 100*records, 100*bytes)
+		}
+		if s.Send.BehindMs > 0 { // run.json leaves out up to 1 s
+			behind = fmt.Sprintf("%.1f s on %s", s.Send.BehindMs/1000, s.Send.BehindTopic)
+		}
+		row := append(stepCells(s), size, rate)
+		if both {
+			row = append(row, missing(v.WithinP99))
+		}
+		t.add(append(row, missing(v.InTime), behind)...)
+	}
+	return t
+}
+
+// megabytes is bytes a second in MB/s, with two digits below 10: "0.012", "1.3", "12".
+func megabytes(perSecond float64) string {
+	switch mb := perSecond / 1e6; {
+	case mb == 0:
+		return "0"
+	case mb < 0.001:
+		return "under 0.001"
+	case mb < 9.95:
+		return fmt.Sprintf("%#.2g", mb)
+	default:
+		return fmt.Sprintf("%.0f", mb)
+	}
+}
+
+// sizesProse says what sizesTable's columns are, "" when it has no rows.
+func sizesProse(r *run.Result) string {
+	if len(sizesTable(r).Rows) == 0 {
+		return ""
+	}
+	text := "Sizes are of key and value. Later or never: of the records sent in the window, those that weren't read back within that time of their send; the largest of them is left out of the bytes. Behind at the end: how far behind its schedule a partition was when the window ended, because the cluster hadn't acknowledged what was sent before. What was due there since is in no count."
+	if slices.ContainsFunc(r.KeepUp.Steps, func(s run.Step) bool { return s.Send.OneSize }) {
+		text += " With one record size it is shown and not judged."
+	}
+	return text
 }
 
 // conditionsTable is each step's events as it ran them, in config order: event i is config event i.

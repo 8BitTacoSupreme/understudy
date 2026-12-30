@@ -33,7 +33,7 @@ internal/report/markdown.go	valueOf("Status", "E2E p99"	valueOf("E2E p99"	./inte
 internal/report/markdown.go	valueOf("Status", "E2E p99", "Sends	valueOf("Status", "Sends	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
 internal/report/markdown.go	"E2E p99", "Sends in the event", "Host")	"E2E p99", "Host")	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
 internal/report/markdown.go	"Sends in the event", "Host")	"Sends in the event")	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
-internal/report/markdown.go	mdTable(p, t, lastCell)	mdTable(p, t, nil)	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
+internal/report/markdown.go	mdTable(p, t, lastCell)\n\tp("")\n\tparagraph(p, groupE2EProse(r))	mdTable(p, t, nil)\n\tp("")\n\tparagraph(p, groupE2EProse(r))	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
 internal/report/markdown.go	valueOf("E2E clock", "Cross-check: observer vs broker bytes")	valueOf("E2E clock")	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
 # A failed scrape is listed though no window was measured.
 internal/report/markdown.go	if gaps := gapRows(r); len(gaps) > 0 {	if gaps := gapRows(r); len(gaps) > 0 && !unmeasured(r) {	./internal/report/	unit	-run ^TestMarkdownWithoutAWindow$

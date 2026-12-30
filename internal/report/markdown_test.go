@@ -47,9 +47,9 @@ func saveOut(t *testing.T, variable, name string, b []byte) {
 }
 
 // testdata/report-md holds every fixture's report.md as main 9916e13 wrote it, the last build whose
-// markdown.go formatted its cells in place: moving them into shared functions moves no byte. Only
-// "mirror failed" and "shadow failed" were written again, without the bare "****" of a keep-up that
-// has no verdict.
+// markdown.go formatted its cells in place: moving them into shared functions moves no byte. Four were
+// written again: "mirror failed" and "shadow failed" without the bare "****" of a keep-up that has no
+// verdict, and "mirror with nodes" and the one with a time series with the table of record sizes.
 func TestMarkdownKeepsItsBytes(t *testing.T) {
 	dir := filepath.Join("testdata", "report-md")
 	var names []string
@@ -147,6 +147,7 @@ func TestMarkdownEscapesBarsInTables(t *testing.T) {
 	ladder := keepUpSample()
 	ladder.KeepUp.Steps[1].Verdict.Reasons = []string{bar("reason")}
 	ladder.Config.Target.ObserveGroups, ladder.KeepUp.Steps[0].ObservedGroups = []string{"g"}, group("a step's group")
+	ladder.KeepUp.Steps[0].Volume, ladder.KeepUp.Steps[0].Send.BehindMs, ladder.KeepUp.Steps[0].Send.BehindTopic = &replay.Volume{}, 2500, bar("behind topic")
 	cu := catchUpSample()
 	cu.Status, cu.ObservedGroups = bar("catch-up"), group("the drain's group")
 	cu.BacklogRecords, cu.BaselineLag, cu.DrainSeconds = why("backlog"), why("baseline lag"), why("drain")
@@ -301,7 +302,7 @@ func TestSharedCellsArePlain(t *testing.T) {
 
 	t.Run("every table of every fixture", func(t *testing.T) {
 		for name, of := range map[string]func(*run.Result) table{
-			"headline": headlineTable, "conditions": conditionsTable, "catch-up": catchUpTable, "timeline": timelineTable,
+			"headline": headlineTable, "sizes": sizesTable, "conditions": conditionsTable, "catch-up": catchUpTable, "timeline": timelineTable,
 			"broker loss": brokerLossTable, "groups": groupsTable, "preflight": preflightTable, "brokers": brokersTable,
 			"nodes": nodesTable, "hardware": hardwareTable, "tunings": tuningsTable,
 		} {
@@ -335,7 +336,7 @@ func TestSharedCellsArePlain(t *testing.T) {
 			"steps": func(r *run.Result) string { return joined(stepRows(r)) },
 			"gaps":  func(r *run.Result) string { return joined(gapRows(r)) },
 			"group": consumerProse, "replay": func(r *run.Result) string { return joined(replayProse(r)) },
-			"group E2E": groupE2EProse, "conditions prose": conditionsProse, "broker loss prose": brokerLossProse,
+			"group E2E": groupE2EProse, "sizes prose": sizesProse, "conditions prose": conditionsProse, "broker loss prose": brokerLossProse,
 			"pools prose": poolsProse, "gaps prose": gapsProse, "catch-up prose": func(*run.Result) string { return catchUpProse },
 			"tunings prose": func(*run.Result) string { return tuningsProse },
 		} {
@@ -354,6 +355,134 @@ func TestSharedCellsArePlain(t *testing.T) {
 			}
 		}
 	})
+}
+
+// The table of record sizes says how a step's bytes were judged: without the largest of the records
+// that a column counts, so that one late record of 10 MB doesn't read 90% under a pass.
+func TestSizesTable(t *testing.T) {
+	const (
+		over100ms, over1s, over2s = "Later than 100 ms or never, records / bytes", "Later than 1 s or never, records / bytes", "Later than 2 s or never, records / bytes"
+		prose                     = "Sizes are of key and value. Later or never: of the records sent in the window, those that weren't read back within that time of their send; the largest of them is left out of the bytes. Behind at the end: how far behind its schedule a partition was when the window ended, because the cluster hadn't acknowledged what was sent before. What was due there since is in no count."
+		notJudged                 = " With one record size it is shown and not judged."
+	)
+	head := func(later ...string) []string {
+		return slices.Concat([]string{"Step", "Multiple", "Size, typical / largest", "MB/s, mean / busiest second"}, later, []string{"Behind at the end"})
+	}
+	ladder := func(p99Ms *float64, steps ...run.Step) *run.Result {
+		r := keepUpSample()
+		r.Config.Thresholds.P99Ms, r.KeepUp.Steps = p99Ms, steps
+		return r
+	}
+	ms := func(x float64) *float64 { return &x }
+	// step is one that sent those records at that many bytes a second.
+	step := func(bytesPerSec float64, v replay.Volume) run.Step {
+		return run.Step{Index: 3, Multiple: 5, Send: run.SendSummary{Sent: v.Sent.Records, BytesPerSec: bytesPerSec}, Volume: &v}
+	}
+	with := func(s run.Step, edit func(*run.Step)) run.Step {
+		edit(&s)
+		return s
+	}
+	behind := func(by float64) func(*run.Step) {
+		return func(s *run.Step) { s.Send.BehindMs, s.Send.BehindTopic = by, "payments-docs" }
+	}
+	count := func(records, bytes, leftOut int64) replay.Count {
+		return replay.Count{Records: records, Bytes: bytes, LeftOut: leftOut}
+	}
+
+	// The two steps of the spec's example, over 20 minutes.
+	first := step(600_000, replay.Volume{Sent: count(1_206_000, 720_000_000, 0), InTime: count(1_206_000, 720_000_000, 0),
+		WithinP99: count(1_205_100, 630_000_000, 100_000), BusiestSecond: 1_300_000, Sizes: replay.Sizes{P50: 100, Largest: 100_000}})
+	first.Index, first.Multiple = 0, 1
+	second := with(step(1_200_000, replay.Volume{Sent: count(2_412_000, 1_440_000_000, 0), InTime: count(2_409_000, 1_140_000_000, 100_000),
+		WithinP99: count(2_407_800, 1_020_000_000, 100_000), BusiestSecond: 2_500_000, Sizes: replay.Sizes{P50: 100, Largest: 100_000}}), behind(15_200))
+	second.Index, second.Multiple = 1, 2
+	same := count(4000, 4_000_000, 0)
+	oneSize := step(200_000, replay.Volume{Sent: same, InTime: same, WithinP99: same, BusiestSecond: 200_000, Sizes: replay.Sizes{P50: 1000, Largest: 1000}})
+	oneLate := count(9999, 999_900, 10_000_000)
+	others := count(99_001, 34_900_000, 50_000) // 99,000 of 100 B, and one of 25 MB
+
+	for _, c := range []struct {
+		name  string
+		p99Ms *float64
+		steps []run.Step
+		head  []string
+		rows  []string
+	}{
+		{"the spec's example", ms(100), []run.Step{first, second}, head(over100ms, over1s), []string{
+			"0|1x|100 B / 100 kB|0.60 / 1.3|0.07% / 12.49%|0.00% / 0.00%|under 1 s",
+			"1|2x|100 B / 100 kB|1.2 / 2.5|0.17% / 29.16%|0.12% / 20.83%|15.2 s on payments-docs"}},
+		// From 1 s on, both limits are the same.
+		{"a p99Ms of 1 s", ms(1000), []run.Step{second}, head(over1s), []string{"1|2x|100 B / 100 kB|1.2 / 2.5|0.12% / 20.83%|15.2 s on payments-docs"}},
+		{"a p99Ms of 2 s", ms(2000), []run.Step{second}, head(over2s), []string{"1|2x|100 B / 100 kB|1.2 / 2.5|0.12% / 20.83%|15.2 s on payments-docs"}},
+		{"a p99Ms of 999.5 ms", ms(999.5), []run.Step{first}, head("Later than 999.5 ms or never, records / bytes", over1s),
+			[]string{"0|1x|100 B / 100 kB|0.60 / 1.3|0.07% / 12.49%|0.00% / 0.00%|under 1 s"}},
+		{"no p99Ms in run.json", nil, []run.Step{second}, head(over1s), []string{"1|2x|100 B / 100 kB|1.2 / 2.5|0.12% / 20.83%|15.2 s on payments-docs"}},
+		{"one size", ms(100), []run.Step{oneSize}, head(over100ms, over1s), []string{"3|5x|1.0 kB / 1.0 kB|0.20 / 0.20|0.00% / 0.00%|0.00% / 0.00%|under 1 s"}},
+		{"a refinement", ms(100), []run.Step{with(oneSize, func(s *run.Step) { s.Multiple, s.Refine = 7.5, true })}, head(over100ms, over1s),
+			[]string{"3|7.5x|1.0 kB / 1.0 kB|0.20 / 0.20|0.00% / 0.00%|0.00% / 0.00%|under 1 s"}},
+		{"nothing sent", ms(100), []run.Step{with(step(0, replay.Volume{}), behind(40_000))}, head(over100ms, over1s),
+			[]string{"3|5x|n/a|n/a|n/a|n/a|40.0 s on payments-docs"}},
+		// With a p99Ms longer than the step, no second is settled when the step is judged. The sizes are known.
+		{"nothing settled", ms(60_000), []run.Step{with(step(200_000, replay.Volume{BusiestSecond: 200_000, Sizes: replay.Sizes{P50: 1000, Largest: 1000}}),
+			func(s *run.Step) { s.Send.Sent = 4000 })}, head("Later than 60 s or never, records / bytes"), []string{"3|5x|1.0 kB / 1.0 kB|0.20 / 0.20|n/a|under 1 s"}},
+		{"records of 0 bytes", ms(100), []run.Step{step(0, replay.Volume{Sent: count(4000, 0, 0), InTime: count(4000, 0, 0), WithinP99: count(4000, 0, 0)})}, head(over100ms, over1s),
+			[]string{"3|5x|0 B / 0 B|0 / 0|0.00% / 0.00%|0.00% / 0.00%|under 1 s"}},
+		{"one late record of 10 MB", ms(100), []run.Step{step(549_995, replay.Volume{Sent: count(10_000, 10_999_900, 0), InTime: oneLate, WithinP99: oneLate,
+			BusiestSecond: 10_050_000, Sizes: replay.Sizes{P50: 100, Largest: 10_000_000}})}, head(over100ms, over1s),
+			[]string{"3|5x|100 B / 10 MB|0.55 / 10|0.01% / 0.00%|0.01% / 0.00%|under 1 s"}},
+		{"400 of 50 kB missing, beside one of 25 MB that arrived", ms(100), []run.Step{step(2_745_000, replay.Volume{Sent: count(99_401, 54_900_000, 0), InTime: others, WithinP99: others,
+			BusiestSecond: 27_000_000, Sizes: replay.Sizes{P50: 100, Largest: 25_000_000}})}, head(over100ms, over1s),
+			[]string{"3|5x|100 B / 25 MB|2.7 / 27|0.40% / 36.34%|0.40% / 36.34%|under 1 s"}},
+		{"a step without the counts", ms(100), []run.Step{first, with(second, func(s *run.Step) { s.Volume = nil })}, head(over100ms, over1s),
+			[]string{"0|1x|100 B / 100 kB|0.60 / 1.3|0.07% / 12.49%|0.00% / 0.00%|under 1 s"}},
+	} {
+		r := ladder(c.p99Ms, c.steps...)
+		tb := sizesTable(r)
+		var rows []string
+		for _, row := range tb.Rows {
+			rows = append(rows, strings.Join(row, "|"))
+		}
+		if !slices.Equal(tb.Head, c.head) {
+			t.Errorf("%s: the head is\n%q, want\n%q", c.name, tb.Head, c.head)
+		}
+		if !slices.Equal(rows, c.rows) {
+			t.Errorf("%s: the rows are\n%q, want\n%q", c.name, rows, c.rows)
+		}
+		if got := sizesProse(r); got != prose {
+			t.Errorf("%s: the prose is\n%q, want\n%q", c.name, got, prose)
+		}
+	}
+	unjudged := ladder(ms(100), first, with(oneSize, func(s *run.Step) { behind(1100)(s); s.Send.OneSize = true }))
+	if got := sizesProse(unjudged); got != prose+notJudged {
+		t.Errorf("a step with one_size: the prose is\n%q, want\n%q", got, prose+notJudged)
+	}
+
+	// Without a row there is neither, in both files: in a run without a ladder, and in a folder of schema 14
+	// that a build without the counts wrote.
+	older := keepUpSample()
+	older.KeepUp.Steps[1].Send.TooLarge = &replay.TooLarge{Records: 3, Needs: 866_904}
+	loaded, err := reportReader.Load(writeFixture(t, older))
+	if err != nil || loaded.SchemaVersion != 14 || len(loaded.KeepUp.Steps) != 2 || loaded.KeepUp.Steps[1].Send.TooLarge == nil {
+		t.Fatalf("the folder without the counts: %+v (%v), want schema 14 and two steps", loaded, err)
+	}
+	for name, r := range map[string]*run.Result{"no ladder": sample(), "schema 14 without the counts": loaded} {
+		tb := sizesTable(r)
+		if len(tb.Head) == 0 || len(tb.Rows) != 0 || sizesProse(r) != "" {
+			t.Errorf("%s: the table is %q and the prose %q, want a head alone and none", name, tb, sizesProse(r))
+		}
+		for file, text := range map[string]string{"report.md": Markdown(r), "report.html": pageOf(t, r).text()} {
+			if !strings.Contains(text, "Understudy") || strings.Contains(text, "Record sizes") || strings.Contains(text, "Sizes are of") {
+				t.Errorf("%s: %s is empty, or has the table of sizes", name, file)
+			}
+		}
+	}
+
+	for perSecond, want := range map[float64]string{0: "0", 400: "under 0.001", 1000: "0.0010", 12_000: "0.012", 600_000: "0.60", 996_000: "1.0", 1_300_000: "1.3",
+		9_940_000: "9.9", 9_960_000: "10", 12_400_000: "12"} {
+		if got := megabytes(perSecond); got != want {
+			t.Errorf("megabytes(%.0f) = %q, want %q", perSecond, got, want)
+		}
+	}
 }
 
 // joined is items' text, one to a line; "" for none.
