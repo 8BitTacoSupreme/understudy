@@ -1360,6 +1360,7 @@ func TestPageStates(t *testing.T) {
 		}
 		stopped := tooLarge(34)
 		stopped.Status, stopped.Reason = "aborted", "stopped by signal"
+		noLadder := func(r *run.Result) *run.Result { r.KeepUp = nil; return r }
 		for _, c := range []struct {
 			name string
 			r    *run.Result
@@ -1378,6 +1379,8 @@ func TestPageStates(t *testing.T) {
 			{"34 records too large", tooLarge(34), "34 records were too large to send, so no test counts them."},
 			{"34,000 records too large", tooLarge(34_000), "34,000 records were too large to send, so no test counts them."},
 			{"34 records too large, and the run was stopped", stopped, "34 records were too large to send, so no test counts them."},
+			{"1 record too large, no ladder", noLadder(tooLarge(1)), "1 record was too large to send, so no test counts it."},
+			{"34 records too large, no ladder", noLadder(tooLarge(34)), "34 records were too large to send, so no test counts them."},
 			{"a clock that isn't trusted", observe(func(r *run.Result) {
 				r.E2E.Clock = clock.E2E{Status: "cross-clock", Detail: "generator is elsewhere"}
 			}), "End-to-end latency is reported only, not judged: generator is elsewhere"},

@@ -78,6 +78,12 @@ internal/report/page.go	add(tooLarge == 1, "1 record	add(tooLarge > 1, "1 record
 internal/report/page.go	add(tooLarge > 1, run.Thousands(	add(tooLarge > 0, run.Thousands(	./internal/report/	unit	-run ^TestPageStates$/^before_you_rely_on_it$
 internal/report/page.go	add(tooLarge > 1, run.Thousands(	add(tooLarge != 1, run.Thousands(	./internal/report/	unit	-run ^TestPageStates$/^before_you_rely_on_it$
 internal/report/page.go	run.Thousands(tooLarge)+" records	fmt.Sprint(tooLarge)+" records	./internal/report/	unit	-run ^TestPageStates$/^before_you_rely_on_it$
+internal/report/page.go	add(tooLarge == 1, "1 record	add(tooLarge == 1 && r.KeepUp != nil, "1 record	./internal/report/	unit	-run ^TestPageStates$/^before_you_rely_on_it$
+internal/report/page.go	add(tooLarge > 1, run.Thousands(	add(tooLarge > 1 && r.KeepUp != nil, run.Thousands(	./internal/report/	unit	-run ^TestPageStates$/^before_you_rely_on_it$
+# What was replayed, and what shadow's scheduled count is, are without them.
+internal/report/markdown.go	if rp.TooLarge != nil {	if false {	./internal/report/	unit	-run ^TestReplayedLineWithRecordsTooLarge$
+internal/report/markdown.go	if rp.TooLarge != nil {	if true {	./internal/report/	unit	-run ^TestKeepUpOutputs$
+internal/run/shadow.go	the copies it fetched, without those too large to send, plus	the copies it fetched plus	./internal/run/	unit	-run ^TestModeNote$
 # Schema 14, and what reads it.
 internal/run/keepup.go	`json:"too_large,omitempty"`	`json:"too_large"`	./internal/run/	unit	-run ^TestRunJSONNamesTheSchema14Fields$
 internal/run/keepup.go	`json:"too_large,omitempty"`	`json:"tooLarge,omitempty"`	./internal/run/	unit	-run ^TestRunJSONNamesTheSchema14Fields$
