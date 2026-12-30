@@ -244,6 +244,7 @@ func withoutMessage(err error) error {
 // batches is a hook that adds up the whole batches with a range's first fewRecords records: an answer has
 // others behind them, which can be from hours after a window. It is for a mean, not for a sum: when one
 // partition is done, the client can drop what it has of others, and what it reads again can count twice.
+// In a compacted log, a range has fewer records than offsets, and batches from behind it can count too.
 type batches struct {
 	of   replay.Ranges
 	mu   sync.Mutex // fetches from several brokers call the hook at once
