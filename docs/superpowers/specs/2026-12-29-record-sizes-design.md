@@ -176,14 +176,14 @@ No release has written schema 12 or 13, so **one number, 14, covers all slices**
 
 ### D6. `init` (slice D)
 
-**The words.** After a search, the window's lines, on the screen and as comments in the file, say what was counted, and where to look. A start that the user typed gets neither, as it wasn't searched.
+**The words.** After a search, the window's lines, on the screen and as comments in the file, say what was counted, and where to look. A start that the user typed gets neither, as it wasn't searched. When the window is all that was searched, as with topics of the last 20 minutes, there is no other window to look for, and the pointer to the graph is left out.
 
 **The warning.** The window that `init` picked and the topics' whole logs are compared by their mean record size, both as stored on the brokers:
 
 - **The logs' mean** is the logs' bytes divided by their records: one DescribeLogDirs request to each broker, and the start and end offsets.
 - **The window's mean** comes from the first records of each partition in the window. `init` reads those today already, to find records stamped ahead (at most 256 KiB a request; it stops at 100 records). Each partition's mean counts by its number of records in the window. **No record is read that isn't read today.**
 - **It fires when the logs' mean is at least 1.4 times the window's.** **Call:** 1.4 separates the planted topics below. It wasn't tuned on real ones. Cost of a wrong warning: a look at a graph.
-- **No warning, and no word about it,** without READ on a topic, without DESCRIBE on the cluster (then a broker doesn't give its logs' sizes), when a broker doesn't answer within 30 s, on tiered storage (the brokers know only the local part), or when a topic's configs can't be read. The pointer to the graph is there in every case.
+- **No warning, and no word about it,** without READ on a topic, without DESCRIBE on the cluster (then a broker doesn't give its logs' sizes), when a broker doesn't answer within 30 s, on tiered storage (the brokers know only the local part), or when a topic's configs can't be read. None of these takes the pointer to the graph away.
 
 Worked out from eight planted topic sets whose every batch is known, a day each. `init` itself hasn't run it yet:
 
@@ -230,7 +230,7 @@ Numbers are examples. Counts in reasons have separators; values to set have none
 | D | `init`, the window | `It is the busiest 20 min by number of records from 2026-12-22T00:00:00Z to 2026-12-29T00:00:00Z.` What follows the range today stays |
 | D | `init`, a flat rate | `The number of records a second from … to … is flat, so any busy 20 min would do.` What follows stays |
 | D | `init`, the warning | `The topics' logs hold 197 bytes a record on average, and the first records of this window 115, as stored: at other times records are larger, or batches smaller.` |
-| D | `init`, after every search, last of these | `If your records differ in size, the busiest 20 min by bytes can be another window: look at your brokers' bytes-in graph, and change from and to in the file to test that one.` |
+| D | `init`, after every search with more than one window in its range, last of these | `If your records differ in size, the busiest 20 min by bytes can be another window: look at your brokers' bytes-in graph, and change from and to in the file to test that one.` |
 
 Rule 2's reason has to start with `fell behind schedule`: shadow mode adds the tail's pauses to a reason that starts so (`shadow.go:293`).
 

@@ -428,9 +428,9 @@ func sizesRun(t *testing.T, s sizesSetup) Step
 
 **Interfaces:**
 - Consumes: nothing.
-- Produces: `const bytesPointer`: D7's last text. `w.page.WindowNotes` ends with it after a search.
+- Produces: `const bytesPointer`: D7's last text. `w.page.WindowNotes` ends with it after a search, unless the window is all that was searched.
 
-- [ ] **Step 1: tests.** The texts of `TestPeakLines` in `peak_test.go` and the whole output in `finish_test.go:425` have D7's words, for a busiest window and for a flat rate; what follows the range stays, and so does the text on a window without a tenth of the busiest one's records. After every search, with and without warnings, the pointer is the last of the window's notes, on the screen and as a comment in the file: `afterReadable` checks that and returns the notes before it. A start that the user typed: no note has `by number of records` or `bytes-in`.
+- [ ] **Step 1: tests.** The texts of `TestPeakLines` in `peak_test.go` and the whole output in `finish_test.go:425` have D7's words, for a busiest window and for a flat rate; what follows the range stays, and so does the text on a window without a tenth of the busiest one's records. After every search with more than one window in its range, with and without warnings, the pointer is the last of the window's notes, on the screen and as a comment in the file: `afterReadable` checks that and returns the notes before it. When the window is all that was searched, no note has `bytes-in`. A start that the user typed: no note has `by number of records` or `bytes-in`.
 - [ ] **Step 2:** run them, each fails on its assertion. Implement. D9's row for the README. Repoint the rows in `init.tsv` that have the old text.
 - [ ] **Step 3: mutation rows,** each KILLED: the old words; the pointer after a typed start; the pointer before the warnings.
 - [ ] **Step 4:** `make check` exits 0. Commit: `init: the peak is the peak by number of records`

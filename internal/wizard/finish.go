@@ -347,7 +347,8 @@ func (w *wizard) findPeak(ctx context.Context, l lookback, now time.Time) error 
 	}
 	w.page.From, w.page.To = stamp(p.from), stamp(p.to)
 	w.page.WindowNotes = slices.Concat(p.lines(rs), unchecked, notes, warnings)
-	if searched {
+	// Only where the range that was searched, zero for a given start, has another window.
+	if p.searched[1].Sub(p.searched[0]) > p.to.Sub(p.from) {
 		w.page.WindowNotes = append(w.page.WindowNotes, bytesPointer)
 	}
 	for _, note := range w.page.WindowNotes {

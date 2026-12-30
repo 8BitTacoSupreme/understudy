@@ -50,7 +50,7 @@ func through(w *wizard, last int) error {
 	return nil
 }
 
-// bytesPointerWords is what init says last about a window that it searched for, word for word.
+// bytesPointerWords is what init says last about a window that it chose among others, word for word.
 const bytesPointerWords = "If your records differ in size, the busiest 20 min by bytes can be another window: " +
 	"look at your brokers' bytes-in graph, and change from and to in the file to test that one."
 
@@ -462,6 +462,33 @@ Readable until about 2026-12-07T21:00:00Z, when retention reaches its start.
 	w, out, _ = connected(t, false, clusterOf(map[string]fakeLog{"orders": long}), "orders", "bench.orders", "7")
 	if err := through(w, 17); err != nil || !strings.Contains(out.String(), "\nsearched 202 of 2,017 boundaries\n") {
 		t.Errorf("a week: %v, stdout %q", err, out)
+	}
+}
+
+// When the window is all that was searched, no other can be busier, by records or by bytes: init doesn't
+// point to the bytes-in graph. With 5 minutes more there is another window, and it does.
+func TestTheOnlyWindowHasNoPointer(t *testing.T) {
+	for _, tc := range []struct {
+		minutes int // of history
+		from    string
+		points  bool
+	}{
+		{13, "2026-12-01T11:50:00Z", false}, // the window is as short as the range
+		{20, "2026-12-01T11:40:00Z", false},
+		{25, "2026-12-01T11:40:00Z", true},
+	} {
+		w, out, errs := connected(t, false, clusterOf(map[string]fakeLog{"orders": one(evenly(noon.Add(-time.Duration(tc.minutes)*time.Minute), noon, 5)...)}),
+			"orders", "bench.orders", "")
+		if err := through(w, 17); err != nil || errs.Len() != 0 || w.page.From != tc.from || w.page.To != "2026-12-01T12:00:00Z" {
+			t.Fatalf("%d minutes: %v, stderr %q, window %s to %s; want neither, from %s to noon", tc.minutes, err, errs, w.page.From, w.page.To, tc.from)
+		}
+		file, err := render(w.page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if screen, inFile := strings.Contains(out.String(), "bytes-in"), strings.Contains(string(file), "bytes-in"); screen != tc.points || inFile != tc.points {
+			t.Errorf("%d minutes: the pointer is on the screen: %t, in the file: %t; want %t", tc.minutes, screen, inFile, tc.points)
+		}
 	}
 }
 

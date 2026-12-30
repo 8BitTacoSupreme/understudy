@@ -678,12 +678,15 @@ internal/wizard/peak.go	It is the busiest %s by number of records from %s	It is 
 internal/wizard/peak.go	It is the busiest %s by number of records from %s	It is the busiest %s from %s	./internal/wizard/	unit	-run ^TestASecondTopicCountsToo$
 internal/wizard/peak.go	It is the busiest %s by number of records from %s	It is the busiest %s from %s	./internal/wizard/	unit	-run ^TestThePeakIsFound$
 internal/wizard/peak.go	your brokers' bytes-in graph	your brokers' graphs	./internal/wizard/	unit	-run ^TestThePeakIsFound$
-internal/wizard/finish.go	if searched {\n\t\tw.page.WindowNotes = append	if true {\n\t\tw.page.WindowNotes = append	./internal/wizard/	unit	-run ^TestAGivenStart$
-internal/wizard/finish.go	if searched {\n\t\tw.page.WindowNotes = append	if searched && !searched {\n\t\tw.page.WindowNotes = append	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	if p.searched[1].Sub(p.searched[0]) > p.to.Sub(p.from) {	if true {	./internal/wizard/	unit	-run ^TestAGivenStart$
+internal/wizard/finish.go	if p.searched[1].Sub(p.searched[0]) > p.to.Sub(p.from) {	if false {	./internal/wizard/	unit	-run ^TestSearchWarnings$
+internal/wizard/finish.go	if p.searched[1].Sub(p.searched[0]) > p.to.Sub(p.from) {	if searched {	./internal/wizard/	unit	-run ^TestTheOnlyWindowHasNoPointer$
+internal/wizard/finish.go	if p.searched[1].Sub(p.searched[0]) > p.to.Sub(p.from) {	if p.searched[1].Sub(p.searched[0]) >= p.to.Sub(p.from) {	./internal/wizard/	unit	-run ^TestTheOnlyWindowHasNoPointer$
+internal/wizard/finish.go	if p.searched[1].Sub(p.searched[0]) > p.to.Sub(p.from) {	if p.searched[1].Sub(p.searched[0]) > windowLength+bucket {	./internal/wizard/	unit	-run ^TestTheOnlyWindowHasNoPointer$
 internal/wizard/finish.go	w.page.WindowNotes = append(w.page.WindowNotes, bytesPointer)	w.page.WindowNotes = slices.Concat(p.lines(rs), unchecked, []string{bytesPointer}, notes, warnings)	./internal/wizard/	unit	-run ^TestSearchWarnings$
 # Live: the same words, as the lab's init says them.
 internal/wizard/peak.go	It is the busiest %s by number of records from %s	It is the busiest %s from %s	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitFindsThePlantedPeak$
-internal/wizard/finish.go	if searched {\n\t\tw.page.WindowNotes = append	if searched && !searched {\n\t\tw.page.WindowNotes = append	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitFindsThePlantedPeak$
+internal/wizard/finish.go	if p.searched[1].Sub(p.searched[0]) > p.to.Sub(p.from) {	if false {	./internal/wizard/	integration	-timeout 30m -run ^TestLiveInitFindsThePlantedPeak$
 internal/wizard/peak.go	The number of records a second from %s is flat	The rate from %s is flat	./internal/wizard/	integration	-timeout 30m -run ^TestACLInit$
 
 # Record sizes, task 12: the warning from the logs' mean record size.

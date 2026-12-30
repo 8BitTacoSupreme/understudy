@@ -25,7 +25,7 @@ const (
 	fewRecords   = 100              // records of each partition read to check a window
 )
 
-// bytesPointer is the last of what init says about a window that it searched for.
+// bytesPointer is the last of what init says about a window that it chose among others.
 const bytesPointer = "If your records differ in size, the busiest 20 min by bytes can be another window: " +
 	"look at your brokers' bytes-in graph, and change from and to in the file to test that one."
 
