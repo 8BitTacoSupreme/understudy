@@ -141,6 +141,9 @@ func judge(s Step, p99Ms float64, lag lagRule) StepVerdict {
 		fit -= s.Tail.Scheduled(s.Multiple)
 	}
 	noneFit := snd.TooLarge != nil && fit == 0
+	// But nobody knows the sizes of what the tail didn't fetch. Over 1% of what was due, that is falling
+	// behind.
+	tailBehind := noneFit && float64(snd.TooLarge.Records) < keptSchedule*float64(snd.Scheduled+snd.TooLarge.Records)
 	if snd.Failed > 0 {
 		f("%d produce errors (last: %s)", snd.Failed, snd.LastError)
 	}
@@ -203,18 +206,22 @@ func judge(s Step, p99Ms float64, lag lagRule) StepVerdict {
 	}
 	heldBack := note != "" && snd.ThrottledMs.V >= minThrottledShare*float64(s.WindowEnd.Sub(s.WindowStart).Milliseconds())
 	switch {
-	case noneFit:
+	case noneFit && !tailBehind:
 	case snd.Scheduled == 0:
 		u("nothing was scheduled in the window")
-	case !landed && (sentOK || ackSlow):
+	case !tailBehind && !landed && (sentOK || ackSlow):
 		// Understudy sent on time, or the broker was slow to ack: the cluster didn't keep up.
 		f("the cluster acknowledged %d of %d scheduled records (ack p99 %.0f ms)%s", snd.Acked, snd.Scheduled, snd.Ack.P99, joinNote(note))
-	case !sentOK:
+	case tailBehind || !sentOK:
 		msg := fmt.Sprintf("fell behind schedule: sent %d of %d scheduled records, p99 send delay %.0f ms", snd.Sent, snd.Scheduled, snd.Delay.P99)
+		say := f
+		if tailBehind && len(fails) == 0 {
+			say = u // no sign against the cluster: what it got in the window was due before it
+		}
 		if heldBack {
-			f("%s%s", msg, joinNote(note))
+			say("%s%s", msg, joinNote(note))
 		} else if len(fails) > 0 || ackSlow {
-			f("%s", msg)
+			say("%s", msg)
 		} else {
 			u("%s: the cluster showed no sign of saturation, so Understudy itself may be the limit (%s)", msg, hostEvidence(s.Host))
 		}

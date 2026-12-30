@@ -33,7 +33,9 @@ Success: a step passes only if 99% of its bytes arrived in time too, a record th
 
 ## Anti-goals (failure even if it technically works)
 
-- **A verdict that changes for a run with one record size.** One exception, a correction: when every record is too large to send, the false "fail" becomes "inconclusive".
+- **A verdict that changes for a run with one record size.** Two exceptions:
+  - When every record is too large to send, the false "fail" becomes "inconclusive".
+  - When all records are of a size 1 to 3 bytes over what fits (or, with a `batchBytes` over 33,554,432, up to 78 bytes over that), they were judged and are inconclusive now: see Known limits.
 - **One large record fails a step.**
 - **Understudy's own limit reads as the cluster's failure.**
 - **A step passes with more than 1% of its bytes late, and the report doesn't show it.**
@@ -57,7 +59,7 @@ Success: a step passes only if 99% of its bytes arrived in time too, a record th
 - An event of `source.conditions` doesn't count it either: the `records` of a pause are those that it held and that were sent at its end.
 - `validate` gets no new limit. A `batchBytes` over 33,554,432 is accepted today and works for smaller records.
 
-**Verdict.** One such record in a step's window makes the step **inconclusive**. When something else failed the step, it stays a fail, and this reason follows the others. When everything that was due was too large, it is the only reason: "no E2E was measured" and "nothing was scheduled in the window" are left out, because it explains both. In shadow, `scheduled` also has the growth of the tail's lag, and that part is taken out before this is asked. **Call:** one is enough, because one line in the config fixes it, and "your real traffic" has to mean all of it. Cost: nothing above that rate is tried, and catch-up and broker-loss don't run unless a lower step at 1x or above passed.
+**Verdict.** One such record in a step's window makes the step **inconclusive**. When something else failed the step, it stays a fail, and this reason follows the others. When everything that was due was too large, it is the only reason: "no E2E was measured" and "nothing was scheduled in the window" are left out, because it explains both. In shadow, `scheduled` also has the growth of the tail's lag, and that part is taken out before this is asked. When that part is over 1% of all that was due, too large or not, the tail fell behind: the step also keeps `fell behind schedule: …` and what follows it on the tail's pauses or throttling, because nobody knows the sizes of what wasn't fetched, and stays inconclusive unless something else failed it. **Call:** one is enough, because one line in the config fixes it, and "your real traffic" has to mean all of it. Cost: nothing above that rate is tried, and catch-up and broker-loss don't run unless a lower step at 1x or above passed.
 
 **What a broker refuses stays a produce error and a fail.** That is the cluster's answer.
 
@@ -236,7 +238,7 @@ Rule 2's reason has to start with `fell behind schedule`: shadow mode adds the t
 
 | Run | What it does |
 |---|---|
-| **One record size** | Same verdict, same reasons, same numbers. New: the table, the notes, the chart's panel. The exception under Anti-goals, and sizes a few bytes from what fits: the last two of the Known limits |
+| **One record size** | Same verdict, same reasons, same numbers. New: the table, the notes, the chart's panel. The two exceptions are under Anti-goals; the last two of the Known limits say more about the second |
 | **Mirror, shadow** | The same rules. In shadow the counts are of copies |
 | **`source.conditions`** | The same rules. A flush or a burst of over 32 MiB goes out late, and can now make a step inconclusive or fail it. Its reasons name the pause, as today |
 | **Observe** | No producer, so nothing is counted, judged or tabled. Slice C adds the bytes panel |
@@ -385,7 +387,7 @@ Each unit test is seen failing first, then its mutant is KILLED. Live tests use 
 | A | The size check against franz-go's own refusal, live: every value size around the limit, with and without headers, as a client's first record and after others. None that franz-go refuses gets past; at most 3 bytes are given away | the 65 bytes changed |
 | A | A record too large: `scheduled`, `sent` and the bytes are without it; counted by the second it was due; mirror, and each copy in shadow | not taken back from `scheduled`; now for the time it was due, in both senders |
 | A | A pause with a record too large among those it holds, in mirror and in shadow: its `records` are without it | the size not asked, in each |
-| A | One in the window: inconclusive; with a produce error too: fail, both reasons. One only in the warmup, in catch-up or in the event: the note, the page's line and no-loss's clause, and no reason in a step. Over 33,554,432: the other text, in the reason and in the note. Every record too large: that reason alone, in shadow also when the tail's lag grew or shrank. None of the others sent: their own reason stays | each condition inverted; the tail's part left in |
+| A | One in the window: inconclusive; with a produce error too: fail, both reasons. One only in the warmup, in catch-up or in the event: the note, the page's line and no-loss's clause, and no reason in a step. Over 33,554,432: the other text, in the reason and in the note. Every record too large: that reason alone, in shadow also when the tail's lag shrank or grew by 1% of what was due; over 1%, `fell behind schedule` and the tail's reason too. None of the others sent: their own reason stays | each condition inverted; the tail's part left in |
 | A | One, many, with and without the clauses about 1x and failed sends | singular and plural swapped |
 | A | `report` takes 12 to 14 and `rerun` 13 and 14; 15 is refused by both; the 12 golden folders of schema 12 stay `same` | a schema dropped |
 | B | Each count: sent, late, acknowledged, read before its acknowledgement, never read; at the limit and 1 ms over it; a second that isn't settled | each comparison; the second of the event for that of the send |

@@ -19,7 +19,7 @@
 
 ## Global Constraints
 
-- **Promised to the maintainer:** a run with one record size keeps its verdict and its reasons. The one exception: when every record is too large to send, the false "fail" becomes "inconclusive". If a rule could fail a healthy cluster, the numbers are shown before the merge.
+- **Promised to the maintainer:** a run with one record size keeps its verdict and its reasons. Two exceptions: when every record is too large to send, the false "fail" becomes "inconclusive"; and when all records are of a size 1 to 3 bytes over what fits (or, with a `batchBytes` over 33,554,432, up to 78 bytes over that), they were judged and are inconclusive now: see the spec's Known limits. If a rule could fail a healthy cluster, the numbers are shown before the merge.
 - Go 1.26, `CGO_ENABLED=0`. `go.mod` and `go.sum` don't change. No new setting, no change to the test hash, no new column in a CSV.
 - Today's rules in `judge` keep their limits, their order and their words.
 - **Older folders keep their bytes:** nothing under `internal/report/testdata/schema-11` or `schema-12` changes.

@@ -122,26 +122,33 @@ func TestSendLeavesOutARecordThatIsTooLarge(t *testing.T) {
 	}
 }
 
-// Three records due at the end of a pause, 9 s ago, and the second is too large. The pause held the
-// two that are sent, and the other is counted in the second it was due, by mirror's sender and by
-// shadow's.
+// Four records due at the end of a pause, 9 s ago: the second is a byte too large, and the third just
+// fits. The pause held the three that are sent, and the other is counted in the second it was due, by
+// mirror's sender and by shadow's.
 func TestAPauseHoldsWhatIsSent(t *testing.T) {
 	const batchBytes = 3_073
 	start := time.Now().Add(-10 * time.Second)
 	due, end := start.Add(time.Second).Unix(), start.Add(time.Hour)
 	pause := []Event{{Pause: time.Second}}
-	recs := records(0, 1, 2)
+	recs := records(0, 1, 2, 3)
 	recs[1].Value = make([]byte, 3_000)
+	recs[2].Value = make([]byte, 2_999)
+	if got := batchSize(recs[2]); got != batchBytes {
+		t.Fatalf("the third needs %d bytes, want %d", got, batchBytes)
+	}
 	rt := Route{Source: "t", Target: "dst"}
 	check := func(name string, p *Producer, copies int64, held []int64) {
 		t.Helper()
-		if !slices.Equal(held, []int64{2 * copies}) {
-			t.Errorf("%s: the pause held %d, want the %d that fit", name, held, 2*copies)
+		if !slices.Equal(held, []int64{3 * copies}) {
+			t.Errorf("%s: the pause held %d, want the %d that fit", name, held, 3*copies)
+		}
+		if w := p.stats.Window(0, 1<<62); w.Sent != 3*copies {
+			t.Errorf("%s: %d sent, want the %d that fit", name, w.Sent, 3*copies)
 		}
 		w := p.stats.Window(due, due+1)
-		if w.Scheduled != 2*copies || w.TooLarge != (TooLarge{Records: copies, Needs: 3_074}) {
+		if w.Scheduled != 3*copies || w.TooLarge != (TooLarge{Records: copies, Needs: 3_074}) {
 			t.Errorf("%s: in the second they were due: %d scheduled, too large %+v; want %d, and %d that needs 3074",
-				name, w.Scheduled, w.TooLarge, 2*copies, copies)
+				name, w.Scheduled, w.TooLarge, 3*copies, copies)
 		}
 	}
 
