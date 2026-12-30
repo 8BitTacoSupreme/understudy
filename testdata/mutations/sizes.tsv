@@ -50,16 +50,17 @@ internal/run/keepup.go	fit -= s.Tail.Scheduled(s.Multiple)	// not taken out	./in
 internal/run/keepup.go	fit -= s.Tail.Scheduled(s.Multiple)	// not taken out	./internal/run/	unit	-run ^TestJudgeTooLarge$/^not_all,_and_the_tail's_lag_shrank$
 internal/run/keepup.go	fit -= s.Tail.Scheduled(s.Multiple)	fit -= s.Tail.Scheduled(1)	./internal/run/	unit	-run ^TestJudgeTooLarge$/^all,_and_the_tail's_lag_grew_by_1%$
 internal/replay/tail.go	return adjustment(m, w.LagStart, w.LagEnd)	return adjustment(m, 0, w.LagEnd-w.LagStart)	./internal/replay/	unit	-run ^TestTailWindowScheduledIsWhatItsTicksAdded$
-# But over 1% of what was due, it says that the tail fell behind, and never that the cluster failed.
+# But over 1% of what was due, it says that the tail fell behind, and is judged as any other step that did.
 internal/run/keepup.go	float64(snd.TooLarge.Records) < keptSchedule*	float64(snd.TooLarge.Records) <= keptSchedule*	./internal/run/	unit	-run ^TestJudgeTooLarge$/^all,_and_the_tail's_lag_grew_by_1%$
 internal/run/keepup.go	< keptSchedule*float64(snd.Scheduled+snd.TooLarge.Records)	< 0.9899*float64(snd.Scheduled+snd.TooLarge.Records)	./internal/run/	unit	-run ^TestJudgeTooLarge$/^all,_and_the_tail's_lag_grew_by_just_over_1%$
 internal/run/keepup.go	tailBehind := noneFit && 	tailBehind := snd.TooLarge != nil && 	./internal/run/	unit	-run ^TestJudgeTooLarge$/^and_others_weren't_acknowledged$
 internal/run/keepup.go	\tcase noneFit && !tailBehind:\n	\tcase noneFit:\n	./internal/run/	unit	-run ^TestJudgeTooLarge$/^all,_and_the_tail_fell_behind$
 internal/run/keepup.go	case !tailBehind && !landed && (sentOK || ackSlow):	case !landed && (sentOK || ackSlow):	./internal/run/	unit	-run ^TestJudgeTooLarge$/^all,_the_tail_fell_behind,_and_acks_were_slow$
 internal/run/keepup.go	case tailBehind || !sentOK:	case !sentOK:	./internal/run/	unit	-run ^TestJudgeTooLarge$/^all,_the_tail_fell_behind_by_2,_and_3_were_sent$
-internal/run/keepup.go	if tailBehind && len(fails) == 0 {	if false {	./internal/run/	unit	-run ^TestJudgeTooLarge$/^all,_the_tail_fell_behind,_and_the_target_throttled$
-internal/run/keepup.go	if tailBehind && len(fails) == 0 {	if false {	./internal/run/	unit	-run ^TestJudgeTooLarge$/^all,_the_tail_fell_behind,_and_acks_were_slow$
-internal/run/keepup.go	if tailBehind && len(fails) == 0 {	if tailBehind {	./internal/run/	unit	-run ^TestJudgeTooLarge$/^all,_the_tail_fell_behind,_and_a_produce_error$
+internal/run/keepup.go	if heldBack {	if heldBack && !tailBehind {	./internal/run/	unit	-run ^TestJudgeTooLarge$/^all,_the_tail_fell_behind,_and_the_target_throttled$
+internal/run/keepup.go	if heldBack {	if heldBack || tailBehind && note != "" {	./internal/run/	unit	-run ^TestJudgeTooLarge$/^all,_the_tail_fell_behind,_and_the_target_throttled_under_5%_of_the_window$
+internal/run/keepup.go	if len(fails) > 0 || ackSlow {	if len(fails) > 0 || ackSlow && !tailBehind {	./internal/run/	unit	-run ^TestJudgeTooLarge$/^all,_the_tail_fell_behind,_and_acks_were_slow$
+internal/run/keepup.go	if len(fails) > 0 || ackSlow {	if len(fails) > 0 && !tailBehind || ackSlow {	./internal/run/	unit	-run ^TestJudgeTooLarge$/^all,_the_tail_fell_behind,_and_a_produce_error$
 # The reason's words, and the note's over 33,554,432.
 internal/run/keepup.go	if t.Needs > replay.MaxBufferedBytes {	if t.Needs >= replay.MaxBufferedBytes {	./internal/run/	unit	-run ^TestJudgeTooLarge$/^the_whole_buffer$
 internal/run/keepup.go	if t.Needs > replay.MaxBufferedBytes {	if t.Needs > replay.MaxBufferedBytes+1 {	./internal/run/	unit	-run ^TestJudgeTooLarge$/^one_byte_more_than_the_buffer$

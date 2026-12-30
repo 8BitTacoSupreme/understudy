@@ -214,14 +214,10 @@ func judge(s Step, p99Ms float64, lag lagRule) StepVerdict {
 		f("the cluster acknowledged %d of %d scheduled records (ack p99 %.0f ms)%s", snd.Acked, snd.Scheduled, snd.Ack.P99, joinNote(note))
 	case tailBehind || !sentOK:
 		msg := fmt.Sprintf("fell behind schedule: sent %d of %d scheduled records, p99 send delay %.0f ms", snd.Sent, snd.Scheduled, snd.Delay.P99)
-		say := f
-		if tailBehind && len(fails) == 0 {
-			say = u // no sign against the cluster: what it got in the window was due before it
-		}
 		if heldBack {
-			say("%s%s", msg, joinNote(note))
+			f("%s%s", msg, joinNote(note))
 		} else if len(fails) > 0 || ackSlow {
-			say("%s", msg)
+			f("%s", msg)
 		} else {
 			u("%s: the cluster showed no sign of saturation, so Understudy itself may be the limit (%s)", msg, hostEvidence(s.Host))
 		}

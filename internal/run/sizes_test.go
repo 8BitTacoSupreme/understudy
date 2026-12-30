@@ -93,12 +93,16 @@ func TestJudgeTooLarge(t *testing.T) {
 			[]string{twoTooLarge, "fell behind schedule: sent 0 of 100000 scheduled records, p99 send delay 0 ms" + notTheCluster, tailThrottled}},
 		{"all, the tail fell behind, and a produce error", 2, 866_904, behind(func(snd *SendSummary) { snd.Failed, snd.LastError = 1, "NOT_ENOUGH_REPLICAS" }), "fail",
 			[]string{"1 produce errors (last: NOT_ENOUGH_REPLICAS)", "fell behind schedule: sent 0 of 100000 scheduled records, p99 send delay 0 ms", twoTooLarge, tailThrottled}},
-		// What was due before the window and sent, acknowledged or throttled in it is no sign against the
-		// cluster, and doesn't make up for what the tail didn't fetch.
-		{"all, the tail fell behind, and the target throttled", 2, 866_904, behind(func(snd *SendSummary) { snd.ThrottledMs = val(12_000) }), "inconclusive",
-			[]string{twoTooLarge, "fell behind schedule: sent 0 of 100000 scheduled records, p99 send delay 0 ms; a broker returned 12.0 s of throttle time in the window: a client quota or a cluster limit", tailThrottled}},
-		{"all, the tail fell behind, and acks were slow", 2, 866_904, behind(func(snd *SendSummary) { snd.Sent, snd.Acked, snd.Ack.P99 = 5, 5, 500 }), "inconclusive",
-			[]string{twoTooLarge, "fell behind schedule: sent 5 of 100000 scheduled records, p99 send delay 0 ms", tailThrottled}},
+		// Acknowledgements and throttle time count by the second they arrive, for records due before the window
+		// too: they are signs against the cluster here as in any step that fell behind.
+		{"all, the tail fell behind, and the target throttled", 2, 866_904, behind(func(snd *SendSummary) { snd.ThrottledMs = val(3_000) }), "fail",
+			[]string{"fell behind schedule: sent 0 of 100000 scheduled records, p99 send delay 0 ms; a broker returned 3.0 s of throttle time in the window: a client quota or a cluster limit", twoTooLarge, tailThrottled}},
+		{"all, the tail fell behind, and the target throttled under 5% of the window", 2, 866_904, behind(func(snd *SendSummary) { snd.ThrottledMs = val(2_999) }), "inconclusive",
+			[]string{twoTooLarge, "fell behind schedule: sent 0 of 100000 scheduled records, p99 send delay 0 ms" + notTheCluster,
+				"a broker returned 3.0 s of throttle time in the window: a client quota or a cluster limit", tailThrottled}},
+		{"all, the tail fell behind, and acks were slow", 2, 866_904, behind(func(snd *SendSummary) { snd.Sent, snd.Acked, snd.Ack.P99 = 5, 5, 500 }), "fail",
+			[]string{"fell behind schedule: sent 5 of 100000 scheduled records, p99 send delay 0 ms", twoTooLarge, tailThrottled}},
+		// What was due before the window and sent in it doesn't make up for what the tail didn't fetch.
 		{"all, the tail fell behind by 2, and 3 were sent", 34, 866_904, func(s *Step) { tail(2, 1, 2)(s); s.Send.Sent, s.Send.Acked = 3, 3 }, "inconclusive",
 			[]string{manyTooLarge, "fell behind schedule: sent 3 of 2 scheduled records, p99 send delay 0 ms" + notTheCluster}},
 		// Four copies that fit were due, and the lag's fall hides them in scheduled.
