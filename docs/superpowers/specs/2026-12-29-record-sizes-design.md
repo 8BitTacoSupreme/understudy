@@ -57,7 +57,7 @@ Success: a step passes only if 99% of its bytes arrived in time too, a record th
 - An event of `source.conditions` doesn't count it either: the `records` of a pause are those that it held and that were sent at its end.
 - `validate` gets no new limit. A `batchBytes` over 33,554,432 is accepted today and works for smaller records.
 
-**Verdict.** One such record in a step's window makes the step **inconclusive**. When something else failed the step, it stays a fail, and this reason follows the others. When everything that was due was too large, it is the only reason: "no E2E was measured" and "nothing was scheduled in the window" are left out, because it explains both. **Call:** one is enough, because one line in the config fixes it, and "your real traffic" has to mean all of it. Cost: nothing above that rate is tried, and catch-up and broker-loss don't run unless a lower step at 1x or above passed.
+**Verdict.** One such record in a step's window makes the step **inconclusive**. When something else failed the step, it stays a fail, and this reason follows the others. When everything that was due was too large, it is the only reason: "no E2E was measured" and "nothing was scheduled in the window" are left out, because it explains both. In shadow, `scheduled` also has the growth of the tail's lag, and that part is taken out before this is asked. **Call:** one is enough, because one line in the config fixes it, and "your real traffic" has to mean all of it. Cost: nothing above that rate is tried, and catch-up and broker-loss don't run unless a lower step at 1x or above passed.
 
 **What a broker refuses stays a produce error and a fail.** That is the cluster's answer.
 
@@ -205,8 +205,9 @@ Numbers are examples. Counts in reasons have separators; values to set have none
 | Slice | Where | Text |
 |---|---|---|
 | A | Reason, too large | `34 records were too large for target.producer.batchBytes and never sent, so this isn't your whole traffic: set it to 866904 or more. If the cluster then refuses records, raise max.message.bytes on the replay topic` · for one: `1 record was too large …` |
-| A | The same, over 33,554,432 | `1 record was too large to send, so this isn't your whole traffic: it needs a batch of 40000078 bytes, and Understudy sends at most 33554432` |
+| A | The same, over 33,554,432 | `3 records were too large to send, so this isn't your whole traffic: the largest needs a batch of 40000078 bytes, and Understudy sends at most 33554432` · for one: `1 record was too large to send, so this isn't your whole traffic: it needs a batch of …` |
 | A | Note, whole run | `34 records were too large for target.producer.batchBytes (the largest needs 866904) and were never sent: no test counts them.` · for one: `1 record was too large for target.producer.batchBytes (it needs 866904) and was never sent: no test counts it.` |
+| A | The same, over 33,554,432 | `3 records were too large to send (the largest needs a batch of 40000078 bytes, and Understudy sends at most 33554432): no test counts them.` · for one: `1 record was too large to send (it needs a batch of 40000078 bytes, and Understudy sends at most 33554432): no test counts it.` |
 | A | Page, "Before you rely on this run" | `34 records were too large to send, so no test counts them.` · `1 record was too large to send, so no test counts it.` |
 | A | No-loss, in the bracket | `; 34 records were too large to send and aren't counted` · `; 1 record was too large to send and isn't counted` |
 | A | Note "A step passes when …", added at its end | `A record too large for target.producer.batchBytes is never sent, and makes a step inconclusive.` |
@@ -381,7 +382,7 @@ Each unit test is seen failing first, then its mutant is KILLED. Live tests use 
 | A | The size check against franz-go's own refusal, live: every value size around the limit, with and without headers, as a client's first record and after others. None that franz-go refuses gets past; at most 3 bytes are given away | the 65 bytes changed |
 | A | A record too large: `scheduled`, `sent` and the bytes are without it; counted by the second it was due; mirror, and each copy in shadow | not taken back from `scheduled`; now for the time it was due, in both senders |
 | A | A pause with a record too large among those it holds, in mirror and in shadow: its `records` are without it | the size not asked, in each |
-| A | One in the window: inconclusive; with a produce error too: fail, both reasons. One only in the warmup, in catch-up or in the event: the note, the page's line and no-loss's clause, and no reason in a step. Over 33,554,432: the other text. Every record too large: that reason alone | each condition inverted |
+| A | One in the window: inconclusive; with a produce error too: fail, both reasons. One only in the warmup, in catch-up or in the event: the note, the page's line and no-loss's clause, and no reason in a step. Over 33,554,432: the other text, in the reason and in the note. Every record too large: that reason alone, in shadow also when the tail's lag grew or shrank. None of the others sent: their own reason stays | each condition inverted; the tail's part left in |
 | A | One, many, with and without the clauses about 1x and failed sends | singular and plural swapped |
 | A | `report` takes 12 to 14 and `rerun` 13 and 14; 15 is refused by both; the 12 golden folders of schema 12 stay `same` | a schema dropped |
 | B | Each count: sent, late, acknowledged, read before its acknowledgement, never read; at the limit and 1 ms over it; a second that isn't settled | each comparison; the second of the event for that of the send |

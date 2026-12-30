@@ -495,6 +495,25 @@ func TestTailTickSchedulesTheLagsGrowth(t *testing.T) {
 	}
 }
 
+// A window's TailWindow.Scheduled is what its ticks added, as they rounded it: at 1.5x the lags 1, 4
+// and 2 are 2, 6 and 3 records, so the lag's growth of 3 is 4 records and not 4.5.
+func TestTailWindowScheduledIsWhatItsTicksAdded(t *testing.T) {
+	tl, c := offlineTail(t, 20), newTailCall(1.5)
+	pt := newTailPart("t", 0, 1<<20, 0, 0)
+	tl.last = &tailSamples{start: tailT0, startEnds: offsetsOf(0)}
+	for i, lag := range []int64{1, 4, 2} {
+		pt.next = 100 - lag
+		tl.tick(c, []*tailPart{pt}, tl.last, tailT0.Add(time.Duration(i+1)*time.Second), offsetsOf(100))
+	}
+	t0 := tailT0.Unix()
+	for _, w := range []struct{ from, to, want int64 }{{t0, t0 + 3, 3}, {t0 + 1, t0 + 2, 4}, {t0 + 2, t0 + 3, -3}} {
+		added := c.stats.Window(w.from, w.to).Scheduled
+		if got := tl.Window(w.from, w.to).Scheduled(1.5); got != w.want || added != w.want {
+			t.Errorf("seconds %d to %d: Scheduled(1.5) = %d, and the ticks added %d; want %d", w.from-t0, w.to-t0, got, added, w.want)
+		}
+	}
+}
+
 // Review Focus 3: an end offset read below the tail's next offset (a record arrived after
 // ListOffsets answered, or the log was truncated) is a lag of 0, never negative, and adds
 // nothing to Scheduled.

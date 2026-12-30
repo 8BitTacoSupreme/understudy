@@ -35,14 +35,25 @@ internal/run/keepup.go	v.Reasons = append(fails, unknown...)	slices.Reverse(unkn
 internal/run/keepup.go	v.Reasons = append(fails, unknown...)	v.Reasons = append(unknown, fails...)	./internal/run/	unit	-run ^TestJudgeTooLarge$/^with_a_produce_error$
 internal/run/keepup.go	\t\tif !noneFit {	\t\tif true {	./internal/run/	unit	-run ^TestJudgeTooLarge$/^all_that_was_due$
 internal/run/keepup.go	\tcase noneFit:\n	\tcase false:\n	./internal/run/	unit	-run ^TestJudgeTooLarge$/^all_that_was_due$
-internal/run/keepup.go	noneFit := snd.TooLarge != nil && snd.Scheduled == 0	noneFit := snd.Scheduled == 0	./internal/run/	unit	-run ^TestJudgeTooLarge$/^nothing_was_due$
-internal/run/keepup.go	noneFit := snd.TooLarge != nil && snd.Scheduled == 0	noneFit := snd.TooLarge != nil	./internal/run/	unit	-run ^TestJudgeTooLarge$/^and_others_weren't_measured$
-internal/run/keepup.go	noneFit := snd.TooLarge != nil && snd.Scheduled == 0	noneFit := snd.TooLarge != nil	./internal/run/	unit	-run ^TestJudgeTooLarge$/^and_others_weren't_acknowledged$
+internal/run/keepup.go	noneFit := snd.TooLarge != nil && fit == 0	noneFit := fit == 0	./internal/run/	unit	-run ^TestJudgeTooLarge$/^nothing_was_due$
+internal/run/keepup.go	noneFit := snd.TooLarge != nil && fit == 0	noneFit := snd.TooLarge != nil	./internal/run/	unit	-run ^TestJudgeTooLarge$/^and_others_weren't_measured$
+internal/run/keepup.go	noneFit := snd.TooLarge != nil && fit == 0	noneFit := snd.TooLarge != nil	./internal/run/	unit	-run ^TestJudgeTooLarge$/^and_others_weren't_acknowledged$
+internal/run/keepup.go	noneFit := snd.TooLarge != nil && fit == 0	noneFit := snd.TooLarge != nil && snd.Sent == 0	./internal/run/	unit	-run ^TestJudgeTooLarge$/^and_none_of_the_others_was_sent$
+# Shadow: the tail's part of scheduled says nothing about what fits.
+internal/run/keepup.go	fit -= s.Tail.Scheduled(s.Multiple)	// not taken out	./internal/run/	unit	-run ^TestJudgeTooLarge$/^all,_and_the_tail's_lag_grew$
+internal/run/keepup.go	fit -= s.Tail.Scheduled(s.Multiple)	// not taken out	./internal/run/	unit	-run ^TestJudgeTooLarge$/^all,_and_the_tail's_lag_shrank$
+internal/run/keepup.go	fit -= s.Tail.Scheduled(s.Multiple)	// not taken out	./internal/run/	unit	-run ^TestJudgeTooLarge$/^not_all,_and_the_tail's_lag_shrank$
+internal/run/keepup.go	fit -= s.Tail.Scheduled(s.Multiple)	fit -= s.Tail.Scheduled(1)	./internal/run/	unit	-run ^TestJudgeTooLarge$/^all,_and_the_tail's_lag_grew$
+internal/replay/tail.go	return adjustment(m, w.LagStart, w.LagEnd)	return adjustment(m, 0, w.LagEnd-w.LagStart)	./internal/replay/	unit	-run ^TestTailWindowScheduledIsWhatItsTicksAdded$
+# The reason's words, and the note's over 33,554,432.
 internal/run/keepup.go	if t.Needs > replay.MaxBufferedBytes {	if t.Needs >= replay.MaxBufferedBytes {	./internal/run/	unit	-run ^TestJudgeTooLarge$/^the_whole_buffer$
 internal/run/keepup.go	if t.Needs > replay.MaxBufferedBytes {	if t.Needs > replay.MaxBufferedBytes+1 {	./internal/run/	unit	-run ^TestJudgeTooLarge$/^one_byte_more_than_the_buffer$
 internal/run/keepup.go	agree(t.Records, "record was", "records were")	agree(t.Records, "records were", "record was")	./internal/run/	unit	-run ^TestJudgeTooLarge$
 internal/run/keepup.go	agree(t.Records, "it needs", "the largest needs")	agree(t.Records, "the largest needs", "it needs")	./internal/run/	unit	-run ^TestJudgeTooLarge$
-internal/run/keepup.go	records := Thousands(t.Records) + " "	records := fmt.Sprint(t.Records) + " "	./internal/run/	unit	-run ^TestJudgeTooLarge$/^thousands$
+internal/run/keepup.go	records = Thousands(t.Records) + " "	records = fmt.Sprint(t.Records) + " "	./internal/run/	unit	-run ^TestJudgeTooLarge$/^thousands$
+internal/run/keepup.go	if t.Needs > replay.MaxBufferedBytes {	if t.Needs >= replay.MaxBufferedBytes {	./internal/run/	unit	-run ^TestTooLargeNoteOverTheBuffer$
+internal/run/keepup.go	if records, over := tooLargeWords(t); over != "" {	if records, over := tooLargeWords(t); false {	./internal/run/	unit	-run ^TestTooLargeNoteOverTheBuffer$
+internal/run/keepup.go	agree(t.Records, "it", "them")	agree(t.Records, "them", "it")	./internal/run/	unit	-run ^TestTooLargeNoteOverTheBuffer$
 internal/run/replaymode.go	if w.TooLarge.Records > 0 {	if true {	./internal/run/	unit	-run ^TestTooLargeOfTheRun$/^one_before_the_window$
 internal/run/replaymode.go	if w.TooLarge.Records > 0 {	if false {	./internal/run/	unit	-run ^TestTooLargeOfTheRun$/^two_of_34_in_it$
 internal/run/replaymode.go	if w.TooLarge.Records > 0 {	if false {	./internal/run/	unit	-run ^TestBaselineWithARecordTooLarge$/^in_the_baseline$

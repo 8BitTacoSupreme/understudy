@@ -135,8 +135,12 @@ func judge(s Step, p99Ms float64, lag lagRule) StepVerdict {
 		u("%s", tooLargeReason(*t))
 	}
 	// All that was due was too large. That is why nothing was scheduled or measured, so neither is
-	// a reason of its own.
-	noneFit := snd.TooLarge != nil && snd.Scheduled == 0
+	// a reason of its own. In shadow the tail's lag is in Scheduled too, and says nothing about that.
+	fit := snd.Scheduled
+	if s.Tail != nil {
+		fit -= s.Tail.Scheduled(s.Multiple)
+	}
+	noneFit := snd.TooLarge != nil && fit == 0
 	if snd.Failed > 0 {
 		f("%d produce errors (last: %s)", snd.Failed, snd.LastError)
 	}
@@ -262,13 +266,23 @@ func judge(s Step, p99Ms float64, lag lagRule) StepVerdict {
 	return v
 }
 
-// tooLargeReason names a step's records that were never sent, and the batchBytes that lets them
-// through. When one needs more than the producer's whole buffer, no value does.
-func tooLargeReason(t replay.TooLarge) string {
-	records := Thousands(t.Records) + " " + agree(t.Records, "record was", "records were")
+// tooLargeWords is what a step's reason and the run's note both say: how many records, and in over
+// that the largest needs more than Understudy sends. Then no batchBytes lets it through.
+func tooLargeWords(t replay.TooLarge) (records, over string) {
+	records = Thousands(t.Records) + " " + agree(t.Records, "record was", "records were")
 	if t.Needs > replay.MaxBufferedBytes {
-		return fmt.Sprintf("%s too large to send, so this isn't your whole traffic: %s a batch of %d bytes, and Understudy sends at most %d",
-			records, agree(t.Records, "it needs", "the largest needs"), t.Needs, replay.MaxBufferedBytes)
+		over = fmt.Sprintf("%s a batch of %d bytes, and Understudy sends at most %d",
+			agree(t.Records, "it needs", "the largest needs"), t.Needs, replay.MaxBufferedBytes)
+	}
+	return records, over
+}
+
+// tooLargeReason names a step's records that were never sent, and the batchBytes that lets them
+// through, if one does.
+func tooLargeReason(t replay.TooLarge) string {
+	records, over := tooLargeWords(t)
+	if over != "" {
+		return records + " too large to send, so this isn't your whole traffic: " + over
 	}
 	return fmt.Sprintf("%s too large for target.producer.batchBytes and never sent, so this isn't your whole traffic: set it to %d or more. If the cluster then refuses records, raise max.message.bytes on the replay topic",
 		records, t.Needs)
@@ -276,6 +290,9 @@ func tooLargeReason(t replay.TooLarge) string {
 
 // tooLargeNote is the run's note on them, whenever they were due.
 func tooLargeNote(t replay.TooLarge) string {
+	if records, over := tooLargeWords(t); over != "" {
+		return fmt.Sprintf("%s too large to send (%s): no test counts %s.", records, over, agree(t.Records, "it", "them"))
+	}
 	if t.Records == 1 {
 		return fmt.Sprintf("1 record was too large for target.producer.batchBytes (it needs %d) and was never sent: no test counts it.", t.Needs)
 	}

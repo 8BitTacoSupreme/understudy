@@ -30,6 +30,14 @@ func TestJudgeTooLarge(t *testing.T) {
 		s.Send = SendSummary{ThrottledMs: val(0)}
 		s.E2E = consume.Summary{}
 	}
+	// Shadow at 2x, nothing sent: scheduled has the growth of the tail's lag too.
+	tail := func(scheduled, lagStart, lagEnd int64) func(*Step) {
+		return func(s *Step) {
+			nothingSent(s)
+			s.Multiple, s.Send.Scheduled = 2, scheduled
+			s.Tail = &replay.TailWindow{LagStart: lagStart, LagEnd: lagEnd}
+		}
+	}
 	for _, c := range []struct {
 		name           string
 		records, needs int64 // 0 records: none was too large
@@ -58,7 +66,14 @@ func TestJudgeTooLarge(t *testing.T) {
 			[]string{"the cluster acknowledged 9000 of 10000 scheduled records (ack p99 5 ms)", oneTooLarge}},
 		{"and others weren't measured", 1, 866_904, func(s *Step) { s.E2E = consume.Summary{} }, "inconclusive",
 			[]string{oneTooLarge, "no E2E was measured"}},
+		{"and none of the others was sent", 1, 866_904, func(s *Step) { nothingSent(s); s.Send.Scheduled = 100 }, "inconclusive",
+			[]string{oneTooLarge, "no E2E was measured", "fell behind schedule: sent 0 of 100 scheduled records, p99 send delay 0 ms: the cluster showed no sign of saturation, so Understudy itself may be the limit (" + hostEvidence(healthy(1).Host) + ")"}},
 		{"all that was due", 34, 866_904, nothingSent, "inconclusive", []string{manyTooLarge}},
+		{"all, and the tail's lag grew", 34, 866_904, tail(4, 1, 3), "inconclusive", []string{manyTooLarge}},
+		{"all, and the tail's lag shrank", 34, 866_904, tail(-4, 3, 1), "inconclusive", []string{manyTooLarge}},
+		// Four copies that fit were due, and the lag's fall hides them in scheduled.
+		{"not all, and the tail's lag shrank", 34, 866_904, tail(0, 3, 1), "inconclusive",
+			[]string{manyTooLarge, "no E2E was measured", "nothing was scheduled in the window"}},
 		{"nothing was due", 0, 0, nothingSent, "inconclusive", []string{"no E2E was measured", "nothing was scheduled in the window"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -74,6 +89,22 @@ func TestJudgeTooLarge(t *testing.T) {
 				t.Errorf("%s, for\n%s\nwant %s, for\n%s", v.Status, strings.Join(v.Reasons, "\n"), c.status, strings.Join(c.reasons, "\n"))
 			}
 		})
+	}
+}
+
+// When no batchBytes lets the largest through, the note doesn't name one either.
+func TestTooLargeNoteOverTheBuffer(t *testing.T) {
+	for _, c := range []struct {
+		records, needs int64
+		want           string
+	}{
+		{1, 33_554_432, "1 record was too large for target.producer.batchBytes (it needs 33554432) and was never sent: no test counts it."},
+		{1, 33_554_433, "1 record was too large to send (it needs a batch of 33554433 bytes, and Understudy sends at most 33554432): no test counts it."},
+		{3_000, 40_000_078, "3,000 records were too large to send (the largest needs a batch of 40000078 bytes, and Understudy sends at most 33554432): no test counts them."},
+	} {
+		if got := tooLargeNote(replay.TooLarge{Records: c.records, Needs: c.needs}); got != c.want {
+			t.Errorf("%d that need %d: %s\nwant %s", c.records, c.needs, got, c.want)
+		}
 	}
 }
 

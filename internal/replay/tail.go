@@ -257,6 +257,10 @@ type TailWindow struct {
 	MissingTo   int64 `json:"-"`
 }
 
+// Scheduled is the part of the window's Scheduled that isn't copies fetched: what its ticks added
+// for the lag's growth at multiple m, below 0 when the lag shrank.
+func (w TailWindow) Scheduled(m float64) int64 { return adjustment(m, w.LagStart, w.LagEnd) }
+
 // tailTick is one grid tick's sample.
 type tailTick struct {
 	at             int64                      // the tick's whole second
