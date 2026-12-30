@@ -59,6 +59,8 @@ type Step struct {
 	Events []replay.Realized `json:"events,omitempty"`
 	// Tail is shadow's: the tail over the window (goal 5, S4). Nil in mirror.
 	Tail *replay.TailWindow `json:"tail,omitempty"`
+	// Volume is the window's records and their bytes, by how far they got. Nil only in an older run.json.
+	Volume *replay.Volume `json:"volume,omitempty"`
 }
 
 // StepConsumer is Understudy's own consumer group in a step's window. Growth is the
@@ -98,6 +100,13 @@ type SendSummary struct {
 	// TooLarge is the records due in the window that target.producer.batchBytes can't hold (schema
 	// 14). They were never sent and are in no other count. Nil when there were none.
 	TooLarge *replay.TooLarge `json:"too_large,omitempty"`
+	// BehindMs is how far behind its schedule waiting for acknowledgements had put a partition's sender at
+	// the window's end: the furthest one, of source topic BehindTopic. What was due there since is in no
+	// count. Left out up to 1 s. With OneSize, all records of the run so far had one size, and it isn't
+	// judged.
+	BehindMs    float64 `json:"behind_ms,omitempty"`
+	BehindTopic string  `json:"behind_topic,omitempty"`
+	OneSize     bool    `json:"one_size,omitempty"`
 	// ThrottledMs is the most throttle time any one broker returned to Understudy's producer
 	// in the window: a client quota or a cluster limit. Not a sum over brokers, which
 	// throttle at the same time. Unknown under acks=0, where no produce response exists to
@@ -120,6 +129,7 @@ const (
 	minMatched            = 0.99 // share of acked records the observer must match
 	minRefineGap          = 0.05 // a narrower capacity range isn't worth another step
 	minThrottledShare     = 0.05 // throttle time, as a share of the window, that explains falling behind
+	maxLateBytes          = 0.01 // share of the bytes that may be sent late, or arrive late or never
 )
 
 // judge decides one step. A failure is the cluster not keeping up; inconclusive means the
@@ -205,6 +215,17 @@ func judge(s Step, p99Ms float64, lag lagRule) StepVerdict {
 		note = fmt.Sprintf("a broker returned %s of throttle time in the window: a client quota or a cluster limit", throttleAmount(snd.ThrottledMs.V))
 	}
 	heldBack := note != "" && snd.ThrottledMs.V >= minThrottledShare*float64(s.WindowEnd.Sub(s.WindowStart).Milliseconds())
+	// fellBehind judges records that went out late. suspects is what else can be the limit when nothing
+	// speaks against the cluster.
+	fellBehind := func(msg, suspects string) {
+		if heldBack {
+			f("%s%s", msg, joinNote(note))
+		} else if len(fails) > 0 || ackSlow {
+			f("%s", msg)
+		} else {
+			u("%s: the cluster showed no sign of saturation, so %s may be the limit (%s)", msg, suspects, hostEvidence(s.Host))
+		}
+	}
 	switch {
 	case noneFit && !tailBehind:
 	case snd.Scheduled == 0:
@@ -213,13 +234,43 @@ func judge(s Step, p99Ms float64, lag lagRule) StepVerdict {
 		// Understudy sent on time, or the broker was slow to ack: the cluster didn't keep up.
 		f("the cluster acknowledged %d of %d scheduled records (ack p99 %.0f ms)%s", snd.Acked, snd.Scheduled, snd.Ack.P99, joinNote(note))
 	case tailBehind || !sentOK:
-		msg := fmt.Sprintf("fell behind schedule: sent %d of %d scheduled records, p99 send delay %.0f ms", snd.Sent, snd.Scheduled, snd.Delay.P99)
-		if heldBack {
-			f("%s%s", msg, joinNote(note))
-		} else if len(fails) > 0 || ackSlow {
-			f("%s", msg)
+		fellBehind(fmt.Sprintf("fell behind schedule: sent %d of %d scheduled records, p99 send delay %.0f ms", snd.Sent, snd.Scheduled, snd.Delay.P99),
+			"Understudy itself")
+	}
+	// The checks above count records, so they can't see a few large ones (ADR-0005). First what didn't
+	// arrive in time, which needs a measured latency.
+	recordsOK := len(fails) == 0
+	if v := s.Volume; v != nil && s.E2E.E2E.OK && tooManyBytes(v, v.InTime) {
+		// What was acknowledged and never read may be Understudy's reading. The step fails for what is
+		// missing without it.
+		neverRead := lacks(v.Acked, v.Read)
+		made := v.InTime
+		made.Records += neverRead.Records
+		made.Bytes += neverRead.Bytes
+		if tooManyBytes(v, made) {
+			unconfirmed := ""
+			if n := v.Sent.Records - v.Acked.Records; n > 0 {
+				unconfirmed = fmt.Sprintf("; the cluster hadn't confirmed %s of them", Thousands(n))
+			}
+			f("%s, didn't arrive within %g s of their send (at most %g%% of the bytes may)%s", shareOf(v, lacks(v.Sent, v.InTime)), arriveWithin(p99Ms), maxLateBytes*100, unconfirmed)
 		} else {
-			u("%s: the cluster showed no sign of saturation, so Understudy itself may be the limit (%s)", msg, hostEvidence(s.Host))
+			u("Understudy didn't read back %s, though the cluster acknowledged them: Understudy itself may be the limit", shareOf(v, neverRead))
+		}
+	}
+	// Then what couldn't be sent, and is in no count. With one record size, or where a count of records
+	// failed the step, those counts decide.
+	if limitMs := float64(behindLimit(s.WindowEnd.Sub(s.WindowStart)).Milliseconds()); recordsOK && !snd.OneSize && snd.BehindMs > limitMs {
+		f("the cluster took the records of %s too slowly: at the window's end Understudy was %.1f s behind there (at most %g s), and what it couldn't send is in no count",
+			snd.BehindTopic, snd.BehindMs/1000, limitMs/1000)
+	}
+	// Last what was sent late, so that a cluster found too slow isn't excused here. tailReason looks for
+	// how the reason starts.
+	if v := s.Volume; v != nil {
+		onTime := lacks(v.Sent, v.Late)
+		onTime.LeftOut = v.Late.LeftOut
+		if tooManyBytes(v, onTime) {
+			fellBehind("fell behind schedule with the large records: "+shareOf(v, v.Late)+", were sent more than 1 s late",
+				"a burst too large for the network or for Understudy's buffer, or Understudy itself,")
 		}
 	}
 	// Understudy's consumer, after the producer's checks, so fails counts them. Its lag grew
@@ -267,6 +318,39 @@ func judge(s Step, p99Ms float64, lag lagRule) StepVerdict {
 		v.Reasons = append(v.Reasons, cnote)
 	}
 	return v
+}
+
+// tooManyBytes reports whether what made lacks of v.Sent is over maxLateBytes of the bytes, without the
+// largest of the missing records, and a larger share of the bytes than of the records. So a single record
+// never is, and with one record size nothing is: of n records, k missing give (k-1)/n of the bytes.
+func tooManyBytes(v *replay.Volume, made replay.Count) bool {
+	records, bytes := v.Missing(made)
+	return bytes > maxLateBytes && bytes > records
+}
+
+// lacks is what made lacks of all.
+func lacks(all, made replay.Count) replay.Count {
+	return replay.Count{Records: all.Records - made.Records, Bytes: all.Bytes - made.Bytes}
+}
+
+// shareOf names n of the records that v sent in a reason. None is left out of their share of the bytes.
+func shareOf(v *replay.Volume, n replay.Count) string {
+	return fmt.Sprintf("%s of %s records, with %.1f%% of the bytes", Thousands(n.Records), Thousands(v.Sent.Records), 100*float64(n.Bytes)/float64(v.Sent.Bytes))
+}
+
+// arriveWithin is the seconds after its send in which a record counts as in time: replay.Stats counts
+// Volume.InTime by the same.
+func arriveWithin(p99Ms float64) float64 { return max(replay.LateAfter.Seconds(), p99Ms/1000) }
+
+// behindLimit is how far behind its schedule a sender may be at the end of a window. In the middle of one,
+// a step stops passing when over 1% of its records are sent more than 1 s late. A sender that is L behind
+// at the end holds back what was due in the last L, and all of it but the last second's is that late.
+func behindLimit(window time.Duration) time.Duration { return replay.LateAfter + window/100 }
+
+// bytesNote is the run's note on how a step's bytes are judged.
+func bytesNote(p99Ms float64) string {
+	within := arriveWithin(p99Ms)
+	return fmt.Sprintf("Bytes are judged too, because a few large records can hold most of them. A step doesn't pass when over 1%% of its bytes were sent more than 1 s late, or didn't arrive within %g s of their send, and that is a larger share than of its records; the limits on records judge the rest. The largest of those records is left out of the bytes, so a single record never fails these two checks. A step also fails when, at the window's end, a partition is behind by more than 1 s plus 1%% of the window because the cluster hadn't acknowledged what was sent before; that isn't judged when all records have one size. A burst of large records can need more than %g s on a healthy cluster that is far away or behind a slow link: a thresholds.p99Ms above 1000 raises that limit, for every record.", within, within)
 }
 
 // tooLargeWords is what a step's reason and the run's note both say: how many records, and in over

@@ -1,10 +1,13 @@
 package run
 
-// Records too large to send, from the producer's count to the verdict, the run's note and run.json.
+// Record sizes: the records too large to send, and then the rules that judge bytes. Both from the
+// producer's counts to the verdict, the run's notes and run.json.
 
 import (
 	"context"
+	"encoding/json"
 	"io"
+	"math/rand/v2"
 	"reflect"
 	"slices"
 	"strings"
@@ -12,8 +15,11 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/8BitTacoSupreme/understudy/internal/config"
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
 	"github.com/8BitTacoSupreme/understudy/internal/replay"
+	"github.com/8BitTacoSupreme/understudy/internal/seedtest"
+	"github.com/8BitTacoSupreme/understudy/internal/window"
 )
 
 const (
@@ -262,4 +268,414 @@ func TestTooLargeOfAStoppedRun(t *testing.T) {
 			t.Errorf("notes %q, want the one on how a step passes to end %q", e.r.Notes, rule)
 		}
 	})
+}
+
+// How far the records of a lot got, each further than the next.
+const (
+	inTime  = iota // read back in time
+	tooLate        // read back, but not in time
+	unread         // acknowledged, and never read back
+	unacked        // never acknowledged
+)
+
+// lot is n records of size bytes that got equally far. Late ones were sent more than 1 s late.
+type lot struct {
+	n, size int64
+	late    bool
+	got     int
+}
+
+// counted is healthy(1) with the records of lots in place of its own, counted as Stats counts them. Of
+// those in time, the ones over 1,000 B took longer than p99Ms: that is shown and never judged.
+func counted(lots ...lot) Step {
+	v := &replay.Volume{}
+	for _, l := range lots {
+		if l.n == 0 {
+			continue
+		}
+		add := func(c *replay.Count, in bool) {
+			if in {
+				c.Records, c.Bytes = c.Records+l.n, c.Bytes+l.n*l.size
+			}
+		}
+		leaveOut := func(c *replay.Count, missing bool) {
+			if missing {
+				c.LeftOut = max(c.LeftOut, l.size)
+			}
+		}
+		fast := l.got == inTime && l.size <= 1000
+		add(&v.Sent, true)
+		add(&v.Late, l.late)
+		add(&v.Acked, l.got < unacked)
+		add(&v.Read, l.got < unread)
+		add(&v.InTime, l.got == inTime)
+		add(&v.WithinP99, fast)
+		leaveOut(&v.Late, l.late)
+		leaveOut(&v.InTime, l.got != inTime)
+		leaveOut(&v.WithinP99, !fast)
+		v.Sizes.Largest = max(v.Sizes.Largest, l.size)
+	}
+	s := healthy(1)
+	s.Send.Scheduled, s.Send.Sent, s.Send.Acked = v.Sent.Records, v.Sent.Records, v.Acked.Records
+	s.E2E.E2E.N, s.Volume = v.Read.Records, v
+	return s
+}
+
+// burst is how the reason for large records that were sent late ends when nothing speaks against the cluster.
+var burst = ": the cluster showed no sign of saturation, so a burst too large for the network or for Understudy's buffer, or Understudy itself, may be the limit (" + hostEvidence(healthy(1).Host) + ")"
+
+// 900 records of 50,000 B among 100,000 hold 82% of the bytes, and no count of records sees them. So the
+// bytes are judged too, by what arrived in time and by what was sent on schedule. The largest of the
+// missing records is left out, and a share that isn't larger than that of the records says nothing.
+func TestJudgeByBytes(t *testing.T) {
+	const (
+		large      = "900 of 100,000 records, with 82.0% of the bytes"
+		notInTime  = ", didn't arrive within 1 s of their send (at most 1% of the bytes may)"
+		notRead    = ", though the cluster acknowledged them: Understudy itself may be the limit"
+		sentLate   = "fell behind schedule with the large records: " + large + ", were sent more than 1 s late"
+		throttling = "; a broker returned 3.0 s of throttle time in the window: a client quota or a cluster limit"
+	)
+	small := lot{99_100, 100, false, inTime}
+	// The 900, and what is changed beside them.
+	with := func(late bool, got int, edit func(*Step)) Step {
+		s := counted(small, lot{900, 50_000, late, got})
+		if edit != nil {
+			edit(&s)
+		}
+		return s
+	}
+	// 10,000 records of 200 to 210 B. One in every so many is sent late and arrives late.
+	nearly := func(every int64, edit func(*Step)) Step {
+		var lots []lot
+		for i := range int64(10_000) {
+			l := lot{1, 200 + i%11, false, inTime}
+			if i%every == every/2 {
+				l.late, l.got = true, tooLate
+			}
+			lots = append(lots, l)
+		}
+		s := counted(lots...)
+		edit(&s)
+		return s
+	}
+	older := with(true, unacked, nil)
+	older.Volume = nil
+	for _, c := range []struct {
+		name    string
+		s       Step
+		p99Ms   float64
+		status  string
+		reasons []string
+	}{
+		{"all in time", with(false, inTime, nil), 100, "pass", nil},
+		{"never acknowledged", with(false, unacked, nil), 100, "fail", []string{large + notInTime + "; the cluster hadn't confirmed 900 of them"}},
+		{"read too late", with(false, tooLate, nil), 100, "fail", []string{large + notInTime}},
+		{"read too late, with a p99Ms over 1 s", with(false, tooLate, nil), 2000, "fail",
+			[]string{large + ", didn't arrive within 2 s of their send (at most 1% of the bytes may)"}},
+		{"never read", with(false, unread, nil), 100, "inconclusive", []string{"Understudy didn't read back " + large + notRead}},
+		// The reason has only what was never read: 900 records, and not 910.
+		{"never read, and 10 small ones too late", counted(lot{99_090, 100, false, inTime}, lot{10, 100, false, tooLate}, lot{900, 50_000, false, unread}), 100,
+			"inconclusive", []string{"Understudy didn't read back " + large + notRead}},
+		// With those that were never read taken as in time, 11 or 12 are missing, and one of them is left out:
+		// 10 have 0.9% of the bytes, and 11 have 1.002%.
+		{"889 never read, and 11 too late", counted(small, lot{889, 50_000, false, unread}, lot{11, 50_000, false, tooLate}), 100, "inconclusive",
+			[]string{"Understudy didn't read back 889 of 100,000 records, with 81.0% of the bytes" + notRead}},
+		{"888 never read, and 12 too late", counted(small, lot{888, 50_000, false, unread}, lot{12, 50_000, false, tooLate}), 100, "fail",
+			[]string{large + notInTime}},
+		// The records that were never read don't count as missing either: 1,010 of 100,000 are over 1.002%.
+		{"888 and 110 small ones never read, and 12 too late", counted(lot{98_990, 100, false, inTime}, lot{110, 100, false, unread},
+			lot{888, 50_000, false, unread}, lot{12, 50_000, false, tooLate}), 100, "fail",
+			[]string{"1,010 of 100,000 records, with 82.0% of the bytes" + notInTime}},
+		{"11 too late", counted(small, lot{889, 50_000, false, inTime}, lot{11, 50_000, false, tooLate}), 100, "pass", nil},
+		{"12 too late", counted(small, lot{888, 50_000, false, inTime}, lot{12, 50_000, false, tooLate}), 100, "fail",
+			[]string{"12 of 100,000 records, with 1.1% of the bytes" + notInTime}},
+
+		{"sent late", with(true, inTime, nil), 100, "inconclusive", []string{sentLate + burst}},
+		{"sent late, throttled for 5% of the window", with(true, inTime, func(s *Step) { s.Send.ThrottledMs = val(3000) }), 100, "fail", []string{sentLate + throttling}},
+		{"sent late, and acks were slow", with(true, inTime, func(s *Step) { s.Send.Ack.P99 = 101 }), 100, "fail", []string{sentLate}},
+		{"sent late, and a produce error", with(true, inTime, func(s *Step) { s.Send.Failed, s.Send.LastError = 1, "NOT_ENOUGH_REPLICAS" }), 100, "fail",
+			[]string{"1 produce errors (last: NOT_ENOUGH_REPLICAS)", sentLate}},
+		// Shadow names the tail's own pauses beside a reason that starts so.
+		{"sent late, by a tail that was throttled", with(true, inTime, func(s *Step) { s.Tail = &replay.TailWindow{SourceThrottledMs: 40_000} }), 100, "inconclusive",
+			[]string{sentLate + burst, "Understudy's tail was throttled 40.0 s by the source's brokers"}},
+
+		{"one of 10 MB, never acknowledged", counted(lot{9_999, 100, false, inTime}, lot{1, 10_000_000, false, unacked}), 100, "pass", nil},
+		{"one of 10 MB, sent late", counted(lot{9_999, 100, false, inTime}, lot{1, 10_000_000, true, inTime}), 100, "pass", nil},
+		{"400 never acknowledged, and a larger one in time", counted(lot{99_000, 100, false, inTime}, lot{1, 25_000_000, false, inTime}, lot{400, 50_000, false, unacked}), 100, "fail",
+			[]string{"400 of 99,401 records, with 36.4% of the bytes" + notInTime + "; the cluster hadn't confirmed 400 of them"}},
+		// Each topic's are under 1% of the records.
+		{"two topics, one never acknowledged and one 30 s late", counted(lot{98_420, 100, false, inTime}, lot{790, 50_000, false, unacked}, lot{790, 50_000, false, tooLate}), 100, "fail",
+			[]string{"1,580 of 100,000 records, with 88.9% of the bytes" + notInTime + "; the cluster hadn't confirmed 790 of them"}},
+
+		{"never acknowledged, and nothing measured", with(false, unacked, func(s *Step) { s.E2E = consume.Summary{} }), 100, "inconclusive", []string{"no E2E was measured"}},
+		{"a run.json without the counts", older, 100, "pass", nil},
+		// Lag that grew beside another failure is a failure.
+		{"read too late, and the consumer's lag grew", with(false, tooLate, func(s *Step) {
+			s.Consumer = &StepConsumer{LagGrowthPerMin: val(120), LagLast: val(3400), LagAllowance: 1000, ThrottledMs: val(0)}
+		}), 100, "fail", []string{large + notInTime, "consumer lag grew 120 records/min (limit 0), 3400 behind at the window's end (one commit interval explains 1000)"}},
+
+		{"nearly one size, 1% late", nearly(100, func(*Step) {}), 100, "pass", nil},
+		{"nearly one size, 2% late", nearly(50, func(s *Step) { s.E2E.E2E.P99, s.Send.Delay.P99 = 1500, 1500 }), 100, "fail",
+			[]string{"E2E p99 1500.0 ms is over the 100 ms threshold", "fell behind schedule: sent 10000 of 10000 scheduled records, p99 send delay 1500 ms"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			v := tailReason(judge(c.s, c.p99Ms, lagRule{On: c.s.Consumer != nil}), c.s.Tail)
+			if v.Status != c.status || !slices.Equal(v.Reasons, c.reasons) {
+				t.Errorf("%s, for\n%s\nwant %s, for\n%s", v.Status, strings.Join(v.Reasons, "\n"), c.status, strings.Join(c.reasons, "\n"))
+			}
+		})
+	}
+}
+
+// At a window's end a sender may be 1 s and 1% of the window behind its schedule because it waited for
+// the cluster. More fails the step, unless all records have one size, or a count of records failed it.
+func TestJudgeASenderBehindAtTheEnd(t *testing.T) {
+	step := func(s Step, long time.Duration, behindMs float64) Step {
+		s.WindowEnd = s.WindowStart.Add(long)
+		s.Send.BehindMs, s.Send.BehindTopic = behindMs, "payments-docs"
+		return s
+	}
+	tooSlow := func(behind, limit string) string {
+		return "the cluster took the records of payments-docs too slowly: at the window's end Understudy was " + behind + " s behind there (at most " + limit + " s), and what it couldn't send is in no count"
+	}
+	oneSize := step(healthy(1), 20*time.Minute, 291_500)
+	oneSize.Send.OneSize = true
+	failed := step(healthy(1), 20*time.Minute, 291_500)
+	failed.E2E.E2E.P99 = 150
+	contended := step(healthy(1), 20*time.Minute, 291_500)
+	contended.Nodes[0].Window.CPUSteal = val(0.12)
+	small, large := lot{99_100, 100, false, inTime}, lot{900, 50_000, true, inTime}
+	const sentLate = "fell behind schedule with the large records: 900 of 100,000 records, with 82.0% of the bytes, were sent more than 1 s late"
+	missing := large
+	missing.got = tooLate
+	for _, c := range []struct {
+		name    string
+		s       Step
+		status  string
+		reasons []string
+	}{
+		{"20 min, 13 s", step(healthy(1), 20*time.Minute, 13_000), "pass", nil},
+		{"20 min, 13.001 s", step(healthy(1), 20*time.Minute, 13_001), "fail", []string{tooSlow("13.0", "13")}},
+		{"20 min, 291.5 s", step(healthy(1), 20*time.Minute, 291_500), "fail", []string{tooSlow("291.5", "13")}},
+		{"2 min, 2.2 s", step(healthy(1), 2*time.Minute, 2_200), "pass", nil},
+		{"2 min, 2.201 s", step(healthy(1), 2*time.Minute, 2_201), "fail", []string{tooSlow("2.2", "2.2")}},
+		{"1 min, 1.6 s", step(healthy(1), time.Minute, 1_600), "pass", nil},
+		{"1 min, 1.601 s", step(healthy(1), time.Minute, 1_601), "fail", []string{tooSlow("1.6", "1.6")}},
+		{"all records have one size", oneSize, "pass", nil},
+		{"a count of records failed the step", failed, "fail", []string{"E2E p99 150.0 ms is over the 100 ms threshold"}},
+		{"the host was contended", contended, "fail",
+			[]string{tooSlow("291.5", "13"), "host steal 12.0% on n: the host was contended, so this step says nothing about the platform"}},
+		// What the cluster took too slowly doesn't excuse it for what went out late.
+		{"and large ones were sent late", step(counted(small, large), 20*time.Minute, 291_500), "fail", []string{tooSlow("291.5", "13"), sentLate}},
+		{"and they came too late", step(counted(small, missing), 20*time.Minute, 291_500), "fail",
+			[]string{"900 of 100,000 records, with 82.0% of the bytes, didn't arrive within 1 s of their send (at most 1% of the bytes may)", tooSlow("291.5", "13"), sentLate}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if v := judge(c.s, 100, lagRule{}); v.Status != c.status || !slices.Equal(v.Reasons, c.reasons) {
+				t.Errorf("%s, for\n%s\nwant %s, for\n%s", v.Status, strings.Join(v.Reasons, "\n"), c.status, strings.Join(c.reasons, "\n"))
+			}
+		})
+	}
+}
+
+// Promised to whoever replays records of one size: the rules on bytes change neither a verdict nor a
+// reason. The random cases are around every limit, and up to 40 s behind at the end.
+func TestAllThreeRulesChangeNothingForOneSize(t *testing.T) {
+	rng := rand.New(rand.NewPCG(3, 4))
+	statuses, over, changed := map[string]int{}, 0, 0
+	const cases = 200_000
+	for range cases {
+		n, size := 1+rng.Int64N(5_000), 1+rng.Int64N(2_000_000)
+		// Of the eight ways that a record can fare, the good one has what is left: each other has none in
+		// two cases of three, and else up to 1.2%.
+		rest, lots := n, []lot{}
+		for i := 1; i < 8; i++ {
+			l := lot{0, size, i%2 == 1, i / 2}
+			if rng.IntN(3) == 0 {
+				l.n = min(rest, rng.Int64N(n*12/1000+2))
+			}
+			rest -= l.n
+			lots = append(lots, l)
+		}
+		s := counted(append(lots, lot{rest, size, false, inTime})...)
+		s.WindowEnd = s.WindowStart.Add(time.Duration(60+rng.IntN(1200)) * time.Second)
+		s.Send.Scheduled += rng.Int64N(n*12/1000 + 2)
+		s.E2E.E2E.OK, s.E2E.E2E.P99 = s.E2E.E2E.N > 0, 80+25*rng.Float64()
+		s.Send.Delay.P99, s.Send.Ack.P99 = 1200*rng.Float64(), 80+25*rng.Float64()
+		s.Send.ThrottledMs = []window.Value{val(0), val(100), val(70_000)}[rng.IntN(3)]
+		s.Send.BehindMs, s.Send.BehindTopic, s.Send.OneSize = 1000+39_000*rng.Float64(), "payments", true
+
+		today := s
+		today.Volume, today.Send.BehindMs, today.Send.BehindTopic, today.Send.OneSize = nil, 0, "", false
+		want := judge(today, 100, lagRule{})
+		if got := judge(s, 100, lagRule{}); !reflect.DeepEqual(got, want) {
+			t.Fatalf("%d records of %d B, %.0f ms behind, %+v:\n%+v\nwithout the rules on bytes\n%+v", n, size, s.Send.BehindMs, *s.Volume, got, want)
+		}
+		statuses[want.Status]++
+		if _, bytes := s.Volume.Missing(s.Volume.InTime); bytes > 0.01 {
+			over++
+		}
+		s.Send.OneSize = false
+		if !reflect.DeepEqual(judge(s, 100, lagRule{}), want) {
+			changed++
+		}
+	}
+	t.Logf("%d cases: %v; over 1%% of the bytes not in time in %d; %d would have changed without the exception", cases, statuses, over, changed)
+	if changed == 0 || over == 0 || statuses["pass"] == 0 || statuses["fail"] == 0 || statuses["inconclusive"] == 0 {
+		t.Error("the cases don't test the rules")
+	}
+}
+
+// Records with known sizes, of which the large ones are never acknowledged: 0.5% of them are too few for
+// the counts of records, and 1.5% aren't.
+func TestMixedSizesInTheRules(t *testing.T) {
+	const missing = ", didn't arrive within 1 s of their send (at most 1% of the bytes may); the cluster hadn't confirmed "
+	for _, c := range []struct {
+		name    string
+		share   float64
+		large   int
+		today   string // the status by the counts of records alone
+		reasons []string
+	}{
+		{"0.5%", 0.005, 120_000, "pass", []string{"140 of 28,000 records, with 85.8% of the bytes" + missing + "140 of them"}},
+		{"1.5%", 0.015, 40_000, "fail", []string{"the cluster acknowledged 27580 of 28000 scheduled records (ack p99 5 ms)",
+			"420 of 28,000 records, with 85.9% of the bytes" + missing + "420 of them"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			records := seedtest.Mixed("orders", "orders-docs", windowStart, time.Minute, 28_000, 100, c.large, c.share)
+			var lots []lot
+			for _, r := range records {
+				l := lot{1, int64(len(r.Value)), false, inTime}
+				if r.Topic == "orders-docs" {
+					l.got = unacked
+				}
+				lots = append(lots, l)
+			}
+			s := counted(lots...)
+			if got, want := s.Volume.Sent.Bytes, seedtest.Bytes(records); got != want {
+				t.Fatalf("%d bytes counted, want %d", got, want)
+			}
+			if v := judge(s, 100, lagRule{}); v.Status != "fail" || !slices.Equal(v.Reasons, c.reasons) {
+				t.Errorf("%s, for\n%s\nwant fail, for\n%s", v.Status, strings.Join(v.Reasons, "\n"), strings.Join(c.reasons, "\n"))
+			}
+			s.Volume = nil
+			if v := judge(s, 100, lagRule{}); v.Status != c.today {
+				t.Errorf("without the bytes: %+v, want %s", v, c.today)
+			}
+		})
+	}
+}
+
+// private is one of st's own fields: a producer fills them, and a test of this package has none.
+func private[T any](st *replay.Stats, field string) *T {
+	return (*T)(reflect.ValueOf(st).Elem().FieldByName(field).Addr().UnsafePointer())
+}
+
+// A finished step has the counts of its window's seconds, also when nothing was sent, and how far behind
+// a sender was at the window's end. run.json leaves out what wasn't behind, and the counts only where a
+// step has none: in an older folder.
+func TestAnalyzeStepHasVolume(t *testing.T) {
+	e := &engine{cfg: &config.Config{}}
+	from := windowStart.Unix()
+	step := func(st *replay.Stats) (Step, string) {
+		s := Step{WindowStart: windowStart, WindowEnd: windowStart.Add(20 * time.Second)}
+		e.analyzeStep(&s, nil, nil, st, nil)
+		b, err := json.Marshal(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s, string(b)
+	}
+	// has checks which of the new names run.json has.
+	has := func(name, js string, want ...string) {
+		t.Helper()
+		for _, key := range []string{`"volume":`, `"behind_ms":`, `"behind_topic":`, `"one_size":`} {
+			if got := strings.Contains(js, key); got != slices.ContainsFunc(want, func(w string) bool { return strings.HasPrefix(w, key) }) {
+				t.Errorf("%s: %s in run.json: %v; want only %q in\n%s", name, key, got, want, js)
+			}
+		}
+		for _, w := range want {
+			if !strings.Contains(js, w) {
+				t.Errorf("%s: no %s in run.json:\n%s", name, w, js)
+			}
+		}
+	}
+
+	s, js := step(replay.NewStats())
+	if !reflect.DeepEqual(s.Volume, &replay.Volume{}) {
+		t.Errorf("nothing counted: volume %+v, want one of zeros", s.Volume)
+	}
+	has("nothing counted", js, `"volume":{"sent":{"records":0,"bytes":0}`)
+
+	st := replay.NewStats()
+	for i, n := range map[int64]int64{-1: 1000, 0: 1, 19: 20, 20: 3000} {
+		(*private[map[int64]*replay.SendSecond](st, "secs"))[from+i] = &replay.SendSecond{Unix: from + i, Sent: n, Bytes: 100 * n}
+	}
+	behind := *private[map[int64]replay.Behind](st, "behind")
+	behind[from], behind[from+19] = replay.Behind{Topic: "orders", By: time.Minute}, replay.Behind{Topic: "orders", By: time.Minute}
+	behind[from+20] = replay.Behind{Topic: "payments-docs", By: 2500 * time.Millisecond}
+	s, js = step(st)
+	if want := (replay.Count{Records: 21, Bytes: 2100}); s.Volume == nil || s.Volume.Sent != want {
+		t.Errorf("volume %+v, want %+v sent", s.Volume, want)
+	}
+	if s.Send.BehindMs != 2500 || s.Send.BehindTopic != "payments-docs" || s.Send.OneSize {
+		t.Errorf("%v ms behind on %q, one size %v; want 2500 on payments-docs, and false", s.Send.BehindMs, s.Send.BehindTopic, s.Send.OneSize)
+	}
+	has("behind", js, `"volume":{"sent":{"records":21,"bytes":2100}`, `"behind_ms":2500,`, `"behind_topic":"payments-docs"`)
+
+	*private[int64](st, "smallest"), *private[int64](st, "largest") = 100, 100
+	if s, js = step(st); !s.Send.OneSize {
+		t.Error("all records had 100 bytes, and one size is false")
+	}
+	has("one size", js, `"volume":{"sent":{"records":21,"bytes":2100}`, `"behind_ms":2500,`, `"behind_topic":"payments-docs"`, `"one_size":true`)
+
+	b, err := json.Marshal(Step{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	has("an older step", string(b))
+}
+
+// The run's notes say how bytes are judged, right after how a step passes. Without a ladder there is no step.
+func TestBytesNote(t *testing.T) {
+	const at100 = "Bytes are judged too, because a few large records can hold most of them. A step doesn't pass when over 1% of its bytes were sent more than 1 s late, or didn't arrive within 1 s of their send, and that is a larger share than of its records; the limits on records judge the rest. The largest of those records is left out of the bytes, so a single record never fails these two checks. A step also fails when, at the window's end, a partition is behind by more than 1 s plus 1% of the window because the cluster hadn't acknowledged what was sent before; that isn't judged when all records have one size. A burst of large records can need more than 1 s on a healthy cluster that is far away or behind a slow link: a thresholds.p99Ms above 1000 raises that limit, for every record."
+	at2000 := strings.NewReplacer("within 1 s of their send", "within 2 s of their send", "can need more than 1 s on", "can need more than 2 s on").Replace(at100)
+	for p99Ms, want := range map[float64]string{100: at100, 1000: at100, 2000: at2000} {
+		if got := bytesNote(p99Ms); got != want {
+			t.Errorf("p99Ms %g:\n%s\nwant\n%s", p99Ms, got, want)
+		}
+	}
+
+	clusterShows(t, always(poll(0, all3, fullISR...)))
+	opens(t, func(e *engine, ctx context.Context) (*session, error) {
+		s := loadSession(ctx, e, &loadOnly{})
+		if e.cfg.KeepUpOn() {
+			s.rp = steps{}
+		}
+		return s, nil
+	})
+	for _, c := range []struct {
+		name, test string
+		p99Ms      float64
+		want       string // "": none
+	}{{"a ladder", "keep-up", 100, at100}, {"a ladder, with a p99Ms over 1 s", "keep-up", 2000, at2000}, {"no ladder", "broker-loss", 100, ""}} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				e := aloneEngine(io.Discard, Options{})
+				e.cfg.WithTests([]string{c.test})
+				e.cfg.Thresholds.P99Ms = &c.p99Ms
+				refine := 0
+				e.cfg.Tests.KeepUp.Multiples, e.cfg.Tests.KeepUp.RefineSteps = []float64{1}, &refine
+				e.replay = &replayPlan{}
+				e.mirror(t.Context())
+				i := slices.IndexFunc(e.r.Notes, func(n string) bool { return strings.HasPrefix(n, "Bytes are judged too") })
+				switch {
+				case c.want == "" && (i >= 0 || !slices.Contains(e.r.Notes, noLadderNote)):
+					t.Errorf("notes %q; want the one on a run without a ladder, and none on bytes", e.r.Notes)
+				case c.want != "" && (i < 1 || e.r.Notes[i] != c.want || !strings.HasPrefix(e.r.Notes[i-1], "A step passes when ")):
+					t.Errorf("notes %q; want\n%s\nright after the one on how a step passes", e.r.Notes, c.want)
+				}
+			})
+		})
+	}
 }

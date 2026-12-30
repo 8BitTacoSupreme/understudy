@@ -414,6 +414,7 @@ func (e *engine) mirror(ctx context.Context) {
 	r.Notes = append(r.Notes,
 		modeNote(e.cfg.Source.Mode),
 		"A step passes when Understudy kept the schedule, E2E p99 stayed under the threshold, no produce failed, every broker's request handlers were at least 20% idle, and no partition was under-replicated or shrank its ISR. Host steal over 5%, a missing measurement, or Understudy itself falling behind make a step inconclusive. A step that fell behind while a broker returned throttle time for at least 5% of the window fails instead: a client quota or a cluster limit held it back. A record too large for target.producer.batchBytes is never sent, and makes a step inconclusive.",
+		bytesNote(*e.cfg.Thresholds.P99Ms),
 		lagNote,
 		totalTime,
 	)
@@ -544,6 +545,9 @@ func (e *engine) analyzeStep(st *Step, ticks []tick, secs []consume.Second, stat
 	a, z := fullSeconds(st.WindowStart, st.WindowEnd)
 	st.E2E = consume.Summarize(secs, a, z)
 	st.Send = sendSummary(stats.Window(a, z), z-a, stats.LastError(), e.cfg.Target.Producer.Acks)
+	st.Volume = stats.Volume(a, z, time.Now())
+	behind := stats.Behind(z)
+	st.Send.BehindMs, st.Send.BehindTopic, st.Send.OneSize = float64(behind.By.Milliseconds()), behind.Topic, behind.OneSize
 	if g == nil {
 		st.Consumer = stepConsumer(false, nil, 0, 0, 0)
 	} else {
