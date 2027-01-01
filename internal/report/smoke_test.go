@@ -289,6 +289,18 @@ func TestSmokeBadPages(t *testing.T) {
 				return swap(html, `<td>1x warmup</td><td class="num right">21:00:00</td>`, `<td>1x warmup</td><td class="num date right">2026-11-29<span> 21:00:00</span></td>`)
 			},
 			[]string{"digits"}, []string{"on A4, 2026-11-29 is whole 1 times, not 2", "on A5, 2026-11-29 is", "on A4 at 200%, 2026-11-29 is"}},
+		{"a number in a text breaks on paper", func(css string) string {
+			return css + "@media print { td:not(.num) { min-width: 0; max-width: 3ch; } }\n"
+		}, nil,
+			[]string{"digits"}, []string{"on A4, 33554432 is whole 0 times, not 1", "on A5, 33554432 is", "on A4 at 200%, 33554432 is"}},
+		{"a number breaks on wide paper alone", func(css string) string {
+			return css + "@media print and (min-width: 601px) { #keep-up td.num { word-break: break-all; max-width: 3ch; } }\n"
+		}, nil,
+			[]string{"digits"}, []string{"on A4, 16788 is whole 0 times, not 2"}},
+		{"a number breaks in one of its two places", func(css string) string {
+			return css + "@media print { #keep-up td.num:nth-child(5) { word-break: break-all; max-width: 3ch; } }\n"
+		}, nil,
+			[]string{"digits"}, []string{"on A4, 16788 is whole 1 times, not 2"}},
 		{"no rules for paper", func(css string) string { css, _, _ = strings.Cut(css, "@media print"); return css }, nil,
 			[]string{"digits", "paper"}, []string{"lacks", "data:text"}},
 	} {

@@ -389,6 +389,10 @@ internal/report/page.css	table { font-size: 10px; }	table { font-size: 14px; }	.
 internal/report/page.css	td { padding-right: 6px; }	td { padding-right: 20px; }	./internal/report/	chrome	-run ^TestSmokeGoodPages$
 internal/report/page.css	td:not(.num) { min-width: 9ch; }	td:not(.num) { min-width: 0; }	./internal/report/	chrome	-run ^TestSmokeGoodPages$
 internal/report/page.css	td:not(.num) { min-width: 9ch; }	td:not(.num) { min-width: 14ch; }	./internal/report/	chrome	-run ^TestSmokeGoodPages$
+# The check itself: it reads the cells with words too, and A4, and it counts.
+internal/report/smoke_test.go	closest('td:not(.code)')	closest('td.num')	./internal/report/	chrome	-run ^TestSmokeBadPages$/^a-number-in-a-text-breaks-on-paper$
+internal/report/chrome_test.go	{"A4", 8.27, 11.69, 1}, {"A5"	{"A5"	./internal/report/	chrome	-run ^TestSmokeBadPages$/^a-number-breaks-on-wide-paper-alone$
+internal/report/smoke_test.go	printed[n] < whole[n]	printed[n] == 0	./internal/report/	chrome	-run ^TestSmokeBadPages$/^a-number-breaks-in-one-of-its-two-places$
 # A date in From and To doesn't break after a hyphen, and the table still fits. The last row is the check itself.
 internal/report/page.go	Class: "num date"	Class: "num"	./internal/report/	unit	-run ^TestDatesInCells$
 internal/report/page.go	cell{Text: m[1], Note: m[2],	cell{Text: m[1] + m[2],	./internal/report/	unit	-run ^TestDatesInCells$
