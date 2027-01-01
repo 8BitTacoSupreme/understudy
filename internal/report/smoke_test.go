@@ -30,7 +30,7 @@ var views = []view{{375, 800, "light"}, {375, 800, "dark"}, {1280, 900, "light"}
 //	download  a click saves another name or other bytes than the file has
 //	sideways  the page is wider than the window
 //	overlap   two labels of a chart lie on each other, or a rate of the ladder lies on its state
-//	broken    a number or a column heading takes more than one line; the headings of Record sizes may
+//	broken    a number or a column heading takes more than one line; the headings of Record sizes may, between words
 //	colour    a state's sign or bar has another colour than D11 gives it
 //	paper     a PDF lacks text of a folded part or of a chart, or holds a file
 type finding struct{ Check, Detail string }
@@ -230,6 +230,10 @@ func TestSmokeBadPages(t *testing.T) {
 			[]string{"overlap"}, []string{`"due" and "acknowledged"`}},
 		{"a number that may break", func(css string) string { return css + "@media screen { .num { white-space: normal; width: 20px; } }\n" }, nil,
 			[]string{"broken"}, []string{`"837 records/s"`}},
+		{"a heading that may break", func(css string) string {
+			return swap(css, "white-space: nowrap; overflow-wrap: normal; }", "white-space: normal; overflow-wrap: normal; }")
+		}, nil,
+			[]string{"broken"}, []string{`"Records per second"`}},
 		{"good and bad change colours", strings.NewReplacer("--good:", "--bad:", "--bad:", "--good:").Replace, nil,
 			[]string{"colour"}, []string{"375-light: the path of a pass", "375-dark: the rect of a fail"}},
 		{"charts keep their least width on paper", func(css string) string { return swap(css, "  figure svg { min-width: 0; }\n", "") }, nil,
@@ -443,6 +447,7 @@ type sizesLook struct {
 	Judged []string // the cells of the column that is judged, the last but one
 	Lines  int      // the most lines that one of them takes
 	Heads  int      // and a heading
+	Broken []string // the words of the headings that take more than one line
 	Hidden float64  // px of the last column that are outside the table's box
 }
 
@@ -461,6 +466,7 @@ const sizesLookJS = `(() => {
 		Judged: judged.map(e => e.textContent),
 		Lines: Math.max(...judged.map(lines)),
 		Heads: Math.max(...head.map(lines)),
+		Broken: head.flatMap(` + brokenJS + `),
 		Hidden: Math.max(...[head, ...rows].map(cells => cells.at(-1).getBoundingClientRect().right)) - box.getBoundingClientRect().right,
 	};
 })()`
@@ -499,8 +505,12 @@ func TestSmokeSizesTable(t *testing.T) {
 			if want := []string{"0.00% / 0.00%", "0.12% / 20.83%"}; !slices.Equal(got.Judged, want) || got.Lines != 1 {
 				t.Errorf("%s, %s: the column that is judged has %q in up to %d lines, want %q in one", tc.name, v, got.Judged, got.Lines, want)
 			}
-			if got.Heads > 5 { // 3 here, and up to 5 on a phone with a wide font
-				t.Errorf("%s, %s: a heading takes %d lines, want at most 5", tc.name, v, got.Heads)
+			most := 4 // 3 here, and one more for a wide font
+			if v.width < 500 {
+				most = 5
+			}
+			if got.Heads > most || len(got.Broken) > 0 {
+				t.Errorf("%s, %s: a heading takes %d lines, want at most %d, and these words in the headings are broken: %q", tc.name, v, got.Heads, most, got.Broken)
 			}
 			if v.width > 1000 && got.Hidden > 0.5 { // on a phone the table scrolls
 				t.Errorf("%s, %s: %.0f px of the last column are outside the table's box", tc.name, v, got.Hidden)

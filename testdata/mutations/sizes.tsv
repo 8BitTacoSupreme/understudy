@@ -387,6 +387,10 @@ internal/report/page.css	.sizes td { max-width: 24ch; }	.sizes td { max-width: 5
 internal/report/page.tmpl	<div class="sizes">	<div>	./internal/report/	chrome	-run ^TestSmokeSizesTable$
 internal/report/page.css	.sizes td { max-width: 24ch; }	.sizes td { max-width: 24ch; }\n.sizes .num { white-space: normal; min-width: 0; width: 1px; }\n.sizes th { overflow-wrap: anywhere; }	./internal/report/	chrome	-run ^TestSmokeSizesTable$
 internal/report/page.css	.sizes th { white-space: normal; }	.sizes th { white-space: normal; overflow-wrap: anywhere; width: 1px; }	./internal/report/	chrome	-run ^TestSmokeSizesTable$
+# Its headings may break, and only between words. No other table's may.
+internal/report/page.css	.sizes th { white-space: normal; }	.sizes th { white-space: normal; word-break: break-all; }	./internal/report/	chrome	-run ^TestSmokeSizesTable$
+internal/report/smoke_test.go	most := 4 //	most := 2 //	./internal/report/	chrome	-run ^TestSmokeSizesTable$
+internal/report/smoke_test.go	if (e.matches('.sizes th')) continue;	if (e.matches('th')) continue;	./internal/report/	chrome	-run ^TestSmokeBadPages$/^a-heading-that-may-break$
 # On paper the numbers behind a chart are all there, at 100% and at twice the size, and at 100% no number in them is broken. Then
 # the two checks whose bad pages changed with that.
 internal/report/page.css	figure + details td.num { white-space: normal; overflow-wrap: normal; }	/* gone */	./internal/report/	chrome	-run ^TestSmokeGoodPages$
