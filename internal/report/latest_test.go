@@ -22,6 +22,9 @@ func TestFollow(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := os.WriteFile(at("disk/results/notes.txt"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	for name, to := range map[string]string{
 		"results":              "disk/results",
 		"volume":               "disk",
@@ -36,6 +39,7 @@ func TestFollow(t *testing.T) {
 		"beside, absolute":     at("results") + "/../archive/r0",
 		"lost":                 "results/gone/../r1",
 		"lost, no link":        "results/r9/../r1",
+		"out of a file":        "results/notes.txt/../r1",
 		"circle":               "circle, 2",
 		"circle, 2":            "circle, 3",
 		"circle, 3":            "circle",
@@ -60,6 +64,7 @@ func TestFollow(t *testing.T) {
 		{"three links, one of them up and out", at("volume/archive/mine"), at("volume/results/r1")},
 		{"a link up and out of a link to a folder that is gone", at("lost"), at("lost")},
 		{"a link up and out of a folder that is gone", at("lost, no link"), at("lost, no link")},
+		{"a link up and out of a file", at("out of a file"), at("out of a file")},
 		{"a circle of links", at("circle"), at("circle")},
 		{"a link through itself", at("knot"), at("knot")},
 		{"a folder", at("results/r1"), at("results/r1")},

@@ -24,15 +24,17 @@ func Follow(dir string) string {
 			at = "/"
 		}
 		for _, name := range strings.Split(to, "/") {
-			// For "..", Join takes the last name off. When that is a link, the way up starts where it leads, and
-			// when it is gone, there is no way up.
+			// For "..", Join takes the last name off. Whether there is a way up the system says: there is none
+			// out of a file, or out of a folder that is gone or that we may not enter. When the last name is a
+			// link, the way up starts where it leads.
 			if name == ".." {
-				folder, err := filepath.EvalSymlinks(at)
-				if err != nil {
+				if _, err := os.Stat(at + "/.."); err != nil {
 					return dir
 				}
 				if _, err := os.Readlink(at); err == nil {
-					at = folder
+					if at, err = filepath.EvalSymlinks(at); err != nil {
+						return dir
+					}
 				}
 			}
 			at = filepath.Join(at, name)
