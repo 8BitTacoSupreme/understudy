@@ -44,8 +44,8 @@ of large misses a case); showing the bytes without judging them.
 - A step near the limit can fail where it passed before, when sizes differ. A run made before
   schema 14 keeps its stored verdict; a rerun of it warns.
 - Some healthy clusters lose a pass. In a model that was run on the built code, for steps of
-  20 minutes with one stall, it was 0.01% of the steps at 1 s, 0.09% at 2 s and 0.48% at 5 s,
-  and 10.7% in the worst combination of sizes and rate.
+  20 minutes with one stall, it was 0.01% of the steps at 1 s, 0.09% at 2 s and 0.46% at 5 s,
+  and 10.1% in the worst combination of sizes and rate.
 - Bursts that need more than 1 s lose it at every step. Where a distant cluster makes them
   arrive late, a `thresholds.p99Ms` above 1000 can help. For bursts that the link or the
   producer's buffer can't take in 1 s, no setting does, and the step stays inconclusive.

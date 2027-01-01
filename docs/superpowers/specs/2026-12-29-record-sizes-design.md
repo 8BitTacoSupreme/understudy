@@ -263,27 +263,31 @@ Rule 2's reason has to start with `fell behind schedule`: shadow mode adds the t
 
 ## What it costs a healthy cluster
 
-From a model that shares a link between partitions and calls the real verdict code: 3,844 combinations of size mix, rate, distance and stall, 20.2 million steps. No broker was involved. On 700 steps, record by record, it agreed with the real counters. The averages are over the combinations, not over real clusters. "Loses its pass" means that today's rules pass the step and the new ones don't. **The model was run again on the code as it was built,** and the table has those numbers: 792 combinations, 25.3 million steps. Leaving out the largest missing record, and not the largest sent, raises an average by 0.04 points at most, and a single combination by 2.6 points at most (1.4% to 4.0%), or by 3.4 where stalls take 0.5% of the time.
+From a model that shares a link between partitions and calls the real verdict code: 3,844 combinations of size mix, burst, rate and stall, 20.2 million steps, all with a round trip of 10 ms. No broker was involved. On 700 steps, record by record, it agreed with the real counters. The averages are over the combinations, not over real clusters. "Loses its pass" means that today's rules pass the step and the new ones don't. **The model was run again on the code as it was built,** and the table has those numbers: 792 combinations, 38.3 million steps, with every record of a step simulated. (An earlier run on the built code left out what was sent before the stall. That made "today doesn't pass" too low in every row, and the worst combination for 20 minutes and 1 s read 0.3% in place of 0.6%.) A second program, written apart and without the model's time slices, gives the worst combinations within 1 point. Leaving out the largest missing record, and not the largest sent, raises an average by 0.04 points at most, and a single combination by 2.7 points at most (1.3% to 4.0%), or by 3.3 where stalls take 0.5% of the time.
 
 **With stalls of up to 0.3 s no verdict changed,** apart from bursts that the link can't carry in time (cases 2 and 3 below). With one longer stall in the step, up to 50,000 records a second, mixed sizes:
 
 | Step | One stall of | Today doesn't pass | Loses its pass, average | Worst combination |
 |---|---|---|---|---|
-| 20 min | 1 s | 0.00% | 0.01% | 0.3% |
-| 20 min | 2 s | 0.00% | 0.09% | 2.8% |
-| 20 min | 5 s | 0.00% | 0.48% | 10.7% |
-| 2 min | 1 s | 1.59% | 0.08% | 3.1% |
-| 2 min | 2 s | 32.96% | 0.69% | 12.0% |
-| 2 min | 5 s | 67.14% | 0.60% | 6.2% |
+| 20 min | 1 s | 2.5% | 0.01% | 0.6% |
+| 20 min | 2 s | 2.6% | 0.09% | 3.0% |
+| 20 min | 5 s | 3.5% | 0.46% | 10.1% |
+| 2 min | 1 s | 9.0% | 0.10% | 2.2% |
+| 2 min | 2 s | 36.3% | 0.67% | about 12% |
+| 2 min | 5 s | 68.8% | 0.58% | 6.1% |
+
+Today's rules don't pass 2.4% of these 20-minute steps and 3.4% of the 2-minute ones even without a stall. Most of them are one mix: log-normal sizes in bursts of 100 at 5,000 records a second, where over 1% of the records take longer than `p99Ms` in every step.
+
+**On realistic traffic** the rules took no pass from a step that had no stall put into it. ShadowTraffic made orders, bursts of change events and batches of documents. 1x and 2x ran live in shadow mode, then 1x, 2x and 4x of 20 recorded minutes (956,067 records, 0.44% of them over 40 kB, with 29% of the bytes), on a lab with one broker. All five steps passed, and no byte rule spoke. In a simulation that put one stall at thousands of positions of that recording, the byte rules took the pass of a 20-minute step only with a stall of 5 s at 1x, in 0.4% of the positions, and that of a 2-minute step in 2.0% at most, averaged over the recording's ten stretches of 2 minutes (4x, a stall of 2 s). In the worst of those stretches it was 7.3%. Then the broker was paused for 2 s in two steps of 2 minutes, at two moments picked with the simulation: one where it said that the rules take the pass, and one where it said that they don't. Both steps came out as it said. The first failed by rule 1 alone: 81 records with 3.5% of the bytes came too late, against 75 and 3.1% in the simulation. Two moments picked like that say that the simulation fits, and nothing about how often a pass is lost.
 
 The healthy cases that lose the pass:
 
-1. **A burst of documents that meets a stall of over 1 s** (rule 1, fail). Worst: 100 documents of 100 kB at a time and one 5 s stall in 20 minutes, 10.7%. Documents that come one by one: 0.4% at most in 20 minutes, 3.0% in 2.
-2. **A burst larger than the link or the 32 MiB buffer takes in 1 s** (rule 2, inconclusive), with no stall. 100 documents of 1 MB at one moment: 0.03% of steps at 500 records a second, 4.9% at 5,000, 90% at 50,000.
-3. **A distant cluster** (rule 1, fail), with no stall. A partition gets at most 5 batches in a round trip. At 50 ms, bursts of 100 documents of 100 kB failed 57 of 60 steps; at 20 ms, bursts of 200 failed none. Two things bring it nearer, and the model has neither:
+1. **A burst of documents that meets a stall of over 1 s** (rule 1, fail). Worst: 100 documents of 100 kB at a time and one 5 s stall in 20 minutes, 10.1%. Documents that come one by one: 0.4% at most in 20 minutes, 2.8% in 2.
+2. **A burst larger than the link or the 32 MiB buffer takes in 1 s** (rule 2, inconclusive), with no stall. 100 documents of 1 MB at one moment: 0.08% of steps at 500 records a second, 5.3% at 5,000, 89% at 50,000.
+3. **A distant cluster** (rule 1, fail), with no stall. A partition gets at most 5 batches in a round trip. At 50 ms, bursts of 100 documents of 100 kB failed 1,828 of 2,000 steps; at 20 ms, bursts of 200 failed 3 of 2,000. Two things bring it nearer, and the model has neither:
    - **Without idempotence** (`idempotent: false`, which `acks: 1` and `acks: 0` need) franz-go keeps one request open to a broker, and not 5. So the limit starts about 5 times nearer. In a simulation of 12 ms with 100 documents of 100 kB, the last was acknowledged after 1,254 ms in place of 286, and 18.2% of the bytes were late in place of none.
    - **Understudy's observer reads at most 1 MiB from a partition in one round trip,** franz-go's default. So where 5 batches hold more than that (a `batchBytes` over about 200 kB), documents that were acknowledged in time can be read too late, and rule 1 fails the cluster for it. In a simulation of 50 ms with 30 documents of 1 MB, all were acknowledged within 452 ms, and 38.7% of the bytes counted as late.
-4. **A 2-minute step whose buffer is full when it ends** (rule 3, fail): at most 3.1%, where today's rules already don't pass 95%. A few more where today's pass over 80%: 3 of 213 steps in one combination.
+4. **A 2-minute step whose buffer is full when it ends** (rule 3, fail): about 2.5% at most, where today's rules already don't pass 95%. A few more where today's pass over 80%: 23 of 10,000 steps in one combination.
 
 Two more can fail without the cluster's fault, when sizes differ and the window ends at the wrong moment. Today's rules don't pass such steps either, but mostly call the first inconclusive. The model doesn't have them. They were measured with the real `Producer` and a socket that acknowledges, or worked out from that:
 
@@ -294,16 +298,16 @@ Two more can fail without the cluster's fault, when sizes differ and the window 
 
 Cases 2 and 3 aren't chance: whoever has such bursts loses the pass at every step. **Call:** accepted. Those documents do take over 1 s, and the report says so.
 
-**A `p99Ms` above 1,000 raises the limit on arriving (rule 1), for every record, and not the one on sending (rule 2), which stays at 1 s.** So it helps where a stall or the distance makes documents arrive late, not always in full, and never in case 2: **for a burst that the link or the buffer can't take in 1 s no setting helps, and the step stays inconclusive.** Share of steps of 20 minutes that lose their pass, 200 steps each:
+**A `p99Ms` above 1,000 raises the limit on arriving (rule 1), for every record, and not the one on sending (rule 2), which stays at 1 s.** So it helps where a stall or the distance makes documents arrive late, not always in full, and never in case 2: **for a burst that the link or the buffer can't take in 1 s no setting helps, and the step stays inconclusive.** Share of steps of 20 minutes that lose their pass, 2,000 steps each:
 
 | Burst, no stall | `p99Ms` 100 | 2,000 | 5,000 |
 |---|---|---|---|
-| Case 2: 100 documents of 1 MB, 50,000 records a second | 88.5% | 88.5% | 88.5% |
-| Case 2: 200 of 1 MB | 100% | 100% | 100% |
-| Case 3: 50 ms away, 100 of 100 kB | 95% | 0% | 0% |
-| Case 3: 20 ms away, 500 of 100 kB | 100% | 27% | 27% |
+| Case 2: 100 documents of 1 MB, 50,000 records a second | 88% | 87% | 88% |
+| Case 2: 200 of 1 MB | 99.6% | 99.8% | 99.6% |
+| Case 3: 50 ms away, 100 of 100 kB | 92% | 0% | 0% |
+| Case 3: 20 ms away, 500 of 100 kB | 100% | 29% | 31% |
 
-A burst that meets a stall, as in case 1, fell from 18.1% to 0.3% at 5,000 (10,000 steps).
+The steps were drawn anew for each column, so columns that differ by 2 points or less differ by chance. A burst that meets a stall, as in case 1, fell from 18.5% to 0.35% at 5,000 (40,000 steps).
 
 **One size:** no verdict and no reason changed, in 4,000,000 random cases for all three rules.
 
@@ -396,8 +400,8 @@ of large misses a case); showing the bytes without judging them.
 - A step near the limit can fail where it passed before, when sizes differ. A run made before
   schema 14 keeps its stored verdict; a rerun of it warns.
 - Some healthy clusters lose a pass. In a model that was run on the built code, for steps of
-  20 minutes with one stall, it was 0.01% of the steps at 1 s, 0.09% at 2 s and 0.48% at 5 s,
-  and 10.7% in the worst combination of sizes and rate.
+  20 minutes with one stall, it was 0.01% of the steps at 1 s, 0.09% at 2 s and 0.46% at 5 s,
+  and 10.1% in the worst combination of sizes and rate.
 - Bursts that need more than 1 s lose it at every step. Where a distant cluster makes them
   arrive late, a `thresholds.p99Ms` above 1000 can help. For bursts that the link or the
   producer's buffer can't take in 1 s, no setting does, and the step stays inconclusive.
@@ -473,11 +477,11 @@ A comes before B, because a window with documents can't be replayed as long as o
 
 ## Not proven yet
 
-- Nothing here ran against a cluster that failed large records by itself.
+- Nothing here ran against a cluster that failed large records by itself, apart from a lab broker that was paused for 2 s.
 - The model has no source that is late and no work of Understudy's own, only batches of a client with idempotence, and no limit on what the observer reads in a round trip. The figures for these come from simulations of single cases.
-- No run had a distant cluster, or a `p99Ms` above 4,200.
+- No run had a distant cluster, or large records with a `p99Ms` above 4,200.
 - `init` has run its warning on one planted shape, a nightly job (D6). The table of shapes there was worked out from planted batches.
-- Not run live with the rules: shadow, catch-up, broker-loss, rates above 1x.
+- Not run live with the rules: catch-up and broker-loss with mixed sizes. With large records, shadow mode and rates above 1x ran once, on made-up traffic and a lab with one broker.
 
 ## Follow-ups (not in these slices)
 
