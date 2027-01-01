@@ -124,7 +124,7 @@ For the highest rate that passed; left out when none did.
 | Produce errors | `0` | `none` | |
 | Consumer lag growth a minute, and lag at the end | `+1 (17000)` | `0, or a lag that one commit interval explains (17780)` | |
 
-The bar is the share of the limit used, full at the limit. The last row is there when the group is on. Below the table:
+The bar is the share of the limit used, full at the limit. The last row is there when the group is on. A run whose bytes were counted has one more, after the records, and a line on it below the table: see D4 and D7 of the [record sizes' design](2026-12-29-record-sizes-design.md). Below the table:
 
 - `The step also passed the checks on Understudy itself: 99% of the records sent on time, with a p99 delay of at most 1000 ms, and 99% of the acknowledged records read back.` With node metrics: `No host lost more than 5% of its CPU time to other machines.` With the group: `Its consumer group didn't rebalance.` The test that pins the fixed limits pins these too.
 - When more were acknowledged than due: `A few records were acknowledged in this time that were due just before it.` (`keepup.go:86`: due counts by schedule, acknowledged by when it happened.)
@@ -145,6 +145,8 @@ One Go function draws both, as SVG in the template.
 | Dashed line | p99 limit; none in observe mode | p99 limit |
 | Bands | each step by its rate, its warmup shaded; catch-up's `steady`, `consumer stopped` and `clearing`, each named in the drawing if its name fits, and when one of the three doesn't fit, one name over all of them, `catch-up` (the folded table keeps the three; a catch-up that ended early ends its last band at `Ended`, so none of its time looks like a step's); `broker loss`; after a stop, `stopped, not judged`. Thin gray bars on top: planned pauses and bursts | `steady 1x`, `broker 12 out` until the last full ISR, then `broker 12 back` |
 
+Between panels 1 and 2 of chart A stands one of bytes per second: see D4 of the [record sizes' design](2026-12-29-record-sizes-design.md).
+
 **Rules for both**
 
 - **Two data colours.** Blue is the series that is judged or that the chart is about; gray is context. `due` is a wide gray line under the blue one. Any number of brokers fits, because only the one that left is blue. No chart has two y axes.
@@ -161,7 +163,7 @@ One Go function draws both, as SVG in the template.
 
 - `html/template` escapes every value. Only two conversions to a safe type exist: the embedded style sheet, and the policy attribute with its hash. SVG goes through the template too, never as a ready string.
 - Values come from `run.json`, not from Markdown cells, which already carry `\|`.
-- Control and direction characters are written out, such as `\u202e`, in one pass over the finished page, so that no field can be forgotten. A NUL shows as the replacement sign, because `html/template` changes it first. Each run of right-to-left letters in HTML text is put in `<bdi>`, so it can't move the numbers beside it. The SVG and its `aria-label` hold no text from the data, and the tab's title can't hold an element. Free text wraps anywhere and nothing is cut. **Numbers, units and column headings never break;** a table that is too wide scrolls in its box.
+- Control and direction characters are written out, such as `\u202e`, in one pass over the finished page, so that no field can be forgotten. A NUL shows as the replacement sign, because `html/template` changes it first. Each run of right-to-left letters in HTML text is put in `<bdi>`, so it can't move the numbers beside it. The SVG and its `aria-label` hold no text from the data, and the tab's title can't hold an element. Free text wraps anywhere and nothing is cut. **Numbers, units and column headings never break;** a table that is too wide scrolls in its box. On a screen the headings of Record sizes are the one exception: see D4 of the [record sizes' design](2026-12-29-record-sizes-design.md). For paper see D11.
 - Policy, right after the charset: `default-src 'none'; style-src 'sha256-…'; base-uri 'none'; form-action 'none'`. No `style="…"` attribute (the policy ignores them), no link that leaves the page.
 - The page and its template are also well-formed XML: every tag closed, every attribute quoted. That lets Go's own parser check them (Tests).
 

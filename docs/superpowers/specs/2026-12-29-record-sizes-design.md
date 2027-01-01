@@ -150,6 +150,8 @@ Rule 1 needs a measured end-to-end latency. Without one the step is inconclusive
 
 - A panel in the chart of the run over time, after "Records per second": `Bytes sent per second` (`replay` `send_bytes`), or in observe mode `Bytes read per second, compressed` (`observer` `wire_bytes`). One blue line, treated as the record rates are: the same seconds left out, the same zeros. Without a point it says `Nothing was measured here.` What was sent counts when the producer takes it, so while a broker is away the line goes on: outside observe mode the text under the chart says so (D7).
 - A row in the table of limits: `Bytes later than 1 s or never` · `0.42%` · `at most 1%`, with its bar. It is the table's number. A step can pass with more than 1% there when an even larger share of its records is late; then the limit reads `at most 1%, or the records' share (1.23%)`, without a bar.
+- The headings of Record sizes may take more than one line, and break between words only. No other table's do. On one line each they push the last two columns out of sight on a computer.
+- On paper, a range in the numbers behind the chart breaks between its words: with the column of bytes that table can be wider than the sheet, and a number that is cut off passes for another.
 
 No CSV gets a column. `timeseries.csv` has `send_bytes` already.
 
@@ -248,7 +250,7 @@ Rule 2's reason has to start with `fell behind schedule`: shadow mode adds the t
 
 | Run | What it does |
 |---|---|
-| **One record size** | Same verdict, same reasons, same numbers. New: the table, the notes, the chart's panel. The two exceptions are under Anti-goals; the last two of the Known limits say more about the second |
+| **One record size** | Same verdict, same reasons, same numbers. New: the table, the notes, the row in the limits, the chart's panel. The two exceptions are under Anti-goals; the last two of the Known limits say more about the second |
 | **Mirror, shadow** | The same rules. In shadow the counts are of copies |
 | **`source.conditions`** | The same rules. A flush or a burst of over 32 MiB goes out late, and can now make a step inconclusive or fail it. Its reasons name the pause, as today |
 | **Observe** | No producer, so nothing is counted, judged or tabled. Slice C adds the bytes panel |
@@ -435,7 +437,7 @@ Each unit test is seen failing first, then its mutant is KILLED. Live tests use 
 | B | Rule 3: 13.000 s passes and 13.001 s doesn't; beside late records it fails the step, beside a broker's failure it is silent; a wait counts for no more than it lasted; one wait of 300 s, and waits of 11 s and of 0.9 s all along; a wait only after the end isn't counted, and neither are waits that were made up for, also with a source 20 s or 30 s late; **a source 30 s late, through the real `Produce`: 40,000 calls count as no wait;** one record more than the buffer holds, by its bytes, its headers and its number, does; twelve senders that reach the last room at once: every wait counts; **a large record stuck since the warmup,** when the window has small ones only | late records taken for a failure; the time since a record was due, or a fixed one, for its wait; the sizes taken from the window; the longest single wait used; the time with nothing to take not taken off; every call counted; each of the buffer's two limits doubled |
 | B | The table: one and two "Later than" columns, a limit of 1.5 s, one size, nothing sent, `one_size`; the same cells in both files; an older folder without it, `report.md` unchanged | the plain share printed |
 | B | The rerun's warning: schema 13, and schema 14 without `volume`; none for one with it; its place after the note on partition counts | the condition inverted; the warning before that note |
-| C | The panel in mirror, shadow and observe, with no point, and in an older folder; the row at 0.42%, and at 1.10% with 1.23% of the records; `make html-smoke` | the wrong series; the bar kept |
+| C | The panel in mirror, shadow and observe, with no point, and in an older folder; the row at 0.42%, and at 1.10% with 1.23% of the records; `make html-smoke`, also with a run over midnight and megabytes a second | the wrong series; the bar kept; a range that keeps to one line on paper |
 | D | The planted shapes of D6 as fake answers: ratio, text, 1.40 fires and 1.39 doesn't; each case without a warning; a typed start gets no new line; the reads are counted and are those of today | the plain mean over partitions; the 61 bytes of a batch header left out |
 
 `internal/seedtest` (slice B, about 75 lines, imported by tests only) writes windows with a known total of bytes: `Same`, and `Mixed` with a few large records among small ones. Values are random, so that compression can't change them. `Mixed` is used at 0.5% large records, where the rules on records can't see them, and at 1.5%, where they do.
