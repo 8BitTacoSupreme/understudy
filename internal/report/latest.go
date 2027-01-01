@@ -5,22 +5,40 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
-// Follow is where dir points when dir itself is a link, as results/latest is, and dir when it isn't. A run
-// that ends moves that link, so a command that comes back to a folder follows it once, before it reads.
+// Follow is the folder that dir leads to when dir itself is a link, as results/latest is, or a user's own link
+// to that, and dir as it was typed when it isn't a link. A run that ends moves results/latest, so a command
+// that comes back to a folder follows its links once, before it reads. Only links that have to be followed
+// are: filepath.EvalSymlinks would also write out the folders above, and name nothing when the last is gone.
 func Follow(dir string) string {
-	link := filepath.Clean(dir)
-	to, err := os.Readlink(link)
-	switch {
-	case err != nil: // not a link, or not there
-		return dir
-	case filepath.IsAbs(to):
-		return to
-	case filepath.IsLocal(to):
-		return filepath.Join(filepath.Dir(link), to)
+	at := dir
+	for range 50 { // Linux follows 40 links and macOS 32, so what is left after these can't be read either
+		link := filepath.Clean(at)
+		to, err := os.Readlink(link)
+		if err != nil { // not a link, or not there
+			return at
+		}
+		if at = filepath.Dir(link); filepath.IsAbs(to) {
+			at = "/"
+		}
+		for _, name := range strings.Split(to, "/") {
+			// For "..", Join takes the last name off. When that is a link, the way up starts where it leads, and
+			// when it is gone, there is no way up.
+			if name == ".." {
+				folder, err := filepath.EvalSymlinks(at)
+				if err != nil {
+					return dir
+				}
+				if _, err := os.Readlink(at); err == nil {
+					at = folder
+				}
+			}
+			at = filepath.Join(at, name)
+		}
 	}
-	return dir // up through "..": when the link's folder is a link too, the joined path leads elsewhere
+	return dir // a circle
 }
 
 // Latest points outputDir/latest at outputDir/runID. The link is relative, so it stays right when the

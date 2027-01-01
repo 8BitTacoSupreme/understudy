@@ -327,11 +327,20 @@ cmd/understudy/main.go	if werr != nil && !errors.As(werr, &pageErr) {	if errors.
 # results/latest can move while a command works on the folder behind it.
 internal/report/rebuild.go	dir = Follow(dir)	// dir = Follow(dir)	./internal/report/	unit	-run ^TestRebuildThroughAMovingLink$
 internal/rerun/rerun.go	dir = report.Follow(dir)	// dir = report.Follow(dir)	./internal/rerun/	unit	-run ^TestPrepareThroughAMovingLink$
-internal/report/latest.go	link := filepath.Clean(dir)	link := dir	./internal/report/	unit	-run ^TestFollow$
-internal/report/latest.go	case err != nil: // not a link, or not there\n\t\treturn dir	case err != nil: // not a link, or not there\n\t\treturn link	./internal/report/	unit	-run ^TestFollow$
-internal/report/latest.go	case filepath.IsAbs(to):	case false:	./internal/report/	unit	-run ^TestFollow$
-internal/report/latest.go	case filepath.IsLocal(to):	case true:	./internal/report/	unit	-run ^TestFollow$
-internal/report/latest.go	return filepath.Join(filepath.Dir(link), to)	return to	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	for range 50 {	for range 1 {	./internal/report/	unit	-run ^TestRebuildThroughAMovingLink$
+internal/report/latest.go	for range 50 {	for range 40 {	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	link := filepath.Clean(at)	link := at	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	// not a link, or not there\n\t\t\treturn at	// not a link, or not there\n\t\t\treturn link	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	// not a link, or not there\n\t\t\treturn at	// not a link, or not there\n\t\t\treturn dir	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	filepath.IsAbs(to) {	false {	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	if name == ".." {	if false {	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	if name == ".." {	if true {	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	if _, err := os.Readlink(at); err == nil {	if true {	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	if _, err := os.Readlink(at); err == nil {\n\t\t\t\t\tat = folder	if to, err := os.Readlink(at); err == nil {\n\t\t\t\t\t_, at = folder, to	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	err != nil {\n\t\t\t\t\treturn dir	err != nil {\n\t\t\t\t\tbreak	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	if err != nil {\n\t\t\t\t\treturn dir	if _, e := os.Readlink(at); err != nil && e == nil {\n\t\t\t\t\treturn dir	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	return dir // a circle	return at	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	return dir // a circle	return at	./internal/report/	unit	-run ^TestLoadThroughABadLink$
 # The page is whole or not there, with the mode of the files beside it.
 internal/report/report.go	return replaceFile(p, b, 0o644)	return os.WriteFile(p, b, 0o644)	./internal/report/	unit	-run ^TestWriteWhenThePageFails$
 internal/report/report.go	os.Remove(next)	_ = next	./internal/report/	unit	-run ^TestWriteWhenThePageFails$

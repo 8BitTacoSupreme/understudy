@@ -189,7 +189,7 @@ Between panels 1 and 2 of chart A stands one of bytes per second: see D4 of the 
 - If something called `latest` is there and isn't a link, it is left alone. This needs its own check: in a trial, the move replaced a user's file without an error.
 - A failure is one line on stderr and never changes the exit code: some network drives have no links.
 - `report` doesn't touch it.
-- **`report results/latest` and `rerun results/latest` follow the link once, before they read `run.json`.** A run that ends in the meantime moves the link, and its folder stays as it is: every file goes to, or comes from, the folder that was read first.
+- **`report results/latest` and `rerun results/latest` follow the link once, before they read `run.json`.** A run that ends in the meantime moves the link, and its folder stays as it is: every file goes to, or comes from, the folder that was read first. The same holds for a user's own link to `results/latest`, from any folder and over any number of links. The first line names the folder as it was typed, an error the folder that the links lead to.
 - **Call.** Cost: `results/*/run.json` in somebody's script now finds the newest run twice.
 
 ### D11. The look, and paper
@@ -295,7 +295,7 @@ Each unit test is seen failing first, then its mutant is KILLED (`testdata/mutat
 | A panic and a template error in the page: on a run the other seven files are there and the error names `report.html`; the verdicts are printed, `latest` is moved and a stopped run still exits 3; `report` writes nothing | the recover dropped; the page rendered first |
 | The page takes the place of the old one, whose own bytes don't change (a hard link still has them); nothing stays beside it when that fails; its mode is that of the files beside it, and an old page keeps its own | written in place; the file beside it not removed; another mode |
 | `latest`: new, moved, a folder or a file in its place, a folder that can't be written | the check for a non-link dropped; the exit code changed |
-| `latest` moves while `report` renders, and while `rerun` reads its config: no file of the newer folder changes, and the ID and the hash are of one run | the link read again each time |
+| `latest` moves while `report` renders, also behind a user's own link to it, and while `rerun` reads its config: no file of the newer folder changes, and the ID and the hash are of one run | the link read again each time; only the first link followed |
 
 - **New fixture:** a mirror run with all four tests, three brokers, a failed and an added step, a pause, and a time series from a fixed formula. Today's fixtures have next to no series.
 - `config.tsv:73` goes with the refusal it tests. `report-rebuild.tsv:39-40` are checked and repointed. The `formats` exception in `schema_test.go:167` goes, because `Load` now fills the default.

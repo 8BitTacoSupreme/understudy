@@ -1,6 +1,7 @@
 package report
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,7 +12,10 @@ import (
 )
 
 func TestFollow(t *testing.T) {
-	out := t.TempDir()
+	out, err := filepath.EvalSymlinks(t.TempDir()) // on a Mac, a temporary folder is behind a link
+	if err != nil {
+		t.Fatal(err)
+	}
 	at := func(name string) string { return filepath.Join(out, name) }
 	for _, dir := range []string{"disk/results/r1", "disk/archive/r0"} {
 		if err := os.MkdirAll(at(dir), 0o755); err != nil {
@@ -20,11 +24,22 @@ func TestFollow(t *testing.T) {
 	}
 	for name, to := range map[string]string{
 		"results":              "disk/results",
+		"volume":               "disk",
 		"disk/results/latest":  "r1",
-		"disk/results/again":   "latest",
+		"disk/results/again":   "latest/",
 		"disk/results/kept":    at("disk/archive/r0"),
 		"disk/results/sibling": "../archive/r0",
 		"disk/results/gone":    "r9",
+		"mine":                 at("results/latest") + "/",
+		"disk/archive/mine":    "../results/again",
+		"beside":               "results/../archive/r0",
+		"beside, absolute":     at("results") + "/../archive/r0",
+		"lost":                 "results/gone/../r1",
+		"lost, no link":        "results/r9/../r1",
+		"circle":               "circle, 2",
+		"circle, 2":            "circle, 3",
+		"circle, 3":            "circle",
+		"knot":                 "knot/../disk",
 	} {
 		if err := os.Symlink(to, at(name)); err != nil {
 			t.Fatal(err)
@@ -34,10 +49,19 @@ func TestFollow(t *testing.T) {
 		{"a link", at("results/latest"), at("results/r1")},
 		{"a link, with a slash", at("results/latest") + "/", at("results/r1")},
 		{"a link to an absolute path", at("results/kept"), at("disk/archive/r0")},
-		{"a link to a link, which is followed once", at("results/again"), at("results/latest")},
+		{"a link to a link", at("results/again"), at("results/r1")},
+		{"a link to an absolute path, with a slash, that is a link", at("mine"), at("results/r1")},
 		{"a link to a folder that is gone", at("results/gone"), at("results/r9")},
 		// Beside the link results/, "../archive" is nothing. Beside the folder that it points at, it is one.
-		{"a link up and out of a folder that is a link too", at("results/sibling"), at("results/sibling")},
+		{"a link up and out of a folder that is a link too", at("results/sibling"), at("disk/archive/r0")},
+		{"the same further on in a link", at("beside"), at("disk/archive/r0")},
+		{"the same in an absolute path", at("beside, absolute"), at("disk/archive/r0")},
+		{"a link up and out of a folder that isn't a link", at("volume/results/sibling"), at("volume/archive/r0")},
+		{"three links, one of them up and out", at("volume/archive/mine"), at("volume/results/r1")},
+		{"a link up and out of a link to a folder that is gone", at("lost"), at("lost")},
+		{"a link up and out of a folder that is gone", at("lost, no link"), at("lost, no link")},
+		{"a circle of links", at("circle"), at("circle")},
+		{"a link through itself", at("knot"), at("knot")},
 		{"a folder", at("results/r1"), at("results/r1")},
 		{"a folder, with a slash", at("results/r1") + "/", at("results/r1") + "/"},
 		{"nothing there", at("results/r8"), at("results/r8")},
@@ -47,12 +71,75 @@ func TestFollow(t *testing.T) {
 			t.Errorf("%s: Follow(%q) = %q, want %q", c.name, c.dir, got, c.want)
 		}
 	}
+
+	// From the folder that the command runs in, a path stays relative.
+	t.Chdir(at("disk/archive"))
+	for dir, want := range map[string]string{"mine": "../results/r1", "./mine/": "../results/r1", "r0": "r0", "./r0": "./r0", ".": "."} {
+		if got := Follow(dir); got != want {
+			t.Errorf("Follow(%q) = %q, want %q", dir, got, want)
+		}
+	}
+
+	// Linux reads through 40 links in a row, so none of them may be left.
+	to := "r0"
+	for i := range 40 {
+		name := fmt.Sprintf("chain%d", i+1)
+		if err := os.Symlink(to, name); err != nil {
+			t.Fatal(err)
+		}
+		to = name
+	}
+	if got := Follow("chain40"); got != "r0" {
+		t.Errorf("Follow of 40 links in a row = %q, want r0", got)
+	}
+}
+
+// What is wrong with a link is said in words, with a path that leads to it.
+func TestLoadThroughABadLink(t *testing.T) {
+	out := t.TempDir()
+	for name, to := range map[string]string{"latest": "r9", "mine": "latest", "circle": "circle, 2", "circle, 2": "circle, 3", "circle, 3": "circle"} {
+		if err := os.Symlink(to, filepath.Join(out, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, want := range map[string]string{
+		"latest": "r9: no such folder",
+		"mine":   "r9: no such folder",
+		"circle": "circle: too many levels of symbolic links",
+	} {
+		if _, _, err := Rebuild(filepath.Join(out, name)); err == nil || err.Error() != filepath.Join(out, want) {
+			t.Errorf("Rebuild(%s) = %v, want %s", name, err, filepath.Join(out, want))
+		}
+	}
 }
 
 // A run that ends while results/latest is rebuilt moves the link. The files go to the folder that run.json
-// was read from.
+// was read from, also when a link of the user's own leads to results/latest.
 func TestRebuildThroughAMovingLink(t *testing.T) {
-	out := t.TempDir()
+	for name, to := range map[string]string{"latest": "", "a link to it": "latest", "one from another folder": "../results/latest"} {
+		t.Run(name, func(t *testing.T) {
+			out := filepath.Join(t.TempDir(), "results")
+			dir := filepath.Join(out, "latest")
+			if to != "" {
+				dir = filepath.Join(filepath.Dir(out), "mine", "link")
+				if filepath.IsLocal(to) {
+					dir = filepath.Join(out, "link")
+				}
+				if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(to, dir); err != nil {
+					t.Fatal(err)
+				}
+			}
+			rebuildWhileLatestMoves(t, out, dir)
+		})
+	}
+}
+
+// rebuildWhileLatestMoves rebuilds dir, which leads to out/latest, while that link moves to a newer run.
+func rebuildWhileLatestMoves(t *testing.T, out, dir string) {
+	t.Helper()
 	older, newer := filepath.Join(out, "older"), filepath.Join(out, "newer")
 	for _, dir := range []string{older, newer} {
 		r := fixture(t, "mirror, every test")
@@ -77,7 +164,7 @@ func TestRebuildThroughAMovingLink(t *testing.T) {
 		return page(r, files)
 	}
 
-	r, states, err := Rebuild(filepath.Join(out, "latest"))
+	r, states, err := Rebuild(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
