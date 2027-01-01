@@ -33,9 +33,10 @@ Success: a step passes only if 99% of its bytes arrived in time too, a record th
 
 ## Anti-goals (failure even if it technically works)
 
-- **A verdict that changes for a run with one record size.** Two exceptions:
+- **A verdict that changes for a run with one record size.** Three exceptions:
   - When every record is too large to send, the false "fail" becomes "inconclusive".
   - When all records are of a size 1 to 3 bytes over what fits (or, with a `batchBytes` over 33,554,432, up to 78 bytes over that), they were judged and are inconclusive now: see Known limits.
+  - With a `batchBytes` over 131,072 a replay's observer reads more at a time (D10), so the latency it measures changes, and the verdict can change with it. In a simulation of 10 ms and 1 Gbit/s, with records of 1 kB and 5,000 of them at once every 5 s, the p99 went from 123 to 86 ms.
 - **One large record fails a step.**
 - **Understudy's own limit reads as the cluster's failure.**
 - **A step passes with more than 1% of its bytes late, and the report doesn't show it.**
@@ -250,7 +251,7 @@ Rule 2's reason has to start with `fell behind schedule`: shadow mode adds the t
 
 | Run | What it does |
 |---|---|
-| **One record size** | Same verdict, same reasons, same numbers. New: the table, the notes, the row in the limits, the chart's panel. The two exceptions are under Anti-goals; the last two of the Known limits say more about the second |
+| **One record size** | Same verdict, same reasons, same numbers. New: the table, the notes, the row in the limits, the chart's panel. The three exceptions are under Anti-goals; the last two of the Known limits say more about the second |
 | **Mirror, shadow** | The same rules. In shadow the counts are of copies |
 | **`source.conditions`** | The same rules. A flush or a burst of over 32 MiB goes out late, and can now make a step inconclusive or fail it. Its reasons name the pause, as today |
 | **Observe** | No producer, so nothing is counted, judged or tabled. Slice C adds the bytes panel |
@@ -258,11 +259,15 @@ Rule 2's reason has to start with `fell behind schedule`: shadow mode adds the t
 | **Broker-loss after keep-up** | Its verdict doesn't change, and it still needs a step at 1x or above that passed. A record too large during the event is no longer a failed send, which reads as "fail" today: the note counts it |
 | **Broker-loss without keep-up** | The baseline minute is judged by all the rules. Anything but a pass ends in `not run` with the reason, as today. `run.json` has no step, so there is no table |
 | **No-loss** | Its verdict doesn't change. The bracket names what was too large |
-| **An older folder,** schema 12 or 13, with `report` | Keeps its stored verdict. `report.md` and the CSVs stay the same byte for byte, without a table. `report.html` stays the same too until slice C; then it gains the panel and says `updated` |
+| **An older folder,** schema 12 or 13, with `report` | Keeps its stored verdict. `report.md` and the CSVs stay the same byte for byte, without a table, but for the `report.md` of a run with an empty keep-up verdict or one that sent nothing (the anti-goals of the HTML report's design). `report.html` stays the same too until slice C; then it gains the panel and says `updated` |
 | **`rerun`** | Takes schema 13 and 14. No setting is new, so no test hash changes. It is judged by this build's rules. The warning in D7 comes when the original is schema 13, or has keep-up steps without `volume`. A rerun repeats the original's `batchBytes`: whoever has to raise it needs a new run |
 | **An older build** | Refuses a schema 14 folder and names the version, as today |
 
 **Failure paths.** The rules read counters that are in memory. There is no new request, file or timeout in a run, and a step that ends in a replay error is inconclusive as today, whatever the counts say. In `init` the only new request is DescribeLogDirs, and its failure is silence (D6).
+
+### D10. What a replay's observer reads at a time (a pull request of its own)
+
+At most `min(max(1 MiB, 8 x batchBytes), 50 MiB)` from a partition in one fetch; before, 1 MiB, franz-go's default. The producer has up to 5 batches of a partition open, and a fetch also takes the time of its transfer: in simulations at 1 Gbit/s 5 x fell behind in cases where 8 x didn't. 8 default batches are 1 MiB, so with the default `batchBytes` or a smaller one nothing changes. 50 MiB is franz-go's limit for a whole fetch. `run.json` has the value under `observer`, as `fetch.max.partition.bytes`, and `tunings.csv` a row. Observe mode keeps 1 MiB: an outside producer's batches aren't known. **Call.** Cost: with a raised `batchBytes`, small records wait longer behind a burst, and franz-go holds more in memory, up to a fetch of 50 MiB for each broker and what it decompresses to (both under Known limits).
 
 ## What it costs a healthy cluster
 
@@ -287,9 +292,10 @@ The healthy cases that lose the pass:
 
 1. **A burst of documents that meets a stall of over 1 s** (rule 1, fail). Worst: 100 documents of 100 kB at a time and one 5 s stall in 20 minutes, 10.1%. Documents that come one by one: 0.4% at most in 20 minutes, 2.8% in 2.
 2. **A burst larger than the link or the 32 MiB buffer takes in 1 s** (rule 2, inconclusive), with no stall. 100 documents of 1 MB at one moment: 0.08% of steps at 500 records a second, 5.3% at 5,000, 89% at 50,000.
-3. **A distant cluster** (rule 1, fail), with no stall. A partition gets at most 5 batches in a round trip. At 50 ms, bursts of 100 documents of 100 kB failed 1,828 of 2,000 steps; at 20 ms, bursts of 200 failed 3 of 2,000. Two things bring it nearer, and the model has neither:
+3. **A distant cluster** (rule 1, fail), with no stall. A partition gets at most 5 batches in a round trip. At 50 ms, bursts of 100 documents of 100 kB failed 1,828 of 2,000 steps; at 20 ms, bursts of 200 failed 3 of 2,000. One thing brings it nearer, and the model doesn't have it:
    - **Without idempotence** (`idempotent: false`, which `acks: 1` and `acks: 0` need) franz-go keeps one request open to a broker, and not 5. So the limit starts about 5 times nearer. In a simulation of 12 ms with 100 documents of 100 kB, the last was acknowledged after 1,254 ms in place of 286, and 18.2% of the bytes were late in place of none.
-   - **Understudy's observer reads at most 1 MiB from a partition in one round trip,** franz-go's default. So where 5 batches hold more than that (a `batchBytes` over about 200 kB), documents that were acknowledged in time can be read too late, and rule 1 fails the cluster for it. In a simulation of 50 ms with 30 documents of 1 MB, all were acknowledged within 452 ms, and 38.7% of the bytes counted as late.
+
+   Understudy's own reading did that too, before D10: where 5 batches hold more than 1 MiB (a `batchBytes` over about 200 kB), documents that were acknowledged in time were read too late. In a simulation of 50 ms with 30 documents of 1 MB, all were acknowledged within 452 ms, and 38.7% of the bytes counted as late. With D10 none did in simulations of 50 and 100 ms, without a limit on the line and at 1 Gbit/s. With TCP's slow start simulated too, that held at 50 ms; at 100 ms 33 to 60% were still late, in place of 77 to 80%. At 100 Mbit/s the line alone makes about two thirds of them late.
 4. **A 2-minute step whose buffer is full when it ends** (rule 3, fail): about 2.5% at most, where today's rules already don't pass 95%. A few more where today's pass over 80%: 23 of 10,000 steps in one combination.
 
 Two more can fail without the cluster's fault, when sizes differ and the window ends at the wrong moment. Today's rules don't pass such steps either, but mostly call the first inconclusive. The model doesn't have them. They were measured with the real `Producer` and a socket that acknowledges, or worked out from that:
@@ -327,7 +333,10 @@ For STATUS.md, with what a user sees:
 - **A cluster that stalls just before the window's end can go unseen by rule 3,** when Understudy itself can only catch up at less than about twice the load: a busy sender, or a reader whose read-ahead has run dry (D3). Today's rules pass those steps too.
 - **Rule 3 names where Understudy was furthest behind,** not whose records weren't acknowledged: all senders share one buffer.
 - **A burst that the link or the 32 MiB buffer can't take in 1 s makes a step inconclusive, and no setting changes that** (case 2 above).
-- **Understudy's own reading can be the limit on a distant cluster:** at most 1 MiB from a partition in one round trip. With a `batchBytes` over about 200 kB, large records that the cluster acknowledged in time can then be read too late, and rule 1 fails the cluster (case 3 above). So a step can fail there that would pass with Understudy near the cluster.
+- **A burst of large records can fail a step on a distant cluster that is healthy.** The line, TCP's windows, and the producer's 5 open requests to a broker (one, with `idempotent: false`) hold it back. The observer's reading no longer should: in a replay it asks for up to 8 x `batchBytes` from a partition at a time, at least 1 MiB and at most 50 MiB. Simulations say so; no run had a distant cluster. Understudy's own consumer group still asks for 1 MiB, so there its lag can grow under a steady load and make a step inconclusive: in a simulation of 50 ms and 40 MB/s on one partition it was 604 records behind after 30 s, and the observer 6. `target.consumers.members: 0` turns the group off.
+- **With a raised `batchBytes`, small records wait longer behind a burst.** All records of a fetch count as read when its last byte is here. In a simulation of 10 ms and 1 Gbit/s, with 30 MB at once every 5 s, the p99 of the small records went from 67 to 137 ms, which is over the default `p99Ms` of 100. And it costs memory: franz-go holds up to one fetch of 50 MiB for each broker, and what it decompresses to. With 1 MiB a partition that took 50 partitions of a broker; with a `batchBytes` of 1,100,000, 6 reach it. In a simulation with 12 partitions a broker and zstd to a fifth, the heap grew by 345 MiB with one broker and by 1,039 with three, in place of 72 and 206, the simulated brokers' own copies included. With the default `batchBytes` nothing changes.
+- **On a line too slow for one fetch in 10.5 s, the observer never gets on, and nothing says why.** franz-go gives such a fetch up and asks for the same again. After a backlog one fetch holds up to 8 x `batchBytes` (at least 1 MiB) of each partition, 50 MiB at most, which needs 40 Mbit/s for each broker that shares the line. In simulations with a `batchBytes` of 1,100,000 it happened at 10 Mbit/s and not at 15 with large records on one partition, at 30 and not at 50 with large records on 12, and at 50 and not at 80 with large records on 36 partitions of three brokers. From then on no step passes, also at a load that the line carries easily, and no-loss is inconclusive. With the limit of before, the observer caught up in each of these.
+- **Observe mode asks for at most 1 MiB from a partition at a time.** On a distant cluster with large batches it can read them late.
 - **When the buffer is full and nothing is ever acknowledged again, the step doesn't end,** so no rule speaks. The sender waits for room until the run is stopped, as it does today.
 - **Large records that arrive between `p99Ms` and 1 s don't fail a step.** The table shows their share.
 - **Whose queue it was isn't known.** Latency counts from Understudy's send, so waiting in its own producer for one of the 5 open requests to a broker (one, without idempotence) reads as the cluster's. This is older than this work. "Behind at the end" has the same limit: a buffer that Understudy itself can't empty, or that a source's backlog filled all at once, reads as a slow cluster.
@@ -355,6 +364,7 @@ For STATUS.md, with what a user sees:
 | STATUS, `init` (`:33`) | D | `Counts are records, not bytes, so the busiest window by bytes can be another: init says so and points to the brokers' bytes-in graph. It warns when the logs' records are at least 1.4 times as large on average as the window's first ones. That misses short bursts, a few large records, a job that ran once in a long log, and with a compacted topic among the chosen ones possibly any difference, because its log has fewer records than offsets. The warning needs READ and DESCRIBE_CONFIGS on the topics and DESCRIBE on the cluster, and isn't given on tiered storage. A log cut by DeleteRecords, as Kafka Streams cuts its repartition topics, can bring a wrong one: its start can lie inside a segment whose whole size counts. …` The sentence on transactional topics stays |
 | `docs/comparison.md`, "pass/fail verdict per step" (`:12`) | B | After the first sentence of Understudy's cell: `It judges bytes as well as records, so a few large records that come late or not at all keep a step from passing too.` |
 | `docs/adr/0005-judge-bytes.md` | B | New, below |
+| README, "Record sizes", a last sentence; STATUS, Known limits | D10 | What raising batchBytes costs; the four limits on distance, small records, slow lines and observe mode |
 
 ```markdown
 # ADR-0005: Keep-up judges bytes as well as records
@@ -482,6 +492,7 @@ A comes before B, because a window with documents can't be replayed as long as o
 
 - Nothing here ran against a cluster that failed large records by itself, apart from a lab broker that was paused for 2 s.
 - The model has no source that is late and no work of Understudy's own, only batches of a client with idempotence, and no limit on what the observer reads in a round trip. The figures for these come from simulations of single cases.
+- D10 was tried in simulations only, with a fake cluster in one process. That a fetch's limit is what holds back a real distant run isn't shown: a broker's socket buffers (100 KiB by default) can do it first. TLS, replication, loss and quotas weren't simulated.
 - No run had a distant cluster, or large records with a `p99Ms` above 4,200.
 - `init` has run its warning on one planted shape, a nightly job (D6). The table of shapes there was worked out from planted batches.
 - Not run live with the rules: catch-up and broker-loss with mixed sizes. With large records, shadow mode ran once and rates above 1x in two runs, all on made-up traffic and a lab with one broker.
@@ -494,4 +505,3 @@ A comes before B, because a window with documents can't be replayed as long as o
 4. Bytes in the warning and the reason about pauses.
 5. A generator workload with mixed sizes for the lab's live traffic.
 6. Judge a step `p99Ms` after its window where that is longer than 4.2 s, so that no second is left out. That needs an upper bound for `p99Ms` first: a run would wait that long after each step.
-7. Let the observer fetch more than 1 MiB from a partition at a time, so that its own reading isn't the limit on a distant cluster. It would change what every run measures, also with one size, so it needs an A/B on a lab.

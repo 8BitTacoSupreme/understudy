@@ -220,7 +220,7 @@ internal/replay/tail.go	serr = sampleLoop(cctx, start	serr = sampleLoop(sctx, st
 internal/replay/tail.go	if perr != nil {\n\t\tcancel() // a fetch error ends the call: the senders and the sampler stop\n\t}	cancel() // a fetch error ends the call: the senders and the sampler stop	./internal/replay/	integration	-run ^TestLiveTailLastTickOutlivesTheStep$
 internal/replay/tail.go	rctx, rcancel := context.WithDeadline(call, at.Add(every))	rctx, rcancel := context.WithCancel(call)	./internal/replay/	integration	-run ^TestLiveTailHungSourceEndsTheCall$
 # Task 9: live known answers at the engine level: K1 (the live rate), K3 (falling behind), K3b (a pause overflow), K7 (an idle topic), RS-T6b (stragglers alone), and the shadow lines no unit test reaches.
-internal/run/engine.go	if cfg.Source.Mode != "observe" {	if cfg.Source.Mode == "mirror" {	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
+internal/run/engine.go	if cfg.Source.Mode != "observe" {\n\t\te.mirror(ctx)	if cfg.Source.Mode == "mirror" {\n\t\te.mirror(ctx)	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
 internal/run/session.go	s.j.OrderPerCopy()	// s.j.OrderPerCopy()	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
 internal/run/replaymode.go	st.Tail = stepTail(s.tail, &st, serr)	// st.Tail = stepTail(s.tail, &st, serr)	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$
 internal/run/replaymode.go	r.KeepUp.Verdict = liveRate(r.KeepUp.Verdict)	// r.KeepUp.Verdict = liveRate(r.KeepUp.Verdict)	./internal/run/	integration	-run ^TestLiveShadowKeepsTheLiveRate$

@@ -30,7 +30,7 @@ Success: after a run, `open results/latest/report.html` shows, before any scroll
 - **A line drawn across missing data, or a 0 where nothing was measured.**
 - **Text from a config, a broker or an exporter that becomes markup.**
 - **A fault in the page that costs a run its other files** (D9).
-- **An old folder whose seven existing files change** because of this slice. One exception, made in a commit of its own: a run whose `keep_up.verdict` is empty loses the bare `****` under `## Keep-up` in `report.md`. The empty code block under `## Verdict` of such a run stays.
+- **An old folder whose seven existing files change** because of this slice. Two exceptions, each made in a commit of its own, and both in `report.md` under `## Keep-up`. A run whose `keep_up.verdict` is empty loses the bare `****`; the empty code block under its `## Verdict` stays. And a run with a ladder that sent no record says `Nothing was replayed from <topics> (cluster <name>) into <topics>: the run sent no record.` in place of `Replayed …` or `Tailed …` and the sentences after it (the arrival rate, conditions, the reader's connections, the source on the target cluster). It sent none when no step's `send.sent` and no `sent` of source `replay` in `timeseries` is above 0: the session didn't open, a signal came before the first send, the steps couldn't read the source, or every record was too large to send. Most of those sentences were untrue of such a run. There is one more: a shadow run that ran to its end while its source topics stayed quiet, which preflight only warns of. All of them were true of that one, and its `report.md` loses them too; the arrival rate is still in its preflight table, the connections are in `steps.csv`, and the conditions in `run.json`. Nothing but the text of a step's reasons tells such a run from one whose steps couldn't read the source.
 
 ## Approaches
 
@@ -67,7 +67,7 @@ Smaller choices, tried on one Mac:
 ### D2. `report`, `rerun` and old folders
 
 - **`understudy report <dir>` writes all seven derived files, whatever the run's `formats` were.** **Call:** `formats` says what a run writes; `report` is a request for the report. So `[json]` keeps a CI folder small, and `report` makes the page when somebody wants it. Cost: in a folder made with `[html]` it adds six files.
-- **An old folder of schema 12 or 13 gets a `report.html`: state `written`.** Its other files stay `same`, as far as they are today, but for the `report.md` of a run with an empty keep-up verdict (anti-goals), which says `updated`. Schemas 1 to 11 are still refused and get no page.
+- **An old folder of schema 12 or 13 gets a `report.html`: state `written`.** Its other files stay `same`, as far as they are today, but for the `report.md` of a run with an empty keep-up verdict or one that sent nothing (anti-goals), which says `updated`. Schemas 1 to 11 are still refused and get no page.
 - **Byte for byte** covers the page too, for the build that wrote it, on any machine and in any time zone. So the page holds no "made at" time and no version but the run's own. A later build may draw it differently and then says `updated`.
 - **`rerun`** needs only `run.json`, as today, and takes `output` from the current config file (`rerun.go:153`).
 - **`report.md`'s last line** names the files (`markdown.go:265`). With no recorded list, so for every run before this slice, it stays as it is: seven names. With a list it reads `Files the run wrote: run.json, report.md, report.html.`, from that list.
@@ -189,7 +189,7 @@ Between panels 1 and 2 of chart A stands one of bytes per second: see D4 of the 
 - If something called `latest` is there and isn't a link, it is left alone. This needs its own check: in a trial, the move replaced a user's file without an error.
 - A failure is one line on stderr and never changes the exit code: some network drives have no links.
 - `report` doesn't touch it.
-- **`report results/latest` and `rerun results/latest` follow the link once, before they read `run.json`.** A run that ends in the meantime moves the link, and its folder stays as it is: every file goes to, or comes from, the folder that was read first.
+- **`report results/latest` and `rerun results/latest` follow the link once, before they read `run.json`.** A run that ends in the meantime moves the link, and its folder stays as it is: every file goes to, or comes from, the folder that was read first. The same holds for a user's own link to `results/latest`, from any folder and over any number of links. The first line names the folder as it was typed, an error the folder that the links lead to.
 - **Call.** Cost: `results/*/run.json` in somebody's script now finds the newest run twice.
 
 ### D11. The look, and paper
@@ -203,7 +203,7 @@ Between panels 1 and 2 of chart A stands one of bytes per second: see D4 of the 
 | Dark | `#141b26` | `#e8ecf2` | `#a4aebd` | `#313b4a` | `#1e2733` | `#559cf0` | `#6c7686` | `#4cc274` | `#e0a030` | `#f27d7d` |
 
 - **Phone:** the verdict stacks; a long rate in the ladder, as `0.33333x`, moves its state to the right; a test that was off takes one line; under a chart, `Scroll sideways for the rest.`; wide tables and charts (680 px at least) scroll sideways inside their own box, which the keyboard can reach. The page itself never scrolls sideways.
-- **Print:** light colours, folded parts open, a figure or a verdict row stays on one page, a heading stays with what follows it, charts and tables lose their minimum width (else their right end is cut off), on narrow paper (A5, or A4 at 200%) a number may take two lines for the same reason. In the numbers behind a chart a range breaks between its words on any paper, and on narrow paper the headings break too. A page number in the margin. The downloads are hidden and replaced by a line of text: otherwise their bytes go into the PDF (2.2 MB in a trial).
+- **Print:** light colours, folded parts open, a figure or a verdict row stays on one page, a heading stays with what follows it, charts and tables lose their minimum width (else their right end is cut off), a cell such as `240 to 420` may take two lines for the same reason, tables have smaller letters on narrow paper (A5, or A4 at 200%), a page number in the margin. No number breaks between its digits or loses some at the edge: a part of it can pass for another number. That holds on A4 and Letter at 100% and 200% and on A5 at 100%, not for A5 at 200%, nor for digits inside a long word, such as the ports in a list of listeners. Over midnight `From` and `To` behind a chart have dates, and a line may end after a hyphen: there a date is held together, its time goes below it, and on narrow paper that table has still smaller letters. A date inside a sentence can still break after a hyphen. The downloads are hidden and replaced by a line of text: otherwise their bytes go into the PDF (2.2 MB in a trial).
 
 ### D12. Texts
 
@@ -284,7 +284,8 @@ Each unit test is seen failing first, then its mutant is KILLED (`testdata/mutat
 | The six downloads decode to the bytes on disk; over 32 MiB: the text, no link | two files swapped; the limit dropped |
 | Every string of a `run.json` replaced by hostile text: no new element, and the text comes back. Strings that steer the layout (status, mode, kind, source and metric names, formats, isolation tag, and a cluster's name, which is a key of `config.clusters`) are replaced one at a time, all others together, times never. Of `generator_file` only the last path element is shown, as in `report.md` | a value turned into a safe type; the pass over control characters dropped |
 | **No drift:** every cell the shared functions return, every verdict, reason and note is in the page's text. The test compares the plain cells; only the Markdown renderer adds marks. The exceptions are a list in the test, each with its reason | one row, one column or one section dropped from the template |
-| `report.md` keeps its bytes: the 12 golden folders read `same` for six files and `written` for the page; and `report.md` of all 15 fixtures equals the copy that task 1 stored first, but for the two with an empty keep-up verdict (anti-goals) | any shared table's cell changed |
+| `report.md` keeps its bytes: the 12 golden folders read `same` for six files and `written` for the page; and `report.md` of all 15 fixtures equals the copy that task 1 stored first, but for the two with an empty keep-up verdict, which also sent nothing (anti-goals) | any shared table's cell changed |
+| A run that sent nothing says so in place of `Replayed …`: the session didn't open, stopped before the first send, a source that can't be read, only records too large, a shadow run on quiet topics; with one route and with two. One whose only sends are in a stopped step or a warmup keeps the sentence | the steps or the series not asked; the sentence left out |
 | States and empty cases, a fixture each: passed, failed and inconclusive ladder; stopped at step 2 of 4; failed preflight; no window; observe; no ladder; no broker left; nothing acknowledged; shadow; every golden folder, with what it lacks left out | each condition inverted |
 | Chart: scale, round steps, a gap, a lone point, 300 columns keeping both extremes, a limit on and off the axis, bands after a stop, each reason of an empty panel, the seconds that aren't whole | join across the gap; keep the mean; an off-axis limit drawn at the edge; the part seconds kept |
 | A rate's missing seconds: a 0 in a pause, across a step's warmup and in observe mode; nothing between two parts, where a part's sending starts late, or for three records a minute apart | no zeros; zeros before the cut; zeros between the parts; the warmup a part of its own |
@@ -295,7 +296,7 @@ Each unit test is seen failing first, then its mutant is KILLED (`testdata/mutat
 | A panic and a template error in the page: on a run the other seven files are there and the error names `report.html`; the verdicts are printed, `latest` is moved and a stopped run still exits 3; `report` writes nothing | the recover dropped; the page rendered first |
 | The page takes the place of the old one, whose own bytes don't change (a hard link still has them); nothing stays beside it when that fails; its mode is that of the files beside it, and an old page keeps its own | written in place; the file beside it not removed; another mode |
 | `latest`: new, moved, a folder or a file in its place, a folder that can't be written | the check for a non-link dropped; the exit code changed |
-| `latest` moves while `report` renders, and while `rerun` reads its config: no file of the newer folder changes, and the ID and the hash are of one run | the link read again each time |
+| `latest` moves while `report` renders, also behind a user's own link to it, and while `rerun` reads its config: no file of the newer folder changes, and the ID and the hash are of one run | the link read again each time; only the first link followed |
 
 - **New fixture:** a mirror run with all four tests, three brokers, a failed and an added step, a pause, and a time series from a fixed formula. Today's fixtures have next to no series.
 - `config.tsv:73` goes with the refusal it tests. `report-rebuild.tsv:39-40` are checked and repointed. The `formats` exception in `schema_test.go:167` goes, because `Load` now fills the default.
@@ -303,12 +304,13 @@ Each unit test is seen failing first, then its mutant is KILLED (`testdata/mutat
 
 **With Chrome: `make html-smoke`.** Go drives headless Chrome through a pipe, with no new dependency, in test files behind the build tag `chrome`. `make vet` gets that tag as well. No Chrome found is a **failure**, not a skip.
 
-1. **First one bad page for each check,** each red for its own reason, and the test compares the name of the check: a picture without a policy (a local listener is hit); a picture with the policy (a request and a console message); a script with scripts on; a wrong style hash; a download with one changed byte; a box that is too wide; two labels that overlap; a rate of the ladder that lies on its state; a number that breaks over two lines; a heading that does; on paper, numbers that keep to one line where there is no room.
-2. **Then the good ones** (all tests, all tests over midnight with megabytes a second, stopped, failed preflight, observe), opened from `file://` with scripts on, so that the policy is tested too:
+1. **First one bad page for each check,** each red for its own reason, and the test compares the name of the check: a picture without a policy (a local listener is hit); a picture with the policy (a request and a console message); a script with scripts on; a wrong style hash; a download with one changed byte; a box that is too wide; two labels that overlap; a rate of the ladder that lies on its state; a number that breaks over two lines; a heading that does; on paper, numbers that keep to one line where there is no room, numbers that break anywhere, a date that breaks after a hyphen, a number that breaks in a cell with words, one that breaks on wide paper alone, and one that breaks in one of its two places.
+2. **Then the good ones** (all tests, all tests over midnight with megabytes a second, a run with a table of nodes, stopped, failed preflight, observe), opened from `file://` with scripts on, so that the policy is tested too:
    - every download is clicked, and its name and bytes match;
    - no console message, and no request but the page itself;
    - at 375 and 1280 px, in light and dark: the page doesn't scroll sideways, and no two labels of a chart overlap;
-   - the PDF has, at 100% and at 200%, the text of every folded part, the last label of the x axis and the right-hand text of a panel, and none of the embedded files.
+   - the PDF has, on A4, on A5 and on A4 at 200%, the text of every folded part, the last label of the x axis and the right-hand text of a panel, and none of the embedded files;
+   - on the same paper every number and date in a cell, but for IDs and hashes, is whole at least as often as the tables have it.
 3. With a folder given, it saves the pictures for the pull request. They come from fixtures: a real page names hosts and addresses.
 
 CI runs it as a step of its own after `make check`. **Call:** `ubuntu-latest` lists Chrome, but nobody has tried it there. If it can't run there, it becomes a local gate, and `ci.yml` says so, as it does for the live tests.
@@ -317,7 +319,7 @@ CI runs it as a step of its own after `make check`. **Call:** `ubuntu-latest` li
 
 Each ends with green tests of its own.
 
-1. **Shared tables.** First store today's `report.md` of all fixtures. Then move `markdown.go`'s cells and prose into functions. No byte of any output changes, but for the one exception under Anti-goals, in a second commit.
+1. **Shared tables.** First store today's `report.md` of all fixtures. Then move `markdown.go`'s cells and prose into functions. No byte of any output changes, but for the exceptions under Anti-goals, each in a commit of its own.
 2. **The page without charts.** Template, style, sections, texts, escaping, policy, downloads, print and phone rules. `page(r, files)` returns bytes; nothing calls it yet. Needs 1.
 3. **Chrome.** The driver, the bad pages, `make html-smoke`, the CI step. It comes this early because five of the check's findings showed only in a browser. Needs 2.
 4. **The charts.** The chart function, the fixture with a time series, both charts in the page, their smoke checks. Needs 2 and 3.

@@ -33,6 +33,7 @@ var views = []view{{375, 800, "light"}, {375, 800, "dark"}, {1280, 900, "light"}
 //	broken    a number or a column heading takes more than one line; the headings of Record sizes may, between words
 //	colour    a state's sign or bar has another colour than D11 gives it
 //	paper     a PDF lacks text of a folded part or of a chart, or holds a file
+//	digits    a number in a table on paper breaks over two lines, or a part of it is cut off
 type finding struct{ Check, Detail string }
 
 // colours is D11's table for the classes of a state, as a browser writes them.
@@ -81,6 +82,28 @@ const inspectJS = `(colours => {
 	return found;
 })(%s)`
 
+// wholeNumber is one in a text, such as 16788, 1,628, 172.00, 21:00:05 or 2026-11-29. Digits in a name aren't
+// one.
+var wholeNumber = regexp.MustCompile(`(?:^|[^\pL\d_])(\d{4}-\d\d-\d\d|\d+(?:[.,:]\d+)*)`)
+
+// numbers counts the whole numbers in texts.
+func numbers(texts []string) map[string]int {
+	count := map[string]int{}
+	for _, s := range texts {
+		for _, m := range wholeNumber.FindAllStringSubmatch(s, -1) {
+			count[m[1]]++
+		}
+	}
+	return count
+}
+
+// cellsJS is the texts of all table cells but IDs and hashes, which are long and may break.
+const cellsJS = `(() => {
+	const texts = [], walk = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT);
+	while (walk.nextNode()) if (walk.currentNode.parentElement.closest('td:not(.code)')) texts.push(walk.currentNode.data);
+	return texts;
+})()`
+
 // inspect opens a page from a file, with scripts on, and makes every check in every view. files is what
 // its downloads have to be.
 func inspect(t *testing.T, c *chrome, html []byte, files map[string][]byte) []finding {
@@ -103,31 +126,41 @@ func inspect(t *testing.T, c *chrome, html []byte, files map[string][]byte) []fi
 			var folded []string
 			p.eval(`[...document.querySelectorAll('details')].flatMap(d => [...d.querySelectorAll('summary, th, td')].map(e => e.textContent))`, &folded)
 			squeezed := func(s string) string { return strings.Join(strings.Fields(s), "") }
-			printed := func(scale float64) (pdf []byte, text string) {
-				pdf = p.paper(scale)
-				text, err := pdfText(pdf)
+			var cells []string
+			p.eval(cellsJS, &cells)
+			whole := numbers(cells)
+			if len(whole) == 0 {
+				add("digits", "the tables have no number")
+			}
+			// Narrow paper too: Chrome shrinks a page that is too wide, by a third at most, and a chart of 680 px
+			// fits on A4 anyway.
+			var text string
+			for _, s := range sheets {
+				pdf := p.paper(s)
+				drawn, err := pdfText(pdf)
 				if err != nil {
 					add("paper", "%v", err)
 				}
-				return pdf, squeezed(text)
-			}
-			// Once more at twice the size, which is as narrow as A5: at 100% Chrome shrinks a page that is too wide,
-			// and a chart of 680 px fits on A4 and on Letter anyway.
-			var text string
-			for _, scale := range []float64{1, 2} {
-				var pdf []byte
-				pdf, text = printed(scale)
-				for _, s := range folded {
-					if !strings.Contains(text, squeezed(s)) {
-						add("paper", "the PDF at %.0f%% lacks %q", scale*100, s)
+				text = squeezed(drawn)
+				for _, f := range folded {
+					if !strings.Contains(text, squeezed(f)) {
+						add("paper", "the PDF on %s lacks %q", s.name, f)
 					}
 				}
 				if bytes.Contains(pdf, []byte("data:text")) {
-					add("paper", "the PDF at %.0f%% has a link to data:text", scale*100)
+					add("paper", "the PDF on %s has a link to data:text", s.name)
+				}
+				// pdfText ends each line of a cell, so a number that breaks reads as two others. The same number
+				// in the text or in a chart can make up for one of them.
+				printed := numbers(strings.Split(drawn, "\n"))
+				for _, n := range slices.Sorted(maps.Keys(whole)) {
+					if printed[n] < whole[n] {
+						add("digits", "on %s, %s is whole %d times, not %d", s.name, n, printed[n], whole[n])
+					}
 				}
 			}
-			// The charts to their right end, at twice the size: each label after the one that is drawn before it,
-			// because a table may say the same.
+			// The charts to their right end, on the narrowest paper: each label after the one that is drawn before
+			// it, because a table may say the same.
 			var charts [][]string
 			p.eval(`[...document.querySelectorAll('figure svg')].map(e => [...e.querySelectorAll('text')].map(e => e.textContent))`, &charts)
 			for _, labels := range charts {
@@ -244,12 +277,32 @@ func TestSmokeBadPages(t *testing.T) {
 			},
 			[]string{"overlap"}, []string{`375-light: "0.33333x" and "Pass"`}},
 		{"numbers keep to one line on paper", func(css string) string {
-			css = swap(css, "  td.num { white-space: normal; }\n", "")
-			return swap(css, "  figure + details td.num { white-space: normal; overflow-wrap: normal; }\n", "")
+			return swap(css, "  td.num { white-space: normal; overflow-wrap: normal; }\n", "")
 		}, nil,
-			[]string{"paper"}, []string{`the PDF at 200% lacks "240 to 420"`}},
+			[]string{"digits", "paper"}, []string{`the PDF on A4 at 200% lacks "240 to 420"`, "on A4 at 200%, 420 is whole 0 times, not 5"}},
+		{"a number breaks anywhere on paper", func(css string) string {
+			return swap(css, "td.num { white-space: normal; overflow-wrap: normal; }", "td.num { white-space: normal; }")
+		}, nil,
+			[]string{"digits"}, []string{"on A5, 16788 is whole 0 times, not 2", "on A4 at 200%, 16788 is whole 0 times, not 2"}},
+		{"a date breaks after a hyphen on paper", func(css string) string { return swap(css, "  td.date { white-space: nowrap; }\n", "") },
+			func(html string) string {
+				return swap(html, `<td>1x warmup</td><td class="num right">21:00:00</td>`, `<td>1x warmup</td><td class="num date right">2026-11-29<span> 21:00:00</span></td>`)
+			},
+			[]string{"digits"}, []string{"on A4, 2026-11-29 is whole 1 times, not 2", "on A5, 2026-11-29 is", "on A4 at 200%, 2026-11-29 is"}},
+		{"a number in a text breaks on paper", func(css string) string {
+			return css + "@media print { td:not(.num) { min-width: 0; max-width: 3ch; } }\n"
+		}, nil,
+			[]string{"digits"}, []string{"on A4, 33554432 is whole 0 times, not 1", "on A5, 33554432 is", "on A4 at 200%, 33554432 is"}},
+		{"a number breaks on wide paper alone", func(css string) string {
+			return css + "@media print and (min-width: 601px) { #keep-up td.num { word-break: break-all; max-width: 3ch; } }\n"
+		}, nil,
+			[]string{"digits"}, []string{"on A4, 16788 is whole 0 times, not 2"}},
+		{"a number breaks in one of its two places", func(css string) string {
+			return css + "@media print { #keep-up td.num:nth-child(5) { word-break: break-all; max-width: 3ch; } }\n"
+		}, nil,
+			[]string{"digits"}, []string{"on A4, 16788 is whole 1 times, not 2"}},
 		{"no rules for paper", func(css string) string { css, _, _ = strings.Cut(css, "@media print"); return css }, nil,
-			[]string{"paper"}, []string{"lacks", "data:text"}},
+			[]string{"digits", "paper"}, []string{"lacks", "data:text"}},
 	} {
 		t.Run(slug(bad.name), func(t *testing.T) {
 			good := pageCSS
@@ -340,7 +393,7 @@ func TestSmokeGoodPages(t *testing.T) {
 	long.Config.Tests.KeepUp.Multiples = append([]float64{0.33333}, long.Config.Tests.KeepUp.Multiples...)
 	good := []pageFixture{{"stopped, a long reason", long}, {"over midnight, megabytes a second", overMidnight()}}
 	for _, fx := range pageFixtures() {
-		if slices.Contains([]string{"mirror, every test", "mirror, every test, with a time series", "mirror, limits and groups", "shadow aborted", "failed preflight", "observe complete"}, fx.name) {
+		if slices.Contains([]string{"mirror, every test", "mirror, every test, with a time series", "mirror, limits and groups", "mirror with nodes", "shadow aborted", "failed preflight", "observe complete"}, fx.name) {
 			good = append(good, fx)
 		}
 	}
@@ -391,10 +444,10 @@ func TestSmokeGoodPages(t *testing.T) {
 			pages++
 		})
 	}
-	// Eight pages, each with its six files in four views, and two of them with both charts. Fewer means that
+	// Nine pages, each with its six files in four views, and two of them with both charts. Fewer means that
 	// something wasn't looked at.
-	if pages != 8 || c.saved != 8*6*4 || charts != 2*2*4 {
-		t.Errorf("checked %d pages, %d downloads and %d charts, want 8, 192 and 16", pages, c.saved, charts)
+	if pages != 9 || c.saved != 9*6*4 || charts != 2*2*4 {
+		t.Errorf("checked %d pages, %d downloads and %d charts, want 9, 216 and 16", pages, c.saved, charts)
 	}
 	if !signs["pass"] || !signs["fail"] || !signs["warn"] || limits == 0 {
 		t.Errorf("the pages have the signs %v and %d cells of limits, want pass, fail and warn, and more than 0", signs, limits)
@@ -402,11 +455,11 @@ func TestSmokeGoodPages(t *testing.T) {
 }
 
 // brokenJS is a function that returns the words of an element that don't stand on one line. A line may end
-// after a hyphen: there a new word begins.
+// after a hyphen: there a new word begins. Only a date is one word.
 const brokenJS = `(e => {
 	const found = [], nodes = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
 	while (nodes.nextNode()) {
-		for (const word of nodes.currentNode.data.matchAll(/[^\s-]+-?/g)) {
+		for (const word of nodes.currentNode.data.matchAll(/\d{4}-\d\d-\d\d|[^\s-]+-?/g)) {
 			const text = document.createRange();
 			text.setStart(nodes.currentNode, word.index);
 			text.setEnd(nodes.currentNode, word.index + word[0].length);
@@ -416,8 +469,8 @@ const brokenJS = `(e => {
 	return found;
 })`
 
-// TestSmokeNumbersOnPaper looks at what the check paper can't see, because a PDF's text has no lines: the
-// ranges behind a chart take two of them, and no number in them does.
+// TestSmokeNumbersOnPaper asks what the check digits does, but of the page itself, laid out for A4: the ranges
+// behind a chart take two lines, and no number or date does. And the table doesn't reach into the margin.
 func TestSmokeNumbersOnPaper(t *testing.T) {
 	c := startChrome(t)
 	r := overMidnight()
@@ -425,21 +478,31 @@ func TestSmokeNumbersOnPaper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := c.open(t, html, view{688, 900, "light"}) // A4 between its margins
-	p.call("Emulation.setEmulatedMedia", map[string]any{"media": "print"}, nil)
-	var got struct {
-		Wrapped int
-		Broken  []string
+	for _, width := range []int{688, 344} { // A4 between its margins, and at 200%
+		p := c.open(t, html, view{width, 900, "light"})
+		p.call("Emulation.setEmulatedMedia", map[string]any{"media": "print"}, nil)
+		var got struct {
+			Wrapped int
+			Broken  []string
+			Right   float64
+		}
+		p.eval(`(() => {
+			const cells = [...document.querySelectorAll('figure + details td.num')];
+			const lines = e => { const text = document.createRange(); text.selectNodeContents(e); return [...text.getClientRects()]; };
+			return {
+				Wrapped: cells.filter(e => !e.matches('.date') && lines(e).length > 1).length,
+				Broken: cells.flatMap(`+brokenJS+`),
+				Right: Math.max(...cells.flatMap(lines).map(line => line.right)),
+			};
+		})()`, &got)
+		if got.Wrapped == 0 || len(got.Broken) > 0 {
+			t.Errorf("%d px: %d ranges take more than one line, want some, and these numbers do too: %q", width, got.Wrapped, got.Broken)
+		}
+		if most := 1.5 * float64(width); got.Right > most { // Chrome shrinks a page that is too wide, by a third at most
+			t.Errorf("%d px: the numbers reach to %.0f px, want at most %.0f", width, got.Right, most)
+		}
+		p.close()
 	}
-	p.eval(`(() => {
-		const cells = [...document.querySelectorAll('figure + details td.num')];
-		const lines = e => { const text = document.createRange(); text.selectNodeContents(e); return text.getClientRects().length; };
-		return {Wrapped: cells.filter(e => lines(e) > 1).length, Broken: cells.flatMap(`+brokenJS+`)};
-	})()`, &got)
-	if got.Wrapped == 0 || len(got.Broken) > 0 {
-		t.Errorf("%d cells take more than one line, want some, and these numbers do too: %q", got.Wrapped, got.Broken)
-	}
-	p.close()
 }
 
 // sizesLook is what TestSmokeSizesTable asks of the table of record sizes.
@@ -530,13 +593,13 @@ func TestSmokePDFText(t *testing.T) {
 	const text = "Office’s fluffy config: (95.0%), 1,234 → 5×"
 	for _, font := range []string{"system-ui", "serif", "monospace"} {
 		p := c.open(t, []byte(`<!DOCTYPE html><meta charset="utf-8"/><p style="font-family:`+font+`">`+text+`</p>`), views[0])
-		if got, err := pdfText(p.paper(1)); err != nil || got != text {
+		if got, err := pdfText(p.paper(sheets[0])); err != nil || strings.ReplaceAll(got, "\n", "") != text {
 			t.Errorf("%s: read %q (%v), want %q", font, got, err, text)
 		}
 		p.close()
 	}
 	p := c.open(t, []byte(`<!DOCTYPE html><p></p>`), views[0])
-	if got, err := pdfText(p.paper(1)); err == nil {
+	if got, err := pdfText(p.paper(sheets[0])); err == nil {
 		t.Errorf("an empty page gives %q and no error", got)
 	}
 	p.close()

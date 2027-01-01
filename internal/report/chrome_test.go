@@ -383,11 +383,20 @@ func (p *tab) save(i int) (name string, content []byte, err error) {
 	return name, content, err
 }
 
-// paper is the page as a PDF, printed at that scale: 1 is 100%. It is A4, which is narrower than Letter.
-func (p *tab) paper(scale float64) []byte {
+// sheet is the paper that a page is printed on: its size in inches, and the scale, where 1 is 100%.
+type sheet struct {
+	name                 string
+	width, height, scale float64
+}
+
+// sheets are the paper that the page is made for. At 200%, A4 is narrower than A5.
+var sheets = []sheet{{"A4", 8.27, 11.69, 1}, {"A5", 5.83, 8.27, 1}, {"A4 at 200%", 8.27, 11.69, 2}}
+
+// paper is the page as a PDF. Without a size Chrome takes Letter, which is wider than A4.
+func (p *tab) paper(s sheet) []byte {
 	p.t.Helper()
 	var pdf struct{ Data []byte }
-	p.call("Page.printToPDF", map[string]any{"preferCSSPageSize": true, "scale": scale, "paperWidth": 8.27, "paperHeight": 11.69}, &pdf)
+	p.call("Page.printToPDF", map[string]any{"preferCSSPageSize": true, "paperWidth": s.width, "paperHeight": s.height, "scale": s.scale}, &pdf)
 	return pdf.Data
 }
 

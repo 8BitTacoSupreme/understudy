@@ -492,7 +492,7 @@ func keepUpMarkdown(p func(string, ...any), r *run.Result) {
 	}
 	if lines := replayProse(r); len(lines) > 0 {
 		for i, line := range lines {
-			if r.Replay.SameCluster && i == len(lines)-1 { // that sentence is a paragraph of its own
+			if r.Replay.SameCluster && i > 0 && i == len(lines)-1 { // that sentence is a paragraph of its own
 				p("")
 			}
 			p("%s", line)
@@ -528,8 +528,17 @@ func keepUpMarkdown(p func(string, ...any), r *run.Result) {
 	paragraph(p, conditionsProse(r))
 }
 
+// sentAny is whether the run sent a record. A step counts those of its window. The time series has those of
+// the warmups too, and of a step that a signal stopped, which isn't in Steps.
+func sentAny(r *run.Result) bool {
+	return slices.ContainsFunc(r.KeepUp.Steps, func(s run.Step) bool { return s.Send.Sent > 0 }) ||
+		slices.ContainsFunc(r.Series, func(p run.Point) bool { return p.Source == "replay" && p.Metric == "sent" && p.Value > 0 })
+}
+
 // replayProse is what the ladder replayed or tailed, the conditions it ran under, the reader's
-// connections and, last, what a source on the target cluster cost: a sentence each.
+// connections and, last, what a source on the target cluster cost: a sentence each. Most of that isn't true
+// of a run that failed or was stopped before it sent anything, so a run without a record sent gets one
+// sentence that says so. A shadow run whose source topics stayed quiet gets it too, though there all was true.
 func replayProse(r *run.Result) []string {
 	ku, rp := r.KeepUp, r.Replay
 	if ku == nil || rp == nil {
@@ -543,6 +552,10 @@ func replayProse(r *run.Result) []string {
 	var src, dst []string
 	for _, rt := range rp.Routes {
 		src, dst = append(src, rt.Source), append(dst, rt.Target)
+	}
+	if !sentAny(r) {
+		add("Nothing was replayed from %s (cluster %s) into %s: the run sent no record.", strings.Join(src, ", "), rp.SourceCluster, strings.Join(dst, ", "))
+		return lines
 	}
 	// With loop: false a step's window is one pass of the source window, not step_seconds, and
 	// a warmup is a call of its own, with its own reader client (final review I2).
@@ -635,7 +648,14 @@ func groupE2EProse(r *run.Result) string {
 	if r.KeepUp == nil || !slices.ContainsFunc(r.KeepUp.Steps, func(s run.Step) bool { return s.GroupE2E.Members > 0 }) {
 		return ""
 	}
-	return "Group E2E is Understudy's own consumer group's end-to-end latency, timed as the observer's is: each member takes a record's read time when its fetch is buffered, against the same send times, on the same clock, over the same window. With one member the group fetches as the observer does, so the two should agree; with more, each member has its own fetch per broker. Missed counts records acked during the step that the group had not fetched by the step's end." + capSentence(r.Consumer, r.KeepUp.Steps) + " Reported, never judged."
+	oneMember := "the group fetches as the observer does, so the two should agree"
+	// The group asks for franz-go's default, 1 MiB of a partition in a fetch. The observer's limit is the number that
+	// run.json's text starts with (consume.PartitionLimit). An older build read 1 MiB and wrote none.
+	limit, _, _ := strings.Cut(r.Observer["fetch.max.partition.bytes"], " ")
+	if n, _ := strconv.ParseInt(limit, 10, 64); n > 1<<20 {
+		oneMember = "the two can differ behind a burst of large records, because the group asks for at most 1,048,576 bytes of a partition in a fetch and the observer for at most " + run.Thousands(n)
+	}
+	return "Group E2E is Understudy's own consumer group's end-to-end latency, timed as the observer's is: each member takes a record's read time when its fetch is buffered, against the same send times, on the same clock, over the same window. With one member " + oneMember + "; with more, each member has its own fetch per broker. Missed counts records acked during the step that the group had not fetched by the step's end." + capSentence(r.Consumer, r.KeepUp.Steps) + " Reported, never judged."
 }
 
 // byteLimit is the ms after its send in which a record has to arrive, or its bytes count as late.

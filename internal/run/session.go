@@ -106,7 +106,7 @@ func (e *engine) openSession(ctx context.Context) (*session, error) {
 	var octx context.Context
 	octx, s.stopObserver = context.WithCancel(context.Background())
 	s.owg.Add(1)
-	go func() { defer s.owg.Done(); s.oerr = consume.RunFrom(octx, e.conn, start, s.obs) }()
+	go func() { defer s.owg.Done(); s.oerr = e.readBack(octx, start, s.obs) }()
 	s.stats = replay.NewStats()
 	s.stats.Reads(s.j, time.Duration(*e.cfg.Thresholds.P99Ms*float64(time.Millisecond)))
 	s.prod, err = newProducer(ctx, e.conn, p.approved, e.cfg.Target, s.j, s.stats)
@@ -124,6 +124,12 @@ func (e *engine) openSession(ctx context.Context) (*session, error) {
 	}
 	s.sc = e.startScraper(ctx, gridStart(time.Now()), lag)
 	return s, nil
+}
+
+// readBack runs the observer o from the offsets in start until ctx ends. It reads what the
+// run's own producer sends, so it reads by that producer's batchBytes.
+func (e *engine) readBack(ctx context.Context, start map[string]map[int32]int64, o *consume.Observer) error {
+	return consume.RunFrom(ctx, e.conn, start, *e.cfg.Target.Producer.BatchBytes, o)
 }
 
 // resetGroup moves Understudy's group, when it is on, to topics' current end, so a backlog

@@ -22,6 +22,21 @@ internal/report/markdown.go	pct(w.CPUIOWait), w.Release, w.OS})	pct(w.CPUIOWait)
 internal/report/markdown.go	defaults included, is in %s."	defaults included, is in `%s`."	./internal/report/	unit	-run ^TestSharedCellsArePlain$
 # A keep-up without a verdict prints no empty bold line.
 internal/report/markdown.go	if verdict := r.KeepUp.Verdict; verdict != "" {	if verdict := r.KeepUp.Verdict; true {	./internal/report/	unit	-run ^TestMarkdownWithoutAKeepUpVerdict$
+# A run that sent nothing says so, in place of what it was to replay. Its steps and its time series say what it sent.
+internal/report/markdown.go	if !sentAny(r) {	if false {	./internal/report/	unit	-run ^TestReplayedLineWhenNothingWasSent$
+internal/report/markdown.go	if !sentAny(r) {	if len(r.KeepUp.Steps) == 0 {	./internal/report/	unit	-run ^TestReplayedLineWhenNothingWasSent$
+internal/report/markdown.go	return s.Send.Sent > 0 })	return false })	./internal/report/	unit	-run ^TestReplayedLineWhenNothingWasSent$
+internal/report/markdown.go	return s.Send.Sent > 0 })	return s.Send.Scheduled > 0 })	./internal/report/	unit	-run ^TestReplayedLineWhenNothingWasSent$
+internal/report/markdown.go	p.Source == "replay" && p.Metric == "sent" && p.Value > 0	false	./internal/report/	unit	-run ^TestReplayedLineWhenNothingWasSent$
+internal/report/markdown.go	p.Source == "replay" && p.Metric == "sent" && p.Value > 0	p.Source == "replay" && p.Value > 0	./internal/report/	unit	-run ^TestReplayedLineWhenNothingWasSent$
+internal/report/markdown.go	p.Source == "replay" && p.Metric == "sent" && p.Value > 0	p.Source == "replay" && p.Metric == "sent"	./internal/report/	unit	-run ^TestReplayedLineWhenNothingWasSent$
+internal/report/markdown.go	p.Source == "replay" && p.Metric == "sent" && p.Value > 0	p.Metric == "sent" && p.Value > 0	./internal/report/	unit	-run ^TestReplayedLineWhenNothingWasSent$
+internal/report/markdown.go	return s.Send.Sent > 0 })	return s.Send.Sent > 1 })	./internal/report/	unit	-run ^TestReplayedLineWhenNothingWasSent$
+internal/report/markdown.go	p.Metric == "sent" && p.Value > 0	p.Metric == "sent" && p.Value > 1	./internal/report/	unit	-run ^TestReplayedLineWhenNothingWasSent$
+internal/report/markdown.go	sent no record.", strings.Join(src, ", ")	sent no record.", src[0]	./internal/report/	unit	-run ^TestReplayedLineWhenNothingWasSent$
+internal/report/markdown.go	strings.Join(dst, ", "))\n\t\treturn lines	dst[0])\n\t\treturn lines	./internal/report/	unit	-run ^TestReplayedLineWhenNothingWasSent$
+internal/report/markdown.go	if !sentAny(r) {	if !sentAny(r) && (!shadow || len(ku.Steps) == 0) {	./internal/report/	unit	-run ^TestReplayedLineWhenNothingWasSent$
+internal/report/markdown.go	if r.Replay.SameCluster && i > 0 && i == len(lines)-1 {	if r.Replay.SameCluster && i == len(lines)-1 {	./internal/report/	unit	-run ^TestReplayedLineWhenNothingWasSent$
 # A "|" in a value adds no cell to its row: each place where Markdown names the cells to escape.
 internal/report/markdown.go	mdTable(p, tuningsTable(r), everyCell)	mdTable(p, tuningsTable(r), nil)	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
 internal/report/markdown.go	mdTable(p, joinStep(brokersTable(r)), lastCell)	mdTable(p, joinStep(brokersTable(r)), nil)	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
@@ -327,11 +342,22 @@ cmd/understudy/main.go	if werr != nil && !errors.As(werr, &pageErr) {	if errors.
 # results/latest can move while a command works on the folder behind it.
 internal/report/rebuild.go	dir = Follow(dir)	// dir = Follow(dir)	./internal/report/	unit	-run ^TestRebuildThroughAMovingLink$
 internal/rerun/rerun.go	dir = report.Follow(dir)	// dir = report.Follow(dir)	./internal/rerun/	unit	-run ^TestPrepareThroughAMovingLink$
-internal/report/latest.go	link := filepath.Clean(dir)	link := dir	./internal/report/	unit	-run ^TestFollow$
-internal/report/latest.go	case err != nil: // not a link, or not there\n\t\treturn dir	case err != nil: // not a link, or not there\n\t\treturn link	./internal/report/	unit	-run ^TestFollow$
-internal/report/latest.go	case filepath.IsAbs(to):	case false:	./internal/report/	unit	-run ^TestFollow$
-internal/report/latest.go	case filepath.IsLocal(to):	case true:	./internal/report/	unit	-run ^TestFollow$
-internal/report/latest.go	return filepath.Join(filepath.Dir(link), to)	return to	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	for range 50 {	for range 1 {	./internal/report/	unit	-run ^TestRebuildThroughAMovingLink$
+internal/report/latest.go	for range 50 {	for range 40 {	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	link := filepath.Clean(at)	link := at	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	// not a link, or not there\n\t\t\treturn at	// not a link, or not there\n\t\t\treturn link	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	// not a link, or not there\n\t\t\treturn at	// not a link, or not there\n\t\t\treturn dir	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	filepath.IsAbs(to) {	false {	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	if name == ".." {	if false {	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	if name == ".." {	if true {	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	if _, err := os.Readlink(at); err == nil {	if _, err := os.Readlink(at); err == nil || true {	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	at, err = filepath.EvalSymlinks(at);	at, err = os.Readlink(at);	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	err != nil {\n\t\t\t\t\treturn dir	err != nil {\n\t\t\t\t\tbreak	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	if _, err := os.Stat(at + "/.."); err != nil {	_, e := os.Readlink(at)\n\t\t\t\tif _, err := os.Stat(at + "/.."); err != nil && e == nil {	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	os.Stat(at + "/..")	os.Stat(at)	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	os.Stat(at + "/..")	filepath.EvalSymlinks(at)	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	return dir // a circle	return at	./internal/report/	unit	-run ^TestFollow$
+internal/report/latest.go	return dir // a circle	return at	./internal/report/	unit	-run ^TestLoadThroughABadLink$
 # The page is whole or not there, with the mode of the files beside it.
 internal/report/report.go	return replaceFile(p, b, 0o644)	return os.WriteFile(p, b, 0o644)	./internal/report/	unit	-run ^TestWriteWhenThePageFails$
 internal/report/report.go	os.Remove(next)	_ = next	./internal/report/	unit	-run ^TestWriteWhenThePageFails$
@@ -371,3 +397,23 @@ internal/report/page.go	Reasons: r.BrokerLoss.Reasons, Prose	Prose	./internal/re
 internal/report/page.go	missing(t.BrokerLoss.Enabled)	missing(t.NoLoss.Enabled)	./internal/report/	unit	-run ^TestPageVerdicts$
 internal/report/page.go	if r.RerunOf != nil {	if r.RerunOf != nil && r.Status == "complete" {	./internal/report/	unit	-run ^TestPageHeader$
 internal/report/chart.go	lowest, highest = min(lowest, at.V), max(highest, at.V)	highest = max(highest, at.V)	./internal/report/	unit	-run ^TestChartOfZeros$
+# On paper no number breaks between its digits, and none is cut off. These rows need Chrome.
+internal/report/page.css	td.num { white-space: normal; overflow-wrap: normal; }	td.num { white-space: normal; }	./internal/report/	chrome	-run ^TestSmokeGoodPages$
+internal/report/page.css	td.num { white-space: normal; overflow-wrap: normal; }	td.num { overflow-wrap: normal; }	./internal/report/	chrome	-run ^TestSmokeGoodPages$
+internal/report/page.css	table { font-size: 10px; }	table { font-size: 14px; }	./internal/report/	chrome	-run ^TestSmokeGoodPages$
+internal/report/page.css	td { padding-right: 6px; }	td { padding-right: 20px; }	./internal/report/	chrome	-run ^TestSmokeGoodPages$
+internal/report/page.css	td:not(.num) { min-width: 9ch; }	td:not(.num) { min-width: 0; }	./internal/report/	chrome	-run ^TestSmokeGoodPages$
+internal/report/page.css	td:not(.num) { min-width: 9ch; }	td:not(.num) { min-width: 14ch; }	./internal/report/	chrome	-run ^TestSmokeGoodPages$
+# The check itself: it reads the cells with words too, and A4, and it counts.
+internal/report/smoke_test.go	closest('td:not(.code)')	closest('td.num')	./internal/report/	chrome	-run ^TestSmokeBadPages$/^a-number-in-a-text-breaks-on-paper$
+internal/report/chrome_test.go	{"A4", 8.27, 11.69, 1}, {"A5"	{"A5"	./internal/report/	chrome	-run ^TestSmokeBadPages$/^a-number-breaks-on-wide-paper-alone$
+internal/report/smoke_test.go	printed[n] < whole[n]	printed[n] == 0	./internal/report/	chrome	-run ^TestSmokeBadPages$/^a-number-breaks-in-one-of-its-two-places$
+# A date in From and To doesn't break after a hyphen, and the table still fits. The last row is the check itself.
+internal/report/page.go	Class: "num date"	Class: "num"	./internal/report/	unit	-run ^TestDatesInCells$
+internal/report/page.go	cell{Text: m[1], Note: m[2],	cell{Text: m[1] + m[2],	./internal/report/	unit	-run ^TestDatesInCells$
+internal/report/page.go	( \d\d:\d\d:\d\d)$	( \d\d:\d\d:\d\d)	./internal/report/	unit	-run ^TestDatesInCells$
+internal/report/page.css	td.date { white-space: nowrap; }	/* gone */	./internal/report/	chrome	-run ^TestSmokeGoodPages$
+internal/report/page.css	td.date { white-space: nowrap; }	/* gone */	./internal/report/	chrome	-run ^TestSmokeNumbersOnPaper$
+internal/report/page.css	td.date span { display: block; }	/* gone */	./internal/report/	chrome	-run ^TestSmokeNumbersOnPaper$
+internal/report/page.css	table:has(.date) { font-size: 9px; }	/* gone */	./internal/report/	chrome	-run ^TestSmokeNumbersOnPaper$
+internal/report/smoke_test.go	(\d{4}-\d\d-\d\d|\d+	(\d+	./internal/report/	chrome	-run ^TestSmokeBadPages$/^a-date-breaks-after-a-hyphen-on-paper$

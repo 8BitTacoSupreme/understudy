@@ -49,6 +49,14 @@ internal/report/markdown.go	if !g.E2E.OK {\n\t\tcell.Why = "n/a (read none of th
 internal/report/markdown.go	if g.Missed > 0 {\n\t\tcell.Note +=	if g.Missed >= 0 {\n\t\tcell.Note +=	./internal/report/
 internal/report/markdown.go	if g.CapReached {\n\t\tcell.Note +=	if !g.CapReached {\n\t\tcell.Note +=	./internal/report/
 internal/report/markdown.go	return s.GroupE2E.Members > 0 })	return s.GroupE2E.Members >= 0 })	./internal/report/
+internal/report/markdown.go	; n > 1<<20 {	; n >= 1<<20 {	./internal/report/	unit	-run ^TestGroupNoteComparesTheFetchLimits$
+internal/report/markdown.go	; n > 1<<20 {	; n > 1<<21 {	./internal/report/	unit	-run ^TestGroupNoteComparesTheFetchLimits$
+internal/report/markdown.go	; n > 1<<20 {	; n > 1<<20 && false {	./internal/report/	unit	-run ^TestGroupNoteComparesTheFetchLimits$
+internal/report/markdown.go	; n > 1<<20 {	; n > 1<<20 || true {	./internal/report/	unit	-run ^TestGroupNoteComparesTheFetchLimits$
+internal/report/markdown.go	if n, _ := strconv.ParseInt(limit, 10, 64); n > 1<<20 {	if n := int64(8 * *r.Config.Target.Producer.BatchBytes); limit != "x" && n > 1<<20 {	./internal/report/	unit	-run ^TestGroupNoteComparesTheFetchLimits$
+internal/report/markdown.go	and the observer for at most " + run.Thousands(n)	and the observer for at most 8,800,000"	./internal/report/	unit	-run ^TestGroupNoteComparesTheFetchLimits$
+internal/consume/observer.go	"%d (FetchMaxPartitionBytes: 8 x	"at most %d (FetchMaxPartitionBytes: 8 x	./internal/report/	unit	-run ^TestGroupNoteComparesTheFetchLimits$
+internal/replay/group.go	kgo.BlockRebalanceOnPoll(),	kgo.BlockRebalanceOnPoll(), kgo.FetchMaxPartitionBytes(8 << 20),	./internal/replay/	unit	-run ^TestGroupMemberKeepsTheDefaultFetchLimit$
 internal/report/markdown.go	dist(s.E2E.E2E, 2), Group: groupSpread(s.GroupE2E),	dist(s.E2E.E2E, 2), Group: spread{Why: "x"},	./internal/report/
 internal/report/markdown.go	"E2E p50 / p90 / p99 / max", "Group E2E p50 / p90 / p99 / max", "RH idle	"E2E p50 / p90 / p99 / max", "Group E2E p50 / p90 / p99 / mix", "RH idle	./internal/report/
 internal/report/markdown.go	strings.Repeat("---|", len(t.Head))	strings.Repeat("---|", len(t.Head)-1)	./internal/report/

@@ -391,14 +391,11 @@ internal/report/page.css	.sizes th { white-space: normal; }	.sizes th { white-sp
 internal/report/page.css	.sizes th { white-space: normal; }	.sizes th { white-space: normal; word-break: break-all; }	./internal/report/	chrome	-run ^TestSmokeSizesTable$
 internal/report/smoke_test.go	most := 4 //	most := 2 //	./internal/report/	chrome	-run ^TestSmokeSizesTable$
 internal/report/smoke_test.go	if (e.matches('.sizes th')) continue;	if (e.matches('th')) continue;	./internal/report/	chrome	-run ^TestSmokeBadPages$/^a-heading-that-may-break$
-# On paper the numbers behind a chart are all there, at 100% and at twice the size, and at 100% no number in them is broken. Then
-# the two checks whose bad pages changed with that.
-internal/report/page.css	figure + details td.num { white-space: normal; overflow-wrap: normal; }	/* gone */	./internal/report/	chrome	-run ^TestSmokeGoodPages$
-internal/report/page.css	figure + details td.num { white-space: normal; overflow-wrap: normal; }	/* gone */	./internal/report/	chrome	-run ^TestSmokeNumbersOnPaper$
+# On A4 the ranges behind a chart take two lines, and no number in them does. html.tsv has the rows for every table and for
+# narrow paper. Then the two checks whose bad pages changed with that.
+internal/report/page.css	td.num { white-space: normal; overflow-wrap: normal; }	/* gone */	./internal/report/	chrome	-run ^TestSmokeNumbersOnPaper$
 internal/report/page.css	white-space: normal; overflow-wrap: normal; }	white-space: normal; }	./internal/report/	chrome	-run ^TestSmokeNumbersOnPaper$
-internal/report/page.css	figure + details :is(th, td.num) {	figure + details td.num {	./internal/report/	chrome	-run ^TestSmokeGoodPages$
-internal/report/page.css	figure + details :is(th, td.num) {	figure + details th {	./internal/report/	chrome	-run ^TestSmokeGoodPages$
-internal/report/smoke_test.go	add("paper", "the PDF at %.0f%% lacks %q", scale*100, s)	_ = s	./internal/report/	chrome	-run ^TestSmokeBadPages$/^numbers-keep-to-one-line-on-paper$
+internal/report/smoke_test.go	add("paper", "the PDF on %s lacks %q", s.name, f)	_ = f	./internal/report/	chrome	-run ^TestSmokeBadPages$/^numbers-keep-to-one-line-on-paper$
 internal/report/smoke_test.go	add('broken', quote(e));	;	./internal/report/	chrome	-run ^TestSmokeBadPages$/^a-number-that-may-break$
 # The limits: the bytes that came late, as the table has them, and the limit that they were judged by.
 internal/report/page.go	lateRecords, lateBytes := sent.Missing(sent.InTime)	made := sent.InTime\n\t\tmade.LeftOut = 0\n\t\tlateRecords, lateBytes := sent.Missing(made)	./internal/report/	unit	-run ^TestPageLimits$

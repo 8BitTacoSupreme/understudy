@@ -1,7 +1,10 @@
 package replay
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"net"
 	"testing"
 	"time"
 
@@ -116,6 +119,37 @@ func TestRejoinRefusesWhileMembersStillRun(t *testing.T) {
 	}
 	if len(g.members) != 1 {
 		t.Errorf("Rejoin left %d members; want the caller's 1 untouched", len(g.members))
+	}
+}
+
+// limitHook keeps the fetch limit of the client it is given to, before that client does anything.
+type limitHook struct{ limit any }
+
+func (h *limitHook) OnNewClient(cl *kgo.Client) { h.limit = cl.OptValue(kgo.FetchMaxPartitionBytes) }
+
+// A member asks for at most 1 MiB of a partition in a fetch, whatever the run's batchBytes: the report
+// writes that number beside the observer's limit. No client here can reach a network.
+func TestGroupMemberKeepsTheDefaultFetchLimit(t *testing.T) {
+	noNetwork := kgo.Dialer(func(context.Context, string, string) (net.Conn, error) {
+		return nil, errors.New("this test has no network")
+	})
+	admCl, err := kgo.NewClient(noNetwork)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admCl.Close()
+	h := &limitHook{}
+	g := &Group{name: "understudy-x", adm: kadm.NewClient(admCl), st: NewStats(), conn: []kgo.Opt{kgo.WithHooks(h), noNetwork},
+		topics: []string{"bench.payments"}, nmembers: 1, commitInterval: time.Second,
+		start: map[string]map[int32]int64{"bench.payments": {0: 0}}}
+	done, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := g.join(done, kgo.NewOffset().AtEnd(), 0); err == nil {
+		t.Error("join without a network gives no error")
+	}
+	g.leave()
+	if h.limit != int32(1<<20) {
+		t.Errorf("a member asks for at most %v bytes of a partition in a fetch, want %d", h.limit, 1<<20)
 	}
 }
 

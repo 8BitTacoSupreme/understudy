@@ -1519,3 +1519,14 @@ func TestChartNumbers(t *testing.T) {
 		t.Errorf("the table has %q, want %q", got, want)
 	}
 }
+
+// Over midnight the numbers behind a chart have dates, and on paper a line may end after a hyphen. So a date
+// has a class that the style sheet goes by, and its time is a text of its own, which goes below it there.
+func TestDatesInCells(t *testing.T) {
+	g := gridOf("x", table{Rows: [][]string{{"2026-11-29 23:58:05", "2026-11-29 21:00:00Z → 21:00:40Z"}, {"21:00:05", "2026-11-29"}}})
+	want := [][]cell{{{Text: "2026-11-29", Note: " 23:58:05", Class: "num date right"}, {Text: "2026-11-29 21:00:00Z → 21:00:40Z"}},
+		{{Text: "21:00:05", Class: "num right"}, {Text: "2026-11-29", Class: "num"}}}
+	if !reflect.DeepEqual(g.Rows, want) {
+		t.Errorf("the cells are %+v, want %+v", g.Rows, want)
+	}
+}

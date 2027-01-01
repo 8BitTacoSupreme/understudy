@@ -95,8 +95,9 @@ That is the failure this slice exists to prevent.
 `run.ResultSchemaVersion` becomes 12, and the history comment at `internal/run/result.go:17`
 gains its line.
 - **`observer`** (top level, map of string to string): the observer consumer's settings as the
-  run used them. That is `consume.Settings` at run time, `client.id` included. It is written in
-  every mode and every status. `tunings.csv`'s observer rows read it.
+  run used them. That is `consume.Settings` at run time, `client.id` included. In a replay it
+  also has fetch.max.partition.bytes (D10 of the spec on record sizes). It is written in every
+  mode and every status. `tunings.csv`'s observer rows read it.
 - **`generator_file`** (top level, string, omitted when empty): `source.generator.config` exactly
   as the config file wrote it (observe mode). `tunings.csv`'s generator rows name
   `filepath.Base` of it, as today. It is a field of `run.Result`, not a change to
