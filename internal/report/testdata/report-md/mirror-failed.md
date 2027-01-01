@@ -22,10 +22,7 @@ Reproduce: `understudy run -c lab/u.yaml --cluster g`. Two runs ran the same tes
 
 ## Keep-up
 
-Replayed 2000 records from users (cluster g) into users.replay, in steps of 5 s warmup + 20 s window.
-The replay reader opened 0 broker connections on cluster g (one client per step; steps.csv has each step's count).
-
-The source topics are on the target cluster, so reading them added outbound load equal to the replay rate (ADR-0004).
+Nothing was replayed from users (cluster g) into users.replay: the run sent no record.
 
 | Step | Multiple | Result | Landed / sent / scheduled | Sent B/s | Send delay p50 / p90 / p99 / max | Time to ack p50 / p90 / p99 / max | E2E p50 / p90 / p99 / max | Group E2E p50 / p90 / p99 / max | RH idle (worst) | Produce ms (worst) | Host load / Understudy cores | Throttled s | Lag growth /min (end) | Consumer throttled s | Reasons |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|

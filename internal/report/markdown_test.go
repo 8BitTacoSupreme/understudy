@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/8BitTacoSupreme/understudy/internal/clock"
+	"github.com/8BitTacoSupreme/understudy/internal/config"
 	"github.com/8BitTacoSupreme/understudy/internal/consume"
 	"github.com/8BitTacoSupreme/understudy/internal/kadmin"
 	"github.com/8BitTacoSupreme/understudy/internal/replay"
@@ -49,7 +50,8 @@ func saveOut(t *testing.T, variable, name string, b []byte) {
 // testdata/report-md holds every fixture's report.md as main 9916e13 wrote it, the last build whose
 // markdown.go formatted its cells in place: moving them into shared functions moves no byte. Four were
 // written again: "mirror failed" and "shadow failed" without the bare "****" of a keep-up that has no
-// verdict, and "mirror with nodes" and the one with a time series with the table of record sizes.
+// verdict, and with the sentence that nothing was replayed, and "mirror with nodes" and the one with a time
+// series with the table of record sizes.
 func TestMarkdownKeepsItsBytes(t *testing.T) {
 	dir := filepath.Join("testdata", "report-md")
 	var names []string
@@ -94,10 +96,72 @@ func TestReplayedLineWithRecordsTooLarge(t *testing.T) {
 	}
 }
 
+// A run that failed or was stopped before its first send replayed nothing, and says so in place of what it
+// was to replay. What it sent is in its steps' windows and, with the warmups and a step that a signal
+// stopped, in the time series.
+func TestReplayedLineWhenNothingWasSent(t *testing.T) {
+	const nothing = "Nothing was replayed from users (cluster g) into users.replay: the run sent no record."
+	sent := func(metric string, records float64) []run.Point {
+		return []run.Point{{Unix: 1, Phase: "between steps", Source: "replay", Metric: "scheduled", Value: 7},
+			{Unix: 1, Phase: "between steps", Source: "node:a", Metric: "sent", Value: 7},
+			{Unix: 1, Phase: "between steps", Source: "replay", Metric: metric, Value: records}}
+	}
+	for _, c := range []struct {
+		name string
+		edit func(*run.Result)
+		want string // how the lines begin; with nothing, that is all of them
+	}{
+		{"the session didn't open", func(r *run.Result) { r.KeepUp.Steps = nil }, nothing},
+		{"stopped before the first send", func(r *run.Result) { r.KeepUp.Steps, r.Series = nil, sent("sent", 0) }, nothing},
+		{"stopped in the first step", func(r *run.Result) { r.KeepUp.Steps, r.Series = nil, sent("sent", 1) }, "Replayed 2000 records "},
+		{"the source couldn't be read", func(r *run.Result) { r.KeepUp.Steps[0].Send.Sent, r.KeepUp.Steps[1].Send.Sent = 0, 0 }, nothing},
+		{"only a warmup sent", func(r *run.Result) {
+			r.KeepUp.Steps[0].Send.Sent, r.KeepUp.Steps[1].Send.Sent, r.Series = 0, 0, sent("sent", 1)
+		}, "Replayed 2000 records "},
+		{"only the second step sent", func(r *run.Result) { r.KeepUp.Steps[0].Send.Sent, r.KeepUp.Steps[1].Send.Sent = 0, 1 }, "Replayed 2000 records "},
+		{"every record was too large", func(r *run.Result) {
+			r.KeepUp.Steps[0].Send.Sent, r.KeepUp.Steps[1].Send.Sent = 0, 0
+			r.Replay.TooLarge = &replay.TooLarge{Records: 2000, Needs: 866_904}
+		}, nothing},
+	} {
+		r := keepUpSample() // its source is on the target cluster
+		r.Config.Source.Conditions = &config.Conditions{JitterMs: 20}
+		c.edit(r)
+		got := replayProse(r)
+		if len(got) == 0 || !strings.HasPrefix(got[0], c.want) || (len(got) == 1) != (c.want == nothing) {
+			t.Errorf("%s: it says %q, want %q", c.name, got, c.want)
+		}
+		if md := Markdown(r); c.want == nothing && (!strings.Contains(md, "\n\n"+nothing+"\n\n| Step |") || strings.Contains(md, "\n\n\n"+nothing)) {
+			t.Errorf("%s: in report.md the sentence isn't a paragraph of its own", c.name)
+		}
+	}
+
+	two, failed, quiet := keepUpSample(), shadowSample(), shadowSample()
+	two.KeepUp.Steps, failed.KeepUp.Steps = nil, nil
+	two.Replay.Routes = append(two.Replay.Routes, replay.Route{Source: "orders", Target: "orders.replay"})
+	for i := range quiet.KeepUp.Steps {
+		quiet.KeepUp.Steps[i].Send = run.SendSummary{}
+	}
+	const shadow = "Nothing was replayed from understudy.m1.datagen (cluster lab) into understudy-it-dst: the run sent no record."
+	for _, c := range []struct {
+		name string
+		r    *run.Result
+		want string
+	}{
+		{"two routes", two, "Nothing was replayed from users, orders (cluster g) into users.replay, orders.replay: the run sent no record."},
+		{"shadow, the session didn't open", failed, shadow},
+		{"shadow, every step ran and the source topics stayed quiet", quiet, shadow},
+	} {
+		if got, want := replayProse(c.r), []string{c.want}; !slices.Equal(got, want) {
+			t.Errorf("%s: it says %q, want %q", c.name, got, want)
+		}
+	}
+}
+
 // A keep-up that failed before its verdict has none to print: no empty bold line, which Markdown
 // shows as four asterisks.
 func TestMarkdownWithoutAKeepUpVerdict(t *testing.T) {
-	want := map[string]string{"mirror failed": "Replayed ", "shadow failed": "Tailed "}
+	want := map[string]string{"mirror failed": "Nothing ", "shadow failed": "Nothing "}
 	found := 0
 	for _, fx := range goldenFixtures() {
 		lead, ok := want[fx.name]

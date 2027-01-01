@@ -448,8 +448,9 @@ func slug(name string) string {
 // "none", a window nobody measured, no broker rows after a ladder) or empty (a label with no
 // value), and were written again once, with the corrected texts, by "understudy report". And the
 // report.md of "mirror failed" and "shadow failed" lost the bare "****" of a keep-up without a
-// verdict. No release has written schema 12 or 13, so no user's folder differs from these. Every
-// run.json and every other CSV is still 6.1's. That build wrote no report.html: a rebuild adds it.
+// verdict, and later said that nothing was replayed in place of what the run was to replay. No release
+// has written schema 12 or 13, so no user's folder differs from these. Every run.json and every other CSV
+// is still 6.1's. That build wrote no report.html: a rebuild adds it.
 func TestRebuildsSchema12FoldersByteForByte(t *testing.T) {
 	// Schema 12 has no rerun_of, 6.1's build couldn't run broker-loss without a ladder, and the two
 	// with nodes and the one with a time series are younger than its folders.

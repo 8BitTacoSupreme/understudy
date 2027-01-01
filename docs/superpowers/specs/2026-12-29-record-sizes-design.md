@@ -259,7 +259,7 @@ Rule 2's reason has to start with `fell behind schedule`: shadow mode adds the t
 | **Broker-loss after keep-up** | Its verdict doesn't change, and it still needs a step at 1x or above that passed. A record too large during the event is no longer a failed send, which reads as "fail" today: the note counts it |
 | **Broker-loss without keep-up** | The baseline minute is judged by all the rules. Anything but a pass ends in `not run` with the reason, as today. `run.json` has no step, so there is no table |
 | **No-loss** | Its verdict doesn't change. The bracket names what was too large |
-| **An older folder,** schema 12 or 13, with `report` | Keeps its stored verdict. `report.md` and the CSVs stay the same byte for byte, without a table, but for the `report.md` of a run with an empty keep-up verdict (the anti-goals of the HTML report's design). `report.html` stays the same too until slice C; then it gains the panel and says `updated` |
+| **An older folder,** schema 12 or 13, with `report` | Keeps its stored verdict. `report.md` and the CSVs stay the same byte for byte, without a table, but for the `report.md` of a run with an empty keep-up verdict or one that sent nothing (the anti-goals of the HTML report's design). `report.html` stays the same too until slice C; then it gains the panel and says `updated` |
 | **`rerun`** | Takes schema 13 and 14. No setting is new, so no test hash changes. It is judged by this build's rules. The warning in D7 comes when the original is schema 13, or has keep-up steps without `volume`. A rerun repeats the original's `batchBytes`: whoever has to raise it needs a new run |
 | **An older build** | Refuses a schema 14 folder and names the version, as today |
 

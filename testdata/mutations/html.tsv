@@ -22,6 +22,21 @@ internal/report/markdown.go	pct(w.CPUIOWait), w.Release, w.OS})	pct(w.CPUIOWait)
 internal/report/markdown.go	defaults included, is in %s."	defaults included, is in `%s`."	./internal/report/	unit	-run ^TestSharedCellsArePlain$
 # A keep-up without a verdict prints no empty bold line.
 internal/report/markdown.go	if verdict := r.KeepUp.Verdict; verdict != "" {	if verdict := r.KeepUp.Verdict; true {	./internal/report/	unit	-run ^TestMarkdownWithoutAKeepUpVerdict$
+# A run that sent nothing says so, in place of what it was to replay. Its steps and its time series say what it sent.
+internal/report/markdown.go	if !sentAny(r) {	if false {	./internal/report/	unit	-run ^TestReplayedLineWhenNothingWasSent$
+internal/report/markdown.go	if !sentAny(r) {	if len(r.KeepUp.Steps) == 0 {	./internal/report/	unit	-run ^TestReplayedLineWhenNothingWasSent$
+internal/report/markdown.go	return s.Send.Sent > 0 })	return false })	./internal/report/	unit	-run ^TestReplayedLineWhenNothingWasSent$
+internal/report/markdown.go	return s.Send.Sent > 0 })	return s.Send.Scheduled > 0 })	./internal/report/	unit	-run ^TestReplayedLineWhenNothingWasSent$
+internal/report/markdown.go	p.Source == "replay" && p.Metric == "sent" && p.Value > 0	false	./internal/report/	unit	-run ^TestReplayedLineWhenNothingWasSent$
+internal/report/markdown.go	p.Source == "replay" && p.Metric == "sent" && p.Value > 0	p.Source == "replay" && p.Value > 0	./internal/report/	unit	-run ^TestReplayedLineWhenNothingWasSent$
+internal/report/markdown.go	p.Source == "replay" && p.Metric == "sent" && p.Value > 0	p.Source == "replay" && p.Metric == "sent"	./internal/report/	unit	-run ^TestReplayedLineWhenNothingWasSent$
+internal/report/markdown.go	p.Source == "replay" && p.Metric == "sent" && p.Value > 0	p.Metric == "sent" && p.Value > 0	./internal/report/	unit	-run ^TestReplayedLineWhenNothingWasSent$
+internal/report/markdown.go	return s.Send.Sent > 0 })	return s.Send.Sent > 1 })	./internal/report/	unit	-run ^TestReplayedLineWhenNothingWasSent$
+internal/report/markdown.go	p.Metric == "sent" && p.Value > 0	p.Metric == "sent" && p.Value > 1	./internal/report/	unit	-run ^TestReplayedLineWhenNothingWasSent$
+internal/report/markdown.go	sent no record.", strings.Join(src, ", ")	sent no record.", src[0]	./internal/report/	unit	-run ^TestReplayedLineWhenNothingWasSent$
+internal/report/markdown.go	strings.Join(dst, ", "))\n\t\treturn lines	dst[0])\n\t\treturn lines	./internal/report/	unit	-run ^TestReplayedLineWhenNothingWasSent$
+internal/report/markdown.go	if !sentAny(r) {	if !sentAny(r) && (!shadow || len(ku.Steps) == 0) {	./internal/report/	unit	-run ^TestReplayedLineWhenNothingWasSent$
+internal/report/markdown.go	if r.Replay.SameCluster && i > 0 && i == len(lines)-1 {	if r.Replay.SameCluster && i == len(lines)-1 {	./internal/report/	unit	-run ^TestReplayedLineWhenNothingWasSent$
 # A "|" in a value adds no cell to its row: each place where Markdown names the cells to escape.
 internal/report/markdown.go	mdTable(p, tuningsTable(r), everyCell)	mdTable(p, tuningsTable(r), nil)	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
 internal/report/markdown.go	mdTable(p, joinStep(brokersTable(r)), lastCell)	mdTable(p, joinStep(brokersTable(r)), nil)	./internal/report/	unit	-run ^TestMarkdownEscapesBarsInTables$
