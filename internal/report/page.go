@@ -485,7 +485,7 @@ func rely(r *run.Result) []string {
 type cell struct {
 	Text  string
 	Note  string // follows Text, as a text of its own
-	Class string // num: it never breaks over two lines
+	Class string // num: on a screen it never breaks over two lines; date: on paper Text doesn't either
 	Span  int    // columns, when more than one
 	State bool   // Text is a stateWord: the sign goes with it
 }
@@ -501,11 +501,16 @@ type grid struct {
 var (
 	digit  = regexp.MustCompile(`[0-9]`)
 	number = regexp.MustCompile(`^(?:[-+±0-9.,:/%() ]|x|Z|ms|min|s|GiB|B/s|of|to|under 0\.001)+$`)
+	// dated is a start or an end in the numbers behind a chart over midnight.
+	dated = regexp.MustCompile(`^(\d{4}-\d\d-\d\d)( \d\d:\d\d:\d\d)$`)
 )
 
 func isNumber(s string) bool { return digit.MatchString(s) && number.MatchString(s) }
 
 func textCell(s string) cell {
+	if m := dated.FindStringSubmatch(s); m != nil {
+		return cell{Text: m[1], Note: m[2], Class: "num date"}
+	}
 	if isNumber(s) {
 		return cell{Text: s, Class: "num"}
 	}

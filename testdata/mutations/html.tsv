@@ -389,3 +389,12 @@ internal/report/page.css	table { font-size: 10px; }	table { font-size: 14px; }	.
 internal/report/page.css	td { padding-right: 6px; }	td { padding-right: 20px; }	./internal/report/	chrome	-run ^TestSmokeGoodPages$
 internal/report/page.css	td:not(.num) { min-width: 9ch; }	td:not(.num) { min-width: 0; }	./internal/report/	chrome	-run ^TestSmokeGoodPages$
 internal/report/page.css	td:not(.num) { min-width: 9ch; }	td:not(.num) { min-width: 14ch; }	./internal/report/	chrome	-run ^TestSmokeGoodPages$
+# A date in From and To doesn't break after a hyphen, and the table still fits. The last row is the check itself.
+internal/report/page.go	Class: "num date"	Class: "num"	./internal/report/	unit	-run ^TestDatesInCells$
+internal/report/page.go	cell{Text: m[1], Note: m[2],	cell{Text: m[1] + m[2],	./internal/report/	unit	-run ^TestDatesInCells$
+internal/report/page.go	( \d\d:\d\d:\d\d)$	( \d\d:\d\d:\d\d)	./internal/report/	unit	-run ^TestDatesInCells$
+internal/report/page.css	td.date { white-space: nowrap; }	/* gone */	./internal/report/	chrome	-run ^TestSmokeGoodPages$
+internal/report/page.css	td.date { white-space: nowrap; }	/* gone */	./internal/report/	chrome	-run ^TestSmokeNumbersOnPaper$
+internal/report/page.css	td.date span { display: block; }	/* gone */	./internal/report/	chrome	-run ^TestSmokeNumbersOnPaper$
+internal/report/page.css	table:has(.date) { font-size: 9px; }	/* gone */	./internal/report/	chrome	-run ^TestSmokeNumbersOnPaper$
+internal/report/smoke_test.go	(\d{4}-\d\d-\d\d|\d+	(\d+	./internal/report/	chrome	-run ^TestSmokeBadPages$/^a-date-breaks-after-a-hyphen-on-paper$

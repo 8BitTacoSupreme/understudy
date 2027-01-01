@@ -82,8 +82,9 @@ const inspectJS = `(colours => {
 	return found;
 })(%s)`
 
-// wholeNumber is one in a text, such as 16788, 1,628, 172.00 or 21:00:05. Digits in a name aren't one.
-var wholeNumber = regexp.MustCompile(`(?:^|[^\pL\d_])(\d+(?:[.,:]\d+)*)`)
+// wholeNumber is one in a text, such as 16788, 1,628, 172.00, 21:00:05 or 2026-11-29. Digits in a name aren't
+// one.
+var wholeNumber = regexp.MustCompile(`(?:^|[^\pL\d_])(\d{4}-\d\d-\d\d|\d+(?:[.,:]\d+)*)`)
 
 // numbers counts the whole numbers in texts.
 func numbers(texts []string) map[string]int {
@@ -283,6 +284,11 @@ func TestSmokeBadPages(t *testing.T) {
 			return swap(css, "td.num { white-space: normal; overflow-wrap: normal; }", "td.num { white-space: normal; }")
 		}, nil,
 			[]string{"digits"}, []string{"on A5, 16788 is whole 0 times, not 2", "on A4 at 200%, 16788 is whole 0 times, not 2"}},
+		{"a date breaks after a hyphen on paper", func(css string) string { return swap(css, "  td.date { white-space: nowrap; }\n", "") },
+			func(html string) string {
+				return swap(html, `<td>1x warmup</td><td class="num right">21:00:00</td>`, `<td>1x warmup</td><td class="num date right">2026-11-29<span> 21:00:00</span></td>`)
+			},
+			[]string{"digits"}, []string{"on A4, 2026-11-29 is whole 1 times, not 2", "on A5, 2026-11-29 is", "on A4 at 200%, 2026-11-29 is"}},
 		{"no rules for paper", func(css string) string { css, _, _ = strings.Cut(css, "@media print"); return css }, nil,
 			[]string{"digits", "paper"}, []string{"lacks", "data:text"}},
 	} {
@@ -437,11 +443,11 @@ func TestSmokeGoodPages(t *testing.T) {
 }
 
 // brokenJS is a function that returns the words of an element that don't stand on one line. A line may end
-// after a hyphen: there a new word begins.
+// after a hyphen: there a new word begins. Only a date is one word.
 const brokenJS = `(e => {
 	const found = [], nodes = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
 	while (nodes.nextNode()) {
-		for (const word of nodes.currentNode.data.matchAll(/[^\s-]+-?/g)) {
+		for (const word of nodes.currentNode.data.matchAll(/\d{4}-\d\d-\d\d|[^\s-]+-?/g)) {
 			const text = document.createRange();
 			text.setStart(nodes.currentNode, word.index);
 			text.setEnd(nodes.currentNode, word.index + word[0].length);
@@ -452,7 +458,7 @@ const brokenJS = `(e => {
 })`
 
 // TestSmokeNumbersOnPaper asks what the check digits does, but of the page itself, laid out for A4: the ranges
-// behind a chart take two lines, and no number in them does.
+// behind a chart take two lines, and no number or date does. And the table doesn't reach into the margin.
 func TestSmokeNumbersOnPaper(t *testing.T) {
 	c := startChrome(t)
 	r := overMidnight()
@@ -460,21 +466,31 @@ func TestSmokeNumbersOnPaper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := c.open(t, html, view{688, 900, "light"}) // A4 between its margins
-	p.call("Emulation.setEmulatedMedia", map[string]any{"media": "print"}, nil)
-	var got struct {
-		Wrapped int
-		Broken  []string
+	for _, width := range []int{688, 344} { // A4 between its margins, and at 200%
+		p := c.open(t, html, view{width, 900, "light"})
+		p.call("Emulation.setEmulatedMedia", map[string]any{"media": "print"}, nil)
+		var got struct {
+			Wrapped int
+			Broken  []string
+			Right   float64
+		}
+		p.eval(`(() => {
+			const cells = [...document.querySelectorAll('figure + details td.num')];
+			const lines = e => { const text = document.createRange(); text.selectNodeContents(e); return [...text.getClientRects()]; };
+			return {
+				Wrapped: cells.filter(e => !e.matches('.date') && lines(e).length > 1).length,
+				Broken: cells.flatMap(`+brokenJS+`),
+				Right: Math.max(...cells.flatMap(lines).map(line => line.right)),
+			};
+		})()`, &got)
+		if got.Wrapped == 0 || len(got.Broken) > 0 {
+			t.Errorf("%d px: %d ranges take more than one line, want some, and these numbers do too: %q", width, got.Wrapped, got.Broken)
+		}
+		if most := 1.5 * float64(width); got.Right > most { // Chrome shrinks a page that is too wide, by a third at most
+			t.Errorf("%d px: the numbers reach to %.0f px, want at most %.0f", width, got.Right, most)
+		}
+		p.close()
 	}
-	p.eval(`(() => {
-		const cells = [...document.querySelectorAll('figure + details td.num')];
-		const lines = e => { const text = document.createRange(); text.selectNodeContents(e); return text.getClientRects().length; };
-		return {Wrapped: cells.filter(e => lines(e) > 1).length, Broken: cells.flatMap(`+brokenJS+`)};
-	})()`, &got)
-	if got.Wrapped == 0 || len(got.Broken) > 0 {
-		t.Errorf("%d cells take more than one line, want some, and these numbers do too: %q", got.Wrapped, got.Broken)
-	}
-	p.close()
 }
 
 // sizesLook is what TestSmokeSizesTable asks of the table of record sizes.

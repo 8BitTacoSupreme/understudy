@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"/>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-ySzg7BKpHmZyrc0q1WWAbJAolXXiHWRtnQ77UzqPzEw='; base-uri 'none'; form-action 'none'"/>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-tTllFxLCXTXc/AeCaYfHDMWG5awGdKYhU72JYOmQxYg='; base-uri 'none'; form-action 'none'"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>orders on staging, 29 November 21:00: Understudy report</title>
 <style>/* No tag bracket and no ampersand in this file: the page has to stay well-formed XML. */
@@ -159,10 +159,15 @@ circle.blue { fill: var(--series); }
   td:not(.num) { min-width: 11ch; }
   /* "240 to 420" may take two lines, but no number breaks or is cut off: a part of it can pass for another. */
   td.num { white-space: normal; overflow-wrap: normal; }
+  /* A line may end after a hyphen, so a date has to be held together. Its time goes below it. */
+  td.date { white-space: nowrap; }
+  td.date span { display: block; }
 }
-/* On narrow paper, or at twice the size, the widest tables fit in small letters. */
+/* On narrow paper, or at twice the size, the widest tables fit in small letters. With dates in two of its
+   columns, the numbers behind a chart need still smaller ones. */
 @media print and (max-width: 600px) {
   table { font-size: 10px; }
+  table:has(.date) { font-size: 9px; }
   th, td { padding-right: 6px; }
   td:not(.num) { min-width: 9ch; }
 }
