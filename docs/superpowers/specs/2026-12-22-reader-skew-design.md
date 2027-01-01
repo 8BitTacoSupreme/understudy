@@ -12,6 +12,11 @@ exactly as the observer does, so the two E2E distributions agree within run-to-r
 Whether more members lower the group's E2E is to be measured, not assumed." Jeremy,
 2026-12-21: reader skew is in, right after broker-loss.
 
+**Limited since by D10 of the spec on record sizes** (`2026-12-29-record-sizes-design.md`): a
+replay's observer now asks for up to 8 x `target.producer.batchBytes` of a partition in a fetch,
+and the group still for 1 MiB. What this doc says of `members: 1` agreeing with the observer
+holds for a `batchBytes` of up to 131,072 (the default), where both ask for 1 MiB.
+
 Calls in this doc are marked **Ruling** (the controller's, R1 to R6 in the brief) or
 **Designer's call**, each with its cost if wrong. One ruling (R4) is refined, with the
 evidence, where following it to the letter would leave memory unbounded inside a step.
@@ -27,8 +32,10 @@ see. Today the question can't be answered: the joiner deletes a pair on the obse
 (`internal/replay/joiner.go:138-141`), so the group's reads have nothing to match, and the
 group only counts what it polled (`internal/replay/group.go:337`, `:268`).
 
-`members: 1` is also the calibration. A one-member group fetches with the observer's shape,
-so if the two disagree, the measurement is broken, not the cluster.
+`members: 1` is also the calibration. With a `batchBytes` of up to 131,072 a one-member group
+fetches with the observer's shape, so if the two disagree, the measurement is broken, not the
+cluster. With a larger one the observer takes more at a time (the first asymmetry below), and
+the two can differ behind a burst of large records though nothing is broken.
 
 ## Goals
 
@@ -39,8 +46,8 @@ so if the two disagree, the measurement is broken, not the cluster.
 3. No-loss, keep-up's verdicts, the observer's E2E and every existing output column are
    unchanged.
 4. Memory stays bounded whatever the group does: stalls, rebalances, quotas.
-5. With `members: 1` the two distributions agree within a measured tolerance, and a group
-   whose read times are skewed fails it.
+5. With `members: 1` and a `batchBytes` of up to 131,072 the two distributions agree within a
+   measured tolerance, and a group whose read times are skewed fails it.
 6. Whether more members lower the group's E2E is left to the measurement this makes possible.
 
 ## Non-goals
@@ -135,7 +142,15 @@ so if the two disagree, the measurement is broken, not the cluster.
   (`observer.go:85-86`). kgo calls that hook when a fetch response has been decoded and
   buffered, before any poll (kgo `source.go:1205-1213`, `hooks.go:368-382`), so the time
   leaves out the poll loop (`observer.go:83-84`).
-- Asymmetries between the two clients, none of which matters while records flow:
+- Asymmetries between the two clients. Only the first matters while records flow, and only with
+  a `batchBytes` over 131,072:
+  - `FetchMaxPartitionBytes` (since D10 of the spec on record sizes): the observer asks for 8 x
+    `batchBytes` of a partition in a fetch, at least 1 MiB and at most 50 MiB, and the group
+    keeps kgo's default of 1 MiB (kgo `config.go:702`). So behind a burst of large records the
+    group needs more round trips. In simulations of 30 documents of 1 MB at once beside small
+    records, with a `batchBytes` of 1,100,000, the p99 of the observer and of the group was 6 and
+    20 ms at a round trip of 1 ms, 42 and 202 ms at 10 ms, and 292 and 1,042 ms at 50 ms. With
+    1 MiB for both, the two were equal in each.
   - `FetchMaxWait`: the observer sets 500 ms (`observer.go:263`), the group keeps kgo's
     5 s default (kgo `config.go:234-238`). Both use `FetchMinBytes` 1 (`observer.go:262`; kgo
     default `config.go:700`), so a broker answers as soon as a record lands, and the wait only
@@ -421,8 +436,9 @@ and the exit code don't read the group's E2E. The observer's 99%-matched check
   "E2E p50 / p90 / p99 / max", formatted by `dist` (`markdown.go:558-563`), "n/a (group off)"
   or "n/a (read none of the window)", and "; N missed" when N > 0. One note after the table:
   the group's members time their reads the way the observer does, from the same sends; with one
-  member it fetches as the observer does; reported, never judged. The consumer-group header
-  line (`markdown.go:63-73`) is unchanged.
+  member it fetches as the observer does, or, where `run.json` records a limit over 1 MiB for the
+  observer, how much each takes in a fetch and that the two can differ; reported, never judged.
+  The consumer-group header line (`markdown.go:63-73`) is unchanged.
 - **Terminal** (designer's call): the step's progress line (`replaymode.go:319-320`) gains
   ", group E2E p99 X ms" after the observer's, and "(N missed)" when N > 0; "n/a" with the
   group off. *Cost if wrong:* a longer line; no test pins it today.
