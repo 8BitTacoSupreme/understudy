@@ -793,7 +793,7 @@ func overTimePart(r *run.Result) *chartView {
 	if r.Config.Source.Mode == "observe" {
 		return chartPart(c, "Times are UTC. Where the latency line breaks, no record was read. Where another line breaks, nothing was measured. The first and last second are left out of the rates: they aren't whole.")
 	}
-	caption := "Times are UTC. Not shaded: a step's measured time. Shaded: warmup, and the other tests. Where the latency line breaks, no record was read. Where another line breaks, nothing was measured. The first and last second of each part are left out of the rates: they aren't whole."
+	caption := "Times are UTC. Not shaded: a step's measured time. Shaded: warmup, and the other tests. Where the latency line breaks, no record was read. Where another line breaks, nothing was measured. The first and last second of each part are left out of the rates: they aren't whole. Sent: taken by Understudy's producer, acknowledged or not."
 	if r.KeepUp != nil && len(r.KeepUp.Steps) > 0 {
 		caption += " One second over the limit doesn't fail a step: a step is judged on all records of its measured time together."
 	}

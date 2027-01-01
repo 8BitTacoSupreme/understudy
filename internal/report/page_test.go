@@ -1628,7 +1628,7 @@ func TestPageStates(t *testing.T) {
 
 	t.Run("the charts", func(t *testing.T) {
 		const (
-			parts   = "Times are UTC. Not shaded: a step's measured time. Shaded: warmup, and the other tests. Where the latency line breaks, no record was read. Where another line breaks, nothing was measured. The first and last second of each part are left out of the rates: they aren't whole."
+			parts   = "Times are UTC. Not shaded: a step's measured time. Shaded: warmup, and the other tests. Where the latency line breaks, no record was read. Where another line breaks, nothing was measured. The first and last second of each part are left out of the rates: they aren't whole. Sent: taken by Understudy's producer, acknowledged or not."
 			judged  = " One second over the limit doesn't fail a step: a step is judged on all records of its measured time together."
 			events  = " Thin gray bars on top: planned pauses and bursts."
 			observe = "Times are UTC. Where the latency line breaks, no record was read. Where another line breaks, nothing was measured. The first and last second are left out of the rates: they aren't whole."

@@ -416,6 +416,9 @@ internal/report/chart.go	Lines: whole(bytes)	Lines: bytes	./internal/report/	uni
 internal/report/chart.go	Lines: whole(bytes)	Lines: bytes	./internal/report/	unit	-run ^TestChartQuietSeconds$
 internal/report/chart.go	{Title: title, Lines: whole(bytes), Why: nothingMeasured}, latencyPanel(limit, series)}	latencyPanel(limit, series), {Title: title, Lines: whole(bytes), Why: nothingMeasured}}	./internal/report/	unit	-run ^TestChartBytes$
 internal/report/chart.go	Lines: whole(bytes), Why: nothingMeasured}	Lines: whole(bytes)}	./internal/report/	unit	-run ^TestChartEmptyPanel$
+# While a broker is away the line of bytes goes on: the caption says what sent is, and in observe mode nothing was.
+internal/report/page.go	 Sent: taken by Understudy's producer, acknowledged or not."	"	./internal/report/	unit	-run ^TestPageStates$
+internal/report/page.go	are left out of the rates: they aren't whole.")	are left out of the rates: they aren't whole. Sent: taken by Understudy's producer, acknowledged or not.")	./internal/report/	unit	-run ^TestPageStates$
 # The records with known sizes that tests replay.
 internal/seedtest/seedtest.go	n, size, size, 0)	n, size+1, size, 0)	./internal/seedtest/	unit	-run ^TestSame$
 internal/seedtest/seedtest.go	_, _ = rand.Read(value)	_ = rand.Read	./internal/seedtest/	unit	-run ^TestSame$
