@@ -67,7 +67,8 @@ own sentences don't need it, nor do the numbers and times in them. */ -}}
 <tr><td>{{.Check}}</td><td class="num">{{template "text" .Measured}}</td><td>{{.Limit}}</td><td>{{if .Used}}<svg class="meter" aria-hidden="true"><rect class="track" width="100%" height="100%"/><rect class="used" width="{{.Used}}" height="100%"/></svg>{{end}}</td></tr>
 {{- end}}
 </tbody></table></div>
-<p class="note">{{.Own}}</p>
+<p class="note">{{.Own}}</p>{{if .Bytes}}
+<p class="note">How many bytes came late is under Record sizes, and the limits are in the notes.</p>{{end}}
 {{if .More}}<p class="note">A few records were acknowledged in this time that were due just before it.</p>{{end}}{{end}}
 {{if .Steps}}<h3>Steps</h3>
 {{template "table" .Steps}}
@@ -77,7 +78,10 @@ own sentences don't need it, nor do the numbers and times in them. */ -}}
 {{range .Why}}<h3>{{.Title}}</h3>
 {{template "reasons" .Reasons}}
 {{end}}
-{{if .Conditions}}<h3>Conditions</h3>
+{{if .Sizes}}<h3>Record sizes</h3>
+{{template "table" .Sizes}}
+<p class="note">{{.SizesProse}}</p>
+{{end}}{{if .Conditions}}<h3>Conditions</h3>
 {{template "table" .Conditions}}{{end}}
 {{if .ConditionsProse}}<p class="note">{{.ConditionsProse}}</p>{{end}}
 {{range .Folds}}{{template "fold" .}}

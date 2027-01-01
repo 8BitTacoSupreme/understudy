@@ -779,6 +779,10 @@ func TestLiveReplayRoundTrip(t *testing.T) {
 	if err := prod.Flush(ctx); err != nil {
 		t.Fatal(err)
 	}
+	// Each acknowledged record made room in the buffer again, or later sends would count as waits for it.
+	if records, size := prod.room.records.Load(), prod.room.bytes.Load(); records != 0 || size != 0 {
+		t.Errorf("all is sent and acknowledged, and %d records with %d B still count as in the producer's buffer; want none", records, size)
+	}
 	for deadline := time.Now().Add(5 * time.Second); j.Ledger().OutOfOrder == 0 && time.Now().Before(deadline); {
 		time.Sleep(time.Millisecond) // the last ack's promise may still be running
 	}

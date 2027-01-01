@@ -509,6 +509,36 @@ func TestPrepareRefuses(t *testing.T) {
 	}
 }
 
+// The original was judged by counts of records only when it is older than schema 14, or has a
+// keep-up step without volume (schema 14 of a build before the byte rules).
+func TestOptionsSayWhenTheOriginalWasJudgedByRecordsOnly(t *testing.T) {
+	bytes := run.Step{Volume: &replay.Volume{}}
+	for _, c := range []struct {
+		name   string
+		schema int
+		keepUp bool // false: the run had no ladder
+		steps  []run.Step
+		want   bool
+	}{
+		{"schema 13 with a ladder", 13, true, []run.Step{{}, {}}, true},
+		{"schema 13 without a ladder", 13, false, nil, true},
+		{"schema 14 with a step without volume", 14, true, []run.Step{bytes, {}}, true},
+		{"schema 14 whose steps all have it", 14, true, []run.Step{bytes, bytes}, false},
+		{"schema 14 without a ladder", 14, false, nil, false},
+	} {
+		r := recorded(t)
+		r.SchemaVersion = c.schema
+		if c.keepUp {
+			r.KeepUp.Steps = c.steps
+		} else {
+			r.KeepUp = nil
+		}
+		if got := (&Plan{Of: r}).Options(run.Options{}).Rerun.RecordsOnly; got != c.want {
+			t.Errorf("%s: RecordsOnly = %t, want %t", c.name, got, c.want)
+		}
+	}
+}
+
 // A folder of schema 13 holds all that a rerun repeats and checks, as one of this build's does.
 func TestPrepareAcceptsSchemas13And14(t *testing.T) {
 	for _, version := range []int{13, 14} {

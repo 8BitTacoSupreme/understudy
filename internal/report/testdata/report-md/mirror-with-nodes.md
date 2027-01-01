@@ -30,8 +30,17 @@ The source topics are on the target cluster, so reading them added outbound load
 | Step | Multiple | Result | Landed / sent / scheduled | Sent B/s | Send delay p50 / p90 / p99 / max | Time to ack p50 / p90 / p99 / max | E2E p50 / p90 / p99 / max | Group E2E p50 / p90 / p99 / max | RH idle (worst) | Produce ms (worst) | Host load / Understudy cores | Throttled s | Lag growth /min (end) | Consumer throttled s | Reasons |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 0 | 1x | pass | 4000 / 4000 / 4000 | 200000 | 0.5 / 1.0 / 1.5 / 3.0 ms | 2.0 / 3.0 / 4.0 / 8.0 ms | 5.00 / 6.00 / 7.50 / 12.00 ms | n/a (group off) | 95.0% | 0.400 ms | 12.3 / 3.1 | 4.2 | n/a | n/a |  |
-| 1 | 2x | **fail** | 5900 / 6000 / 8000 | 300000 | 900.0 / 1500.0 / 1800.0 / 2500.0 ms | 700.0 / 1200.0 / 1500.0 / 2400.0 ms | 300.00 / 600.00 / 900.00 / 1500.00 ms | n/a (group off) | 10.0% | 9.000 ms | n/a (no samples in the window) / n/a (fewer than two samples in the window) | n/a (acks=0: no produce response carries a throttle) | n/a | n/a | E2E p99 900.0 ms is over the 100 ms threshold; request handlers 10% idle on broker 1 (below 20%) |
+| 1 | 2x | **fail** | 5900 / 0 / 8000 | 0 | n/a | 700.0 / 1200.0 / 1500.0 / 2400.0 ms | 300.00 / 600.00 / 900.00 / 1500.00 ms | n/a (group off) | 10.0% | 9.000 ms | n/a (no samples in the window) / n/a (fewer than two samples in the window) | n/a (acks=0: no produce response carries a throttle) | n/a | n/a | E2E p99 900.0 ms is over the 100 ms threshold; request handlers 10% idle on broker 1 (below 20%) |
 | 2 | 1.5x (refine) | pass | 4000 / 4000 / 4000 | 200000 | 0.5 / 1.0 / 1.5 / 3.0 ms | 2.0 / 3.0 / 4.0 / 8.0 ms | 5.00 / 6.00 / 7.50 / 12.00 ms | n/a (group off) | 95.0% | 0.400 ms | 12.3 / 3.1 | 4.2 | n/a | n/a |  |
+
+**Record sizes**
+
+| Step | Multiple | Size, typical / largest | MB/s, mean / busiest second | Later than 1 s or never, records / bytes | Behind at the end |
+|---|---|---|---|---|---|
+| 0 | 1x | 1.0 kB / 1.0 kB | 0.20 / 0.21 | 0.00% / 0.00% | 1.1 s on users |
+| 1 | 2x | n/a | n/a | n/a | 22.5 s on users |
+
+Sizes are of key and value, of the records sent in the window. Later or never: those of them that weren't read back within that time of their send; the largest of these is left out of the bytes. Records that Understudy sent late have no column: where they kept a step from passing, its reasons name them. Behind at the end: how far behind its schedule a partition was when the window ended, because the cluster hadn't acknowledged what was sent before, there or on another topic. What was due there since is in no count. With one record size it is shown and not judged.
 
 ## Preflight
 

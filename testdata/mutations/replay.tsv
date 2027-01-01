@@ -23,9 +23,9 @@ internal/replay/schedule.go	at = max(at, p.last)	_ = p.last	./internal/replay/
 internal/replay/schedule.go	if s.Period() <= step {	if true {	./internal/replay/
 internal/replay/schedule.go	p.last = at	_ = at	./internal/replay/
 internal/replay/joiner.go	if readAt, ok := j.read[k]; ok {	if readAt, ok := j.read[k]; ok && false {	./internal/replay/
-internal/replay/joiner.go	delete(j.read, k)\n\t\tj.match(readAt, sentAt)	j.match(readAt, sentAt)	./internal/replay/
-internal/replay/joiner.go	delete(j.sent, k)\n\t\tj.match(readAt, sentAt)	j.match(readAt, sentAt)	./internal/replay/
-internal/replay/joiner.go	j.sent[k] = sentAt	_ = sentAt	./internal/replay/
+internal/replay/joiner.go	delete(j.read, k)\n\t\tj.match(readAt, ackedRecord{	j.match(readAt, ackedRecord{	./internal/replay/
+internal/replay/joiner.go	delete(j.sent, k)\n\t\tj.match(readAt, sent)	j.match(readAt, sent)	./internal/replay/
+internal/replay/joiner.go	j.sent[k] = ackedRecord{sentAt, src.Bytes}	_ = sentAt	./internal/replay/
 internal/replay/joiner.go	j.read[k] = readAt	_ = readAt	./internal/replay/
 internal/replay/joiner.go	if d < 0 {	if false {	./internal/replay/
 internal/replay/joiner.go	if now.Sub(at) > maxAge {\n\t\t\tdelete(j.read, k)	if false && now.Sub(at) > maxAge {\n\t\t\tdelete(j.read, k)	./internal/replay/
@@ -41,8 +41,8 @@ internal/replay/producer.go	if a == nil || a.clusterID == "" {	if false {	./inte
 internal/replay/producer.go	r.Partition = src.Partition	_ = src.Partition	./internal/replay/	integration	-run TestLive
 internal/replay/producer.go	if p.keepSource {	if true {	./internal/replay/	integration	-run TestLive
 internal/replay/producer.go	p.joiner.Acked(r.Topic, r.Partition, r.Offset, sentAt, from)	_, _ = sentAt, from	./internal/replay/	integration	-run TestLive
-internal/replay/producer.go	p.stats.acked(ackedAt, ackedAt.Sub(sentAt))	_ = ackedAt	./internal/replay/	integration	-run TestLive
-internal/replay/producer.go	p.stats.acked(ackedAt, ackedAt.Sub(sentAt))	p.stats.acked(ackedAt, 0)	./internal/replay/	integration	-run TestLive
+internal/replay/producer.go	p.stats.acked(time.Now(), sentAt, bytes)	_ = sentAt	./internal/replay/	integration	-run TestLive
+internal/replay/producer.go	p.stats.acked(time.Now(), sentAt, bytes)	now := time.Now()\n\t\tp.stats.acked(now, now, bytes)	./internal/replay/	integration	-run TestLive
 internal/replay/producer.go	hdr.LatencyOf(b.delay.Read()), hdr.LatencyOf(b.ack.Read())	hdr.LatencyOf(b.delay.Read()), hdr.Latency{}	./internal/replay/
 # A window's send delay and time to ack are the distributions of every send and ack in
 # it (Stats.Window, hdr.MergedLatency, hdr.LatencyOf), never combined from its seconds'.

@@ -504,8 +504,10 @@ func TestLiveShadowFallingBehindIsCaught(t *testing.T) {
 	if st.Verdict.Status != "fail" {
 		t.Errorf("50x: %s %q, want a fail: the quota's throttle held the step back", st.Verdict.Status, why)
 	}
-	if !slices.ContainsFunc(why, func(s string) bool { return strings.HasPrefix(s, "fell behind schedule") }) {
-		t.Errorf("reasons %q, want one starting \"fell behind schedule\"", why)
+	if !slices.ContainsFunc(why, func(s string) bool {
+		return strings.HasPrefix(s, "fell behind schedule") && strings.Contains(s, "; a broker returned ")
+	}) {
+		t.Errorf("reasons %q, want one that fell behind schedule and itself names the broker's throttle", why)
 	}
 	if tw.LagEnd <= 1000 {
 		t.Errorf("tail lag at the window's end %d, want above 1000: the tail didn't fall behind", tw.LagEnd)

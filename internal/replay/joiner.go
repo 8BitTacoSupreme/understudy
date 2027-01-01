@@ -11,9 +11,9 @@ import (
 type Joiner struct {
 	mu     sync.Mutex
 	record func(readAt time.Time, e2e time.Duration)
-	sent   map[recordKey]time.Time // acked, not yet read
-	read   map[recordKey]time.Time // read, not yet acked
-	readTo map[partitionKey]int64  // the next offset the observer will read
+	sent   map[recordKey]ackedRecord // acked, not yet read
+	read   map[recordKey]time.Time   // read, not yet acked
+	readTo map[partitionKey]int64    // the next offset the observer will read
 	// ackedTo is one past the highest offset acked
 	ackedTo map[partitionKey]int64
 	// last is the latest-sent Source acked per target and source partition, and per copy
@@ -22,6 +22,8 @@ type Joiner struct {
 	perCopy    bool // shadow (D3): see OrderPerCopy
 	ledger     Ledger
 	impossible int // matches timed backwards
+	// matched, when set, is told what record is, with the record's send and size (Stats.Reads).
+	matched func(sentAt time.Time, e2e time.Duration, bytes int64)
 	// g is the own consumer group's half of the join (groupjoin.go); it never writes the fields above; StartGroupTiming only reads (clones) ackedTo under j.mu.
 	g groupSide
 }
@@ -30,6 +32,12 @@ type recordKey struct {
 	topic     string
 	partition int32
 	offset    int64
+}
+
+// ackedRecord is an acked record that waits for its read.
+type ackedRecord struct {
+	sentAt time.Time
+	bytes  int64
 }
 
 type partitionKey struct {
@@ -44,7 +52,7 @@ type orderKey struct {
 
 // NewJoiner calls record for every matched record.
 func NewJoiner(record func(readAt time.Time, e2e time.Duration)) *Joiner {
-	j := &Joiner{record: record, sent: map[recordKey]time.Time{}, read: map[recordKey]time.Time{},
+	j := &Joiner{record: record, sent: map[recordKey]ackedRecord{}, read: map[recordKey]time.Time{},
 		readTo: map[partitionKey]int64{}, ackedTo: map[partitionKey]int64{}, last: map[orderKey]Source{}}
 	j.g.limit = maxGroupHeld
 	j.g.now = time.Now
@@ -60,6 +68,7 @@ type Source struct {
 	Partition int32
 	Copy      int64
 	Offset    int64
+	Bytes     int64 // of its key and value
 }
 
 // before reports whether s was due to be sent before o.
@@ -138,7 +147,7 @@ func (j *Joiner) Acked(topic string, partition int32, offset int64, sentAt time.
 	}
 	if readAt, ok := j.read[k]; ok {
 		delete(j.read, k)
-		j.match(readAt, sentAt)
+		j.match(readAt, ackedRecord{sentAt, src.Bytes})
 		return
 	}
 	// A second ack at an offset still waiting for its read: the log was truncated after
@@ -147,7 +156,7 @@ func (j *Joiner) Acked(topic string, partition int32, offset int64, sentAt time.
 	if _, ok := j.sent[k]; ok {
 		j.ledger.Lost++
 	}
-	j.sent[k] = sentAt
+	j.sent[k] = ackedRecord{sentAt, src.Bytes}
 }
 
 // Read is called when the observer read a record at readAt.
@@ -158,23 +167,26 @@ func (j *Joiner) Read(topic string, partition int32, offset int64, readAt time.T
 	if p := (partitionKey{topic, partition}); offset >= j.readTo[p] {
 		j.readTo[p] = offset + 1
 	}
-	if sentAt, ok := j.sent[k]; ok {
+	if sent, ok := j.sent[k]; ok {
 		delete(j.sent, k)
-		j.match(readAt, sentAt)
+		j.match(readAt, sent)
 		return
 	}
 	j.read[k] = readAt
 }
 
 // match records one E2E; the caller holds mu.
-func (j *Joiner) match(readAt, sentAt time.Time) {
+func (j *Joiner) match(readAt time.Time, sent ackedRecord) {
 	j.ledger.Matched++
-	d := readAt.Sub(sentAt)
+	d := readAt.Sub(sent.sentAt)
 	if d < 0 {
 		j.impossible++
 		return
 	}
 	j.record(readAt, d)
+	if j.matched != nil {
+		j.matched(sent.sentAt, d, sent.bytes)
+	}
 }
 
 // Pending is how many acked records are waiting for their read, and reads for their ack.
@@ -199,12 +211,12 @@ func (j *Joiner) Sweep(now time.Time, maxAge time.Duration) (foreign, missed int
 		}
 	}
 	var lost, unread int
-	for k, at := range j.sent {
+	for k, sent := range j.sent {
 		switch {
 		case j.readTo[partitionKey{k.topic, k.partition}] > k.offset:
 			delete(j.sent, k)
 			lost++
-		case now.Sub(at) > maxAge:
+		case now.Sub(sent.sentAt) > maxAge:
 			delete(j.sent, k)
 			unread++
 		}

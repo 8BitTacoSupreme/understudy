@@ -158,14 +158,23 @@ func timedSample() *run.Result {
 		s.Index, s.Multiple, s.Refine = i, float64(p.tenX)/10, i == 3
 		s.Started, s.WindowStart, s.WindowEnd = at(p.from), at(from), at(p.to)
 		s.Send.Scheduled, s.Send.Acked, s.E2E.E2E.P99, s.E2E.E2E.Max = 0, 0, 7.5, 0
+		busiest := 0
 		for sec := from / 10; 10*sec < p.to; sec++ {
 			n := due(p, sec, from, p.to)
+			busiest = max(busiest, n)
 			s.Send.Scheduled += int64(n)
 			s.Send.Acked += int64(n * p.acked / 1000)
 			s.E2E.E2E.Max = max(s.E2E.E2E.Max, slowest(sec))
 		}
 		s.Send.Sent, s.Send.BytesPerSec, s.Send.ThrottledMs = s.Send.Scheduled, float64(s.Send.Scheduled*100/20), ok(0)
 		s.E2E.E2E.N = s.Send.Acked
+		// One record in 25 is of 1,300 bytes and the others of 50, so 100 on average.
+		of := func(perMille int, leftOut int64) replay.Count {
+			n := s.Send.Sent * int64(perMille) / 1000
+			return replay.Count{Records: n, Bytes: 100 * n, LeftOut: leftOut}
+		}
+		s.Volume = &replay.Volume{Sent: of(1000, 0), Acked: of(1000, 0), Read: of(1000, 0), InTime: of(p.acked, 1300), WithinP99: of(p.acked, 1300),
+			BusiestSecond: int64(100 * busiest), Sizes: replay.Sizes{P50: 50, Largest: 1300}}
 		s.Consumer = &run.StepConsumer{LagGrowthPerMin: ok(4), LagLast: ok(330), LagAllowance: float64(80 * p.tenX * four / 1000), ThrottledMs: ok(0)}
 		s.Events = []replay.Realized{
 			{Kind: "pause", Start: at(10*first + 110), End: at(10*first + 120), Records: int64(due(p, first+12, 0, math.MaxInt) / 2)},
@@ -182,6 +191,7 @@ func timedSample() *run.Result {
 		}
 		if i == 2 {
 			s.E2E.E2E.P50, s.E2E.E2E.P90, s.E2E.E2E.P99 = 90, 140, 172
+			s.Volume.WithinP99, s.Send.BehindMs, s.Send.BehindTopic = of(380, 1300), 4200, "users"
 			s.Verdict = run.StepVerdict{Status: "fail", Reasons: []string{"E2E p99 172.0 ms is over the 100 ms threshold", "request handlers 12% idle on broker 12 (below 20%)",
 				fmt.Sprintf("%d of %d records acked (below 99%%)", s.Send.Acked, s.Send.Scheduled)}}
 		}

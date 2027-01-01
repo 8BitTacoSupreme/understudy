@@ -414,6 +414,7 @@ func (e *engine) mirror(ctx context.Context) {
 	r.Notes = append(r.Notes,
 		modeNote(e.cfg.Source.Mode),
 		"A step passes when Understudy kept the schedule, E2E p99 stayed under the threshold, no produce failed, every broker's request handlers were at least 20% idle, and no partition was under-replicated or shrank its ISR. Host steal over 5%, a missing measurement, or Understudy itself falling behind make a step inconclusive. A step that fell behind while a broker returned throttle time for at least 5% of the window fails instead: a client quota or a cluster limit held it back. A record too large for target.producer.batchBytes is never sent, and makes a step inconclusive.",
+		bytesNote(*e.cfg.Thresholds.P99Ms, e.judgedAfter()),
 		lagNote,
 		totalTime,
 	)
@@ -433,6 +434,10 @@ func stepSweep(j *replay.Joiner, noLoss bool) {
 		j.Sweep(time.Now(), time.Minute)
 	}
 }
+
+// judgedAfter is how long after its window's end a keep-up step is judged: the window's last scrape,
+// acks and reads have landed by then.
+func (e *engine) judgedAfter() time.Duration { return e.scrapeTimeout() + 200*time.Millisecond }
 
 // keepUp runs the keep-up ladder: each step replays the window at a multiple of its
 // recorded rate for a warmup and a measured window, and is judged before the next. aborted
@@ -468,10 +473,9 @@ func (e *engine) keepUp(ctx context.Context, s *session) (aborted bool) {
 		connects := s.rp.ReaderConnects()
 		serr := keepUpStep(ctx, s.rp, p.shape, &st, m, tm)
 		st.ReaderConnections = s.rp.ReaderConnects() - connects
-		// Let the window's last scrape, acks and reads land.
 		select {
 		case <-ctx.Done():
-		case <-time.After(time.Until(st.WindowEnd.Add(e.scrapeTimeout() + 200*time.Millisecond))):
+		case <-time.After(time.Until(st.WindowEnd.Add(e.judgedAfter()))):
 		}
 		gt := s.j.StopGroupTiming() // a signal stops timing too
 		if ctx.Err() != nil {
@@ -544,6 +548,9 @@ func (e *engine) analyzeStep(st *Step, ticks []tick, secs []consume.Second, stat
 	a, z := fullSeconds(st.WindowStart, st.WindowEnd)
 	st.E2E = consume.Summarize(secs, a, z)
 	st.Send = sendSummary(stats.Window(a, z), z-a, stats.LastError(), e.cfg.Target.Producer.Acks)
+	st.Volume = stats.Volume(a, z, time.Now())
+	behind := stats.Behind(z)
+	st.Send.BehindMs, st.Send.BehindTopic, st.Send.OneSize = float64(behind.By.Milliseconds()), behind.Topic, behind.OneSize
 	if g == nil {
 		st.Consumer = stepConsumer(false, nil, 0, 0, 0)
 	} else {

@@ -42,6 +42,17 @@ The source topics are on the target cluster, so reading them added outbound load
 
 Group E2E is Understudy's own consumer group's end-to-end latency, timed as the observer's is: each member takes a record's read time when its fetch is buffered, against the same send times, on the same clock, over the same window. With one member the group fetches as the observer does, so the two should agree; with more, each member has its own fetch per broker. Missed counts records acked during the step that the group had not fetched by the step's end. Reported, never judged.
 
+**Record sizes**
+
+| Step | Multiple | Size, typical / largest | MB/s, mean / busiest second | Later than 100 ms or never, records / bytes | Later than 1 s or never, records / bytes | Behind at the end |
+|---|---|---|---|---|---|---|
+| 0 | 1x | 50 B / 1.3 kB | 0.084 / 0.16 | 0.20% / 0.13% | 0.20% / 0.13% | under 1 s |
+| 1 | 2x | 50 B / 1.3 kB | 0.17 / 0.32 | 0.20% / 0.16% | 0.20% / 0.16% | under 1 s |
+| 2 | 5x | 50 B / 1.3 kB | 0.42 / 0.82 | 62.00% / 61.99% | 38.00% / 37.99% | 4.2 s on users |
+| 3 | 3.5x | 50 B / 1.3 kB | 0.29 / 0.56 | 0.20% / 0.18% | 0.20% / 0.18% | under 1 s |
+
+Sizes are of key and value, of the records sent in the window. Later or never: those of them that weren't read back within that time of their send; the largest of these is left out of the bytes. Records that Understudy sent late have no column: where they kept a step from passing, its reasons name them. Behind at the end: how far behind its schedule a partition was when the window ended, because the cluster hadn't acknowledged what was sent before, there or on another topic. What was due there since is in no count.
+
 **Conditions per step**
 
 | Step | Multiple | Event | From | To | Records |

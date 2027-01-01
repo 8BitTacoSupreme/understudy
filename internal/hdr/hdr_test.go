@@ -93,6 +93,56 @@ func TestEmptyHistHoldsNothing(t *testing.T) {
 	}
 }
 
+// histOf is a Hist of values, packed or live.
+func histOf(packed bool, values ...int64) *Hist {
+	h := &Hist{}
+	for _, v := range values {
+		_ = h.Record(v)
+	}
+	if packed {
+		h.Pack()
+	}
+	return h
+}
+
+// The median is of all the histograms' values: here neither one's own.
+func TestMedian(t *testing.T) {
+	for _, packed := range []bool{false, true} {
+		hs := []*Hist{histOf(packed, 100, 100, 50_000), {}, histOf(packed, 50_000, 120_000, 120_000, 120_000)}
+		if got := Median(hs); got < 50_000 || got > 50_050 {
+			t.Errorf("packed %v: median %d, want 50000 or up to 0.1%% more", packed, got)
+		}
+	}
+	for name, hs := range map[string][]*Hist{"no histogram": nil, "an empty one": {{}}, "values of 0": {histOf(false, 0, 0)}} {
+		if got := Median(hs); got != 0 {
+			t.Errorf("%s: median %d, want 0", name, got)
+		}
+	}
+}
+
+func TestLargestMissing(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		all, some []int64
+		want      int64
+	}{
+		{"nothing at all", nil, nil, 0},
+		{"none missing", []int64{100, 50_000}, []int64{100, 50_000}, 0},
+		{"every one missing", []int64{100, 50_000}, nil, 50_000},
+		{"a larger one is there", []int64{100, 50_000, 25_000_000}, []int64{100, 25_000_000}, 50_000},
+		{"one of two alike", []int64{100, 50_000, 50_000}, []int64{100, 50_000}, 50_000},
+		{"smaller ones too", []int64{100, 700, 700, 50_000, 120_000}, []int64{100, 700, 120_000}, 50_000},
+		{"only one of 0", []int64{0, 100}, []int64{100}, 0},
+	} {
+		for _, packed := range []bool{false, true} {
+			got := LargestMissing(histOf(packed, c.all...), histOf(packed, c.some...))
+			if got < c.want || got > c.want+c.want/1000 {
+				t.Errorf("%s, packed %v: %d, want %d or up to 0.1%% more", c.name, packed, got, c.want)
+			}
+		}
+	}
+}
+
 func TestOverflowIsAnError(t *testing.T) {
 	var h Hist
 	if err := h.Record(maxMicros * 2); err == nil {

@@ -12,12 +12,12 @@ internal/replay/joiner.go	offset >= j.readTo[p] {	offset > j.readTo[p] {	./inter
 internal/replay/joiner.go	j.readTo[p] = offset + 1	j.readTo[p] = offset	./internal/replay/
 internal/replay/joiner.go	out[k.topic][k.partition] = next\n\t}\n\treturn out\n}\n\n// Acked is called	out[k.topic][k.partition] = next - 1\n\t}\n\treturn out\n}\n\n// Acked is called	./internal/replay/
 internal/replay/joiner.go	j.ledger.Matched++	// matches not counted	./internal/replay/
-internal/replay/joiner.go	case now.Sub(at) > maxAge:	case now.Sub(at) >= 0:	./internal/replay/
+internal/replay/joiner.go	case now.Sub(sent.sentAt) > maxAge:	case now.Sub(sent.sentAt) >= 0:	./internal/replay/
 internal/replay/joiner.go	j.ledger.Foreign += int64(foreign)	// foreign not counted	./internal/replay/
 internal/replay/joiner.go	j.ledger.Unread += int64(unread)	j.ledger.Lost += int64(unread)	./internal/replay/
 # The copy number and source reach the joiner from the real producer and step.
 internal/replay/producer.go	p.joiner.Acked(r.Topic, r.Partition, r.Offset, sentAt, from)	p.joiner.Acked(r.Topic, r.Partition, r.Offset, sentAt, Source{Copy: from.Copy})	./internal/replay/	integration	-run ^(TestLiveReplayRoundTrip|TestLiveShortStepSendsOnlyWhatFits)$
-internal/replay/producer.go	Copy: copy, Offset: src.Offset}	Copy: 0 * copy, Offset: src.Offset}	./internal/replay/	integration	-run ^(TestLiveReplayRoundTrip|TestLiveShortStepSendsOnlyWhatFits)$
+internal/replay/producer.go	Copy: copy, Offset: src.Offset,	Copy: 0 * copy, Offset: src.Offset,	./internal/replay/	integration	-run ^(TestLiveReplayRoundTrip|TestLiveShortStepSendsOnlyWhatFits)$
 internal/replay/step.go	base := r.passes	base := int64(0)	./internal/replay/	integration	-run ^(TestLiveReplayRoundTrip|TestLiveShortStepSendsOnlyWhatFits)$
 # Records a step's senders took from the reader but never sent: due after its end, or still waiting when it ended.
 internal/replay/step.go	if !due.Before(end) || step.Err() != nil {\n\t\tp.pastEnd.Add(1)	if !due.Before(end) || step.Err() != nil {\n\t\t// past-end not counted	./internal/replay/	integration	-run ^(TestLiveReplayRoundTrip|TestLiveShortStepSendsOnlyWhatFits)$

@@ -139,8 +139,14 @@ func (p *Plan) Options(o run.Options) run.Options {
 		}
 		o.Timing.Warmup, o.Timing.Step = seconds(k.WarmupSeconds), seconds(k.StepSeconds)
 	}
-	o.Rerun = &run.Rerun{Of: run.RerunOf{RunID: r.RunID, RunJSONSHA256: p.SHA256}, Cluster: r.Cluster, ClusterHash: r.ClusterHash, Replay: r.Replay}
+	o.Rerun = &run.Rerun{Of: run.RerunOf{RunID: r.RunID, RunJSONSHA256: p.SHA256}, Cluster: r.Cluster, ClusterHash: r.ClusterHash, Replay: r.Replay, RecordsOnly: recordsOnly(r)}
 	return o
+}
+
+// recordsOnly is whether r was judged by counts of records only: it is older than schema 14, or a
+// keep-up step of it has no volume, as under a schema 14 build from before the byte rules.
+func recordsOnly(r *run.Result) bool {
+	return r.SchemaVersion < 14 || r.KeepUp != nil && slices.ContainsFunc(r.KeepUp.Steps, func(s run.Step) bool { return s.Volume == nil })
 }
 
 // overlay is the rerun's config (Approach 1): rec's test, with every field Config.Hash

@@ -53,7 +53,7 @@ internal/run/replaymode.go	Reader: replay.ReaderSettings()}	Reader: nil}	./inter
 # A step's host evidence: the reason cites it, the scraper samples it each tick, and analyzeStep
 # uses only the window's samples.
 internal/run/keepup.go	h.Load1.V, h.CPUs)	h.Cores.V, h.CPUs)	./internal/run/
-internal/run/keepup.go	so Understudy itself may be the limit (%s)", msg, hostEvidence(s.Host))	so Understudy itself may be the limit (%s)", msg, "")	./internal/run/
+internal/run/keepup.go	may be the limit (%s)", suspects, hostEvidence(s.Host))	may be the limit (%s)", suspects, "")	./internal/run/
 internal/run/keepup.go	cores := fmt.Sprintf("Understudy used %.1f cores", h.Cores.V)	cores := fmt.Sprintf("Understudy used %.0f cores", h.Cores.V)	./internal/run/
 internal/run/keepup.go	if !h.Load1.OK {	if false {	./internal/run/
 internal/run/keepup.go	if !h.Cores.OK {	if false {	./internal/run/

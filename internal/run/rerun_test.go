@@ -152,6 +152,29 @@ func TestRerunNotes(t *testing.T) {
 	}
 }
 
+// The warning comes last, after the note on a route's target partitions, and only when the original was
+// judged by counts of records only.
+func TestRerunNotesSayWhenTheOriginalWasJudgedByRecordsOnly(t *testing.T) {
+	const (
+		hash       = "the target's connection settings differ from the original's: cluster lab hashes to bbbbbbbbbbbb, the original's cluster lab to aaaaaaaaaaaa"
+		partitions = "replayAs topic orders.replay has 6 partitions; the original's had 3: the same records go in the same order within each source partition, but can land on other target partitions than in the original, keyed ones included"
+		records    = "the original was judged by counts of records only; this build judges their bytes too, so with record sizes that differ this rerun can fail where the original passed"
+	)
+	routes := func(targets int) []replay.Route {
+		return []replay.Route{{Source: "orders", Target: "orders.replay", TargetPartitions: targets}}
+	}
+	rr := &Rerun{Cluster: "lab", ClusterHash: "aaaaaaaaaaaaZZ", Replay: &ReplayInfo{SourceCluster: "lab", Routes: routes(3)}, RecordsOnly: true}
+	cfg := &config.Config{}
+	cfg.Source.Cluster, cfg.Target.Cluster = "lab", "lab"
+	if got, want := rerunNotes(rr, cfg, "bbbbbbbbbbbbZZ", "c1", "c1", routes(6)), []string{hash, partitions, records}; !slices.Equal(got, want) {
+		t.Errorf("rerunNotes =\n  %q\nwant\n  %q", got, want)
+	}
+	rr.RecordsOnly = false
+	if got, want := rerunNotes(rr, cfg, "bbbbbbbbbbbbZZ", "c1", "c1", routes(6)), []string{hash, partitions}; !slices.Equal(got, want) {
+		t.Errorf("of an original judged by bytes too, rerunNotes =\n  %q\nwant\n  %q", got, want)
+	}
+}
+
 // A source without topic IDs can't show that a topic was created again: the rerun says so,
 // once however many topics it reads, before its other notes.
 func TestRerunNotesSayWhenTheSourceHasNoTopicIDs(t *testing.T) {

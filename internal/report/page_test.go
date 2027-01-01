@@ -555,6 +555,8 @@ func TestPageNoDrift(t *testing.T) {
 		{"stepRows", "keep-up", func(r *run.Result) any { return stepRows(r) }},
 		{"replayProse", "keep-up", func(r *run.Result) any { return replayProse(r) }},
 		{"groupE2EProse", "keep-up", func(r *run.Result) any { return groupE2EProse(r) }},
+		{"sizesTable", "keep-up", func(r *run.Result) any { return sizesTable(r) }},
+		{"sizesProse", "keep-up", func(r *run.Result) any { return sizesProse(r) }},
 		{"conditionsTable", "keep-up", func(r *run.Result) any { return conditionsTable(r) }},
 		{"conditionsProse", "keep-up", func(r *run.Result) any { return conditionsProse(r) }},
 		{"headlineTable", "measured", func(r *run.Result) any { return headlineTable(r) }},
@@ -968,6 +970,7 @@ func limitsSample() *run.Result {
 func TestPageLimits(t *testing.T) {
 	const own = "The step also passed the checks on Understudy itself: 99% of the records sent on time, with a p99 delay of at most 1000 ms, and 99% of the acknowledged records read back."
 	const more = "A few records were acknowledged in this time that were due just before it."
+	const sizes = "How many bytes came late is under Record sizes, and the limits are in the notes."
 	limits := func(r *run.Result) *node { return tableWith(pageOf(t, r).id("keep-up"), "Check", "Measured", "Limit") }
 	rows := func(r *run.Result) []string {
 		var out []string
@@ -1044,6 +1047,10 @@ func TestPageLimits(t *testing.T) {
 		}, "", []string{own + " No host lost more than 5% of its CPU time to other machines. Its consumer group didn't rebalance."}, nil},
 		{"more acknowledged than due", func(r *run.Result) { r.KeepUp.Steps[1].Send.Acked++ }, "", []string{more}, nil},
 		{"less acknowledged than due", func(r *run.Result) { r.KeepUp.Steps[1].Send.Acked-- }, "", nil, []string{more}},
+		{"its bytes were counted", func(r *run.Result) { r.KeepUp.Steps[1].Volume = &replay.Volume{} }, "", []string{own + " Its consumer group didn't rebalance.", sizes}, nil},
+		{"only the other steps' bytes were counted", func(r *run.Result) {
+			r.KeepUp.Steps[0].Volume, r.KeepUp.Steps[2].Volume = &replay.Volume{}, &replay.Volume{}
+		}, "", nil, []string{sizes}},
 	} {
 		r := limitsSample()
 		c.edit(r)
@@ -1134,6 +1141,20 @@ func TestPagePairs(t *testing.T) {
 		"Multiple|Event|From|To|Records",
 		"2x|pause 3s, then flush|12:01:03.000Z|12:01:06.000Z|1200",
 		"2x|burst 4s into 1s|12:01:09.500Z|12:01:10.500Z|400")
+
+	// The table of record sizes is open, between a step's reasons and the conditions, and by rate: 5x ran
+	// before 3.5x.
+	sec = pageOf(t, timedSample()).id("keep-up")
+	same("record sizes", rows(tableWith(sec, "Multiple", "Size, typical / largest"), ""),
+		"Multiple|Size, typical / largest|MB/s, mean / busiest second|Later than 100 ms or never, records / bytes|Later than 1 s or never, records / bytes|Behind at the end",
+		"1x|50 B / 1.3 kB|0.084 / 0.16|0.20% / 0.13%|0.20% / 0.13%|under 1 s",
+		"2x|50 B / 1.3 kB|0.17 / 0.32|0.20% / 0.16%|0.20% / 0.16%|under 1 s",
+		"3.5x|50 B / 1.3 kB|0.29 / 0.56|0.20% / 0.18%|0.20% / 0.18%|under 1 s",
+		"5x|50 B / 1.3 kB|0.42 / 0.82|62.00% / 61.99%|38.00% / 37.99%|4.2 s on users")
+	same("the headings around it", texts(sec.all("h3")), "How far from the limits at 3.5x", "Steps", "Why 5x failed", "Record sizes", "Conditions")
+	if folded(sec, "Record sizes") != nil {
+		t.Error("the table of record sizes is folded")
+	}
 
 	// The brokers stand by rate, though 1x ran before 0.5x.
 	same("the brokers' order", column(tableWith(pageOf(t, ladderSample()).id("brokers"), "Multiple", "Broker"), "Multiple"), "0.5x", "0.75x", "1x")
@@ -1645,6 +1666,7 @@ func TestPageHostileText(t *testing.T) {
 		r.Config.Target.ObserveGroups = []string{"orders"}
 		r.Config.Output.Formats = []string{"md", "json"}
 		r.KeepUp.Steps[0].ObservedGroups = []run.ObservedGroup{{Group: "orders", LagGrowthPerMin: ok(3), LagLast: ok(9)}}
+		r.KeepUp.Steps[0].Volume, r.KeepUp.Steps[0].Send.BehindMs, r.KeepUp.Steps[0].Send.BehindTopic = &replay.Volume{}, 2500, "payments-docs"
 		r.Preflight.Isolation.Tag = "isolated"
 		r.Preflight.Checks = []run.Check{{Name: "kafka", Status: "pass", Detail: "fine"}, {Name: "jmx", Status: "fail", Detail: "refused"}, {Name: "ntp", Status: "warn", Detail: "no answer"}}
 		r.Series = []run.Point{{Unix: float64(t0.Unix()), Phase: "step 0 window", Source: "observer", Metric: "records", Value: 1}}
@@ -1717,6 +1739,9 @@ func TestPageHostileText(t *testing.T) {
 	}
 	if compared < 30 {
 		t.Errorf("compared %d texts of %d, want at least 30", compared, len(number))
+	}
+	if n := number["payments-docs"]; n == "" || !strings.Contains(md, n) { // then the loop passed it by
+		t.Error("the topic of the sender that was behind isn't in report.md")
 	}
 	bdi := texts(root.all("bdi"))
 	if len(bdi) < compared || slices.ContainsFunc(bdi, func(s string) bool { return s != "\u05e9\u05dc\u05d5\u05dd" }) {

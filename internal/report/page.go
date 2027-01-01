@@ -611,6 +611,8 @@ type keepUpView struct {
 	Limits          *limitsView
 	Steps           *grid
 	Why             []whyView
+	Sizes           *grid
+	SizesProse      string
 	Conditions      *grid
 	ConditionsProse string
 	Replay          []string
@@ -629,8 +631,8 @@ func keepUpPart(r *run.Result) *keepUpView {
 	if len(steps) == 0 && len(replay) == 0 {
 		return nil
 	}
-	view := &keepUpView{Limits: limits(r, steps), Conditions: gridOf("Conditions", openTable(conditionsTable(r))),
-		ConditionsProse: conditionsProse(r), Replay: replay, GroupProse: groupE2EProse(r)}
+	view := &keepUpView{Limits: limits(r, steps), Sizes: gridOf("Record sizes", openTable(sizesTable(r))), SizesProse: sizesProse(r),
+		Conditions: gridOf("Conditions", openTable(conditionsTable(r))), ConditionsProse: conditionsProse(r), Replay: replay, GroupProse: groupE2EProse(r)}
 	if len(steps) == 0 {
 		return view
 	}
@@ -687,10 +689,11 @@ func latencies(steps []rung) *grid {
 
 // limitsView is how far the highest rate that passed was from each limit.
 type limitsView struct {
-	Rate string
-	Rows []limitRow
-	Own  string // the checks on Understudy itself
-	More bool   // more was acknowledged than due
+	Rate  string
+	Rows  []limitRow
+	Own   string // the checks on Understudy itself
+	Bytes bool   // that rate has a row in Record sizes
+	More  bool   // more was acknowledged than due
 }
 
 // limitRow is one limit. Used is the share of it that was used, "" when that isn't a share.
@@ -702,7 +705,7 @@ func limits(r *run.Result, steps []rung) *limitsView {
 		return nil
 	}
 	s, fixed, set := steps[len(steps)-1], run.FixedLimits(), r.Config.Thresholds
-	view := &limitsView{Rate: rateName(s.Multiple), More: s.Send.Acked > s.Send.Scheduled}
+	view := &limitsView{Rate: rateName(s.Multiple), Bytes: s.Volume != nil, More: s.Send.Acked > s.Send.Scheduled}
 	add := func(check, measured, limit, used string) {
 		view.Rows = append(view.Rows, limitRow{check, measured, limit, used})
 	}

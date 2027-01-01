@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"sync"
@@ -98,6 +99,7 @@ type Producer struct {
 	keepSource bool  // target.timestamps: source
 	batchBytes int64 // see batchLimit
 
+	room    room         // what cl's buffer holds
 	pastEnd atomic.Int64 // see PastStepEnd
 }
 
@@ -154,18 +156,26 @@ func (p *Producer) Send(ctx context.Context, src *kgo.Record, route Route, due t
 	if p.keepSource {
 		r.Timestamp = src.Timestamp
 	} // else franz-go stamps time.Now() at Produce: the send time (ADR-0004)
-	from := Source{Topic: src.Topic, Partition: src.Partition, Copy: copy, Offset: src.Offset}
+	bytes := len(src.Key) + len(src.Value)
+	size := bufferSize(src)
+	from := Source{Topic: src.Topic, Partition: src.Partition, Copy: copy, Offset: src.Offset, Bytes: int64(bytes)}
 	sentAt := time.Now()
-	p.stats.sent(sentAt, sentAt.Sub(due), len(src.Key)+len(src.Value))
+	l := p.stats.sent(partitionKey{src.Topic, src.Partition}, sentAt, sentAt.Sub(due), bytes)
+	full := p.room.enter(size)
 	p.cl.Produce(ctx, r, func(r *kgo.Record, err error) {
+		p.room.leave(size)
 		if err != nil {
 			p.stats.failed(time.Now(), err)
 			return
 		}
-		ackedAt := time.Now()
-		p.stats.acked(ackedAt, ackedAt.Sub(sentAt))
+		p.stats.acked(time.Now(), sentAt, bytes)
 		p.joiner.Acked(r.Topic, r.Partition, r.Offset, sentAt, from)
 	})
+	held := time.Duration(1) // Produce let go of it, and it didn't have to wait
+	if p.room.full.Load() > full {
+		held = max(held, time.Since(sentAt))
+	}
+	l.held.Store(int64(held))
 }
 
 // Flush waits until every buffered record has been acked or has failed, or ctx ends.
@@ -202,6 +212,7 @@ type SendSecond struct {
 	// whole ms, by broker ID.
 	throttleMs map[int32]int64
 	tooLarge   TooLarge
+	volume     volumeSecond
 }
 
 // SendWindow is what the producer did in a window of whole seconds.
@@ -225,6 +236,15 @@ type Stats struct {
 	lastErr string
 	// sinceMark is the first produce error after the last MarkErrors ("" for none).
 	sinceMark string
+	// p99 and limit are the longest that a record in Volume's WithinP99 and InTime took: see Reads.
+	p99, limit time.Duration
+	// lanes is by source partition, and behind by whole second, only where a sender was over LateAfter
+	// behind: see took.
+	lanes  map[partitionKey]*lane
+	behind map[int64]Behind
+	// smallest and largest are the bytes of the records that the senders took since the run began, those
+	// that Produce still holds too.
+	smallest, largest int64
 }
 
 // wrote packs the histograms of the seconds hdr.PackAfter behind sec, when sec (a send or
@@ -238,12 +258,17 @@ func (s *Stats) wrote(sec int64) {
 		if b.Unix <= sec-hdr.PackAfter {
 			b.delay.Pack()
 			b.ack.Pack()
+			b.volume.sizes.Pack()
+			b.volume.inTimeSizes.Pack()
+			b.volume.withinP99Sizes.Pack()
 		}
 	}
 }
 
 // NewStats returns empty send statistics.
-func NewStats() *Stats { return &Stats{secs: map[int64]*SendSecond{}} }
+func NewStats() *Stats {
+	return &Stats{secs: map[int64]*SendSecond{}, lanes: map[partitionKey]*lane{}, behind: map[int64]Behind{}, smallest: math.MaxInt64}
+}
 
 func (s *Stats) bucket(sec int64) *SendSecond {
 	b := s.secs[sec]
@@ -268,22 +293,34 @@ func (s *Stats) addScheduled(sec, n int64) {
 	s.bucket(sec).Scheduled += n
 }
 
-func (s *Stats) sent(at time.Time, delay time.Duration, bytes int) {
+// sent counts a record that from's sender takes at at, delay after it was due, with bytes in its key and
+// value. It returns the sender's lane: once Produce has let go of the record, the caller stores held.
+func (s *Stats) sent(from partitionKey, at time.Time, delay time.Duration, bytes int) *lane {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	b := s.bucket(at.Unix())
 	b.Sent++
 	b.Bytes += int64(bytes)
 	_ = b.delay.Record(max(delay.Microseconds(), 1)) // an hour behind is past the histogram: the step is long lost anyway
+	b.volume.largest = max(b.volume.largest, int64(bytes))
+	_ = b.volume.sizes.Record(int64(bytes)) // no record has the 3.6 GB that are too much for it
+	if delay > LateAfter {
+		b.volume.late.add(int64(bytes))
+		b.volume.late.LeftOut = max(b.volume.late.LeftOut, int64(bytes))
+	}
+	s.smallest, s.largest = min(s.smallest, int64(bytes)), max(s.largest, int64(bytes))
 	s.wrote(b.Unix)
+	return s.took(from, at, delay)
 }
 
-func (s *Stats) acked(at time.Time, took time.Duration) {
+// acked counts the acknowledgement, at at, of a record sent at sentAt.
+func (s *Stats) acked(at, sentAt time.Time, bytes int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	b := s.bucket(at.Unix())
 	b.Acked++
-	_ = b.ack.Record(max(took.Microseconds(), 1)) // over an hour: off the histogram, and the step long failed
+	_ = b.ack.Record(max(at.Sub(sentAt).Microseconds(), 1)) // over an hour: off the histogram, and the step long failed
+	s.bucket(sentAt.Unix()).volume.acked.add(int64(bytes))  // Volume counts it in the second of its send
 	s.wrote(b.Unix)
 }
 
@@ -343,7 +380,7 @@ func (s *Stats) Seconds() []SendSecond {
 	for _, b := range s.secs {
 		c := *b
 		c.Delay, c.Ack = hdr.LatencyOf(b.delay.Read()), hdr.LatencyOf(b.ack.Read())
-		c.delay, c.ack, c.throttleMs = hdr.Hist{}, hdr.Hist{}, nil
+		c.delay, c.ack, c.volume, c.throttleMs = hdr.Hist{}, hdr.Hist{}, volumeSecond{}, nil
 		out = append(out, c)
 	}
 	sortSeconds(out)

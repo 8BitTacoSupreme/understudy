@@ -148,6 +148,13 @@ func goldenFixtures() []struct {
 	for i, s := range mirrorNodes.KeepUp.Steps {
 		mirrorNodes.KeepUp.Steps[i].Nodes = nodes(s.WindowStart)
 	}
+	// In the first step all records have one size and a sender was behind. In the second nothing was sent:
+	// what came back then was sent before it. The third has no counts of bytes.
+	oneSize, stuck, all := &mirrorNodes.KeepUp.Steps[0], &mirrorNodes.KeepUp.Steps[1], replay.Count{Records: 4000, Bytes: 4_000_000}
+	oneSize.Volume = &replay.Volume{Sent: all, Acked: all, Read: all, InTime: all, WithinP99: all, BusiestSecond: 210_000, Sizes: replay.Sizes{P50: 1000, Largest: 1000}}
+	oneSize.Send.BehindMs, oneSize.Send.BehindTopic, oneSize.Send.OneSize = 1100, "users", true
+	stuck.Volume, stuck.Send.Sent, stuck.Send.BytesPerSec, stuck.Send.Delay = &replay.Volume{}, 0, 0, consume.Latency{}
+	stuck.Send.BehindMs, stuck.Send.BehindTopic = 22_500, "users"
 
 	// Observe mode without an end-to-end latency, and with every broker's idle value read.
 	observeNodes := sample()
