@@ -517,6 +517,8 @@ func TestJudgeASenderBehindAtTheEnd(t *testing.T) {
 		{"and all sizes were sent late", allLate, "fail",
 			[]string{tooSlow("5.0", "2.2"), "fell behind schedule: sent 10000 of 10000 scheduled records, p99 send delay 1500 ms"}},
 		{"and large ones were sent late", step(counted(small, large), 20*time.Minute, 291_500), "fail", []string{tooSlow("291.5", "13"), sentLate}},
+		// Its reason stays in front of theirs: the verdict line names the first one.
+		{"and large ones were sent late, with slow acks", behind(counted(small, large), func(s *Step) { s.Send.Ack.P99 = 101 }), "fail", []string{tooSlow("5.0", "2.2"), sentLate}},
 		{"and they came too late", step(counted(small, missing), 20*time.Minute, 291_500), "fail",
 			[]string{"900 of 100,000 records, with 82.0% of the bytes, didn't arrive within 1 s of their send (at most 1% of the bytes may)", tooSlow("291.5", "13"), sentLate}},
 		// Neither of the two reasons that would excuse it does.

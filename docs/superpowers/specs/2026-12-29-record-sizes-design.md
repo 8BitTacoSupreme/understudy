@@ -86,7 +86,7 @@ For the records **sent** in a step's window, by the second of their send, record
 - **The byte limit** is 1 s, or `thresholds.p99Ms` where that is longer.
 - **`left_out`,** beside `late`, `in_time` and `within_p99`: the size of the largest record that the count makes missing. For `late` that is the largest late one, for the others the largest that was sent and isn't in the count. Two more histograms of sizes for each second, of the records in time and of those within `p99Ms`, show which size that is: the largest of which fewer came than were sent. It is at most 0.1% too high, and never too low.
 - All six follow the same records. So a burst that the window's edge cuts can't be in one count and miss in the next.
-- A second whose records could still arrive in time when the step is judged is left out of all six. A step is judged 4.2 s after its window ends, so this happens only with a `p99Ms` above 4,200. The run's note on bytes then says how much of a window that is: about the last 26 s with 30,000.
+- A second whose records could still arrive in time when the step is judged is left out of all six. A step is judged 4.2 s after its window ends, so this happens only with a `p99Ms` above 4,200. With keep-up, the run's note on bytes then says how much of a window that is: about the last 26 s with 30,000.
 
 ### D3. The three rules (slice B)
 
@@ -112,7 +112,7 @@ share of the records = missing records ÷ sent records
 
 Rule 1 needs a measured end-to-end latency. Without one the step is inconclusive already, as today. The order is 1, 3, 2, so that a cluster that rule 3 found too slow isn't excused by rule 2.
 
-**Today's reason for a step that fell behind** ends in `: the cluster showed no sign of saturation, so Understudy itself may be the limit (…)` when nothing speaks against the cluster. When rule 1 or rule 3 then fails the step, it stands without that ending, as it does today beside any failure found before it, and after the byte rule's reason. When rule 1 is inconclusive, it keeps it. Rule 1's own inconclusive reason loses its `, so Understudy itself may be the limit` in the same way, when rule 3 or something before the byte rules failed the step.
+**Today's reason for a step that fell behind** ends in `: the cluster showed no sign of saturation, so Understudy itself may be the limit (…)` when nothing speaks against the cluster. When rule 1 or rule 3 then fails the step, it stands without that ending, as it does today beside any failure found before it, and after the byte rule's reason. When rule 1 is inconclusive, it keeps it. Rule 1's own inconclusive reason loses its `, so Understudy itself may be the limit` in the same way, when rule 2, rule 3 or something before the byte rules failed the step.
 
 **Rule 3.** When the producer's buffer is full, `Produce` waits for the cluster's next acknowledgement. What falls due behind the waiting record is in no count, rules 1 and 2 included. So for each source partition Understudy keeps when its sender took its last record, and how long `Produce` held it. At the window's end that says how far behind its schedule this waiting has put the sender.
 
@@ -144,12 +144,14 @@ Rule 1 needs a measured end-to-end latency. Without one the step is inconclusive
 - With one size the row reads `1.0 kB / 1.0 kB`: this run says nothing about large records. When the large ones are stuck all through a window, the row looks the same: the sizes are of what was sent in it.
 - What was sent late has no column. The text under the table says that a step's reasons name it.
 
-**The run's note** on how a step passes gets a sentence in slice A and a second note in slice B (D7). On the page, one sentence under "How far from the limits" points to the table, and to the notes for the limits.
+**The run's note** on how a step passes gets a sentence in slice A and a second note in slice B (D7). On the page, a line under "How far from the limits" says what is left out of that row's bytes, and points to the notes for how bytes are judged and to the table for more on sizes.
 
 **On the page only (slice C):**
 
-- A panel in the chart of the run over time, after "Records per second": `Bytes sent per second` (`replay` `send_bytes`), or in observe mode `Bytes read per second, compressed` (`observer` `wire_bytes`). One blue line, treated as the record rates are: the same seconds left out, the same zeros. Without a point it says `Nothing was measured here.`
+- A panel in the chart of the run over time, after "Records per second": `Bytes sent per second` (`replay` `send_bytes`), or in observe mode `Bytes read per second, compressed` (`observer` `wire_bytes`). One blue line, treated as the record rates are: the same seconds left out, the same zeros. Without a point it says `Nothing was measured here.` What was sent counts when the producer takes it, so while a broker is away the line goes on: outside observe mode the text under the chart says so (D7).
 - A row in the table of limits: `Bytes later than 1 s or never` · `0.42%` · `at most 1%`, with its bar. It is the table's number. A step can pass with more than 1% there when an even larger share of its records is late; then the limit reads `at most 1%, or the records' share (1.23%)`, without a bar.
+- The headings of Record sizes may take more than one line, and break between words only. No other table's do. On one line each they push the last two columns out of sight on a computer.
+- On paper, a range in the numbers behind the chart breaks between its words: with the column of bytes that table can be wider than the sheet, and a number that is cut off passes for another.
 
 No CSV gets a column. `timeseries.csv` has `send_bytes` already.
 
@@ -227,14 +229,15 @@ Numbers are examples. Counts in reasons have separators; values to set have none
 | A | `examples/understudy.yaml`, `batchBytes` | `# also the largest record Understudy sends, before compression` |
 | A | Schema, `batchBytes` | `The largest batch the producer sends, in bytes before compression. A record that doesn't fit is never sent and makes a keep-up step inconclusive.` |
 | B | Reason, rule 1, fail | `900 of 100,000 records, with 82.0% of the bytes, didn't arrive within 1 s of their send (at most 1% of the bytes may)` · when some weren't acknowledged, also: `; the cluster hadn't confirmed 900 of them` |
-| B | Reason, rule 1, inconclusive | `900 of 100,000 records, with 82.0% of the bytes, didn't arrive within 1 s of their send (at most 1% of the bytes may); the cluster acknowledged 890 of them that Understudy never read, so Understudy itself may be the limit` · without `, so Understudy itself …` when rule 3, or something before the byte rules, failed the step |
+| B | Reason, rule 1, inconclusive | `900 of 100,000 records, with 82.0% of the bytes, didn't arrive within 1 s of their send (at most 1% of the bytes may); the cluster acknowledged 890 of them that Understudy never read, so Understudy itself may be the limit` · without `, so Understudy itself …` when rule 2 or 3, or something before the byte rules, failed the step |
 | B | Reason, rule 2 | `fell behind schedule with the large records: 900 of 100,000 records, with 82.0% of the bytes, were sent more than 1 s late` · with throttling, the text about it that follows today |
 | B | The same, inconclusive, also | `: the cluster showed no sign of saturation, so a burst too large for the network or for Understudy's buffer, or Understudy itself, may be the limit (its host's 1-minute load averaged 2.1 on 8 CPUs; Understudy used 0.4 cores)` |
 | B | Reason, rule 3 | `the cluster acknowledged records too slowly: at the window's end Understudy was 291.5 s behind on payments-docs (at most 13 s) because its buffer was full, and what it couldn't send is in no count` |
 | B | Today's reason for a step that fell behind, when rule 1 or 3 failed it | `fell behind schedule: sent 9800 of 10000 scheduled records, p99 send delay 1500 ms` · without `: the cluster showed no sign of saturation, …` |
 | B | Note, a new one after "A step passes when …" | `Bytes are judged too, because a few large records can hold most of them. A step doesn't pass when over 1% of its bytes were sent more than 1 s late, or didn't arrive within 1 s of their send, and that is a larger share than of its records; the limits on records judge the rest. The largest of those records is left out of the bytes, so a single record never fails these two checks. A step also fails when, at the window's end, a partition is behind by more than 1 s plus 1% of the window because the cluster hadn't acknowledged what was sent before; that isn't judged when all records have one size. A burst of large records can need more than 1 s to arrive on a healthy cluster that is far away or behind a slow link: a thresholds.p99Ms above 1000 raises the limit on arriving, for every record. The one on sending stays at 1 s.` With a `p99Ms` above 1,000, "within 1 s", "more than 1 s to arrive" and "above 1000" have its value. With one above 4,200, after "never fails these two checks." also: `With a thresholds.p99Ms of 30000 they leave out what was sent in about the last 26 s of a window: it can still arrive in time when the step is judged, 4.2 s after the window.` |
 | B | Under the table | `Sizes are of key and value, of the records sent in the window. Later or never: those of them that weren't read back within that time of their send; the largest of these is left out of the bytes. Records that Understudy sent late have no column: where they kept a step from passing, its reasons name them. Behind at the end: how far behind its schedule a partition was when the window ended, because the cluster hadn't acknowledged what was sent before, there or on another topic. What was due there since is in no count.` When a step has `one_size`, also: `With one record size it is shown and not judged.` |
-| B | Page, under the limits | `How many bytes came late is under Record sizes, and the limits are in the notes.` |
+| C | Page, under the limits | `The largest record that came later or never is left out of these bytes. How bytes are judged is in the notes; more on sizes is under Record sizes.` |
+| C | Page, under the chart of the run over time, after the text on the rates, not in observe mode | `Sent: taken by Understudy's producer, acknowledged or not.` |
 | B | Preflight of a rerun, warning | `the original was judged by counts of records only; this build judges their bytes too, so with record sizes that differ this rerun can fail where the original passed` |
 | D | `init`, the window | `It is the busiest 20 min by number of records from 2026-12-22T00:00:00Z to 2026-12-29T00:00:00Z.` What follows the range today stays |
 | D | `init`, a flat rate | `The number of records a second from … to … is flat, so any busy 20 min would do.` What follows stays |
@@ -247,7 +250,7 @@ Rule 2's reason has to start with `fell behind schedule`: shadow mode adds the t
 
 | Run | What it does |
 |---|---|
-| **One record size** | Same verdict, same reasons, same numbers. New: the table, the notes, the chart's panel. The two exceptions are under Anti-goals; the last two of the Known limits say more about the second |
+| **One record size** | Same verdict, same reasons, same numbers. New: the table, the notes, the row in the limits, the chart's panel. The two exceptions are under Anti-goals; the last two of the Known limits say more about the second |
 | **Mirror, shadow** | The same rules. In shadow the counts are of copies |
 | **`source.conditions`** | The same rules. A flush or a burst of over 32 MiB goes out late, and can now make a step inconclusive or fail it. Its reasons name the pause, as today |
 | **Observe** | No producer, so nothing is counted, judged or tabled. Slice C adds the bytes panel |
@@ -320,7 +323,7 @@ The steps were drawn anew for each column, so columns that differ by 2 points or
 For STATUS.md, with what a user sees:
 
 - **The last 1 s + 1% of a window can hide any number of bytes.** 1 GB due 12 s before the end of 20 minutes and never sent passes. "Behind at the end" shows the time.
-- **With a `p99Ms` above 4,200 more of a window's end isn't judged.** A step is judged 4.2 s after its window. What was sent in the last `p99Ms` − 4.2 s, rounded up to whole seconds, can still arrive in time then, so rules 1 and 2 leave it out: about the last 26 s with 30,000. The run's note on bytes says so. Rule 3 and the rules on records still see those seconds.
+- **With a `p99Ms` above 4,200 more of a window's end isn't judged.** A step is judged 4.2 s after its window. What was sent in the last `p99Ms` − 4.2 s, rounded up to whole seconds, can still arrive in time then, so rules 1 and 2 leave it out: about the last 26 s with 30,000. With keep-up, the run's note on bytes says so. Rule 3 and the rules on records still see those seconds.
 - **A cluster that stalls just before the window's end can go unseen by rule 3,** when Understudy itself can only catch up at less than about twice the load: a busy sender, or a reader whose read-ahead has run dry (D3). Today's rules pass those steps too.
 - **Rule 3 names where Understudy was furthest behind,** not whose records weren't acknowledged: all senders share one buffer.
 - **A burst that the link or the 32 MiB buffer can't take in 1 s makes a step inconclusive, and no setting changes that** (case 2 above).
@@ -434,7 +437,7 @@ Each unit test is seen failing first, then its mutant is KILLED. Live tests use 
 | B | Rule 3: 13.000 s passes and 13.001 s doesn't; beside late records it fails the step, beside a broker's failure it is silent; a wait counts for no more than it lasted; one wait of 300 s, and waits of 11 s and of 0.9 s all along; a wait only after the end isn't counted, and neither are waits that were made up for, also with a source 20 s or 30 s late; **a source 30 s late, through the real `Produce`: 40,000 calls count as no wait;** one record more than the buffer holds, by its bytes, its headers and its number, does; twelve senders that reach the last room at once: every wait counts; **a large record stuck since the warmup,** when the window has small ones only | late records taken for a failure; the time since a record was due, or a fixed one, for its wait; the sizes taken from the window; the longest single wait used; the time with nothing to take not taken off; every call counted; each of the buffer's two limits doubled |
 | B | The table: one and two "Later than" columns, a limit of 1.5 s, one size, nothing sent, `one_size`; the same cells in both files; an older folder without it, `report.md` unchanged | the plain share printed |
 | B | The rerun's warning: schema 13, and schema 14 without `volume`; none for one with it; its place after the note on partition counts | the condition inverted; the warning before that note |
-| C | The panel in mirror, shadow and observe, with no point, and in an older folder; the row at 0.42%, and at 1.10% with 1.23% of the records; `make html-smoke` | the wrong series; the bar kept |
+| C | The panel in mirror, shadow and observe, with no point, and in an older folder; the row at 0.42%, and at 1.10% with 1.23% of the records; `make html-smoke`, also with a run over midnight and megabytes a second | the wrong series; the bar kept; a range that keeps to one line on paper |
 | D | The planted shapes of D6 as fake answers: ratio, text, 1.40 fires and 1.39 doesn't; each case without a warning; a typed start gets no new line; the reads are counted and are those of today | the plain mean over partitions; the 61 bytes of a batch header left out |
 
 `internal/seedtest` (slice B, about 75 lines, imported by tests only) writes windows with a known total of bytes: `Same`, and `Mixed` with a few large records among small ones. Values are random, so that compression can't change them. `Mixed` is used at 0.5% large records, where the rules on records can't see them, and at 1.5%, where they do.
@@ -481,7 +484,7 @@ A comes before B, because a window with documents can't be replayed as long as o
 - The model has no source that is late and no work of Understudy's own, only batches of a client with idempotence, and no limit on what the observer reads in a round trip. The figures for these come from simulations of single cases.
 - No run had a distant cluster, or large records with a `p99Ms` above 4,200.
 - `init` has run its warning on one planted shape, a nightly job (D6). The table of shapes there was worked out from planted batches.
-- Not run live with the rules: catch-up and broker-loss with mixed sizes. With large records, shadow mode and rates above 1x ran once, on made-up traffic and a lab with one broker.
+- Not run live with the rules: catch-up and broker-loss with mixed sizes. With large records, shadow mode ran once and rates above 1x in two runs, all on made-up traffic and a lab with one broker.
 
 ## Follow-ups (not in these slices)
 

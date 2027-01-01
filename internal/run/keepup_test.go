@@ -206,6 +206,41 @@ func TestJudgeStepNamesThrottleOnAnyNonPass(t *testing.T) {
 	}
 }
 
+// Whichever rule on bytes fails a step (1: what didn't arrive in time, 2: what was sent late, 3: what was
+// behind at the end), no reason excuses the cluster then. When none does, both of them do.
+func TestJudgeAFailedStepIsNotExcused(t *testing.T) {
+	const (
+		large    = "900 of 100,000 records, with 82.0% of the bytes"
+		late     = large + ", didn't arrive within 1 s of their send (at most 1% of the bytes may)"
+		unreadBy = late + "; the cluster acknowledged 900 of them that Understudy never read"
+		sentLate = "fell behind schedule with the large records: " + large + ", were sent more than 1 s late"
+	)
+	for _, c := range []struct {
+		name    string
+		large   lot
+		edit    func(*Step)
+		status  string
+		reasons []string
+	}{
+		{"rule 1", lot{900, 50_000, false, tooLate}, func(s *Step) { s.Send.Delay.P99 = 1500 }, "fail",
+			[]string{late, "fell behind schedule: sent 100000 of 100000 scheduled records, p99 send delay 1500 ms"}},
+		{"rule 2, throttled", lot{900, 50_000, true, unread}, func(s *Step) { s.Send.ThrottledMs = val(3000) }, "fail",
+			[]string{sentLate + "; a broker returned 3.0 s of throttle time in the window: a client quota or a cluster limit", unreadBy}},
+		{"rule 2, slow acks", lot{900, 50_000, true, unread}, func(s *Step) { s.Send.Ack.P99 = 101 }, "fail", []string{sentLate, unreadBy}},
+		{"rule 3", lot{900, 50_000, false, unread}, func(s *Step) { s.Send.BehindMs, s.Send.BehindTopic = 5_000, "payments-docs" }, "fail",
+			[]string{"the cluster acknowledged records too slowly: at the window's end Understudy was 5.0 s behind on payments-docs (at most 1.6 s) because its buffer was full, and what it couldn't send is in no count", unreadBy}},
+		{"none", lot{900, 50_000, true, unread}, func(*Step) {}, "inconclusive", []string{unreadBy + ", so Understudy itself may be the limit", sentLate + burst}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := counted(lot{99_100, 100, false, inTime}, c.large)
+			c.edit(&s)
+			if v := judge(s, 100, lagRule{}); v.Status != c.status || !slices.Equal(v.Reasons, c.reasons) {
+				t.Errorf("%s, for\n%s\nwant %s, for\n%s", v.Status, strings.Join(v.Reasons, "\n"), c.status, strings.Join(c.reasons, "\n"))
+			}
+		})
+	}
+}
+
 // Approach A: Understudy's own group's lag over a step's window. The base is a healthy
 // step whose consumer kept up (growth 0, 100 behind, one commit interval explains 1000),
 // judged with the group on and a growth limit of 0.
@@ -235,6 +270,11 @@ func TestJudgeStepLag(t *testing.T) {
 		// A broker throttled the consumer for 5% of the 60 s window: held back, so it fails.
 		{"held back at 5% of the window", func(s *Step, _ *lagRule) { growing(s); s.Consumer.ThrottledMs = val(3000) }, "fail",
 			[]string{grew + ": " + cnote}},
+		// The lag is judged last. Where it alone fails a step, today's reason for late records stays as it is.
+		{"held back, and the records were sent late", func(s *Step, _ *lagRule) {
+			growing(s)
+			s.Consumer.ThrottledMs, s.Send.Delay.P99 = val(3000), 2500
+		}, "fail", []string{grew + ": " + cnote, "fell behind schedule: sent 10000 of 10000 scheduled records, p99 send delay 2500 ms" + notTheCluster}},
 		// Under 5% the throttle doesn't explain the lag: named last, the status unchanged.
 		{"throttled under 5% of the window", func(s *Step, _ *lagRule) { growing(s); s.Consumer.ThrottledMs = val(2999) }, "inconclusive",
 			[]string{grew + mayBe, cnote}},

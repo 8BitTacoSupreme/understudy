@@ -12,6 +12,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/8BitTacoSupreme/understudy/internal/replay"
+	"github.com/8BitTacoSupreme/understudy/internal/run"
 )
 
 // views is the windows that every check is made in: a phone and a computer, light and dark.
@@ -26,7 +30,7 @@ var views = []view{{375, 800, "light"}, {375, 800, "dark"}, {1280, 900, "light"}
 //	download  a click saves another name or other bytes than the file has
 //	sideways  the page is wider than the window
 //	overlap   two labels of a chart lie on each other, or a rate of the ladder lies on its state
-//	broken    a number or a column heading takes more than one line
+//	broken    a number or a column heading takes more than one line; the headings of Record sizes may, between words
 //	colour    a state's sign or bar has another colour than D11 gives it
 //	paper     a PDF lacks text of a folded part or of a chart, or holds a file
 type finding struct{ Check, Detail string }
@@ -61,6 +65,7 @@ const inspectJS = `(colours => {
 	}
 
 	for (const e of document.querySelectorAll('.num, th')) {
+		if (e.matches('.sizes th')) continue; // TestSmokeSizesTable looks at these
 		const text = document.createRange();
 		text.selectNodeContents(e);
 		const parts = [...text.getClientRects()].filter(box => box.width);
@@ -223,8 +228,12 @@ func TestSmokeBadPages(t *testing.T) {
 			[]string{"sideways"}, []string{"375-light", "375-dark", "1280-light", "1280-dark"}},
 		{"two labels at one place", nil, first(`<figure><div class="scroll"><svg width="300" height="40"><text x="10" y="20">due</text><text x="20" y="22">acknowledged</text><text x="200" y="20">p99</text></svg></div></figure>`),
 			[]string{"overlap"}, []string{`"due" and "acknowledged"`}},
-		{"a number that may break", func(css string) string { return swap(css, ".num { white-space: nowrap;", ".num { width: 20px;") }, nil,
+		{"a number that may break", func(css string) string { return css + "@media screen { .num { white-space: normal; width: 20px; } }\n" }, nil,
 			[]string{"broken"}, []string{`"837 records/s"`}},
+		{"a heading that may break", func(css string) string {
+			return swap(css, "white-space: nowrap; overflow-wrap: normal; }", "white-space: normal; overflow-wrap: normal; }")
+		}, nil,
+			[]string{"broken"}, []string{`"Records per second"`}},
 		{"good and bad change colours", strings.NewReplacer("--good:", "--bad:", "--bad:", "--good:").Replace, nil,
 			[]string{"colour"}, []string{"375-light: the path of a pass", "375-dark: the rect of a fail"}},
 		{"charts keep their least width on paper", func(css string) string { return swap(css, "  figure svg { min-width: 0; }\n", "") }, nil,
@@ -234,7 +243,10 @@ func TestSmokeBadPages(t *testing.T) {
 				return swap(html, `<span class="rate num">3.5x</span>`, `<span class="rate num">0.33333x</span>`)
 			},
 			[]string{"overlap"}, []string{`375-light: "0.33333x" and "Pass"`}},
-		{"numbers keep to one line on narrow paper", func(css string) string { return swap(css, "  td.num { white-space: normal; }\n", "") }, nil,
+		{"numbers keep to one line on paper", func(css string) string {
+			css = swap(css, "  td.num { white-space: normal; }\n", "")
+			return swap(css, "  figure + details td.num { white-space: normal; overflow-wrap: normal; }\n", "")
+		}, nil,
 			[]string{"paper"}, []string{`the PDF at 200% lacks "240 to 420"`}},
 		{"no rules for paper", func(css string) string { css, _, _ = strings.Cut(css, "@media print"); return css }, nil,
 			[]string{"paper"}, []string{"lacks", "data:text"}},
@@ -303,12 +315,30 @@ const lookJS = `(() => {
 	};
 })()`
 
+// overMidnight is timedSample over midnight UTC, with three times the records of 1 kB each: the numbers
+// behind its chart have dates and megabytes, and are as wide as those of a real run.
+func overMidnight() *run.Result {
+	evening := t0
+	defer func() { t0 = evening }()
+	t0 = time.Date(2026, 11, 29, 23, 58, 0, 0, time.UTC)
+	r := timedSample()
+	for i := range r.Series {
+		switch p := &r.Series[i]; p.Metric {
+		case "scheduled", "acked", "lag_records":
+			p.Value *= 3
+		case "send_bytes":
+			p.Value *= 30
+		}
+	}
+	return r
+}
+
 func TestSmokeGoodPages(t *testing.T) {
 	c := startChrome(t)
 	long := ladderSample()
 	long.Status, long.Reason = "aborted", strings.Repeat("abcdefghij", 200)
 	long.Config.Tests.KeepUp.Multiples = append([]float64{0.33333}, long.Config.Tests.KeepUp.Multiples...)
-	good := []pageFixture{{"stopped, a long reason", long}}
+	good := []pageFixture{{"stopped, a long reason", long}, {"over midnight, megabytes a second", overMidnight()}}
 	for _, fx := range pageFixtures() {
 		if slices.Contains([]string{"mirror, every test", "mirror, every test, with a time series", "mirror, limits and groups", "shadow aborted", "failed preflight", "observe complete"}, fx.name) {
 			good = append(good, fx)
@@ -361,13 +391,135 @@ func TestSmokeGoodPages(t *testing.T) {
 			pages++
 		})
 	}
-	// Seven pages, each with its six files in four views, and one of them with both charts. Fewer means that
+	// Eight pages, each with its six files in four views, and two of them with both charts. Fewer means that
 	// something wasn't looked at.
-	if pages != 7 || c.saved != 7*6*4 || charts != 2*4 {
-		t.Errorf("checked %d pages, %d downloads and %d charts, want 7, 168 and 8", pages, c.saved, charts)
+	if pages != 8 || c.saved != 8*6*4 || charts != 2*2*4 {
+		t.Errorf("checked %d pages, %d downloads and %d charts, want 8, 192 and 16", pages, c.saved, charts)
 	}
 	if !signs["pass"] || !signs["fail"] || !signs["warn"] || limits == 0 {
 		t.Errorf("the pages have the signs %v and %d cells of limits, want pass, fail and warn, and more than 0", signs, limits)
+	}
+}
+
+// brokenJS is a function that returns the words of an element that don't stand on one line. A line may end
+// after a hyphen: there a new word begins.
+const brokenJS = `(e => {
+	const found = [], nodes = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+	while (nodes.nextNode()) {
+		for (const word of nodes.currentNode.data.matchAll(/[^\s-]+-?/g)) {
+			const text = document.createRange();
+			text.setStart(nodes.currentNode, word.index);
+			text.setEnd(nodes.currentNode, word.index + word[0].length);
+			if (text.getClientRects().length > 1) found.push(word[0]);
+		}
+	}
+	return found;
+})`
+
+// TestSmokeNumbersOnPaper looks at what the check paper can't see, because a PDF's text has no lines: the
+// ranges behind a chart take two of them, and no number in them does.
+func TestSmokeNumbersOnPaper(t *testing.T) {
+	c := startChrome(t)
+	r := overMidnight()
+	html, err := page(r, render(r))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := c.open(t, html, view{688, 900, "light"}) // A4 between its margins
+	p.call("Emulation.setEmulatedMedia", map[string]any{"media": "print"}, nil)
+	var got struct {
+		Wrapped int
+		Broken  []string
+	}
+	p.eval(`(() => {
+		const cells = [...document.querySelectorAll('figure + details td.num')];
+		const lines = e => { const text = document.createRange(); text.selectNodeContents(e); return text.getClientRects().length; };
+		return {Wrapped: cells.filter(e => lines(e) > 1).length, Broken: cells.flatMap(`+brokenJS+`)};
+	})()`, &got)
+	if got.Wrapped == 0 || len(got.Broken) > 0 {
+		t.Errorf("%d cells take more than one line, want some, and these numbers do too: %q", got.Wrapped, got.Broken)
+	}
+	p.close()
+}
+
+// sizesLook is what TestSmokeSizesTable asks of the table of record sizes.
+type sizesLook struct {
+	Judged []string // the cells of the column that is judged, the last but one
+	Lines  int      // the most lines that one of them takes
+	Heads  int      // and a heading
+	Broken []string // the words of the headings that take more than one line
+	Hidden float64  // px of the last column that are outside the table's box
+}
+
+const sizesLookJS = `(() => {
+	const box = document.querySelector('[aria-label="Record sizes"]');
+	const [head, ...rows] = [...box.querySelectorAll('tr')].map(tr => [...tr.cells]);
+	const lines = e => {
+		const text = document.createRange();
+		text.selectNodeContents(e);
+		let n = 0, bottom = -Infinity;
+		for (const part of text.getClientRects()) if (part.width && part.top >= bottom - 1) { n++; bottom = part.bottom; }
+		return n;
+	};
+	const judged = rows.map(cells => cells.at(-2));
+	return {
+		Judged: judged.map(e => e.textContent),
+		Lines: Math.max(...judged.map(lines)),
+		Heads: Math.max(...head.map(lines)),
+		Broken: head.flatMap(` + brokenJS + `),
+		Hidden: Math.max(...[head, ...rows].map(cells => cells.at(-1).getBoundingClientRect().right)) - box.getBoundingClientRect().right,
+	};
+})()`
+
+// TestSmokeSizesTable looks at the widest of the open tables: on a computer all of it is in sight, with the
+// two rows of the spec's example, and with the longest name that a topic can have beside the longest rate.
+func TestSmokeSizesTable(t *testing.T) {
+	c := startChrome(t)
+	first, second := specSizes()
+	first.Verdict, second.Verdict = run.StepVerdict{Status: "pass"}, run.StepVerdict{Status: "fail", Reasons: []string{"too many bytes came late"}}
+	slow, long := first, second
+	slow.Send.BytesPerSec, slow.Volume = 400, &replay.Volume{Sent: first.Volume.Sent, InTime: first.Volume.InTime, WithinP99: first.Volume.WithinP99, BusiestSecond: 900, Sizes: first.Volume.Sizes}
+	long.Send.BehindTopic = strings.Repeat("payments_", 27) + "abcdef"
+	for _, tc := range []struct {
+		name  string
+		steps []run.Step
+	}{{"sizes", []run.Step{first, second}}, {"sizes, a long name", []run.Step{slow, long}}} {
+		r := limitsSample()
+		for i, s := range tc.steps {
+			step := &r.KeepUp.Steps[i]
+			step.Multiple, step.Volume, step.Verdict = s.Multiple, s.Volume, s.Verdict
+			step.Send.Sent, step.Send.BytesPerSec, step.Send.BehindMs, step.Send.BehindTopic = s.Send.Sent, s.Send.BytesPerSec, s.Send.BehindMs, s.Send.BehindTopic
+		}
+		files := render(r)
+		html, err := page(r, files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range inspect(t, c, html, files) {
+			t.Errorf("%s: %s: %s", tc.name, f.Check, f.Detail)
+		}
+		for _, v := range views {
+			p := c.open(t, html, v)
+			var got sizesLook
+			p.eval(sizesLookJS, &got)
+			if want := []string{"0.00% / 0.00%", "0.12% / 20.83%"}; !slices.Equal(got.Judged, want) || got.Lines != 1 {
+				t.Errorf("%s, %s: the column that is judged has %q in up to %d lines, want %q in one", tc.name, v, got.Judged, got.Lines, want)
+			}
+			most := 4 // 3 here, and one more for a wide font
+			if v.width < 500 {
+				most = 5
+			}
+			if got.Heads > most || len(got.Broken) > 0 {
+				t.Errorf("%s, %s: a heading takes %d lines, want at most %d, and these words in the headings are broken: %q", tc.name, v, got.Heads, most, got.Broken)
+			}
+			if v.width > 1000 && got.Hidden > 0.5 { // on a phone the table scrolls
+				t.Errorf("%s, %s: %.0f px of the last column are outside the table's box", tc.name, v, got.Hidden)
+			}
+			if os.Getenv("HTML_SMOKE_PICTURES") != "" {
+				saveOut(t, "HTML_SMOKE_PICTURES", slug(tc.name)+"-"+v.String()+".png", p.picture())
+			}
+			p.close()
+		}
 	}
 }
 

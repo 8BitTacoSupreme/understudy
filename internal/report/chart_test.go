@@ -1,10 +1,12 @@
 package report
 
 import (
+	"bytes"
 	"encoding/csv"
 	"fmt"
 	"maps"
 	"math"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"slices"
@@ -89,6 +91,7 @@ func timedSample() *run.Result {
 		}
 		add(float64(s), "replay", "scheduled", float64(sent))
 		add(float64(s), "replay", "acked", float64(acked))
+		add(float64(s), "replay", "send_bytes", float64(100*sent))
 	}
 	const group, backlog = "understudy-r1", 84300
 	for s := 0; s <= 270; s += 5 {
@@ -314,7 +317,7 @@ func TestChartQuietSeconds(t *testing.T) {
 
 	// Three seconds with records, a minute apart, and none of them whole: that isn't a rate of 0.
 	few := asKept(func(s int64) bool { return s != 10 && s != 70 && s != 130 })
-	if got, want := texts(pageOf(t, few).id("over-time").classed("empty")), []string{"Records per second: " + nothingMeasured}; !slices.Equal(got, want) {
+	if got, want := texts(pageOf(t, few).id("over-time").classed("empty")), []string{"Records per second: " + nothingMeasured, "Bytes sent per second: " + nothingMeasured}; !slices.Equal(got, want) {
 		t.Errorf("with three records a minute apart, under the chart stands %q, want %q", got, want)
 	}
 
@@ -343,6 +346,69 @@ func TestChartQuietSeconds(t *testing.T) {
 	after := []point{{30, 5}, {40, 5}}
 	if got := withZeros(after, after, []band{{Name: "1x", From: 10, To: 20}}); !slices.Equal(got, after) {
 		t.Errorf("two points after the last part become %v", got)
+	}
+}
+
+// The panel below the records is their bytes: drawn in the same seconds, and 0 in the same ones.
+func TestChartBytes(t *testing.T) {
+	const sent = "Bytes sent per second"
+	// As the engine keeps it, without a point for a second in which nothing was due: a pause is a 0 again.
+	kept := timedSample()
+	kept.Series = slices.DeleteFunc(kept.Series, func(p run.Point) bool { return p.Source == "replay" && p.Value == 0 })
+	shadow := timedSample()
+	shadow.Config.Source.Mode = "shadow"
+	watched := quietObserve()
+	watched.Series = slices.Concat(slices.Delete(points("observer", "records", slices.Repeat([]float64{5}, 40)...), 20, 25),
+		slices.Delete(points("observer", "wire_bytes", slices.Repeat([]float64{500}, 40)...), 20, 25))
+	for _, c := range []struct {
+		name  string
+		r     *run.Result
+		title string
+		zeros int
+	}{
+		{"mirror", timedSample(), sent, 4},
+		{"mirror, as the engine keeps it", kept, sent, 4},
+		{"shadow", shadow, sent, 4},
+		{"observe", watched, "Bytes read per second, compressed", 5},
+	} {
+		panels := runChart(c.r).Panels
+		if got := panels[1]; got.Title != c.title || len(got.Lines) != 1 || got.Lines[0].Name != "" || got.Lines[0].Class != "blue" {
+			t.Errorf("%s: the second panel is %q with %d lines, want %q with one blue line", c.name, got.Title, len(got.Lines), c.title)
+			continue
+		}
+		// Every record has 100 bytes here, so each second has 100 times what the first line above has.
+		var want []point
+		zeros := 0
+		for _, p := range panels[0].Lines[0].Points {
+			want = append(want, point{p.T, 100 * p.V})
+			if p.V == 0 {
+				zeros++
+			}
+		}
+		if got := panels[1].Lines[0].Points; !slices.Equal(got, want) || zeros != c.zeros {
+			t.Errorf("%s: the bytes are %v, want %v, with %d seconds of 0", c.name, got, want, c.zeros)
+		}
+		if titles, _ := drawnIn(t, c.r, "over-time").texts("title"); len(titles) < 2 || titles[1] != c.title {
+			t.Errorf("%s: the drawing has the titles %q, the second is to be %q", c.name, titles, c.title)
+		}
+	}
+	// The numbers below the chart have them too.
+	head := cellsOf(tableWith(pageOf(t, timedSample()).id("over-time"), "Part", "From"))[0]
+	if want := []string{"Part", "From", "To", "Records per second: due", "Records per second: acknowledged", sent}; !slices.Equal(head[:len(want)], want) {
+		t.Errorf("the numbers behind the chart start with %q, want %q", head, want)
+	}
+
+	// A folder that an older build wrote gets the panel, and its report.md stays as it is.
+	old := filepath.Join("testdata", "schema-12", "mirror-every-test")
+	dir := copyDir(t, old)
+	editRunJSON(t, dir, func(r *run.Result) { r.Series = timedSample().Series })
+	r, states, err := Rebuild(dir)
+	if err != nil || r.SchemaVersion != 12 || !slices.Contains(states, FileState{"report.md", Same}) {
+		t.Errorf("a folder of schema 12 with a time series: schema %d, %v (%v), want 12 and report.md the same", r.SchemaVersion, states, err)
+	}
+	sameBytes(t, []string{"report.md"}, old, dir)
+	if titles, _ := drawnIn(t, r, "over-time").texts("title"); len(titles) < 2 || titles[1] != sent || !bytes.Contains(readFile(t, filepath.Join(dir, "report.html")), []byte(sent)) {
+		t.Errorf("its chart has the titles %q, the second is to be %q, and so in report.html", titles, sent)
 	}
 }
 
@@ -1060,8 +1126,8 @@ func TestChartBands(t *testing.T) {
 	}
 	rows = numbersOf(pageOf(t, third), "over-time")
 	row := rows[len(rows)-1]
-	if !strings.HasSuffix(row[5], " to 999.00") {
-		t.Errorf("the last part's p99 is %s, want up to the 999 of the run's last second", row[5])
+	if !strings.HasSuffix(row[6], " to 999.00") {
+		t.Errorf("the last part's p99 is %s, want up to the 999 of the run's last second", row[6])
 	}
 	if !within(row[3], 3900, 4100) {
 		t.Errorf("the last part has %s records a second due, want about 4,000: the run's last second isn't whole", row[3])
@@ -1269,6 +1335,9 @@ func TestChartEmptyPanel(t *testing.T) {
 		{"no consumer in run.json", "over-time", func(r *run.Result) { without(r, "group:"); r.Consumer = nil }, nil},
 		{"no latency", "over-time", func(r *run.Result) { without(r, "observer"); failed(r, 0, 10, "timeout") },
 			[]string{"End-to-end latency, ms: " + nothing + "."}},
+		{"no bytes", "over-time", func(r *run.Result) {
+			r.Series = slices.DeleteFunc(r.Series, func(p run.Point) bool { return p.Metric == "send_bytes" })
+		}, []string{"Bytes sent per second: " + nothing + "."}},
 		{"every broker lacks the metric", "broker-loss", func(r *run.Result) {
 			without(r, "broker:")
 			failed(r, 0, 10, "timeout")
@@ -1305,7 +1374,7 @@ func TestChartEmptyPanel(t *testing.T) {
 
 	// Nothing in any panel: the lines alone.
 	sec := pageOf(t, fixture(t, "observe odd values")).id("over-time")
-	if want := []string{"Records per second: " + nothing + ".", "End-to-end latency, ms: " + nothing + "."}; !slices.Equal(texts(sec.classed("empty")), want) ||
+	if want := []string{"Records per second: " + nothing + ".", "Bytes read per second, compressed: " + nothing + ".", "End-to-end latency, ms: " + nothing + "."}; !slices.Equal(texts(sec.classed("empty")), want) ||
 		len(sec.all("svg")) != 0 || len(sec.all("figcaption")) != 0 || len(sec.all("details")) != 0 {
 		t.Errorf("a run without a point to show has the section %q, want %q and no drawing", sec.text(), want)
 	}
@@ -1317,8 +1386,8 @@ func TestChartNumbers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(b) >= 200_000 {
-		t.Errorf("the page has %d bytes, want less than 200,000", len(b))
+	if len(b) >= 220_000 { // 117,000 of them are the CSVs and report.md
+		t.Errorf("the page has %d bytes, want less than 220,000", len(b))
 	}
 	root := parsePage(t, b)
 	rows, err := csv.NewReader(strings.NewReader(string(render(r)["timeseries.csv"]))).ReadAll()
@@ -1371,6 +1440,7 @@ func TestChartNumbers(t *testing.T) {
 	}
 	series := []struct{ source, metric, title, name string }{
 		{"replay", "scheduled", "Records per second", "due"}, {"replay", "acked", "Records per second", "acknowledged"},
+		{"replay", "send_bytes", "Bytes sent per second", ""},
 		{"observer", "e2e_p99_ms", "End-to-end latency, ms", "p99"}, {"observer", "e2e_max_ms", "End-to-end latency, ms", "slowest record"},
 		{"group:understudy-r1", "lag_records", "Records the consumer is behind", ""},
 	}
@@ -1418,8 +1488,8 @@ func TestChartNumbers(t *testing.T) {
 	// Due is drawn in every second that is whole: 0 in a pause, twice the rate after it and in a burst.
 	_, heights := d.scale()
 	due := d.lines("wide")
-	if len(due) != 1 || len(d.lines("blue")) != 3 || len(d.lines("gray")) != 1 {
-		t.Fatalf("%d wide lines, %d blue and %d gray, want 1, 3 and 1", len(due), len(d.lines("blue")), len(d.lines("gray")))
+	if len(due) != 1 || len(d.lines("blue")) != 4 || len(d.lines("gray")) != 1 {
+		t.Fatalf("%d wide lines, %d blue and %d gray, want 1, 4 and 1", len(due), len(d.lines("blue")), len(d.lines("gray")))
 	}
 	_, marks := d.texts("tick")
 	first := 0

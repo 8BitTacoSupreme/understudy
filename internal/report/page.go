@@ -497,9 +497,10 @@ type grid struct {
 	Rows  [][]cell
 }
 
+// "under 0.001" is megabytes' least number. "under 1 s" stands among texts, and is one.
 var (
 	digit  = regexp.MustCompile(`[0-9]`)
-	number = regexp.MustCompile(`^(?:[-+±0-9.,:/%() ]|x|Z|ms|min|s|GiB|B/s|of|to)+$`)
+	number = regexp.MustCompile(`^(?:[-+±0-9.,:/%() ]|x|Z|ms|min|s|GiB|B/s|of|to|under 0\.001)+$`)
 )
 
 func isNumber(s string) bool { return digit.MatchString(s) && number.MatchString(s) }
@@ -718,6 +719,17 @@ func limits(r *run.Result, steps []rung) *limitsView {
 	}
 	add("Request handlers idle, lowest broker", s.row.Idle, fmt.Sprintf("at least %.0f%%", fixed.MinIdle*100), busy)
 	add("Records acknowledged, of those due", s.row.Acked+" of "+s.row.Scheduled, fmt.Sprintf("at least %.0f%%", fixed.KeptSchedule*100), "")
+	if sent := s.Volume; sent != nil {
+		lateRecords, lateBytes := sent.Missing(sent.InTime)
+		measured, limit, used := fmt.Sprintf("%.2f%%", 100*lateBytes), fmt.Sprintf("at most %.0f%%", fixed.MaxLateBytes*100), share(lateBytes, fixed.MaxLateBytes)
+		switch {
+		case sent.Sent.Records == 0: // no second was settled when the step was judged
+			measured, used = "n/a", ""
+		case lateBytes > fixed.MaxLateBytes: // it passed because an even larger share of its records came late
+			limit, used = limit+fmt.Sprintf(", or the records' share (%.2f%%)", 100*lateRecords), ""
+		}
+		add("Bytes later "+orNever(byteLimit(r)), measured, limit, used)
+	}
 	add("Under-replicated partitions, highest broker", v(worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.UnderReplicatedMax }, false), "", 1, 0), "none", "")
 	add("ISR shrinks, highest broker", v(worstBroker(s.Brokers, func(b window.Broker) window.Value { return b.ISRShrinks }, false), "", 1, 0), "none", "")
 	add("Produce errors", strconv.FormatInt(s.Send.Failed, 10), "none", "")
@@ -781,7 +793,7 @@ func overTimePart(r *run.Result) *chartView {
 	if r.Config.Source.Mode == "observe" {
 		return chartPart(c, "Times are UTC. Where the latency line breaks, no record was read. Where another line breaks, nothing was measured. The first and last second are left out of the rates: they aren't whole.")
 	}
-	caption := "Times are UTC. Not shaded: a step's measured time. Shaded: warmup, and the other tests. Where the latency line breaks, no record was read. Where another line breaks, nothing was measured. The first and last second of each part are left out of the rates: they aren't whole."
+	caption := "Times are UTC. Not shaded: a step's measured time. Shaded: warmup, and the other tests. Where the latency line breaks, no record was read. Where another line breaks, nothing was measured. The first and last second of each part are left out of the rates: they aren't whole. Sent: taken by Understudy's producer, acknowledged or not."
 	if r.KeepUp != nil && len(r.KeepUp.Steps) > 0 {
 		caption += " One second over the limit doesn't fail a step: a step is judged on all records of its measured time together."
 	}

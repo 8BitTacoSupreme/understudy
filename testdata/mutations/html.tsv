@@ -242,7 +242,7 @@ internal/report/chart.go	b.From <= p.T && (p.T < b.To ||	b.From-1 <= p.T && (p.T
 internal/report/chart.go	strings.Join(ranges, ", ") + "."	strings.Join(ranges[:1], ", ") + "."	./internal/report/	unit	-run ^TestChartNumbers$
 internal/report/chart.go	{"due", "wide", series("replay", "scheduled")}	{"due", "wide", series("replay", "acked")}	./internal/report/	unit	-run ^TestChartNumbers$
 internal/report/chart.go	slices.SortStableFunc(out, func(a, b point) int { return cmp.Compare(a.T, b.T) })	slices.SortStableFunc(out, func(a, b point) int { return cmp.Compare(b.T, a.T) })	./internal/report/	unit	-run ^TestChartNumbers$
-internal/report/page.go	|of|to)+$	|of)+$	./internal/report/	unit	-run ^TestChartNumbers$
+internal/report/page.go	|of|to|under	|of|under	./internal/report/	unit	-run ^TestChartNumbers$
 internal/report/page.go	if len(c.Events) > 0 {\n\t\tcaption	if len(c.Bands) > 0 {\n\t\tcaption	./internal/report/	unit	-run ^TestPageStates$
 internal/report/page.go	if r.KeepUp != nil && len(r.KeepUp.Steps) > 0 {\n\t\tcaption	if len(c.Bands) > 0 {\n\t\tcaption	./internal/report/	unit	-run ^TestPageStates$
 internal/report/page.go	\tc := runChart(r)\n\tif c == nil {\n\t\treturn nil	\tc := runChart(r)\n\tif c == nil {\n\t\treturn &chartView{}	./internal/report/	unit	-run ^TestPageStates$

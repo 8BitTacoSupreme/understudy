@@ -970,7 +970,7 @@ func limitsSample() *run.Result {
 func TestPageLimits(t *testing.T) {
 	const own = "The step also passed the checks on Understudy itself: 99% of the records sent on time, with a p99 delay of at most 1000 ms, and 99% of the acknowledged records read back."
 	const more = "A few records were acknowledged in this time that were due just before it."
-	const sizes = "How many bytes came late is under Record sizes, and the limits are in the notes."
+	const sizes = "The largest record that came later or never is left out of these bytes. How bytes are judged is in the notes; more on sizes is under Record sizes."
 	limits := func(r *run.Result) *node { return tableWith(pageOf(t, r).id("keep-up"), "Check", "Measured", "Limit") }
 	rows := func(r *run.Result) []string {
 		var out []string
@@ -1023,6 +1023,44 @@ func TestPageLimits(t *testing.T) {
 		t.Errorf("0.1 ms of 100 ms: the bars are %s, want 0.10%% 50.00%%", got)
 	}
 
+	// The bytes that came late have a row after the records, with the number that Record sizes has and the
+	// limit that they were judged by. Of 1,000,000 records with 100 MB so many didn't arrive in time, and the
+	// largest one, of 50 kB, is left out of the bytes.
+	volume := func(records, bytes int64) *replay.Volume {
+		made := func(times int64) replay.Count {
+			return replay.Count{Records: 1_000_000 - times*records, Bytes: 100_000_000 - times*bytes - 50_000, LeftOut: 50_000}
+		}
+		return &replay.Volume{Sent: replay.Count{Records: 1_000_000, Bytes: 100_000_000}, InTime: made(1), WithinP99: made(2)}
+	}
+	for _, c := range []struct {
+		name   string
+		p99Ms  float64
+		volume *replay.Volume
+		row    string
+		bar    string
+	}{
+		{"within the limit, and a larger share of the records", 100, volume(5_000, 420_000), "Bytes later than 1 s or never|0.42%|at most 1%", "42.00%"},
+		{"at the limit", 100, volume(12_300, 1_000_000), "Bytes later than 1 s or never|1.00%|at most 1%", "100.00%"},
+		{"over the limit", 100, volume(12_300, 1_100_000), "Bytes later than 1 s or never|1.10%|at most 1%, or the records' share (1.23%)", ""},
+		{"a p99Ms of 2 s", 2000, volume(5_000, 420_000), "Bytes later than 2 s or never|0.42%|at most 1%", "42.00%"},
+		{"no second was settled", 100, &replay.Volume{}, "Bytes later than 1 s or never|n/a|at most 1%", ""},
+	} {
+		r := limitsSample()
+		r.Config.Thresholds.P99Ms, r.KeepUp.Steps[1].Volume = &c.p99Ms, c.volume
+		if got := rows(r); len(got) != len(want)+1 || got[4] != c.row || !strings.HasPrefix(got[3], "Records acknowledged") {
+			t.Errorf("%s: the limits are\n%q, want one more row than usual, and after the records %q", c.name, got, c.row)
+			continue
+		}
+		if got := strings.Join(attrs(limits(r).all("tr")[4].classed("used"), "width"), " "); got != c.bar {
+			t.Errorf("%s: the bar is %q, want %q", c.name, got, c.bar)
+		}
+		later := strings.TrimPrefix(strings.Split(c.row, "|")[0], "Bytes l")
+		inTable := column(tableWith(pageOf(t, r).id("keep-up"), "Multiple", "Size, typical / largest"), "L"+later+", records / bytes")
+		if measured := strings.Split(c.row, "|")[1]; len(inTable) != 1 || inTable[0] != measured && !strings.HasSuffix(inTable[0], " / "+measured) {
+			t.Errorf("%s: the limits have %s, and the table of sizes %q", c.name, measured, inTable)
+		}
+	}
+
 	for _, c := range []struct {
 		name string
 		edit func(*run.Result)
@@ -1058,6 +1096,9 @@ func TestPageLimits(t *testing.T) {
 		if c.gone != "" {
 			n--
 		}
+		if r.KeepUp.Steps[1].Volume != nil { // the row of its bytes
+			n++
+		}
 		if len(got) != n || c.gone != "" && slices.ContainsFunc(got, func(row string) bool { return strings.HasPrefix(row, c.gone) }) {
 			t.Errorf("%s: the limits are %q, want %d rows and none that starts with %q", c.name, got, n, c.gone)
 		}
@@ -1080,6 +1121,48 @@ func TestPageLimits(t *testing.T) {
 	}
 	if limits(r) != nil || strings.Contains(says(r), "highest rate") || strings.Contains(says(r), "limits") {
 		t.Errorf("no step passed, and the page has the limits: %s", says(r))
+	}
+}
+
+// A column of Record sizes stands at the right when it holds numbers, and "under 0.001" is one. "under 1 s"
+// stands among the names of topics: that column is at the left, whatever a run has in it.
+func TestSizesTableOnThePage(t *testing.T) {
+	quiet, busy := specSizes()
+	quiet.Send.BytesPerSec, quiet.Volume.BusiestSecond, busy.Send.BytesPerSec = 400, 900, 1_300_000
+	onTime := busy
+	onTime.Send.BehindMs, onTime.Send.BehindTopic = 0, ""
+	for _, c := range []struct {
+		name    string
+		steps   []run.Step
+		rates   []string
+		behind  []string
+		atRight []bool
+	}{
+		{"a step of 400 bytes a second and one of 1,300,000", []run.Step{quiet, busy}, []string{"under 0.001 / under 0.001", "1.3 / 2.5"},
+			[]string{"under 1 s", "15.2 s on payments-docs"}, []bool{false, false, true, true, true, false}},
+		{"every sender on time", []run.Step{quiet, onTime}, []string{"under 0.001 / under 0.001", "1.3 / 2.5"},
+			[]string{"under 1 s", "under 1 s"}, []bool{false, false, true, true, true, false}},
+	} {
+		r := limitsSample()
+		r.KeepUp.Steps = c.steps
+		tb := tableWith(pageOf(t, r).id("keep-up"), "Multiple", "Size, typical / largest")
+		if got := column(tb, "MB/s, mean / busiest second"); !slices.Equal(got, c.rates) {
+			t.Errorf("%s: the rates are %q, want %q", c.name, got, c.rates)
+		}
+		if got := column(tb, "Behind at the end"); !slices.Equal(got, c.behind) {
+			t.Errorf("%s: behind at the end are %q, want %q", c.name, got, c.behind)
+		}
+		for _, tr := range tb.all("tr") {
+			cells := append(tr.all("th"), tr.all("td")...)
+			if len(cells) != len(c.atRight) {
+				t.Fatalf("%s: a row has %d cells, want %d", c.name, len(cells), len(c.atRight))
+			}
+			for i, cell := range cells {
+				if right := slices.Contains(strings.Fields(cell.Attr["class"]), "right"); right != c.atRight[i] {
+					t.Errorf("%s: the cell %q stands at the right: %v", c.name, cell.text(), right)
+				}
+			}
+		}
 	}
 }
 
@@ -1545,7 +1628,7 @@ func TestPageStates(t *testing.T) {
 
 	t.Run("the charts", func(t *testing.T) {
 		const (
-			parts   = "Times are UTC. Not shaded: a step's measured time. Shaded: warmup, and the other tests. Where the latency line breaks, no record was read. Where another line breaks, nothing was measured. The first and last second of each part are left out of the rates: they aren't whole."
+			parts   = "Times are UTC. Not shaded: a step's measured time. Shaded: warmup, and the other tests. Where the latency line breaks, no record was read. Where another line breaks, nothing was measured. The first and last second of each part are left out of the rates: they aren't whole. Sent: taken by Understudy's producer, acknowledged or not."
 			judged  = " One second over the limit doesn't fail a step: a step is judged on all records of its measured time together."
 			events  = " Thin gray bars on top: planned pauses and bursts."
 			observe = "Times are UTC. Where the latency line breaks, no record was read. Where another line breaks, nothing was measured. The first and last second are left out of the rates: they aren't whole."

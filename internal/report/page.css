@@ -70,6 +70,11 @@ table { border-collapse: collapse; font-size: 14px; font-variant-numeric: tabula
 th, td { padding: 7px 20px 7px 0; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; }
 th { color: var(--ink2); font-weight: 600; vertical-align: bottom; white-space: nowrap; overflow-wrap: normal; }
 td { overflow-wrap: break-word; max-width: 52ch; }
+/* Only here headings may break, between words. On one line each they push the last two columns out of sight
+   on a computer: what is judged, and how far behind a topic was. A topic's name can be long too: with at
+   most 24ch for it, the longest cells of all the columns fit, in a wide font as well. */
+.sizes th { white-space: normal; }
+.sizes td { max-width: 24ch; }
 .right { text-align: right; }
 .key { color: var(--ink2); }
 .meter { display: block; width: 160px; height: 8px; margin-top: 7px; }
@@ -145,9 +150,13 @@ circle.blue { fill: var(--series); }
   /* A long word breaks here, so that the table fits; a short one doesn't. */
   td { overflow-wrap: anywhere; }
   td:not(.num) { min-width: 11ch; }
+  /* The numbers behind a chart have the most columns. A range there breaks between its words: cut off at the
+     right, it can pass for another. */
+  figure + details td.num { white-space: normal; overflow-wrap: normal; }
 }
-/* On narrow paper, or at twice the size, a number may take two lines: cut off, it can pass for another. */
+/* On narrow paper, or at twice the size, a number may take two lines too, and behind a chart a heading. */
 @media print and (max-width: 600px) {
   td.num { white-space: normal; }
   td:not(.num) { min-width: 0; }
+  figure + details :is(th, td.num) { overflow-wrap: anywhere; }
 }
