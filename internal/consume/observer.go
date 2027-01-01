@@ -5,6 +5,7 @@ package consume
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"sort"
 	"sync"
@@ -217,8 +218,9 @@ func (b Second) Latency() Latency { return hdr.LatencyOf(b.hist.Read()) }
 // ClientID is the observer's client.id on the target cluster: a broker quota can name it.
 const ClientID = "understudy-observer"
 
-// Settings are the observer consumer settings, set explicitly so tunings.csv can state
-// them rather than rely on client defaults.
+// Settings are the observer consumer settings of every mode, set explicitly so tunings.csv can
+// state them rather than rely on client defaults. A replay's run.json has one more, from
+// PartitionLimit.
 var Settings = map[string]string{
 	"client.id":       ClientID,
 	"group.id":        "(none: direct partition consumption, nothing committed)",
@@ -228,6 +230,22 @@ var Settings = map[string]string{
 	"isolation.level": "read_uncommitted",
 	"check.crcs":      "true",
 	"client.library":  "franz-go",
+}
+
+// maxPartitionBytes is how much a replay's observer reads from a partition in one fetch, by the
+// batchBytes of the producer whose records it reads. One fetch per broker is open at a time, so
+// that is all it reads of a partition in a round trip, while the producer has up to 5 batches
+// open. 8 and not 5, because a fetch also takes the time of its transfer; and 8 batches of the
+// default 131,072 bytes are 1 MiB, franz-go's default and the least it reads here. 50 MiB is
+// franz-go's limit for a whole fetch: it cuts a partition's to that without a word, and run.json
+// must say what is used. The cut comes before the int32: batchBytes has no maximum in the config.
+func maxPartitionBytes(batchBytes int) int32 {
+	return int32(min(max(1<<20, 8*batchBytes), 50<<20))
+}
+
+// PartitionLimit says what maxPartitionBytes gives, for the observer's settings in run.json.
+func PartitionLimit(batchBytes int) string {
+	return fmt.Sprintf("%d (FetchMaxPartitionBytes: 8 x target.producer.batchBytes, at least 1048576 and at most 52428800)", maxPartitionBytes(batchBytes))
 }
 
 // Run consumes topics from their current end until ctx ends. Records are dropped after the
@@ -242,8 +260,10 @@ func Run(ctx context.Context, conn []kgo.Opt, topics []string, o *Observer, extr
 
 // RunFrom consumes exactly the given partitions, each from its given offset, until ctx
 // ends. Replay mode starts it at the end offsets taken before the first send, so no
-// replayed record is missed while the client finds the end.
-func RunFrom(ctx context.Context, conn []kgo.Opt, offsets map[string]map[int32]int64, o *Observer) error {
+// replayed record is missed while the client finds the end. batchBytes is
+// target.producer.batchBytes, that of the producer whose records it reads back: it sets how
+// much one fetch takes (maxPartitionBytes).
+func RunFrom(ctx context.Context, conn []kgo.Opt, offsets map[string]map[int32]int64, batchBytes int, o *Observer) error {
 	at := map[string]map[int32]kgo.Offset{}
 	for t, ps := range offsets {
 		at[t] = map[int32]kgo.Offset{}
@@ -251,7 +271,7 @@ func RunFrom(ctx context.Context, conn []kgo.Opt, offsets map[string]map[int32]i
 			at[t][p] = kgo.NewOffset().At(off)
 		}
 	}
-	return run(ctx, conn, o, kgo.ConsumePartitions(at))
+	return run(ctx, conn, o, kgo.ConsumePartitions(at), kgo.FetchMaxPartitionBytes(maxPartitionBytes(batchBytes)))
 }
 
 func run(ctx context.Context, conn []kgo.Opt, o *Observer, consume ...kgo.Opt) error {

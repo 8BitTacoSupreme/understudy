@@ -624,7 +624,9 @@ func TestLiveReplayRoundTrip(t *testing.T) {
 	j = NewJoiner(obs.RecordE2E)
 	octx, stopObserver := context.WithCancel(ctx)
 	defer stopObserver()
-	go func() { _ = consume.RunFrom(octx, []kgo.Opt{kgo.SeedBrokers(boot)}, start, obs) }()
+	go func() {
+		_ = consume.RunFrom(octx, []kgo.Opt{kgo.SeedBrokers(boot)}, start, *cfg.Target.Producer.BatchBytes, obs)
+	}()
 
 	stats := NewStats()
 	prod, err := NewProducer(ctx, []kgo.Opt{kgo.SeedBrokers(boot)}, a, cfg.Target, j, stats)

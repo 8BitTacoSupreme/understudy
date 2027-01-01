@@ -14,3 +14,15 @@ internal/hdr/hdr.go	if h == nil || h.TotalCount() == 0 {	if h == nil {	./interna
 internal/consume/observer.go	o.keyed(r.Topic, r.Partition, r.Offset, now)	_ = now	./internal/consume/
 internal/consume/observer.go	if o.keyed != nil {	if false {	./internal/consume/
 internal/consume/observer.go	o.recordLatency(o.bucket(at.Unix()), d)	_ = d	./internal/consume/
+# The observer of a replay reads 8 x batchBytes from a partition at a time, from 1 to 50 MiB, and run.json says so. Observe mode keeps 1 MiB.
+internal/consume/observer.go	8*batchBytes	5*batchBytes	./internal/consume/	unit	-run ^TestMaxPartitionBytes$
+internal/consume/observer.go	8*batchBytes	10*batchBytes	./internal/consume/	unit	-run ^TestMaxPartitionBytes$
+internal/consume/observer.go	max(1<<20, 8*batchBytes)	8*batchBytes	./internal/consume/	unit	-run ^TestMaxPartitionBytes$
+internal/consume/observer.go	int32(min(max(1<<20, 8*batchBytes), 50<<20))	int32(max(1<<20, 8*batchBytes))	./internal/consume/	unit	-run ^TestMaxPartitionBytes$
+internal/consume/observer.go	int32(min(max(1<<20, 8*batchBytes), 50<<20))	min(int32(max(1<<20, 8*batchBytes)), 50<<20)	./internal/consume/	unit	-run ^TestMaxPartitionBytes$
+internal/consume/observer.go	, kgo.FetchMaxPartitionBytes(maxPartitionBytes(batchBytes)))	)	./internal/consume/	unit	-run ^TestFetchLimitOfEachMode$
+internal/consume/observer.go	kgo.ConsumeTopics(topics...),	kgo.ConsumeTopics(topics...), kgo.FetchMaxPartitionBytes(50 << 20),	./internal/consume/	unit	-run ^TestFetchLimitOfEachMode$
+internal/run/session.go	start, *e.cfg.Target.Producer.BatchBytes, o)	start, 131_072, o)	./internal/run/	unit	-run ^TestObserverReadsByTheRunsBatchBytes$
+internal/run/engine.go	consume.PartitionLimit(*cfg.Target.Producer.BatchBytes)	consume.PartitionLimit(131_072)	./internal/run/	unit	-run ^TestExecuteRecordsTheReplaysFetchLimit$
+internal/run/engine.go	\tif cfg.Source.Mode != "observe" {\n\t\tr.Observer[	\tif cfg.Source.Mode == "mirror" {\n\t\tr.Observer[	./internal/run/	unit	-run ^TestExecuteRecordsTheReplaysFetchLimit$
+internal/run/engine.go	\tif cfg.Source.Mode != "observe" {\n\t\tr.Observer[	\tif true {\n\t\tr.Observer[	./internal/run/	unit	-run ^TestExecuteRecordsWhatTheOutputsState$

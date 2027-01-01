@@ -109,6 +109,9 @@ func Execute(ctx context.Context, o Options) (*Result, error) {
 		Started:  now,
 		Observer: maps.Clone(consume.Settings),
 	}
+	if cfg.Source.Mode != "observe" {
+		r.Observer["fetch.max.partition.bytes"] = consume.PartitionLimit(*cfg.Target.Producer.BatchBytes)
+	}
 	if o.Rerun != nil {
 		r.RerunOf = &o.Rerun.Of
 	}

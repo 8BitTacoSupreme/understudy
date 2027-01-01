@@ -93,7 +93,8 @@ type Result struct {
 	Reconcile Reconciliation   `json:"reconciliation"`
 	Tunings   []kadmin.Tuning  `json:"tunings"`
 	// Observer is the observer consumer's settings as the run used them: consume.Settings at
-	// run time, client.id included. Every mode and status writes it; tunings.csv reads it.
+	// run time, client.id included, and in a replay the limit of a fetch. Every mode and status
+	// writes it; tunings.csv reads it.
 	Observer  map[string]string `json:"observer"`
 	Series    []Point           `json:"timeseries"`
 	Notes     []string          `json:"notes"`
