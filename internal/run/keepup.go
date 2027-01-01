@@ -269,13 +269,6 @@ func judge(s Step, p99Ms float64, lag lagRule) StepVerdict {
 		f("the cluster acknowledged records too slowly: at the window's end Understudy was %.1f s behind on %s (at most %g s) because its buffer was full, and what it couldn't send is in no count",
 			snd.BehindMs/1000, snd.BehindTopic, limitMs/1000)
 	}
-	// Where something failed the step, the reasons above for what went out late and for what was never read
-	// don't excuse the cluster either.
-	if len(fails) > 0 {
-		for i, reason := range unknown {
-			unknown[i] = strings.TrimSuffix(strings.TrimSuffix(reason, excuse), maybeUnderstudy)
-		}
-	}
 	// Last what was sent late, so that a cluster found too slow isn't excused here. tailReason looks for
 	// how the reason starts.
 	if v := s.Volume; v != nil {
@@ -284,6 +277,13 @@ func judge(s Step, p99Ms float64, lag lagRule) StepVerdict {
 		if tooManyBytes(v, onTime) {
 			fellBehind("fell behind schedule with the large records: "+shareOf(v, v.Late)+", were sent more than 1 s late",
 				"a burst too large for the network or for Understudy's buffer, or Understudy itself,")
+		}
+	}
+	// Where one of the checks above failed the step, the reasons for what went out late and for what was never
+	// read don't excuse the cluster either. The consumer's lag, judged below, changes no reason before its own.
+	if len(fails) > 0 {
+		for i, reason := range unknown {
+			unknown[i] = strings.TrimSuffix(strings.TrimSuffix(reason, excuse), maybeUnderstudy)
 		}
 	}
 	// Understudy's consumer, after the producer's checks, so fails counts them. Its lag grew

@@ -112,7 +112,7 @@ share of the records = missing records ÷ sent records
 
 Rule 1 needs a measured end-to-end latency. Without one the step is inconclusive already, as today. The order is 1, 3, 2, so that a cluster that rule 3 found too slow isn't excused by rule 2.
 
-**Today's reason for a step that fell behind** ends in `: the cluster showed no sign of saturation, so Understudy itself may be the limit (…)` when nothing speaks against the cluster. When rule 1 or rule 3 then fails the step, it stands without that ending, as it does today beside any failure found before it, and after the byte rule's reason. When rule 1 is inconclusive, it keeps it. Rule 1's own inconclusive reason loses its `, so Understudy itself may be the limit` in the same way, when rule 3 or something before the byte rules failed the step.
+**Today's reason for a step that fell behind** ends in `: the cluster showed no sign of saturation, so Understudy itself may be the limit (…)` when nothing speaks against the cluster. When rule 1 or rule 3 then fails the step, it stands without that ending, as it does today beside any failure found before it, and after the byte rule's reason. When rule 1 is inconclusive, it keeps it. Rule 1's own inconclusive reason loses its `, so Understudy itself may be the limit` in the same way, when rule 2, rule 3 or something before the byte rules failed the step.
 
 **Rule 3.** When the producer's buffer is full, `Produce` waits for the cluster's next acknowledgement. What falls due behind the waiting record is in no count, rules 1 and 2 included. So for each source partition Understudy keeps when its sender took its last record, and how long `Produce` held it. At the window's end that says how far behind its schedule this waiting has put the sender.
 
@@ -227,7 +227,7 @@ Numbers are examples. Counts in reasons have separators; values to set have none
 | A | `examples/understudy.yaml`, `batchBytes` | `# also the largest record Understudy sends, before compression` |
 | A | Schema, `batchBytes` | `The largest batch the producer sends, in bytes before compression. A record that doesn't fit is never sent and makes a keep-up step inconclusive.` |
 | B | Reason, rule 1, fail | `900 of 100,000 records, with 82.0% of the bytes, didn't arrive within 1 s of their send (at most 1% of the bytes may)` · when some weren't acknowledged, also: `; the cluster hadn't confirmed 900 of them` |
-| B | Reason, rule 1, inconclusive | `900 of 100,000 records, with 82.0% of the bytes, didn't arrive within 1 s of their send (at most 1% of the bytes may); the cluster acknowledged 890 of them that Understudy never read, so Understudy itself may be the limit` · without `, so Understudy itself …` when rule 3, or something before the byte rules, failed the step |
+| B | Reason, rule 1, inconclusive | `900 of 100,000 records, with 82.0% of the bytes, didn't arrive within 1 s of their send (at most 1% of the bytes may); the cluster acknowledged 890 of them that Understudy never read, so Understudy itself may be the limit` · without `, so Understudy itself …` when rule 2 or 3, or something before the byte rules, failed the step |
 | B | Reason, rule 2 | `fell behind schedule with the large records: 900 of 100,000 records, with 82.0% of the bytes, were sent more than 1 s late` · with throttling, the text about it that follows today |
 | B | The same, inconclusive, also | `: the cluster showed no sign of saturation, so a burst too large for the network or for Understudy's buffer, or Understudy itself, may be the limit (its host's 1-minute load averaged 2.1 on 8 CPUs; Understudy used 0.4 cores)` |
 | B | Reason, rule 3 | `the cluster acknowledged records too slowly: at the window's end Understudy was 291.5 s behind on payments-docs (at most 13 s) because its buffer was full, and what it couldn't send is in no count` |
@@ -320,7 +320,7 @@ The steps were drawn anew for each column, so columns that differ by 2 points or
 For STATUS.md, with what a user sees:
 
 - **The last 1 s + 1% of a window can hide any number of bytes.** 1 GB due 12 s before the end of 20 minutes and never sent passes. "Behind at the end" shows the time.
-- **With a `p99Ms` above 4,200 more of a window's end isn't judged.** A step is judged 4.2 s after its window. What was sent in the last `p99Ms` − 4.2 s, rounded up to whole seconds, can still arrive in time then, so rules 1 and 2 leave it out: about the last 26 s with 30,000. The run's note on bytes says so. Rule 3 and the rules on records still see those seconds.
+- **With a `p99Ms` above 4,200 more of a window's end isn't judged.** A step is judged 4.2 s after its window. What was sent in the last `p99Ms` − 4.2 s, rounded up to whole seconds, can still arrive in time then, so rules 1 and 2 leave it out: about the last 26 s with 30,000. With keep-up, the run's note on bytes says so. Rule 3 and the rules on records still see those seconds.
 - **A cluster that stalls just before the window's end can go unseen by rule 3,** when Understudy itself can only catch up at less than about twice the load: a busy sender, or a reader whose read-ahead has run dry (D3). Today's rules pass those steps too.
 - **Rule 3 names where Understudy was furthest behind,** not whose records weren't acknowledged: all senders share one buffer.
 - **A burst that the link or the 32 MiB buffer can't take in 1 s makes a step inconclusive, and no setting changes that** (case 2 above).
@@ -481,7 +481,7 @@ A comes before B, because a window with documents can't be replayed as long as o
 - The model has no source that is late and no work of Understudy's own, only batches of a client with idempotence, and no limit on what the observer reads in a round trip. The figures for these come from simulations of single cases.
 - No run had a distant cluster, or large records with a `p99Ms` above 4,200.
 - `init` has run its warning on one planted shape, a nightly job (D6). The table of shapes there was worked out from planted batches.
-- Not run live with the rules: catch-up and broker-loss with mixed sizes. With large records, shadow mode and rates above 1x ran once, on made-up traffic and a lab with one broker.
+- Not run live with the rules: catch-up and broker-loss with mixed sizes. With large records, shadow mode ran once and rates above 1x in two runs, all on made-up traffic and a lab with one broker.
 
 ## Follow-ups (not in these slices)
 
