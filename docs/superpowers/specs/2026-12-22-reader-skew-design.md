@@ -437,7 +437,7 @@ and the exit code don't read the group's E2E. The observer's 99%-matched check
   or "n/a (read none of the window)", and "; N missed" when N > 0. One note after the table:
   the group's members time their reads the way the observer does, from the same sends; with one
   member it fetches as the observer does, or, where `run.json` records a limit over 1 MiB for the
-  observer, how much each takes in a fetch and that the two can differ; reported, never judged.
+  observer, how much each asks for in a fetch and that the two can differ; reported, never judged.
   The consumer-group header line (`markdown.go:63-73`) is unchanged.
 - **Terminal** (designer's call): the step's progress line (`replaymode.go:319-320`) gains
   ", group E2E p99 X ms" after the observer's, and "(N missed)" when N > 0; "n/a" with the

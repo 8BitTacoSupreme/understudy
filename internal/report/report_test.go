@@ -1797,13 +1797,14 @@ func TestMarkdownGroupE2ECell(t *testing.T) {
 	}
 }
 
-// With a batchBytes over 131,072 the observer takes more of a partition in a fetch than the group does, so the
-// note can't say that one member should agree with it. What the run recorded decides, not its batchBytes: an
-// older build read 1 MiB whatever that was, and its folder has to rebuild byte for byte.
+// With a batchBytes over 131,072 the observer asks for more of a partition in a fetch than the group does, so the
+// note can't say that one member should agree with it. "Asks for", because a batch that is
+// larger than the limit comes whole. What the run recorded decides, not its batchBytes: an older build read
+// 1 MiB whatever that was, and its folder has to rebuild byte for byte.
 func TestGroupNoteComparesTheFetchLimits(t *testing.T) {
 	const agree = "With one member the group fetches as the observer does, so the two should agree; with more, each member has its own fetch per broker."
 	differ := func(observer string) string {
-		return "With one member the two can differ behind a burst of large records, because the group takes at most 1,048,576 bytes of a partition in a fetch and the observer at most " + observer + "; with more, each member has its own fetch per broker."
+		return "With one member the two can differ behind a burst of large records, because the group asks for at most 1,048,576 bytes of a partition in a fetch and the observer for at most " + observer + "; with more, each member has its own fetch per broker."
 	}
 	for _, c := range []struct {
 		name       string

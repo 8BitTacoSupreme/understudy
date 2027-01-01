@@ -636,11 +636,11 @@ func groupE2EProse(r *run.Result) string {
 		return ""
 	}
 	oneMember := "the group fetches as the observer does, so the two should agree"
-	// The group takes franz-go's default, 1 MiB of a partition in a fetch. The observer's limit is the number that
+	// The group asks for franz-go's default, 1 MiB of a partition in a fetch. The observer's limit is the number that
 	// run.json's text starts with (consume.PartitionLimit). An older build read 1 MiB and wrote none.
 	limit, _, _ := strings.Cut(r.Observer["fetch.max.partition.bytes"], " ")
 	if n, _ := strconv.ParseInt(limit, 10, 64); n > 1<<20 {
-		oneMember = "the two can differ behind a burst of large records, because the group takes at most 1,048,576 bytes of a partition in a fetch and the observer at most " + run.Thousands(n)
+		oneMember = "the two can differ behind a burst of large records, because the group asks for at most 1,048,576 bytes of a partition in a fetch and the observer for at most " + run.Thousands(n)
 	}
 	return "Group E2E is Understudy's own consumer group's end-to-end latency, timed as the observer's is: each member takes a record's read time when its fetch is buffered, against the same send times, on the same clock, over the same window. With one member " + oneMember + "; with more, each member has its own fetch per broker. Missed counts records acked during the step that the group had not fetched by the step's end." + capSentence(r.Consumer, r.KeepUp.Steps) + " Reported, never judged."
 }
