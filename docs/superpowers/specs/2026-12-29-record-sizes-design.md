@@ -86,7 +86,7 @@ For the records **sent** in a step's window, by the second of their send, record
 - **The byte limit** is 1 s, or `thresholds.p99Ms` where that is longer.
 - **`left_out`,** beside `late`, `in_time` and `within_p99`: the size of the largest record that the count makes missing. For `late` that is the largest late one, for the others the largest that was sent and isn't in the count. Two more histograms of sizes for each second, of the records in time and of those within `p99Ms`, show which size that is: the largest of which fewer came than were sent. It is at most 0.1% too high, and never too low.
 - All six follow the same records. So a burst that the window's edge cuts can't be in one count and miss in the next.
-- A second whose records could still arrive in time when the step is judged is left out of all six. A step is judged 4.2 s after its window ends, so this happens only with a `p99Ms` above 4,200. The run's note on bytes then says how much of a window that is: about the last 26 s with 30,000.
+- A second whose records could still arrive in time when the step is judged is left out of all six. A step is judged 4.2 s after its window ends, so this happens only with a `p99Ms` above 4,200. With keep-up, the run's note on bytes then says how much of a window that is: about the last 26 s with 30,000.
 
 ### D3. The three rules (slice B)
 
@@ -144,7 +144,7 @@ Rule 1 needs a measured end-to-end latency. Without one the step is inconclusive
 - With one size the row reads `1.0 kB / 1.0 kB`: this run says nothing about large records. When the large ones are stuck all through a window, the row looks the same: the sizes are of what was sent in it.
 - What was sent late has no column. The text under the table says that a step's reasons name it.
 
-**The run's note** on how a step passes gets a sentence in slice A and a second note in slice B (D7). On the page, one sentence under "How far from the limits" points to the table, and to the notes for the limits.
+**The run's note** on how a step passes gets a sentence in slice A and a second note in slice B (D7). On the page, a line under "How far from the limits" says what is left out of that row's bytes, and points to the notes for how bytes are judged and to the table for more on sizes.
 
 **On the page only (slice C):**
 
@@ -234,7 +234,7 @@ Numbers are examples. Counts in reasons have separators; values to set have none
 | B | Today's reason for a step that fell behind, when rule 1 or 3 failed it | `fell behind schedule: sent 9800 of 10000 scheduled records, p99 send delay 1500 ms` · without `: the cluster showed no sign of saturation, …` |
 | B | Note, a new one after "A step passes when …" | `Bytes are judged too, because a few large records can hold most of them. A step doesn't pass when over 1% of its bytes were sent more than 1 s late, or didn't arrive within 1 s of their send, and that is a larger share than of its records; the limits on records judge the rest. The largest of those records is left out of the bytes, so a single record never fails these two checks. A step also fails when, at the window's end, a partition is behind by more than 1 s plus 1% of the window because the cluster hadn't acknowledged what was sent before; that isn't judged when all records have one size. A burst of large records can need more than 1 s to arrive on a healthy cluster that is far away or behind a slow link: a thresholds.p99Ms above 1000 raises the limit on arriving, for every record. The one on sending stays at 1 s.` With a `p99Ms` above 1,000, "within 1 s", "more than 1 s to arrive" and "above 1000" have its value. With one above 4,200, after "never fails these two checks." also: `With a thresholds.p99Ms of 30000 they leave out what was sent in about the last 26 s of a window: it can still arrive in time when the step is judged, 4.2 s after the window.` |
 | B | Under the table | `Sizes are of key and value, of the records sent in the window. Later or never: those of them that weren't read back within that time of their send; the largest of these is left out of the bytes. Records that Understudy sent late have no column: where they kept a step from passing, its reasons name them. Behind at the end: how far behind its schedule a partition was when the window ended, because the cluster hadn't acknowledged what was sent before, there or on another topic. What was due there since is in no count.` When a step has `one_size`, also: `With one record size it is shown and not judged.` |
-| B | Page, under the limits | `How many bytes came late is under Record sizes, and the limits are in the notes.` |
+| C | Page, under the limits | `The largest record that came later or never is left out of these bytes. How bytes are judged is in the notes; more on sizes is under Record sizes.` |
 | B | Preflight of a rerun, warning | `the original was judged by counts of records only; this build judges their bytes too, so with record sizes that differ this rerun can fail where the original passed` |
 | D | `init`, the window | `It is the busiest 20 min by number of records from 2026-12-22T00:00:00Z to 2026-12-29T00:00:00Z.` What follows the range today stays |
 | D | `init`, a flat rate | `The number of records a second from … to … is flat, so any busy 20 min would do.` What follows stays |

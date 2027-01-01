@@ -720,13 +720,13 @@ func limits(r *run.Result, steps []rung) *limitsView {
 	add("Request handlers idle, lowest broker", s.row.Idle, fmt.Sprintf("at least %.0f%%", fixed.MinIdle*100), busy)
 	add("Records acknowledged, of those due", s.row.Acked+" of "+s.row.Scheduled, fmt.Sprintf("at least %.0f%%", fixed.KeptSchedule*100), "")
 	if sent := s.Volume; sent != nil {
-		records, bytes := sent.Missing(sent.InTime)
-		measured, limit, used := fmt.Sprintf("%.2f%%", 100*bytes), fmt.Sprintf("at most %.0f%%", fixed.MaxLateBytes*100), share(bytes, fixed.MaxLateBytes)
+		lateRecords, lateBytes := sent.Missing(sent.InTime)
+		measured, limit, used := fmt.Sprintf("%.2f%%", 100*lateBytes), fmt.Sprintf("at most %.0f%%", fixed.MaxLateBytes*100), share(lateBytes, fixed.MaxLateBytes)
 		switch {
 		case sent.Sent.Records == 0: // no second was settled when the step was judged
 			measured, used = "n/a", ""
-		case bytes > fixed.MaxLateBytes: // it passed because an even larger share of its records came late
-			limit, used = limit+fmt.Sprintf(", or the records' share (%.2f%%)", 100*records), ""
+		case lateBytes > fixed.MaxLateBytes: // it passed because an even larger share of its records came late
+			limit, used = limit+fmt.Sprintf(", or the records' share (%.2f%%)", 100*lateRecords), ""
 		}
 		add("Bytes later "+orNever(byteLimit(r)), measured, limit, used)
 	}

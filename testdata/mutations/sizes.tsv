@@ -377,6 +377,7 @@ internal/report/page.tmpl	{{template "table" .Sizes}}</div>\n<p	{{template "tabl
 internal/report/page.go	Bytes: s.Volume != nil	Bytes: true	./internal/report/	unit	-run ^TestPageLimits$
 internal/report/page.go	Bytes: s.Volume != nil	Bytes: steps[0].Volume != nil	./internal/report/	unit	-run ^TestPageLimits$
 internal/report/page.tmpl	{{if .Bytes}}\n<p	{{if .More}}\n<p	./internal/report/	unit	-run ^TestPageLimits$
+internal/report/page.tmpl	The largest record that came later or never is left out of these bytes. How bytes	How bytes	./internal/report/	unit	-run ^TestPageLimits$
 # Its numbers stand at the right, "under 0.001" too, and its words at the left.
 internal/report/page.go	|under 0\.001)+$	)+$	./internal/report/	unit	-run ^TestSizesTableOnThePage$
 internal/report/page.go	|under 0\.001)+$	|under)+$	./internal/report/	unit	-run ^TestSizesTableOnThePage$
@@ -396,13 +397,13 @@ internal/report/page.css	figure + details :is(th, td.num) {	figure + details th 
 internal/report/smoke_test.go	add("paper", "the PDF at %.0f%% lacks %q", scale*100, s)	_ = s	./internal/report/	chrome	-run ^TestSmokeBadPages$/^numbers-keep-to-one-line-on-paper$
 internal/report/smoke_test.go	add('broken', quote(e));	;	./internal/report/	chrome	-run ^TestSmokeBadPages$/^a-number-that-may-break$
 # The limits: the bytes that came late, as the table has them, and the limit that they were judged by.
-internal/report/page.go	records, bytes := sent.Missing(sent.InTime)	made := sent.InTime\n\t\tmade.LeftOut = 0\n\t\trecords, bytes := sent.Missing(made)	./internal/report/	unit	-run ^TestPageLimits$
+internal/report/page.go	lateRecords, lateBytes := sent.Missing(sent.InTime)	made := sent.InTime\n\t\tmade.LeftOut = 0\n\t\tlateRecords, lateBytes := sent.Missing(made)	./internal/report/	unit	-run ^TestPageLimits$
 internal/report/page.go	sent.Missing(sent.InTime)	sent.Missing(sent.WithinP99)	./internal/report/	unit	-run ^TestPageLimits$
-internal/report/page.go	limit, used = limit+fmt.Sprintf(", or the records' share (%.2f%%)", 100*records), ""	limit += fmt.Sprintf(", or the records' share (%.2f%%)", 100*records)	./internal/report/	unit	-run ^TestPageLimits$
-internal/report/page.go	case bytes > fixed.MaxLateBytes:	case bytes >= fixed.MaxLateBytes:	./internal/report/	unit	-run ^TestPageLimits$
-internal/report/page.go	case bytes > fixed.MaxLateBytes:	case records > fixed.MaxLateBytes:	./internal/report/	unit	-run ^TestPageLimits$
+internal/report/page.go	limit, used = limit+fmt.Sprintf(", or the records' share (%.2f%%)", 100*lateRecords), ""	limit += fmt.Sprintf(", or the records' share (%.2f%%)", 100*lateRecords)	./internal/report/	unit	-run ^TestPageLimits$
+internal/report/page.go	case lateBytes > fixed.MaxLateBytes:	case lateBytes >= fixed.MaxLateBytes:	./internal/report/	unit	-run ^TestPageLimits$
+internal/report/page.go	case lateBytes > fixed.MaxLateBytes:	case lateRecords > fixed.MaxLateBytes:	./internal/report/	unit	-run ^TestPageLimits$
 internal/report/page.go	case sent.Sent.Records == 0:	case sent.Sent.Records < 0:	./internal/report/	unit	-run ^TestPageLimits$
-internal/report/page.go	share(bytes, fixed.MaxLateBytes)	share(bytes, 1)	./internal/report/	unit	-run ^TestPageLimits$
+internal/report/page.go	share(lateBytes, fixed.MaxLateBytes)	share(lateBytes, 1)	./internal/report/	unit	-run ^TestPageLimits$
 internal/report/page.go	orNever(byteLimit(r)), measured	orNever(fixed.MaxLateMs), measured	./internal/report/	unit	-run ^TestPageLimits$
 internal/report/page.go	if sent := s.Volume; sent != nil {	if sent := steps[0].Volume; sent != nil {	./internal/report/	unit	-run ^TestPageLimits$
 # The chart's panel of bytes: its series, its title, and the same seconds and zeros as the records above it.

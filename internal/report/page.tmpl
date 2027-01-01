@@ -68,7 +68,7 @@ own sentences don't need it, nor do the numbers and times in them. */ -}}
 {{- end}}
 </tbody></table></div>
 <p class="note">{{.Own}}</p>{{if .Bytes}}
-<p class="note">How many bytes came late is under Record sizes, and the limits are in the notes.</p>{{end}}
+<p class="note">The largest record that came later or never is left out of these bytes. How bytes are judged is in the notes; more on sizes is under Record sizes.</p>{{end}}
 {{if .More}}<p class="note">A few records were acknowledged in this time that were due just before it.</p>{{end}}{{end}}
 {{if .Steps}}<h3>Steps</h3>
 {{template "table" .Steps}}
