@@ -635,7 +635,14 @@ func groupE2EProse(r *run.Result) string {
 	if r.KeepUp == nil || !slices.ContainsFunc(r.KeepUp.Steps, func(s run.Step) bool { return s.GroupE2E.Members > 0 }) {
 		return ""
 	}
-	return "Group E2E is Understudy's own consumer group's end-to-end latency, timed as the observer's is: each member takes a record's read time when its fetch is buffered, against the same send times, on the same clock, over the same window. With one member the group fetches as the observer does, so the two should agree; with more, each member has its own fetch per broker. Missed counts records acked during the step that the group had not fetched by the step's end." + capSentence(r.Consumer, r.KeepUp.Steps) + " Reported, never judged."
+	oneMember := "the group fetches as the observer does, so the two should agree"
+	// The group takes franz-go's default, 1 MiB of a partition in a fetch. The observer's limit is the number that
+	// run.json's text starts with (consume.PartitionLimit). An older build read 1 MiB and wrote none.
+	limit, _, _ := strings.Cut(r.Observer["fetch.max.partition.bytes"], " ")
+	if n, _ := strconv.ParseInt(limit, 10, 64); n > 1<<20 {
+		oneMember = "the two can differ behind a burst of large records, because the group takes at most 1,048,576 bytes of a partition in a fetch and the observer at most " + run.Thousands(n)
+	}
+	return "Group E2E is Understudy's own consumer group's end-to-end latency, timed as the observer's is: each member takes a record's read time when its fetch is buffered, against the same send times, on the same clock, over the same window. With one member " + oneMember + "; with more, each member has its own fetch per broker. Missed counts records acked during the step that the group had not fetched by the step's end." + capSentence(r.Consumer, r.KeepUp.Steps) + " Reported, never judged."
 }
 
 // byteLimit is the ms after its send in which a record has to arrive, or its bytes count as late.

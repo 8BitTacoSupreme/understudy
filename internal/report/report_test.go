@@ -1797,6 +1797,45 @@ func TestMarkdownGroupE2ECell(t *testing.T) {
 	}
 }
 
+// With a batchBytes over 131,072 the observer takes more of a partition in a fetch than the group does, so the
+// note can't say that one member should agree with it. What the run recorded decides, not its batchBytes: an
+// older build read 1 MiB whatever that was, and its folder has to rebuild byte for byte.
+func TestGroupNoteComparesTheFetchLimits(t *testing.T) {
+	const agree = "With one member the group fetches as the observer does, so the two should agree; with more, each member has its own fetch per broker."
+	differ := func(observer string) string {
+		return "With one member the two can differ behind a burst of large records, because the group takes at most 1,048,576 bytes of a partition in a fetch and the observer at most " + observer + "; with more, each member has its own fetch per broker."
+	}
+	for _, c := range []struct {
+		name       string
+		batchBytes int
+		recorded   bool
+		want       string
+	}{
+		{"an older build, batchBytes raised", 1_100_000, false, agree},
+		{"the default batchBytes", 131_072, true, agree},
+		{"a byte over the default", 131_073, true, differ("1,048,584")},
+		{"batchBytes 1,100,000", 1_100_000, true, differ("8,800,000")},
+	} {
+		r := keepUpSample()
+		r.KeepUp.Steps[0].GroupE2E = run.GroupE2E{Members: 1}
+		r.Config.Target.Producer.BatchBytes = &c.batchBytes
+		r.Observer = maps.Clone(consume.Settings)
+		if c.recorded {
+			r.Observer["fetch.max.partition.bytes"] = consume.PartitionLimit(c.batchBytes)
+		}
+		note := "Group E2E is Understudy's own consumer group's end-to-end latency, timed as the observer's is: each member takes a record's read time when its fetch is buffered, against the same send times, on the same clock, over the same window. " +
+			c.want + " Missed counts records acked during the step that the group had not fetched by the step's end. Reported, never judged."
+		if md := Markdown(r); !strings.Contains(md, "\n\n"+note+"\n") {
+			_, got, _ := strings.Cut(md, "over the same window. ")
+			got, _, _ = strings.Cut(got, " Missed counts")
+			t.Errorf("%s: report.md says %q, want %q", c.name, got, c.want)
+		}
+		if n := holding(pageOf(t, r).id("keep-up"), note); n != 1 {
+			t.Errorf("%s: report.html has the note %d times, want once", c.name, n)
+		}
+	}
+}
+
 // conditionsSample is keepUpSample run under jitter 20 (seed 99), a pause at 8s for 3s and a
 // burst at 14s (4s into 1s), looped or not.
 func conditionsSample(loop bool) *run.Result {
