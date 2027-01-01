@@ -105,9 +105,9 @@ the two can differ behind a burst of large records though nothing is broken.
   1-minute `maxAge` at each step's end, and only with no-loss off
   (`internal/run/replaymode.go:277-281`).
 - **E2E per step.** The observer buckets every matched E2E by its read second in an HDR
-  histogram, packed 10 s later (`internal/consume/observer.go:67-72`, `:116-132`;
+  histogram, packed 10 s later (`internal/consume/observer.go:68-73`, `:117-133`;
   `internal/hdr/hdr.go:22`); a step's distribution merges the whole seconds of its window
-  (`replaymode.go:369-370`, `consume.Summarize` at `observer.go:191-212`,
+  (`replaymode.go:369-370`, `consume.Summarize` at `observer.go:192-213`,
   `fullSeconds` at `internal/run/analyze.go:57-63`).
 - **The group.** `join` (`group.go:200-231`) builds every member, for `StartGroup` (`:150-194`)
   and `Rejoin` (`:256-265`) alike, with `kgo.WithHooks(throttleHook{g.st})` as its only hook
@@ -139,9 +139,9 @@ the two can differ behind a burst of large records though nothing is broken.
   taken just before `Produce` (`internal/replay/producer.go:142`), so mirror mode stays
   single-clock (`internal/run/engine.go:335`) for both.
 - The observer takes `readAt` in `OnFetchRecordBuffered`, its first statement
-  (`observer.go:85-86`). kgo calls that hook when a fetch response has been decoded and
+  (`observer.go:86-87`). kgo calls that hook when a fetch response has been decoded and
   buffered, before any poll (kgo `source.go:1205-1213`, `hooks.go:368-382`), so the time
-  leaves out the poll loop (`observer.go:83-84`).
+  leaves out the poll loop (`observer.go:84-85`).
 - Asymmetries between the two clients. Only the first matters while records flow, and only with
   a `batchBytes` over 131,072:
   - `FetchMaxPartitionBytes` (since D10 of the spec on record sizes): the observer asks for 8 x
@@ -151,13 +151,13 @@ the two can differ behind a burst of large records though nothing is broken.
     records, with a `batchBytes` of 1,100,000, the p99 of the observer and of the group was 6 and
     20 ms at a round trip of 1 ms, 42 and 202 ms at 10 ms, and 292 and 1,042 ms at 50 ms. With
     1 MiB for both, the two were equal in each.
-  - `FetchMaxWait`: the observer sets 500 ms (`observer.go:263`), the group keeps kgo's
-    5 s default (kgo `config.go:234-238`). Both use `FetchMinBytes` 1 (`observer.go:262`; kgo
+  - `FetchMaxWait`: the observer sets 500 ms (`observer.go:283`), the group keeps kgo's
+    5 s default (kgo `config.go:234-238`). Both use `FetchMinBytes` 1 (`observer.go:282`; kgo
     default `config.go:700`), so a broker answers as soon as a record lands, and the wait only
     bounds an idle fetch.
-  - Isolation: both read uncommitted (`observer.go:264`; kgo default `config.go:705`,
+  - Isolation: both read uncommitted (`observer.go:284`; kgo default `config.go:705`,
     `:1800-1802`).
-  - Poll loops: the observer blocks in `PollFetches` (`observer.go:272-282`); the group polls
+  - Poll loops: the observer blocks in `PollFetches` (`observer.go:292-302`); the group polls
     with a 250 ms timeout and serves resets in between. Each takes the buffered fetch at once,
     so the next fetch isn't held back. A slow loop would show (K5sleep5, below).
   - The group's coordinator: members heartbeat (kgo default session timeout 45 s,
@@ -185,7 +185,7 @@ the two can differ behind a burst of large records though nothing is broken.
 ### Measured: two readers of one stream (2026-12-22)
 
 A throwaway probe (`/Volumes/Sidecar/understudy-sdd/s46/probe/main.go`) ran an observer and a
-one-member group with Understudy's client settings (the observer's at `observer.go:257-266`;
+one-member group with Understudy's client settings (the observer's at `observer.go:277-286`;
 the group's at `group.go:205-222`, with its 250 ms poll loop; the producer's at
 `producer.go:51-69` with the defaults: acks all, idempotent, zstd, linger 5 ms, batch 131,072
 bytes) and timed both in `OnFetchRecordBuffered` against each ack's send time, as approach A
@@ -332,7 +332,7 @@ The observer's `Read`, `match`, `Sweep`, `Expire`, `Pending`, `Totals`, `Impossi
 ### Where the group's read time is taken (designer's call)
 
 `join` (`group.go:205-222`) adds a second hook to every member: `OnFetchRecordBuffered`, whose
-first statement takes `time.Now()`, as the observer's does (`observer.go:86`), and which then
+first statement takes `time.Now()`, as the observer's does (`observer.go:87`), and which then
 hands topic, partition, offset and that time to the joiner. `StartGroup`'s members and
 `Rejoin`'s both get it, from the one place they are built. With timing off the hook returns
 after one atomic load: no lock, no map, so catch-up's drain reads as fast as today.

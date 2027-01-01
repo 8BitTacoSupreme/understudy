@@ -304,11 +304,12 @@ Each unit test is seen failing first, then its mutant is KILLED (`testdata/mutat
 **With Chrome: `make html-smoke`.** Go drives headless Chrome through a pipe, with no new dependency, in test files behind the build tag `chrome`. `make vet` gets that tag as well. No Chrome found is a **failure**, not a skip.
 
 1. **First one bad page for each check,** each red for its own reason, and the test compares the name of the check: a picture without a policy (a local listener is hit); a picture with the policy (a request and a console message); a script with scripts on; a wrong style hash; a download with one changed byte; a box that is too wide; two labels that overlap; a rate of the ladder that lies on its state; a number that breaks over two lines; a heading that does; on paper, numbers that keep to one line where there is no room, numbers that break anywhere, a date that breaks after a hyphen, a number that breaks in a cell with words, one that breaks on wide paper alone, and one that breaks in one of its two places.
-2. **Then the good ones** (all tests, all tests over midnight with megabytes a second, stopped, failed preflight, observe), opened from `file://` with scripts on, so that the policy is tested too:
+2. **Then the good ones** (all tests, all tests over midnight with megabytes a second, a run with a table of nodes, stopped, failed preflight, observe), opened from `file://` with scripts on, so that the policy is tested too:
    - every download is clicked, and its name and bytes match;
    - no console message, and no request but the page itself;
    - at 375 and 1280 px, in light and dark: the page doesn't scroll sideways, and no two labels of a chart overlap;
-   - the PDF has, at 100% and at 200%, the text of every folded part, the last label of the x axis and the right-hand text of a panel, and none of the embedded files.
+   - the PDF has, on A4, on A5 and on A4 at 200%, the text of every folded part, the last label of the x axis and the right-hand text of a panel, and none of the embedded files;
+   - on the same paper every number and date in a cell, but for IDs and hashes, is whole at least as often as the tables have it.
 3. With a folder given, it saves the pictures for the pull request. They come from fixtures: a real page names hosts and addresses.
 
 CI runs it as a step of its own after `make check`. **Call:** `ubuntu-latest` lists Chrome, but nobody has tried it there. If it can't run there, it becomes a local gate, and `ci.yml` says so, as it does for the live tests.
