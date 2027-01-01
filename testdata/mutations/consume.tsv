@@ -22,6 +22,9 @@ internal/consume/observer.go	int32(min(max(1<<20, 8*batchBytes), 50<<20))	int32(
 internal/consume/observer.go	int32(min(max(1<<20, 8*batchBytes), 50<<20))	min(int32(max(1<<20, 8*batchBytes)), 50<<20)	./internal/consume/	unit	-run ^TestMaxPartitionBytes$
 internal/consume/observer.go	, kgo.FetchMaxPartitionBytes(maxPartitionBytes(batchBytes)))	)	./internal/consume/	unit	-run ^TestFetchLimitOfEachMode$
 internal/consume/observer.go	kgo.ConsumeTopics(topics...),	kgo.ConsumeTopics(topics...), kgo.FetchMaxPartitionBytes(50 << 20),	./internal/consume/	unit	-run ^TestFetchLimitOfEachMode$
+internal/consume/observer.go	kgo.FetchMaxPartitionBytes(maxPartitionBytes(batchBytes))	kgo.FetchMaxPartitionBytes(int32(8*batchBytes))	./internal/consume/	unit	-run ^TestFetchLimitOfEachMode$
+internal/consume/observer.go	8*batchBytes), 50<<20))	8*batchBytes), 40<<20))	./internal/consume/	unit	-run ^TestFetchLimitOfEachMode$
+internal/consume/observer.go	at most 52428800)", maxPartitionBytes(batchBytes))	at most 52428800)", 8*batchBytes)	./internal/run/	unit	-run ^TestExecuteRecordsTheReplaysFetchLimit$
 internal/run/session.go	start, *e.cfg.Target.Producer.BatchBytes, o)	start, 131_072, o)	./internal/run/	unit	-run ^TestObserverReadsByTheRunsBatchBytes$
 internal/run/engine.go	consume.PartitionLimit(*cfg.Target.Producer.BatchBytes)	consume.PartitionLimit(131_072)	./internal/run/	unit	-run ^TestExecuteRecordsTheReplaysFetchLimit$
 internal/run/engine.go	\tif cfg.Source.Mode != "observe" {\n\t\tr.Observer[	\tif cfg.Source.Mode == "mirror" {\n\t\tr.Observer[	./internal/run/	unit	-run ^TestExecuteRecordsTheReplaysFetchLimit$

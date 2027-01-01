@@ -53,8 +53,10 @@ func TestFetchLimitOfEachMode(t *testing.T) {
 		run  func(conn []kgo.Opt) error
 		want int32
 	}{
+		{"replay, batchBytes 1024", runFrom(1_024), 1 << 20},
 		{"replay, the default batchBytes", runFrom(131_072), 1 << 20},
 		{"replay, batchBytes 1100000", runFrom(1_100_000), 8_800_000},
+		{"replay, batchBytes 33554432", runFrom(33_554_432), 52_428_800},
 		{"observe", func(conn []kgo.Opt) error { return Run(done, conn, []string{"payments"}, NewObserver()) }, 1 << 20},
 	} {
 		h := &limitHook{}
