@@ -150,9 +150,13 @@ circle.blue { fill: var(--series); }
   /* A long word breaks here, so that the table fits; a short one doesn't. */
   td { overflow-wrap: anywhere; }
   td:not(.num) { min-width: 11ch; }
+  /* The numbers behind a chart have the most columns. A range there breaks between its words: cut off at the
+     right, it can pass for another. */
+  figure + details td.num { white-space: normal; overflow-wrap: normal; }
 }
-/* On narrow paper, or at twice the size, a number may take two lines: cut off, it can pass for another. */
+/* On narrow paper, or at twice the size, a number may take two lines too, and behind a chart a heading. */
 @media print and (max-width: 600px) {
   td.num { white-space: normal; }
   td:not(.num) { min-width: 0; }
+  figure + details :is(th, td.num) { overflow-wrap: anywhere; }
 }

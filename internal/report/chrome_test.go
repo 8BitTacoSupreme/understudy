@@ -383,11 +383,11 @@ func (p *tab) save(i int) (name string, content []byte, err error) {
 	return name, content, err
 }
 
-// paper is the page as a PDF, printed at that scale: 1 is 100%.
+// paper is the page as a PDF, printed at that scale: 1 is 100%. It is A4, which is narrower than Letter.
 func (p *tab) paper(scale float64) []byte {
 	p.t.Helper()
 	var pdf struct{ Data []byte }
-	p.call("Page.printToPDF", map[string]any{"preferCSSPageSize": true, "scale": scale}, &pdf)
+	p.call("Page.printToPDF", map[string]any{"preferCSSPageSize": true, "scale": scale, "paperWidth": 8.27, "paperHeight": 11.69}, &pdf)
 	return pdf.Data
 }
 

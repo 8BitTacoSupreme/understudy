@@ -386,6 +386,15 @@ internal/report/page.css	.sizes td { max-width: 24ch; }	.sizes td { max-width: 5
 internal/report/page.tmpl	<div class="sizes">	<div>	./internal/report/	chrome	-run ^TestSmokeSizesTable$
 internal/report/page.css	.sizes td { max-width: 24ch; }	.sizes td { max-width: 24ch; }\n.sizes .num { white-space: normal; min-width: 0; width: 1px; }\n.sizes th { overflow-wrap: anywhere; }	./internal/report/	chrome	-run ^TestSmokeSizesTable$
 internal/report/page.css	.sizes th { white-space: normal; }	.sizes th { white-space: normal; overflow-wrap: anywhere; width: 1px; }	./internal/report/	chrome	-run ^TestSmokeSizesTable$
+# On paper the numbers behind a chart are all there, at 100% and at twice the size, and at 100% no number in them is broken. Then
+# the two checks whose bad pages changed with that.
+internal/report/page.css	figure + details td.num { white-space: normal; overflow-wrap: normal; }	/* gone */	./internal/report/	chrome	-run ^TestSmokeGoodPages$
+internal/report/page.css	figure + details td.num { white-space: normal; overflow-wrap: normal; }	/* gone */	./internal/report/	chrome	-run ^TestSmokeNumbersOnPaper$
+internal/report/page.css	white-space: normal; overflow-wrap: normal; }	white-space: normal; }	./internal/report/	chrome	-run ^TestSmokeNumbersOnPaper$
+internal/report/page.css	figure + details :is(th, td.num) {	figure + details td.num {	./internal/report/	chrome	-run ^TestSmokeGoodPages$
+internal/report/page.css	figure + details :is(th, td.num) {	figure + details th {	./internal/report/	chrome	-run ^TestSmokeGoodPages$
+internal/report/smoke_test.go	add("paper", "the PDF at %.0f%% lacks %q", scale*100, s)	_ = s	./internal/report/	chrome	-run ^TestSmokeBadPages$/^numbers-keep-to-one-line-on-paper$
+internal/report/smoke_test.go	add('broken', quote(e));	;	./internal/report/	chrome	-run ^TestSmokeBadPages$/^a-number-that-may-break$
 # The limits: the bytes that came late, as the table has them, and the limit that they were judged by.
 internal/report/page.go	records, bytes := sent.Missing(sent.InTime)	made := sent.InTime\n\t\tmade.LeftOut = 0\n\t\trecords, bytes := sent.Missing(made)	./internal/report/	unit	-run ^TestPageLimits$
 internal/report/page.go	sent.Missing(sent.InTime)	sent.Missing(sent.WithinP99)	./internal/report/	unit	-run ^TestPageLimits$
