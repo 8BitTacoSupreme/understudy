@@ -29,9 +29,9 @@ var (
 	pdfRange     = regexp.MustCompile(`<(\w+)>\s*<(\w+)>\s*<(\w+)>`)
 
 	// A page's drawing, and what it says about text: the font from here on; the letters that the glyphs up
-	// to the next EMC stand for, plain or as UTF-16; glyphs.
+	// to the next EMC stand for, plain or as UTF-16; glyphs; the end of a piece.
 	pdfDrawing = regexp.MustCompile(`/Contents (\d+) 0 R`)
-	pdfDrawn   = regexp.MustCompile(`/(\w+) [\d.]+ Tf\b|/ActualText (?:\(((?:[^()\\]|\\.)*)\)|<FEFF(\w*)>)|<([0-9A-F]+)>|\bEMC\b`)
+	pdfDrawn   = regexp.MustCompile(`/(\w+) [\d.]+ Tf\b|/ActualText (?:\(((?:[^()\\]|\\.)*)\)|<FEFF(\w*)>)|<([0-9A-F]+)>|\bEMC\b|\bET\b`)
 )
 
 // glyphs is how to read one font: a code of that many hex digits is a glyph, and stands for a text.
@@ -41,8 +41,9 @@ type glyphs struct {
 }
 
 // pdfText is the text of a PDF that Chrome made, in the order in which it was drawn: each table cell is
-// in one piece, with nothing between it and the next. A PDF draws glyphs by number, and each of its
-// fonts says which letters they are. A glyph without a letter reads U+FFFD.
+// together, and a line break ends each piece that was drawn by itself: a line of a cell, or the part of a
+// line whose letters another font has. A PDF draws glyphs by number, and each of its fonts says which
+// letters they are. A glyph without a letter reads U+FFFD.
 func pdfText(b []byte) (string, error) {
 	objects := map[string][]byte{}
 	at := pdfObject.FindAllSubmatchIndex(b, -1)
@@ -112,6 +113,8 @@ func pdfText(b []byte) (string, error) {
 				font = fonts[m[1]]
 			case m[0] == "EMC":
 				said = false
+			case m[0] == "ET":
+				text.WriteByte('\n')
 			case codes == "":
 				text.WriteString(strings.ReplaceAll(m[2], `\`, "") + utf16Text(m[3], 0))
 				said = true

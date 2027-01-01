@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"/>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-7h2madgWftCu4qVZmrbKUT8PkjUcalHYKhqeoSy5nns='; base-uri 'none'; form-action 'none'"/>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-ySzg7BKpHmZyrc0q1WWAbJAolXXiHWRtnQ77UzqPzEw='; base-uri 'none'; form-action 'none'"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>orders on staging, 29 November 21:00: Understudy report</title>
 <style>/* No tag bracket and no ampersand in this file: the page has to stay well-formed XML. */
@@ -157,15 +157,14 @@ circle.blue { fill: var(--series); }
   /* A long word breaks here, so that the table fits; a short one doesn't. */
   td { overflow-wrap: anywhere; }
   td:not(.num) { min-width: 11ch; }
-  /* The numbers behind a chart have the most columns. A range there breaks between its words: cut off at the
-     right, it can pass for another. */
-  figure + details td.num { white-space: normal; overflow-wrap: normal; }
+  /* "240 to 420" may take two lines, but no number breaks or is cut off: a part of it can pass for another. */
+  td.num { white-space: normal; overflow-wrap: normal; }
 }
-/* On narrow paper, or at twice the size, a number may take two lines too, and behind a chart a heading. */
+/* On narrow paper, or at twice the size, the widest tables fit in small letters. */
 @media print and (max-width: 600px) {
-  td.num { white-space: normal; }
-  td:not(.num) { min-width: 0; }
-  figure + details :is(th, td.num) { overflow-wrap: anywhere; }
+  table { font-size: 10px; }
+  th, td { padding-right: 6px; }
+  td:not(.num) { min-width: 9ch; }
 }
 </style>
 </head>

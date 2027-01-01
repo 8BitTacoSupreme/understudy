@@ -380,3 +380,10 @@ internal/report/page.go	Reasons: r.BrokerLoss.Reasons, Prose	Prose	./internal/re
 internal/report/page.go	missing(t.BrokerLoss.Enabled)	missing(t.NoLoss.Enabled)	./internal/report/	unit	-run ^TestPageVerdicts$
 internal/report/page.go	if r.RerunOf != nil {	if r.RerunOf != nil && r.Status == "complete" {	./internal/report/	unit	-run ^TestPageHeader$
 internal/report/chart.go	lowest, highest = min(lowest, at.V), max(highest, at.V)	highest = max(highest, at.V)	./internal/report/	unit	-run ^TestChartOfZeros$
+# On paper no number breaks between its digits, and none is cut off. These rows need Chrome.
+internal/report/page.css	td.num { white-space: normal; overflow-wrap: normal; }	td.num { white-space: normal; }	./internal/report/	chrome	-run ^TestSmokeGoodPages$
+internal/report/page.css	td.num { white-space: normal; overflow-wrap: normal; }	td.num { overflow-wrap: normal; }	./internal/report/	chrome	-run ^TestSmokeGoodPages$
+internal/report/page.css	table { font-size: 10px; }	table { font-size: 14px; }	./internal/report/	chrome	-run ^TestSmokeGoodPages$
+internal/report/page.css	td { padding-right: 6px; }	td { padding-right: 20px; }	./internal/report/	chrome	-run ^TestSmokeGoodPages$
+internal/report/page.css	td:not(.num) { min-width: 9ch; }	td:not(.num) { min-width: 0; }	./internal/report/	chrome	-run ^TestSmokeGoodPages$
+internal/report/page.css	td:not(.num) { min-width: 9ch; }	td:not(.num) { min-width: 14ch; }	./internal/report/	chrome	-run ^TestSmokeGoodPages$
