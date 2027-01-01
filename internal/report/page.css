@@ -70,6 +70,11 @@ table { border-collapse: collapse; font-size: 14px; font-variant-numeric: tabula
 th, td { padding: 7px 20px 7px 0; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; }
 th { color: var(--ink2); font-weight: 600; vertical-align: bottom; white-space: nowrap; overflow-wrap: normal; }
 td { overflow-wrap: break-word; max-width: 52ch; }
+/* Only here headings may break, between words. On one line each they push the last two columns out of sight
+   on a computer: what is judged, and how far behind a topic was. A topic's name can be long too: with at
+   most 24ch for it, the longest cells of all the columns fit, in a wide font as well. */
+.sizes th { white-space: normal; }
+.sizes td { max-width: 24ch; }
 .right { text-align: right; }
 .key { color: var(--ink2); }
 .meter { display: block; width: 160px; height: 8px; margin-top: 7px; }

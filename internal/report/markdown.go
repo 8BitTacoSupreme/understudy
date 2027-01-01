@@ -638,22 +638,31 @@ func groupE2EProse(r *run.Result) string {
 	return "Group E2E is Understudy's own consumer group's end-to-end latency, timed as the observer's is: each member takes a record's read time when its fetch is buffered, against the same send times, on the same clock, over the same window. With one member the group fetches as the observer does, so the two should agree; with more, each member has its own fetch per broker. Missed counts records acked during the step that the group had not fetched by the step's end." + capSentence(r.Consumer, r.KeepUp.Steps) + " Reported, never judged."
 }
 
+// byteLimit is the ms after its send in which a record has to arrive, or its bytes count as late.
+func byteLimit(r *run.Result) float64 {
+	limit, p99 := run.FixedLimits().MaxLateMs, r.Config.Thresholds.P99Ms
+	if p99 != nil {
+		limit = max(limit, *p99)
+	}
+	return limit
+}
+
+// orNever is "than 100 ms or never", or "than 1.5 s or never".
+func orNever(ms float64) string {
+	within := fmt.Sprintf("%g ms", ms)
+	if ms >= 1000 {
+		within = fmt.Sprintf("%g s", ms/1000)
+	}
+	return "than " + within + " or never"
+}
+
 // sizesTable is how large each step's records were, how many came late, and how far behind a sender was.
 // The bytes are shown as they are judged, without the largest of the records that a column counts. A step
 // whose bytes run.json doesn't count has no row.
 func sizesTable(r *run.Result) table {
-	limit, p99 := run.FixedLimits().MaxLateMs, r.Config.Thresholds.P99Ms
+	limit, p99 := byteLimit(r), r.Config.Thresholds.P99Ms
 	both := p99 != nil && *p99 < limit // else the two would be the same, or run.json has no p99Ms
-	if p99 != nil {
-		limit = max(limit, *p99)
-	}
-	later := func(ms float64) string {
-		within := fmt.Sprintf("%g ms", ms)
-		if ms >= 1000 {
-			within = fmt.Sprintf("%g s", ms/1000)
-		}
-		return "Later than " + within + " or never, records / bytes"
-	}
+	later := func(ms float64) string { return "Later " + orNever(ms) + ", records / bytes" }
 	t := table{Head: []string{"Step", "Multiple", "Size, typical / largest", "MB/s, mean / busiest second"}}
 	if both {
 		t.Head = append(t.Head, later(*p99))

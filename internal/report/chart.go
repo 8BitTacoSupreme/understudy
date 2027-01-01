@@ -78,9 +78,11 @@ func runChart(r *run.Result) *chart {
 
 	var limit *float64
 	rates := []line{{"read", "blue", series("observer", "records")}}
+	title, bytes := "Bytes read per second, compressed", []line{{"", "blue", series("observer", "wire_bytes")}}
 	if r.Config.Source.Mode != "observe" {
 		limit = r.Config.Thresholds.P99Ms
 		rates = []line{{"due", "wide", series("replay", "scheduled")}, {"acknowledged", "blue", series("replay", "acked")}}
+		title, bytes = "Bytes sent per second", []line{{"", "blue", series("replay", "send_bytes")}}
 		c.Bands, c.Events = runBands(r)
 		end := c.From
 		if n := len(c.Bands); n > 0 {
@@ -90,10 +92,14 @@ func runChart(r *run.Result) *chart {
 			c.Bands = append(c.Bands, band{Name: unjudged, From: end, To: c.To, Shaded: true})
 		}
 	}
-	for i, l := range rates {
-		rates[i].Points = withZeros(wholeSeconds(l.Points, edgesOf(l.Points, c.Bands)), l.Points, c.Bands)
+	whole := func(lines []line) []line {
+		for i, l := range lines {
+			lines[i].Points = withZeros(wholeSeconds(l.Points, edgesOf(l.Points, c.Bands)), l.Points, c.Bands)
+		}
+		return lines
 	}
-	c.Panels = []panel{{Title: "Records per second", Lines: rates, Why: nothingMeasured}, latencyPanel(limit, series)}
+	c.Panels = []panel{{Title: "Records per second", Lines: whole(rates), Why: nothingMeasured},
+		{Title: title, Lines: whole(bytes), Why: nothingMeasured}, latencyPanel(limit, series)}
 	if r.Consumer != nil {
 		c.Panels = append(c.Panels, panel{Title: "Records the consumer is behind", Why: whyNoLag(r),
 			Lines: []line{{"", "blue", series("group:"+r.Consumer.Group, "lag_records")}}})

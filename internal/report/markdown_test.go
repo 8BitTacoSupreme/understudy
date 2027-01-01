@@ -357,6 +357,21 @@ func TestSharedCellsArePlain(t *testing.T) {
 	})
 }
 
+// specSizes is the two steps of the example in the spec's D4, over 20 minutes.
+func specSizes() (first, second run.Step) {
+	count := func(records, bytes, leftOut int64) replay.Count {
+		return replay.Count{Records: records, Bytes: bytes, LeftOut: leftOut}
+	}
+	sizes := replay.Sizes{P50: 100, Largest: 100_000}
+	first = run.Step{Index: 0, Multiple: 1, Send: run.SendSummary{Sent: 1_206_000, BytesPerSec: 600_000},
+		Volume: &replay.Volume{Sent: count(1_206_000, 720_000_000, 0), InTime: count(1_206_000, 720_000_000, 0),
+			WithinP99: count(1_205_100, 630_000_000, 100_000), BusiestSecond: 1_300_000, Sizes: sizes}}
+	second = run.Step{Index: 1, Multiple: 2, Send: run.SendSummary{Sent: 2_412_000, BytesPerSec: 1_200_000, BehindMs: 15_200, BehindTopic: "payments-docs"},
+		Volume: &replay.Volume{Sent: count(2_412_000, 1_440_000_000, 0), InTime: count(2_409_000, 1_140_000_000, 100_000),
+			WithinP99: count(2_407_800, 1_020_000_000, 100_000), BusiestSecond: 2_500_000, Sizes: sizes}}
+	return first, second
+}
+
 // The table of record sizes says how a step's bytes were judged: without the largest of the records
 // that a column counts, so that one late record of 10 MB doesn't read 90% under a pass.
 func TestSizesTable(t *testing.T) {
@@ -389,13 +404,7 @@ func TestSizesTable(t *testing.T) {
 		return replay.Count{Records: records, Bytes: bytes, LeftOut: leftOut}
 	}
 
-	// The two steps of the spec's example, over 20 minutes.
-	first := step(600_000, replay.Volume{Sent: count(1_206_000, 720_000_000, 0), InTime: count(1_206_000, 720_000_000, 0),
-		WithinP99: count(1_205_100, 630_000_000, 100_000), BusiestSecond: 1_300_000, Sizes: replay.Sizes{P50: 100, Largest: 100_000}})
-	first.Index, first.Multiple = 0, 1
-	second := with(step(1_200_000, replay.Volume{Sent: count(2_412_000, 1_440_000_000, 0), InTime: count(2_409_000, 1_140_000_000, 100_000),
-		WithinP99: count(2_407_800, 1_020_000_000, 100_000), BusiestSecond: 2_500_000, Sizes: replay.Sizes{P50: 100, Largest: 100_000}}), behind(15_200))
-	second.Index, second.Multiple = 1, 2
+	first, second := specSizes()
 	same := count(4000, 4_000_000, 0)
 	oneSize := step(200_000, replay.Volume{Sent: same, InTime: same, WithinP99: same, BusiestSecond: 200_000, Sizes: replay.Sizes{P50: 1000, Largest: 1000}})
 	oneLate := count(9999, 999_900, 10_000_000)

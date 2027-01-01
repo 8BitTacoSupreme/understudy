@@ -79,7 +79,7 @@ own sentences don't need it, nor do the numbers and times in them. */ -}}
 {{template "reasons" .Reasons}}
 {{end}}
 {{if .Sizes}}<h3>Record sizes</h3>
-{{template "table" .Sizes}}
+<div class="sizes">{{template "table" .Sizes}}</div>
 <p class="note">{{.SizesProse}}</p>
 {{end}}{{if .Conditions}}<h3>Conditions</h3>
 {{template "table" .Conditions}}{{end}}

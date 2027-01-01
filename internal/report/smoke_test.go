@@ -12,6 +12,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/8BitTacoSupreme/understudy/internal/replay"
+	"github.com/8BitTacoSupreme/understudy/internal/run"
 )
 
 // views is the windows that every check is made in: a phone and a computer, light and dark.
@@ -26,7 +29,7 @@ var views = []view{{375, 800, "light"}, {375, 800, "dark"}, {1280, 900, "light"}
 //	download  a click saves another name or other bytes than the file has
 //	sideways  the page is wider than the window
 //	overlap   two labels of a chart lie on each other, or a rate of the ladder lies on its state
-//	broken    a number or a column heading takes more than one line
+//	broken    a number or a column heading takes more than one line; the headings of Record sizes may
 //	colour    a state's sign or bar has another colour than D11 gives it
 //	paper     a PDF lacks text of a folded part or of a chart, or holds a file
 type finding struct{ Check, Detail string }
@@ -61,6 +64,7 @@ const inspectJS = `(colours => {
 	}
 
 	for (const e of document.querySelectorAll('.num, th')) {
+		if (e.matches('.sizes th')) continue; // TestSmokeSizesTable looks at these
 		const text = document.createRange();
 		text.selectNodeContents(e);
 		const parts = [...text.getClientRects()].filter(box => box.width);
@@ -368,6 +372,81 @@ func TestSmokeGoodPages(t *testing.T) {
 	}
 	if !signs["pass"] || !signs["fail"] || !signs["warn"] || limits == 0 {
 		t.Errorf("the pages have the signs %v and %d cells of limits, want pass, fail and warn, and more than 0", signs, limits)
+	}
+}
+
+// sizesLook is what TestSmokeSizesTable asks of the table of record sizes.
+type sizesLook struct {
+	Judged []string // the cells of the column that is judged, the last but one
+	Lines  int      // the most lines that one of them takes
+	Heads  int      // and a heading
+	Hidden float64  // px of the last column that are outside the table's box
+}
+
+const sizesLookJS = `(() => {
+	const box = document.querySelector('[aria-label="Record sizes"]');
+	const [head, ...rows] = [...box.querySelectorAll('tr')].map(tr => [...tr.cells]);
+	const lines = e => {
+		const text = document.createRange();
+		text.selectNodeContents(e);
+		let n = 0, bottom = -Infinity;
+		for (const part of text.getClientRects()) if (part.width && part.top >= bottom - 1) { n++; bottom = part.bottom; }
+		return n;
+	};
+	const judged = rows.map(cells => cells.at(-2));
+	return {
+		Judged: judged.map(e => e.textContent),
+		Lines: Math.max(...judged.map(lines)),
+		Heads: Math.max(...head.map(lines)),
+		Hidden: Math.max(...[head, ...rows].map(cells => cells.at(-1).getBoundingClientRect().right)) - box.getBoundingClientRect().right,
+	};
+})()`
+
+// TestSmokeSizesTable looks at the widest of the open tables: on a computer all of it is in sight, with the
+// two rows of the spec's example, and with the longest name that a topic can have beside the longest rate.
+func TestSmokeSizesTable(t *testing.T) {
+	c := startChrome(t)
+	first, second := specSizes()
+	first.Verdict, second.Verdict = run.StepVerdict{Status: "pass"}, run.StepVerdict{Status: "fail", Reasons: []string{"too many bytes came late"}}
+	slow, long := first, second
+	slow.Send.BytesPerSec, slow.Volume = 400, &replay.Volume{Sent: first.Volume.Sent, InTime: first.Volume.InTime, WithinP99: first.Volume.WithinP99, BusiestSecond: 900, Sizes: first.Volume.Sizes}
+	long.Send.BehindTopic = strings.Repeat("payments_", 27) + "abcdef"
+	for _, tc := range []struct {
+		name  string
+		steps []run.Step
+	}{{"sizes", []run.Step{first, second}}, {"sizes, a long name", []run.Step{slow, long}}} {
+		r := limitsSample()
+		for i, s := range tc.steps {
+			step := &r.KeepUp.Steps[i]
+			step.Multiple, step.Volume, step.Verdict = s.Multiple, s.Volume, s.Verdict
+			step.Send.Sent, step.Send.BytesPerSec, step.Send.BehindMs, step.Send.BehindTopic = s.Send.Sent, s.Send.BytesPerSec, s.Send.BehindMs, s.Send.BehindTopic
+		}
+		files := render(r)
+		html, err := page(r, files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range inspect(t, c, html, files) {
+			t.Errorf("%s: %s: %s", tc.name, f.Check, f.Detail)
+		}
+		for _, v := range views {
+			p := c.open(t, html, v)
+			var got sizesLook
+			p.eval(sizesLookJS, &got)
+			if want := []string{"0.00% / 0.00%", "0.12% / 20.83%"}; !slices.Equal(got.Judged, want) || got.Lines != 1 {
+				t.Errorf("%s, %s: the column that is judged has %q in up to %d lines, want %q in one", tc.name, v, got.Judged, got.Lines, want)
+			}
+			if got.Heads > 5 { // 3 here, and up to 5 on a phone with a wide font
+				t.Errorf("%s, %s: a heading takes %d lines, want at most 5", tc.name, v, got.Heads)
+			}
+			if v.width > 1000 && got.Hidden > 0.5 { // on a phone the table scrolls
+				t.Errorf("%s, %s: %.0f px of the last column are outside the table's box", tc.name, v, got.Hidden)
+			}
+			if os.Getenv("HTML_SMOKE_PICTURES") != "" {
+				saveOut(t, "HTML_SMOKE_PICTURES", slug(tc.name)+"-"+v.String()+".png", p.picture())
+			}
+			p.close()
+		}
 	}
 }
 
